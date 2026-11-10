@@ -1,7 +1,7 @@
 //! ACCESS-22: the teams store — made, joined, left, renamed and deleted,
 //! each durable and in the cache at once; a team's grants go with its name
-//! and its end; a change needs admin on every scope it holds, checked under
-//! the write lock; a form-12 file gains the tables in place.
+//! and its end; a change needs admin on its organization (who is in one
+//! holding a grant: or on every scope it holds), checked under the write lock; a form-12 file gains the tables in place.
 
 use super::*;
 use crate::access::AdminOf;
@@ -95,31 +95,50 @@ async fn a_team_is_made_joined_renamed_and_deleted_durably() {
     assert!(s.grant(SYS, to_team("release-crew", sc("OUGHT"), Role::Viewer)).await.is_err(), "no such team");
 }
 
-/// The owner's rule (2026-10-09), as the store holds it: a change needs
-/// admin on every scope the team holds — checked under the write lock
-/// against the grants as they stand.
+/// The owner's rule (2026-10-09; KEEL-48), as the store holds it: who is
+/// in a team holding a grant is changed by admin on every scope it holds;
+/// its name and its end, and a team holding nothing, only by admin on its
+/// organization (or `*`) — checked under the write lock against the grants
+/// as they stand.
 #[tokio::test]
 async fn a_change_needs_admin_on_every_scope_the_team_holds() {
     let dir = tempfile::tempdir().unwrap();
     let s = store_at(&dir.path().join("t.db")).await;
     s.create_team(SYS, team("crew"), &hyper(), GrantedBy::Operator).await.unwrap();
+    let admin = |scope: Scope| AdminOf::for_tests(scope);
+    // KEEL-48: held nothing, no admin of a scope changes it.
+    let e = s.add_to_team(OnTeam::of_held(vec![admin(sc("IDENTITY"))]), &team("crew"), &who(BOB), GrantedBy::Operator).await.unwrap_err();
+    assert!(e.to_string().contains("holds no grant"), "{e}");
     s.grant(SYS, to_team("crew", sc("OUGHT"), Role::Viewer)).await.unwrap();
     s.grant(SYS, to_team("crew", sc("IDENTITY"), Role::Viewer)).await.unwrap();
-    let admin = |scope: Scope| AdminOf::for_tests(scope);
     // An admin of IDENTITY only cannot add anyone to a team holding OUGHT.
-    let only = OnTeam::new(vec![admin(sc("IDENTITY"))]);
+    let only = OnTeam::of_held(vec![admin(sc("IDENTITY"))]);
     let e = s.add_to_team(only, &team("crew"), &who(BOB), GrantedBy::Operator).await.unwrap_err();
     assert!(e.to_string().contains("hypermemetic:OUGHT"), "{e}");
-    let both = || OnTeam::new(vec![admin(sc("IDENTITY")), admin(sc("OUGHT"))]);
+    let both = || OnTeam::of_held(vec![admin(sc("IDENTITY")), admin(sc("OUGHT"))]);
     s.add_to_team(both(), &team("crew"), &who(BOB), GrantedBy::Operator).await.unwrap();
     // Admin of `*` covers any.
-    s.remove_from_team(OnTeam::new(vec![admin(Scope::Everywhere)]), &team("crew"), &who(BOB)).await.unwrap();
+    s.remove_from_team(OnTeam::of_held(vec![admin(Scope::Everywhere)]), &team("crew"), &who(BOB)).await.unwrap();
+    // KEEL-48: admin on every scope it holds renames and deletes nothing.
+    let e = s.rename_team(both(), &team("crew"), team("crew-2")).await.unwrap_err();
+    assert!(e.to_string().contains("its organization"), "{e}");
     // A proof minted before the team gained a scope covers no more than it did.
     s.grant(SYS, to_team("crew", Scope::Ticket(crate::address::TicketId::new("OUGHT-2")), Role::Editor)).await.unwrap();
-    let stale = s.rename_team(both(), &team("crew"), team("crew-2")).await.unwrap_err();
+    let stale = s.add_to_team(both(), &team("crew"), &who(BOB), GrantedBy::Operator).await.unwrap_err();
     assert!(stale.to_string().contains("OUGHT-2"), "{stale}");
-    assert!(s.delete_team(OnTeam::new(Vec::new()), &team("crew")).await.is_err(), "no proof is none");
+    assert!(s.delete_team(OnTeam::of_held(Vec::new()), &team("crew")).await.is_err(), "no proof is none");
+    // Admin on another organization is not admin on the team's.
+    let acme = OrgId::new("acme").unwrap();
+    s.create_org(SYS, "acme", None).await.unwrap();
+    assert!(s.delete_team(OnTeam::of_org(admin(Scope::Org(acme.clone()))), &team("crew")).await.is_err(), "acme's admin");
+    assert!(s.create_team(admin(Scope::Org(acme)), team("theirs"), &hyper(), GrantedBy::Operator).await.is_err(), "made in hyper by acme's admin");
+    assert!(s.create_team(admin(sc("OUGHT")), team("theirs"), &hyper(), GrantedBy::Operator).await.is_err(), "made by a shortcode's admin");
     assert_eq!(s.team(SYS, &team("crew")).unwrap().0.members, 0, "nothing written");
+    // Admin on its organization, or on `*`: anything.
+    s.add_to_team(OnTeam::of_org(admin(Scope::Org(hyper()))), &team("crew"), &who(BOB), GrantedBy::Operator).await.unwrap();
+    s.rename_team(OnTeam::of_org(admin(Scope::Org(hyper()))), &team("crew"), team("crew-2")).await.unwrap();
+    s.create_team(admin(Scope::Org(hyper())), team("theirs"), &hyper(), GrantedBy::Operator).await.unwrap();
+    s.delete_team(OnTeam::of_org(admin(Scope::Everywhere)), &team("crew-2")).await.unwrap();
 }
 
 /// ACCESS-22: an organization holding a team is not deleted.

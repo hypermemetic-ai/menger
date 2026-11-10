@@ -10,10 +10,11 @@
 //! its whole path (MACRO-20). It lists no role: only admin holds its
 //! grants (admin holds every grant), so every caller is an admin of
 //! somewhere before a method runs. The rest of the rule (owner,
-//! 2026-10-09) is the method's, through `team_streams.rs` beside it:
-//! changing who is in a team, its name or its end takes admin on **every**
-//! scope it holds a grant on, checked again by the store under its lock
-//! ([`crate::store::OnTeam`]).
+//! 2026-10-09; KEEL-48) is the method's, through `team_streams.rs` beside
+//! it: a team is made, renamed and deleted by an admin of its organization
+//! (or of `*`), `orgs.rename`'s question; who is in it, by such an admin or,
+//! when it holds a grant, by one who is admin on **every** scope it holds —
+//! checked again by the store under its lock ([`crate::store::OnTeam`]).
 
 use crate::members::MembersEvent;
 use crate::vocab::{Principal, TeamName};
@@ -75,11 +76,12 @@ impl TeamsActivation {
         show_stream(self.access.clone(), user, team)
     }
 
-    /// Make a team, empty, in an organization; yields the team. Needs admin somewhere.
+    /// Make a team, empty, in an organization; yields the team. Needs admin on the organization.
     ///
     /// Makes the team `name` (lower-kebab, unique app-wide) in `org` — the
-    /// caller's only organization when not given. Needs admin on some
-    /// scope; it holds nothing until granted (`members grant --team`).
+    /// caller's only organization when not given. Needs admin on that
+    /// organization (or on `*`); it holds nothing until granted
+    /// (`members grant --team`).
     #[plexus_macros::method(group = "admin", example(note = "a crew for releases", params = r#"{"name": "release-crew"}"#))]
     pub async fn create(
         &self,
@@ -93,7 +95,7 @@ impl TeamsActivation {
         futures::stream::once(async move { create(store, user, name, org).await })
     }
 
-    /// Rename a team — its members and grants go with it; needs admin on every scope it holds.
+    /// Rename a team — its members and grants go with it; needs admin on its organization.
     #[plexus_macros::method(group = "admin")]
     pub async fn rename(
         &self,
@@ -107,7 +109,7 @@ impl TeamsActivation {
         futures::stream::once(async move { rename(store, user, team, to).await })
     }
 
-    /// Delete a team — every grant it holds goes with it; needs admin on every scope it holds.
+    /// Delete a team — every grant it holds goes with it; needs admin on its organization.
     ///
     /// Yields `team_deleted { team, grants, members }`: how many grants and
     /// members went with it.
@@ -122,7 +124,7 @@ impl TeamsActivation {
         futures::stream::once(async move { delete(store, user, team).await })
     }
 
-    /// Put a principal in a team — they hold what it holds; needs admin on every scope it holds.
+    /// Put a principal in a team — they hold what it holds; needs admin on its organization, or on every scope it holds.
     ///
     /// Yields `team_member { member }`. Their open sockets follow at once
     /// (the grants generation moves, ACCESS-12).
@@ -139,7 +141,7 @@ impl TeamsActivation {
         futures::stream::once(async move { add(store, user, team, principal).await })
     }
 
-    /// Take a principal out of a team; needs admin on every scope it holds.
+    /// Take a principal out of a team; needs admin on its organization, or on every scope it holds.
     ///
     /// Yields `team_left { team, principal, existed }`. Their open watches
     /// stop hearing the team's scopes at once (ACCESS-12).

@@ -4,7 +4,7 @@
 
 use crate::access::{Access, AdminOf, VerifiedUser};
 use crate::address::OrgId;
-use crate::members::{MembersEvent, Role, Scope};
+use crate::members::{MembersEvent, Scope};
 use crate::store::{OnTeam, Store};
 use crate::vocab::{GrantedBy, Principal, TeamName};
 use async_stream::stream;
@@ -20,28 +20,32 @@ fn signer(user: &VerifiedUser) -> Result<GrantedBy, MembersEvent> {
     Ok(GrantedBy::Principal(user.principal().clone()))
 }
 
-/// Admin somewhere, as a proof: the first scope the caller holds admin on,
-/// minted within its ceiling — what making a team takes, and what changing
-/// one that holds nothing takes.
-fn admin_somewhere(store: &Store, user: &VerifiedUser) -> Result<AdminOf, MembersEvent> {
-    let scopes: Vec<Scope> = user.reach().grants().iter().filter(|(_, r)| *r == Role::Admin).map(|(s, _)| s.clone()).collect();
-    scopes.iter().find_map(|s| user.admin_of(s, store).ok()).ok_or_else(|| error("a team is made and changed by an admin: you hold admin nowhere"))
+/// KEEL-48: admin on `org` (or on `*`), as a proof — what making a team
+/// takes, and every change to one; `orgs.rename`'s question.
+fn org_admin(store: &Store, user: &VerifiedUser, org: &OrgId) -> Result<AdminOf, MembersEvent> {
+    user.admin_of(&Scope::Org(org.clone()), store).map_err(|_| error(format!("{} needs admin on {org}: (or on *) — a team is its organization's admins'", user.principal().as_str())))
 }
 
-/// ACCESS-22 (owner, 2026-10-09): admin on every scope `team` holds, minted
-/// against the tree as it stands — or, for a team that holds nothing, admin
-/// somewhere. The first scope missing is named.
-fn on_team(store: &Store, user: &VerifiedUser, team: &TeamName) -> Result<OnTeam, MembersEvent> {
+/// ACCESS-22, KEEL-48: admin on the team's organization — or, for who is
+/// in a team that holds a grant (`members` true), admin on every scope it
+/// holds, minted against the tree as it stands. The first scope missing is
+/// named.
+fn on_team(store: &Store, user: &VerifiedUser, team: &TeamName, members: bool) -> Result<OnTeam, MembersEvent> {
     signer(user)?;
-    let scopes = store.team_scopes(team).ok_or_else(|| error(format!("no team {team}")))?;
-    if scopes.is_empty() {
-        return Ok(OnTeam::new(vec![admin_somewhere(store, user)?]));
+    let org = store.team_org(team).filter(|o| in_reach(user, o)).ok_or_else(|| error(format!("no team {team}")))?;
+    let refused = match org_admin(store, user, &org) {
+        Ok(admin) => return Ok(OnTeam::of_org(admin)),
+        Err(refused) => refused,
+    };
+    let scopes = store.team_scopes(team).unwrap_or_default();
+    if !members || scopes.is_empty() {
+        return Err(refused);
     }
     let admins = scopes
         .iter()
-        .map(|s| user.admin_of(s, store).map_err(|_| error(format!("changing team {team} needs admin on every scope it holds — you are not admin on {s}"))))
+        .map(|s| user.admin_of(s, store).map_err(|_| error(format!("changing team {team} needs admin on its organization, or on every scope it holds — you are not admin on {s}"))))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(OnTeam::new(admins))
+    Ok(OnTeam::of_held(admins))
 }
 
 /// Whether `org` is one the caller holds a role in.
@@ -83,12 +87,11 @@ pub(super) fn show_stream(access: Access, user: VerifiedUser, name: TeamName) ->
     }
 }
 
-/// `teams.create`: admin somewhere; in `org`, or the caller's only one —
-/// V2-41: or its only one that is no person's own.
+/// `teams.create`: admin on the organization (KEEL-48); in `org`, or the
+/// caller's only one — V2-41: or its only one that is no person's own.
 pub(super) async fn create(store: Arc<Store>, user: VerifiedUser, name: TeamName, org: Option<OrgId>) -> MembersEvent {
     let made = || -> Result<(AdminOf, GrantedBy, OrgId), MembersEvent> {
         let by = signer(&user)?;
-        let admin = admin_somewhere(&store, &user)?;
         let org = match (org, user.orgs()) {
             (Some(o), _) if in_reach(&user, &o) => o,
             (Some(o), _) => return Err(error(format!("no organization {o} of yours"))),
@@ -99,7 +102,7 @@ pub(super) async fn create(store: Arc<Store>, user: VerifiedUser, name: TeamName
             (None, Some(_)) => return Err(error("you are in more than one organization: name the team's with --org")),
             (None, None) => store.orgs().first().map(|o| o.name.clone()).ok_or_else(|| error("there is no organization"))?,
         };
-        Ok((admin, by, org))
+        Ok((org_admin(&store, &user, &org)?, by, org))
     };
     match made() {
         Ok((admin, by, org)) => said(store.create_team(admin, name, &org, by).await, |team| MembersEvent::Team { team }),
@@ -109,7 +112,7 @@ pub(super) async fn create(store: Arc<Store>, user: VerifiedUser, name: TeamName
 
 /// `teams.rename`.
 pub(super) async fn rename(store: Arc<Store>, user: VerifiedUser, team: TeamName, to: TeamName) -> MembersEvent {
-    match on_team(&store, &user, &team) {
+    match on_team(&store, &user, &team, false) {
         Ok(on) => said(store.rename_team(on, &team, to).await, |team| MembersEvent::Team { team }),
         Err(refused) => refused,
     }
@@ -117,7 +120,7 @@ pub(super) async fn rename(store: Arc<Store>, user: VerifiedUser, team: TeamName
 
 /// `teams.delete`.
 pub(super) async fn delete(store: Arc<Store>, user: VerifiedUser, team: TeamName) -> MembersEvent {
-    match on_team(&store, &user, &team) {
+    match on_team(&store, &user, &team, false) {
         Ok(on) => said(store.delete_team(on, &team).await, |(grants, members)| MembersEvent::TeamDeleted { team, grants, members }),
         Err(refused) => refused,
     }
@@ -125,7 +128,7 @@ pub(super) async fn delete(store: Arc<Store>, user: VerifiedUser, team: TeamName
 
 /// `teams.add`.
 pub(super) async fn add(store: Arc<Store>, user: VerifiedUser, team: TeamName, principal: Principal) -> MembersEvent {
-    let proofs = on_team(&store, &user, &team).and_then(|on| Ok((on, signer(&user)?)));
+    let proofs = on_team(&store, &user, &team, true).and_then(|on| Ok((on, signer(&user)?)));
     match proofs {
         Ok((on, by)) => said(store.add_to_team(on, &team, &principal, by).await, |member| MembersEvent::TeamMember { member }),
         Err(refused) => refused,
@@ -134,7 +137,7 @@ pub(super) async fn add(store: Arc<Store>, user: VerifiedUser, team: TeamName, p
 
 /// `teams.remove`.
 pub(super) async fn remove(store: Arc<Store>, user: VerifiedUser, team: TeamName, principal: Principal) -> MembersEvent {
-    match on_team(&store, &user, &team) {
+    match on_team(&store, &user, &team, true) {
         Ok(on) => said(store.remove_from_team(on, &team, &principal).await, |existed| MembersEvent::TeamLeft { team, principal, existed }),
         Err(refused) => refused,
     }
