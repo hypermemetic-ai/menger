@@ -29,8 +29,7 @@
 // scripts/fixture-idp.mjs's in-process issuer, which scripts/ui-throwaway.mjs
 // starts beside each throwaway — as a dev user named for the test, whose
 // principal is devPrincipal(name) (granted, or `--admin`, like any other).
-// writeBrowserSession() keeps that browser session's id in a file, so
-// `synapse --token-file` acts as the same principal the page is.
+// browserCall() calls as that same browser, over the socket the page opens.
 //
 // A session is the agent's name (`--agent`, default `owner`): a comment or
 // a note it writes is signed with that name. The key and the token are a
@@ -133,13 +132,24 @@ export async function browserSession(origin, user = "owner") {
   return { id, principal: devPrincipal(user), cookies: [{ name, value: id, url: `${u.protocol}//${u.host}/`, httpOnly: true, sameSite: "Lax" }] };
 }
 
-/** KEEL-48: browserSession, its id written to `out` (0600) — `synapse
- *  --token-file` then acts as the browser's own principal. */
-export async function writeBrowserSession(origin, user, out) {
-  const s = await browserSession(origin, user);
-  fs.rmSync(out, { force: true });
-  fs.writeFileSync(out, s.id + "\n", { mode: 0o600, flag: "wx" });
-  return s;
+/** KEEL-48: a call as the browser `b` (browserSession's answer) on the
+ *  throwaway's socket at `wsUrl`, as the app's page makes it — its session
+ *  cookie and its shell's origin at the upgrade — so a write is the page's
+ *  own principal's. (synapse's `--token-file` carries an agent's token, as
+ *  `access_token`: a browser's session is no such token.) The data items'
+ *  contents, the error item last when there is one. */
+export async function browserCall(wsUrl, origin, b, method, params = {}) {
+  const ws = await connect(wsUrl, { Cookie: `${b.cookies[0].name}=${b.id}`, Origin: origin });
+  const out = [];
+  try {
+    await call(ws, 1, method, params, (item) => {
+      if (item?.type === "data") out.push(...(item.content?.type === "rows" ? item.content.items : [item.content]));
+      else if (item?.type === "error") out.push({ type: "error", ...(item.content ?? item) });
+    });
+  } finally {
+    ws.close();
+  }
+  return out;
 }
 
 // ── the command line ─────────────────────────────────────────────────────

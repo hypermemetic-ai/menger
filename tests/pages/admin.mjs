@@ -15,7 +15,7 @@
 // section set — so the groups after this one see the board as the runner
 // made it.
 import path from "node:path";
-import { devPrincipal, writeBrowserSession } from "../../scripts/throwaway-login.mjs";
+import { browserSession, devPrincipal } from "../../scripts/throwaway-login.mjs";
 import { bundle, push, synapse } from "../../scripts/ui-throwaway.mjs";
 
 export default async (ctx) => {
@@ -23,18 +23,16 @@ export default async (ctx) => {
   const work = path.dirname(session);
   const text = async (loc) => String(await loc.first().textContent({ timeout: 1000 })).trim();
   const ok = (events, type) => events.find((e) => e.type === type);
-  /** KEEL-48: another person — a dev user, its browser signed in for real — `{ file, token,
-   *  principal, cookies }` (`file` its session for synapse, the same principal), `role`
-   *  granted on `*` when named. */
+  /** KEEL-48: another person — a dev user, its browser signed in for real — `{ token,
+   *  principal, cookies }`, `role` granted on `*` when named. */
   async function another(name, role) {
     const principal = devPrincipal(name);
     if (role) {
       const g = sy("members", "grant", "--principal", principal, "--scope", "*", "--role", role);
       assert(ok(g, "grant"), `${role} granted to ${name}: ${JSON.stringify(g)}`);
     }
-    const file = path.join(work, `${name}.session`);
-    const s = await writeBrowserSession(server.origin, name, file);
-    return { file, token: s.id, principal, cookies: s.cookies };
+    const s = await browserSession(server.origin, name);
+    return { token: s.id, principal, cookies: s.cookies };
   }
   /** A page signed in as `who` (another()) rather than the owner; `sent` every frame its sockets send. */
   async function openAs(who, route) {

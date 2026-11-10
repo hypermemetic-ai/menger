@@ -17,7 +17,7 @@
 // The owner (an admin of *, exempt) and an editor of its own, made here;
 // every case leaves the editor's allowance as the default.
 import path from "node:path";
-import { devPrincipal, writeBrowserSession } from "../../scripts/throwaway-login.mjs";
+import { browserCall, browserSession, devPrincipal } from "../../scripts/throwaway-login.mjs";
 import { sentCalls, synapse } from "../../scripts/ui-throwaway.mjs";
 
 export default async (ctx) => {
@@ -26,18 +26,15 @@ export default async (ctx) => {
   const text = async (loc) => String(await loc.first().textContent({ timeout: 2000 })).trim();
   const shots = process.env.QUOTA_SHOTS || null;
 
-  // An editor on *, its own session — KEEL-48: a browser's, signed in for real; its
-  // synapse calls (`as`) ride the same session, so the page and the writer are one principal.
+  // An editor on *, its own session — KEEL-48: a browser's, signed in for real; it writes
+  // through the socket its page opens (browserCall), so the page and the writer are one principal.
   const editor = devPrincipal("quota-editor");
   const g = sy("members", "grant", "--principal", editor, "--scope", "*", "--role", "editor");
   assert(g.find((e) => e.type === "grant"), `editor granted: ${JSON.stringify(g)}`);
-  const file = path.join(work, "quota-editor.session");
-  const s = await writeBrowserSession(server.origin, "quota-editor", file);
-  const as = (...a) => synapse(server, file, ...a);
+  const s = await browserSession(server.origin, "quota-editor");
   assert(sy("tickets", "create", "--epic", "QUOTA", "--kind", "scope", "--title", "quota pages").find((e) => e.type === "created"), "the scope");
-  const body = path.join(work, "quota-body.md");
-  (await import("node:fs")).writeFileSync(body, "x".repeat(4321));
-  assert(as("tickets", "create", "--epic", "QUOTA", "--title", "an editor's ticket", "--body", `@${body}`).find((e) => e.type === "created"), "the editor writes");
+  const made = await browserCall(`ws://127.0.0.1:${server.ws}`, server.origin, s, "tickets.create", { epic: "QUOTA", title: "an editor's ticket", body: "x".repeat(4321) });
+  assert(made.find((e) => e.type === "created"), `the editor writes: ${JSON.stringify(made)}`);
 
   async function openAs(who, route) {
     const { context, page, seen } = await openPage("", { signedIn: false });

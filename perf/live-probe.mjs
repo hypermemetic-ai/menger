@@ -57,7 +57,7 @@ const token = readFileSync(tokenFile, "utf8").trim();
 const req = createRequire(path.join(here, "package.json"));
 const { chromium } = await import(req.resolve("playwright").replace(/index\.js$/, "index.mjs"));
 // A throwaway's shell (http) names its cookie by its port (scripts/throwaway-login.mjs). KEEL-48: the file holds
-// a BROWSER's session id (a signed-in browser's cookie, or writeBrowserSession's file) — plexus-login 0.5
+// a BROWSER's session id (a signed-in browser's cookie) — plexus-login 0.5
 // takes an agent's minted token as no browser.
 const cookieName = origin.startsWith("https://") ? "__Host-menger_session" : `menger_session_${new URL(origin).port || 80}`;
 
