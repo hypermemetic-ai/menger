@@ -625,17 +625,24 @@ async fn the_frames_resolver_answers_typed_and_keeps_the_calls_reach() {
     use plexus_rpc::core::plexus::PlexusError;
     let a = login(vec![]);
     a.attach(store().await);
-    match a.verify(&AuthContext::anonymous()).await {
+    // KEEL-48 (plexus-core 0.9, RETURNS-47): the call's reach fails closed
+    // outside a call — `verify` called straight, with no dispatch around
+    // it, is refused, never answered with a reach of everywhere.
+    let alice = ctx(json!({ "name": "alice" }));
+    assert!(matches!(a.verify(&alice).await, Err(PlexusError::Unauthenticated(_))), "outside a call: no reach");
+    // Inside one, with the reach the dispatch read (`verify_in`).
+    let reach = || GateReach::everywhere();
+    match a.verify_in(&AuthContext::anonymous(), reach()) {
         Err(PlexusError::Unauthenticated(m)) => assert!(m.contains("sign in first"), "{m}"),
         other => panic!("anonymous, login on: {other:?}"),
     }
     let bare = AuthContext::new("user-1".into(), "s".into(), vec![], json!({}));
-    assert!(matches!(a.verify(&bare).await, Err(PlexusError::Unauthenticated(_))), "no principal is no sign-in");
-    let u = a.verify(&ctx(json!({ "name": "alice" }))).await.expect("alice signs in");
+    assert!(matches!(a.verify_in(&bare, reach()), Err(PlexusError::Unauthenticated(_))), "no principal is no sign-in");
+    let u = a.verify_in(&alice, reach()).expect("alice signs in");
     assert_eq!(u.principal().as_str(), ALICE);
     assert!(u.context().is_some() && u.gate_reach().is_some(), "the identity and the call's reach, kept");
     // ACCESS-24: no open mode — whatever rule, anonymous is refused.
-    assert!(matches!(Access::for_tests().verify(&AuthContext::anonymous()).await, Err(PlexusError::Unauthenticated(_))));
+    assert!(matches!(Access::for_tests().verify_in(&AuthContext::anonymous(), reach()), Err(PlexusError::Unauthenticated(_))));
     // Every other refusal is `forbidden`.
     let e: PlexusError = Refusal::Lacks("no".into()).into();
     assert!(matches!(e, PlexusError::Forbidden { .. }), "{e:?}");
