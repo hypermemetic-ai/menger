@@ -21,11 +21,11 @@ menger-tickets-api = { path = "../tickets-api", version = "0.7.1" }
 # V2-29: the docs service's client — `docs.may` is the permit question for an
 # image put for a document, asked through the seam as the caller.
 menger-docs = { path = "../docs", version = "0.7.1" }
-# The 0.8 line, by published version (PLEXUS-16), as the server takes it,
+# The 0.11 line (KEEL-48), by published version (PLEXUS-16), as the server takes it,
 # through the umbrella (PLEXUS-44): plexus-core, plexus-macros, plexus-client,
 # plexus-auth-core and every crate the activation macro's expansion names.
 # No transport: the service is served by menger's binary.
-plexus-rpc = { version = "0.8.0", default-features = false, features = ["child-ws"] }
+plexus-rpc = { version = "0.11.0", default-features = false, features = ["child-ws"] }
 async-trait = "0.1"
 futures = "0.3"
 # A blob's temporary name, a reservation's id.

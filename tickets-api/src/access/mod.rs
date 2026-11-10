@@ -781,7 +781,8 @@ impl Access {
     /// typed on the wire (MACRO-14): a sign-in that does not stand is
     /// `unauthenticated` (-32001), anything else `forbidden` (-32003).
     pub async fn verify(&self, ctx: &AuthContext) -> Result<VerifiedUser, plexus_rpc::core::plexus::PlexusError> {
-        let reach = plexus_rpc::core::plexus::current_reach();
+        // plexus-core 0.9 (RETURNS-47): fails closed outside a call.
+        let reach = plexus_rpc::core::plexus::current_reach()?;
         let user = self.verify_now(ctx).map_err(plexus_rpc::core::plexus::PlexusError::from)?;
         Ok(user.for_call(reach.grant().cloned()).following(reach))
     }

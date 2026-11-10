@@ -41,7 +41,7 @@ impl Callers {
             return Err(PlexusError::Unauthenticated("sign in first".into()));
         }
         let principal = ctx.principal().map(|p| p.to_string()).ok_or_else(|| PlexusError::Unauthenticated("this identity names no principal".into()))?;
-        Ok(Caller { principal, ctx: ctx.clone(), reach: current_reach() })
+        Ok(Caller { principal, ctx: ctx.clone(), reach: current_reach()? })
     }
 }
 

@@ -65,12 +65,12 @@ serde = { version = "1", features = ["derive"] }
 schemars = { version = "1.1", features = ["derive"] }
 futures = "0.3"
 
-# The 0.7 line, by published version (PLEXUS-16), the same the server
+# The 0.11 line (KEEL-48), by published version (PLEXUS-16), the same the server
 # takes. `plexus-client` is
 # `default-features = false` here — the browser app adds the `ws-web`
 # backend itself, the server's tests `ws-native`.
-plexus-macros = "0.8.0"
-plexus-client = { version = "0.8.0", default-features = false }
+plexus-macros = "0.11.1"
+plexus-client = { version = "0.11.0", default-features = false }
 # COMP-3: the component registry reads a body as the app renders it — the
 # app's own markdown parser (frontend/src/md.rs, MFE-7), so a fence, a code
 # span and raw HTML are what the renderer will say they are. Already in the
@@ -84,7 +84,7 @@ pulldown-cmark = { version = "0.13", default-features = false }
 # PLEXUS-44: plexus-core and plexus-auth-core (IDENTITY-21: a grant names a
 # Plexus principal, checked as the identity layer parses one) through the
 # umbrella, which the activation macro's server half emits its paths into.
-plexus-rpc = { version = "0.8.0", default-features = false, features = ["child-ws"], optional = true }
+plexus-rpc = { version = "0.11.0", default-features = false, features = ["child-ws"], optional = true }
 async-trait = { version = "0.1", optional = true }
 tokio = { version = "1", features = ["full"], optional = true }
 uuid = { version = "1.6", features = ["v4", "serde"], optional = true }
