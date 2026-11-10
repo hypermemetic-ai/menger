@@ -149,12 +149,9 @@ fn sort_key(ev: &QuotaEvent, sort: &str) -> u64 {
     }
 }
 
-pub(crate) fn table(act: QuotaActivation, user: Caller, org: Option<String>, sort: Option<String>) -> impl Stream<Item = QuotaEvent> + Send + 'static {
+/// `quota.table`: a holder on `*`'s, which the gate decided (KEEL-48: `everywhere`).
+pub(crate) fn table(act: QuotaActivation, org: Option<String>, sort: Option<String>) -> impl Stream<Item = QuotaEvent> + Send + 'static {
     async_stream::stream! {
-        if !act.seam.admin_everywhere(user.context()) {
-            yield admins_only("the table of everyone's usage");
-            return;
-        }
         let lines = act.ledger.settings().box_lines;
         let (used, state) = box_now(&act);
         yield QuotaEvent::Box { used_percent: used, warn_percent: lines.warn_percent, full_percent: lines.full_percent, state };
@@ -200,10 +197,8 @@ pub(crate) fn table(act: QuotaActivation, user: Caller, org: Option<String>, sor
     }
 }
 
+/// `quota.set`: a holder on `*`'s, which the gate decided (KEEL-48: `everywhere`).
 pub(crate) async fn set(act: QuotaActivation, user: Caller, who: (Option<String>, Option<String>, bool), source: String, cap: CapText) -> QuotaEvent {
-    if !act.seam.admin_everywhere(user.context()) {
-        return admins_only("setting an allowance");
-    }
     let holder = match who {
         (Some(p), None, false) => Holder::Principal(p),
         (None, Some(t), false) => Holder::Team(t),
@@ -236,14 +231,10 @@ pub const COUNTERS: &[(&str, &str, Option<&str>, Option<&str>)] = &[
     ("docs.usage", r#"{"everyone": true}"#, Some("docs.count"), Some("docs.bytes")),
 ];
 
-pub(crate) fn recount(act: QuotaActivation, user: Option<Caller>, principal: Option<String>) -> impl Stream<Item = QuotaEvent> + Send + 'static {
+/// `quota.recount` (a holder on `*`'s, which the gate decided — KEEL-48:
+/// `everywhere`), and the server's nightly one.
+pub(crate) fn recount(act: QuotaActivation, principal: Option<String>) -> impl Stream<Item = QuotaEvent> + Send + 'static {
     async_stream::stream! {
-        if let Some(u) = &user {
-            if !act.seam.admin_everywhere(u.context()) {
-                yield admins_only("a recount");
-                return;
-            }
-        }
         let (mut counted_sources, mut not_counted) = (Vec::new(), Vec::new());
         let (mut seen, mut drifted) = (std::collections::BTreeSet::new(), 0u32);
         for (method, params, count_src, bytes_src) in COUNTERS {
@@ -308,7 +299,7 @@ pub fn upkeep(act: QuotaActivation) {
             let next = (now.div_euclid(86_400) + 1) * 86_400 + 3 * 3600;
             let wait = (next - now).rem_euclid(86_400).max(60);
             tokio::time::sleep(std::time::Duration::from_secs(wait as u64)).await;
-            let mut s = Box::pin(recount(act.clone(), None, None));
+            let mut s = Box::pin(recount(act.clone(), None));
             while let Some(ev) = s.next().await {
                 if let QuotaEvent::Recounted { principals, drifted, not_counted, .. } = ev {
                     tracing::info!("V2-31: nightly recount — {principals} principal(s), {drifted} drifted; not counted: {}", if not_counted.is_empty() { "none".into() } else { not_counted.join("; ") });

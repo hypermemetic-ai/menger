@@ -483,16 +483,16 @@ impl DocsActivation {
     ///
     /// V2-31: from the changes kept — `count` the documents a principal
     /// made, `bytes` every change they wrote (a squash's snapshot is
-    /// nobody's). Admin of `*`.
-    #[plexus_rpc::macros::method(group = "read", example(note = "every author", params = r#"{"everyone": true}"#))]
+    /// nobody's). Admin of `*`: KEEL-48, `everywhere` — the gate refuses a
+    /// holder on a narrower scope before it runs.
+    #[plexus_rpc::macros::method(group = "read", everywhere, example(note = "every author", params = r#"{"everyone": true}"#))]
     pub async fn usage(
         &self,
-        #[from_auth(self.callers.verify)] user: Caller,
+        #[from_auth(self.callers.verify)] _user: Caller,
         /// true: every principal (the only reading there is).
         everyone: Option<bool>,
     ) -> impl Stream<Item = DocsEvent> + Send + 'static {
         let _ = everyone;
-        let (store, seam) = (self.store.clone(), self.seam.clone());
-        many(crate::streams::usage(store, seam, user))
+        many(crate::streams::usage(self.store.clone()))
     }
 }

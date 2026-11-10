@@ -129,14 +129,11 @@ pub(super) async fn revoke(store: Arc<Store>, user: VerifiedUser, named: Named, 
 
 /// `members.requests`: ACCESS-19 (ACCESS-3 #10; ACCESS-1's second question,
 /// as proposed) — the waiting list is every sign-in, whatever it came for,
-/// so only an admin of `*` reads it; anyone else holding `members.requests`
-/// (an admin of a shortcode, a role an admin edited) is refused.
-pub(super) fn requests_stream(access: Access, user: VerifiedUser) -> impl Stream<Item = MembersEvent> + Send + 'static {
+/// so only a holder on `*` reads it. KEEL-48: the method is `everywhere`,
+/// so the gate refuses anyone else (an admin of a shortcode, a role an admin
+/// edited) before this runs.
+pub(super) fn requests_stream(access: Access) -> impl Stream<Item = MembersEvent> + Send + 'static {
     stream! {
-        if !user.administers("*") {
-            yield MembersEvent::Error { message: "the waiting list needs admin on *".into() };
-            return;
-        }
         for w in access.waiting() {
             yield MembersEvent::Waiting { principal: w.principal, name: w.name, provider: w.provider, since: w.since };
         }

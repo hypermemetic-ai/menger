@@ -207,8 +207,9 @@ impl Revisions {
     /// created, `bytes` the bodies they wrote (a revision that created a
     /// ticket or changed its body; a baseline's is nobody's). `principal`
     /// narrows to one. The quota service asks it, through the seam, to
-    /// recount `tickets.count` and `tickets.bytes`. Admin of `*`.
-    #[plexus_macros::method(group = "read", example(note = "every author", params = r#"{}"#))]
+    /// recount `tickets.count` and `tickets.bytes`. Admin of `*`: KEEL-48,
+    /// `everywhere` — the gate refuses a holder on a narrower scope.
+    #[plexus_macros::method(group = "read", everywhere, example(note = "every author", params = r#"{}"#))]
     pub async fn usage(
         &self,
         #[from_auth(self.access.verify)] user: VerifiedUser,

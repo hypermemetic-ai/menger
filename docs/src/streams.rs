@@ -357,11 +357,9 @@ pub(crate) async fn waiting(store: Arc<DocsStore>, seam: Seam, user: Caller, to:
     }
 }
 
-/// `docs.usage`: every principal's documents made and bytes, for quota.recount — an admin of `*`'s.
-pub(crate) async fn usage(store: Arc<DocsStore>, seam: Seam, user: Caller) -> Vec<DocsEvent> {
-    if !seam.everywhere(user.context(), "quota.set") {
-        return vec![DocsEvent::Error { message: "every principal's usage is an admin of *'s".into() }];
-    }
+/// `docs.usage`: every principal's documents made and bytes, for
+/// quota.recount — a holder on `*`'s, which the gate decided (`everywhere`).
+pub(crate) async fn usage(store: Arc<DocsStore>) -> Vec<DocsEvent> {
     match store.usage_by_principal().await {
         Ok(rows) => rows.into_iter().map(|(principal, count, bytes)| DocsEvent::Usage { principal, count, bytes }).collect(),
         Err(e) => vec![DocsEvent::Error { message: e.to_string() }],
