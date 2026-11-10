@@ -536,8 +536,10 @@ async fn the_waiting_list_takes_admin_on_everything() {
     assert_eq!(call(&bob, "tickets.list", json!({})).await[0]["type"], "error");
     call(&ada, "members.grant", grant(ALICE, "IDENTITY", "admin")).await;
     let alice = as_(&w, ALICE, "alice").await;
+    // KEEL-48: `members.requests` is `everywhere` — the gate refuses an
+    // admin of one shortcode, out of band, `forbidden` on `*`.
     let r = call(&alice, "members.requests", json!({})).await;
-    assert!(r[0]["message"].as_str().unwrap().contains("admin on *"), "{r:?}");
+    assert_eq!((r[0]["error_kind"].as_str(), r[0]["scope"].as_str()), (Some("forbidden"), Some("*")), "{r:?}");
     let r = call(&ada, "members.requests", json!({})).await;
     assert_eq!(r[0]["principal"], format!("idp:{BOB}"), "{r:?}");
 }
@@ -673,9 +675,10 @@ async fn the_waiting_list_is_for_admins_of_star_only() {
     let _bob = as_(&w, BOB, "bob").await;
     call(&ada, "members.grant", grant(ALICE, "IDENTITY", "admin")).await;
     let alice = as_(&w, ALICE, "alice").await;
+    // KEEL-48: the gate's refusal (`everywhere`), not the method's in-band one.
     let refused = call(&alice, "members.requests", json!({})).await;
     assert_eq!(refused.len(), 1, "{refused:?}");
-    assert!(refused[0]["message"].as_str().unwrap().contains("needs admin on *"), "{refused:?}");
+    assert_eq!((refused[0]["error_kind"].as_str(), refused[0]["grant"].as_str(), refused[0]["scope"].as_str()), (Some("forbidden"), Some("members.requests"), Some("*")), "{refused:?}");
     let waiting = call(&ada, "members.requests", json!({})).await;
     assert!(waiting.iter().any(|e| e["type"] == "waiting" && e["principal"] == format!("idp:{BOB}")), "{waiting:?}");
     // Alice administers IDENTITY: she grants there, and nowhere else.

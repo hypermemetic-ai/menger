@@ -112,6 +112,14 @@ async fn each_port_refuses_another_host_before_routing() {
             assert_eq!(code, served, "{port} {ours}: {text}");
         }
     }
+    // KEEL-48 (plexus-webapp 0.4): every route of the shell — the shell's
+    // router, the ui routes and the login's pages merged after it, the
+    // media route, /mcp and the metadata, a ticket's path, one no route
+    // claims — answers a foreign `Host` 421 before anything routes it.
+    for path in ["/", "/app/", "/app/x.js", "/frame", "/studio/", "/login", "/login/me", "/auth/cli", "/media/abc", "/mcp", "/.well-known/oauth-protected-resource/ws", "/llms.txt", "/PERF-1", "/t/7k3mq2xa", "/nothing-here"] {
+        let (code, text) = ask(shell, path, "evil.example", "").await;
+        assert_eq!(code, 421, "{path}: {text}");
+    }
 }
 
 /// RUN-8: this machine's address on the interface that routes outward, if

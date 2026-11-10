@@ -642,17 +642,26 @@ question.
 
 ## Conventions
 
-- Plexus crates come from the **0.8 line by published version**
-  (PLEXUS-16; V2-58 moved v2 from 0.7): `plexus-core`, `plexus-macros`, `plexus-client`,
-  `plexus-transport`, `plexus-auth-core`, `plexus-webapp`, and since V2-47
-  `plexus-login` and plexus-ui's `plexus-ui-service` and `plexus-ui-compiler`
-  (at one version; FRAME-1's rule, `tests/apart.rs`), so a clone of menger
-  alone builds. Developing against a framework worktree is `PLEXUS_UI_SRC`
+- Plexus crates come from the **0.11 line by published version**, the
+  fixed one (PLEXUS-16; KEEL-48 moved v2 from 0.8, V2-58 from 0.7):
+  plexus-rpc 0.11 with its floor named — `plexus-core` 0.11.2,
+  `plexus-macros` 0.11.1, `plexus-client` 0.11, `plexus-transport` 0.10.1,
+  `plexus-auth-core` 0.3.3, the security releases of 2026-11-10 — and
+  `plexus-webapp` 0.4, `plexus-login` 0.5, plexus-ui's `plexus-ui-service`
+  and `plexus-ui-compiler` 0.4 (at one version; FRAME-1's rule), each once
+  in the graph at no less (`tests/apart.rs`, `the_plexus_line_is_the_fixed_one`),
+  so a clone of menger alone builds. A method that acts on the whole
+  service is `#[method(everywhere)]` — the gate decides it on `*`; never a
+  hand-written `is_everywhere()` — and an "also held on `*`?" ask is the
+  gate's `check_everywhere`. Every listener names its hosts: the socket's
+  go into `LoginOptions::allowed_hosts`, the shell's into plexus-webapp's
+  `HostList` (`serve_on_hosts`); nothing calls `allow_any_origin`,
+  `allow_any_host` or `HostList::any`. Developing against a framework worktree is `PLEXUS_UI_SRC`
   for the tool and an uncommitted `[patch.crates-io]` for the crates, never a
   committed path. tether takes plexus-substrate and plexus-login
   from their public repositories, each at a revision (PLEXUS-13, V2-44), the
   plexus-login being the one substrate names — still the 0.7 line, since
-  plexus-substrate has no 0.8 revision yet (V2-58). Every activation is `impl FooActivation` (MACRO-13,
+  plexus-substrate has no later revision yet (V2-58; left as it is by KEEL-48). Every activation is `impl FooActivation` (MACRO-13,
   MACRO-21): the stem names the namespace, the trait and the client.
 - **Workspace members** (`Cargo.toml`): `.`, `tickets-api`, `media`, `quota`;
   `tether/` is its own workspace. Three repositories

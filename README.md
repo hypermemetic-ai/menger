@@ -1223,6 +1223,19 @@ a read has none and answers only from where its grant is held. A caller's
 forbidden, grant, scope, roles, held_on, message: "needs tickets.amend on
 OUGHT"}`. `tests/auth_protocol.rs` runs it over the built binary.
 
+**Three doors, shut** (KEEL-48, on the Plexus 0.11 line: plexus-core
+0.11.2, plexus-macros 0.11.1). A method that acts on the whole service is
+`#[method(everywhere)]`: the gate admits it only where its grant is held on
+`*`, so an admin of a shortcode or a ticket is refused before it runs —
+`forbidden`, `scope: "*"`, `held_on` where they hold it. menger's are
+`members.requests`, `orgs.create`, `tickets.revisions.usage`, `docs.usage`
+and `quota.reserve | commit | release | credit | table | set | recount`;
+plexus-core's own (`auth.role_set`, `auth.waiting`) and the ui service's
+whole-UI writes are marked too. A `….schema` below a path is answered only
+from the caller's view — an anonymous `menger.tickets.commits.schema` is not
+found, with no lookup — and `<ns>.list_children` / `<ns>.search_children`
+are not served. `tests/wire_doors.rs` shows the three on the built binary.
+
 ### Limits and caps (ACCESS-29)
 
 | what | limit (default) | past it |

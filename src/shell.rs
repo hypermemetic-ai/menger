@@ -309,19 +309,26 @@ pub async fn serve_on(
 ) -> anyhow::Result<()> {
     // RUN-8: the startup log names the address the shell is bound to.
     let at = listener.local_addr()?;
-    let app = router(cfg, at).await;
-    // IDENTITY-38: plexus-webapp's `serve_on` hardens every answer.
-    plexus_webapp::serve_on(listener, app, shutdown).await?;
+    // ACCESS-25, KEEL-48 (plexus-webapp 0.4): the names this shell answers
+    // to, checked once more outermost by `serve_on_hosts`, so no route —
+    // the ui routes and the login's pages merged after the shell's router
+    // among them — answers another `Host` (421).
+    let hosts = plexus_webapp::HostList::named(allowed_hosts(cfg.port, &cfg.allowed_hosts, cfg.login.as_deref()));
+    let app = router(cfg, at, &hosts).await;
+    // IDENTITY-38: plexus-webapp's `serve_on_hosts` hardens every answer.
+    plexus_webapp::serve_on_hosts(listener, app, hosts, shutdown).await?;
     Ok(())
 }
 
-async fn router(cfg: ShellConfig, at: std::net::SocketAddr) -> Router {
+async fn router(cfg: ShellConfig, at: std::net::SocketAddr, hosts: &plexus_webapp::HostList) -> Router {
     tracing::info!("App:       http://{at}/");
     // ACCESS-33: menger's own pages and the app's build — nothing else. The
     // `/rest/{*}` pass-through to the REST port went: the app has spoken
     // the WebSocket since MFE-9, and nothing else called it. IDENTITY-19:
     // behind a session when login is required — no anonymous view.
-    let shell = app_shell_framed(cfg.env.as_deref(), cfg.app, &cfg.framing);
+    let mut shell = app_shell_framed(cfg.env.as_deref(), cfg.app, &cfg.framing);
+    // KEEL-48: plexus-webapp 0.4's router answers no one unless it names its hosts.
+    shell.hosts = hosts.clone();
     let (stamps, csp) = (shell.stamps_for(cfg.ws_port), shell.csp.clone());
     let mut app = plexus_webapp::router(shell, cfg.ws_port).await;
     // UI-3, FRAME-5: `/`, `/app/` and `/app/*` from the ui store — the
@@ -394,9 +401,10 @@ async fn router(cfg: ShellConfig, at: std::net::SocketAddr) -> Router {
     let fallback_login = cfg.login.clone();
     app = app.fallback(move |req: Request| ticket_or_not_found(fallback_login.clone(), req));
     // DNS rebinding: a page on another name resolving here gets nothing —
-    // login or not (ACCESS-25), and before anything routes.
-    let hosts = Arc::new(allowed_hosts(cfg.port, &cfg.allowed_hosts, cfg.login.as_deref()));
-    let app = app.layer(axum::middleware::from_fn_with_state(hosts, host_is_ours));
+    // login or not (ACCESS-25), and before anything routes. KEEL-48:
+    // plexus-webapp's check (plexus-transport's rule), not a copy of it —
+    // here, inside HSTS, so a refusal says to stay on https too.
+    let app = plexus_webapp::only_hosts(app, hosts);
     // ACCESS-30: over https, every answer — a refusal too — says to stay there.
     if cfg.https {
         app.layer(axum::middleware::from_fn(hsts))
@@ -572,15 +580,6 @@ fn allowed_hosts(port: u16, configured: &[String], login: Option<&crate::web_log
         }
     }
     hosts
-}
-
-/// IDENTITY-24 #1: a request naming another host (DNS rebinding) is refused.
-async fn host_is_ours(State(hosts): State<Arc<Vec<String>>>, req: Request, next: axum::middleware::Next) -> Response {
-    let host = req.headers().get(header::HOST).and_then(|h| h.to_str().ok()).map(str::to_ascii_lowercase);
-    match host {
-        Some(h) if hosts.iter().any(|a| *a == h) => next.run(req).await,
-        _ => (StatusCode::MISDIRECTED_REQUEST, plexus_rpc::transport::host::REFUSAL).into_response(),
-    }
 }
 
 #[cfg(test)]

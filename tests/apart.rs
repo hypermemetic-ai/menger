@@ -339,6 +339,63 @@ fn breaks(pkgs: &[(String, String, Option<String>)], wanted: &[&str], together: 
     out
 }
 
+/// KEEL-48: the Plexus line menger is on — the fixed one, 0.11 — each crate
+/// with its floor (the security releases of 2026-11-10: KEEL-19, KEEL-29,
+/// KEEL-31, KEEL-32, KEEL-33): (crate, the minor line `major.minor`, the
+/// least patch). The graph holds each once, on its line, at no less.
+const PLEXUS_LINE: &[(&str, &str, u64)] = &[
+    ("plexus-rpc", "0.11", 0),
+    ("plexus-core", "0.11", 2),
+    ("plexus-macros", "0.11", 1),
+    ("plexus-client", "0.11", 0),
+    ("plexus-transport", "0.10", 1),
+    ("plexus-auth-core", "0.3", 3),
+    ("plexus-login", "0.5", 0),
+    ("plexus-webapp", "0.4", 0),
+    ("plexus-ui-service", "0.4", 0),
+    ("plexus-ui-compiler", "0.4", 0),
+];
+
+/// What the graph `pkgs` breaks of [`PLEXUS_LINE`]: a crate missing, held
+/// twice, on another line or below its floor.
+fn line_breaks(pkgs: &[(String, String, Option<String>)], line: &[(&str, &str, u64)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (name, minor, floor) in line {
+        let found: Vec<&str> = pkgs.iter().filter(|(n, _, _)| n == name).map(|(_, v, _)| v.as_str()).collect();
+        match found.as_slice() {
+            [] => out.push(format!("{name}: not in the graph")),
+            [v] => {
+                let (at, patch) = v.rsplit_once('.').unwrap_or((v, ""));
+                match patch.parse::<u64>() {
+                    Ok(p) if at == *minor && p >= *floor => {}
+                    _ => out.push(format!("{name} {v}: not on the {minor} line at {minor}.{floor} or later")),
+                }
+            }
+            many => out.push(format!("{name}: {} versions in the graph ({}), one line holds one", many.len(), many.join(", "))),
+        }
+    }
+    out
+}
+
+#[test]
+fn the_plexus_line_is_the_fixed_one() {
+    let broken = line_breaks(&sources(&metadata()), PLEXUS_LINE);
+    assert!(broken.is_empty(), "KEEL-48: menger is on the Plexus 0.11 line, each crate once, at its floor:\n  {}", broken.join("\n  "));
+}
+
+#[test]
+fn the_line_check_reads_what_it_is_given() {
+    let src = |n: &str, v: &str| (n.to_string(), v.to_string(), None);
+    let line: &[(&str, &str, u64)] = &[("plexus-core", "0.11", 2)];
+    assert!(line_breaks(&[src("plexus-core", "0.11.2")], line).is_empty());
+    assert!(line_breaks(&[src("plexus-core", "0.11.9")], line).is_empty(), "a later patch is the line");
+    assert_eq!(line_breaks(&[src("plexus-core", "0.11.1")], line), ["plexus-core 0.11.1: not on the 0.11 line at 0.11.2 or later"]);
+    assert_eq!(line_breaks(&[src("plexus-core", "0.8.0")], line), ["plexus-core 0.8.0: not on the 0.11 line at 0.11.2 or later"]);
+    assert_eq!(line_breaks(&[src("plexus-core", "0.12.0")], line).len(), 1, "another minor is another line");
+    assert_eq!(line_breaks(&[src("plexus-core", "0.11.2"), src("plexus-core", "0.8.0")], line).len(), 1, "two in the graph");
+    assert_eq!(line_breaks(&[], line), ["plexus-core: not in the graph"]);
+}
+
 /// The line of `script` that builds the tool from the framework's checkout:
 /// cargo with `--manifest-path` and `-p plexus-ui-cli`, never into
 /// `../plexus-ui` (V2-47: the checkout `scripts/plexus-ui-src` names).
