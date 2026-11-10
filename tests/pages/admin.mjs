@@ -15,7 +15,7 @@
 // section set — so the groups after this one see the board as the runner
 // made it.
 import path from "node:path";
-import { makeKey, sessionCookies, writeSession } from "../../scripts/throwaway-login.mjs";
+import { devPrincipal, writeBrowserSession } from "../../scripts/throwaway-login.mjs";
 import { bundle, push, synapse } from "../../scripts/ui-throwaway.mjs";
 
 export default async (ctx) => {
@@ -23,23 +23,24 @@ export default async (ctx) => {
   const work = path.dirname(session);
   const text = async (loc) => String(await loc.first().textContent({ timeout: 1000 })).trim();
   const ok = (events, type) => events.find((e) => e.type === type);
-  /** A session of another key: `{ file, token, principal }`, `role` granted on `*` when named. */
+  /** KEEL-48: another person — a dev user, its browser signed in for real — `{ file, token,
+   *  principal, cookies }` (`file` its session for synapse, the same principal), `role`
+   *  granted on `*` when named. */
   async function another(name, role) {
-    const keyFile = path.join(work, `${name}.key`);
-    const principal = makeKey(keyFile);
+    const principal = devPrincipal(name);
     if (role) {
       const g = sy("members", "grant", "--principal", principal, "--scope", "*", "--role", role);
       assert(ok(g, "grant"), `${role} granted to ${name}: ${JSON.stringify(g)}`);
     }
     const file = path.join(work, `${name}.session`);
-    const s = await writeSession(`ws://127.0.0.1:${server.ws}`, keyFile, file, name);
-    return { file, token: s.token, principal };
+    const s = await writeBrowserSession(server.origin, name, file);
+    return { file, token: s.id, principal, cookies: s.cookies };
   }
-  /** A page signed in with `token` rather than the owner's; `sent` every frame its sockets send. */
-  async function openAs(token, route) {
+  /** A page signed in as `who` (another()) rather than the owner; `sent` every frame its sockets send. */
+  async function openAs(who, route) {
     const { context, page, seen } = await openPage("", { signedIn: false });
     await context.clearCookies();
-    await context.addCookies(sessionCookies(server.origin, token));
+    await context.addCookies(who.cookies);
     const sent = [];
     page.on("websocket", (ws) => ws.on("framesent", (f) => sent.push(String(f.payload))));
     await page.goto(`${server.origin}/app/${route}`);
@@ -140,7 +141,7 @@ export default async (ctx) => {
     const shelf = await another("s9-shelf", null);
     const g = sy("members", "grant", "--principal", shelf.principal, "--scope", code, "--role", "admin");
     assert(ok(g, "grant"), `admin on ${code} granted: ${JSON.stringify(g)}`);
-    const sa = await openAs(shelf.token, "#/releases");
+    const sa = await openAs(shelf, "#/releases");
     try {
       const r = sa.page.locator("[data-surface=ui-versions]");
       const row = r.locator(`[data-id="${v1.version}"]`);
@@ -166,7 +167,7 @@ export default async (ctx) => {
 
     // A viewer sees the list and rollback disabled, the role named.
     const viewer = await another("s9-viewer", "viewer");
-    const as = await openAs(viewer.token, "#/releases");
+    const as = await openAs(viewer, "#/releases");
     try {
       const r = as.page.locator("[data-surface=ui-versions]");
       await eventually("the viewer's list", async () => (await r.locator(`[data-id="${v2.version}"]`).count()) === 1);

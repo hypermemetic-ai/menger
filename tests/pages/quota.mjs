@@ -17,7 +17,7 @@
 // The owner (an admin of *, exempt) and an editor of its own, made here;
 // every case leaves the editor's allowance as the default.
 import path from "node:path";
-import { makeKey, sessionCookies, writeSession } from "../../scripts/throwaway-login.mjs";
+import { devPrincipal, writeBrowserSession } from "../../scripts/throwaway-login.mjs";
 import { sentCalls, synapse } from "../../scripts/ui-throwaway.mjs";
 
 export default async (ctx) => {
@@ -26,23 +26,23 @@ export default async (ctx) => {
   const text = async (loc) => String(await loc.first().textContent({ timeout: 2000 })).trim();
   const shots = process.env.QUOTA_SHOTS || null;
 
-  // An editor on *, its own session.
-  const keyFile = path.join(work, "quota-editor.key");
-  const editor = makeKey(keyFile);
+  // An editor on *, its own session — KEEL-48: a browser's, signed in for real; its
+  // synapse calls (`as`) ride the same session, so the page and the writer are one principal.
+  const editor = devPrincipal("quota-editor");
   const g = sy("members", "grant", "--principal", editor, "--scope", "*", "--role", "editor");
   assert(g.find((e) => e.type === "grant"), `editor granted: ${JSON.stringify(g)}`);
   const file = path.join(work, "quota-editor.session");
-  const s = await writeSession(`ws://127.0.0.1:${server.ws}`, keyFile, file, "quota-editor");
+  const s = await writeBrowserSession(server.origin, "quota-editor", file);
   const as = (...a) => synapse(server, file, ...a);
   assert(sy("tickets", "create", "--epic", "QUOTA", "--kind", "scope", "--title", "quota pages").find((e) => e.type === "created"), "the scope");
   const body = path.join(work, "quota-body.md");
   (await import("node:fs")).writeFileSync(body, "x".repeat(4321));
   assert(as("tickets", "create", "--epic", "QUOTA", "--title", "an editor's ticket", "--body", `@${body}`).find((e) => e.type === "created"), "the editor writes");
 
-  async function openAs(token, route) {
+  async function openAs(who, route) {
     const { context, page, seen } = await openPage("", { signedIn: false });
     await context.clearCookies();
-    await context.addCookies(sessionCookies(server.origin, token));
+    await context.addCookies(who.cookies);
     await page.goto(`${server.origin}/app/${route}`);
     return { context, page, seen };
   }
@@ -61,7 +61,7 @@ export default async (ctx) => {
   }
 
   await test("usage_page_a_bar_per_source", async () => {
-    const { page, context } = await openAs(s.token, "#/usage");
+    const { page, context } = await openAs(s, "#/usage");
     const root = page.locator("[data-surface=quota-usage]");
     try {
       await eventually("a row per source", async () => (await root.locator("[data-id]").count()) === 9);
@@ -175,7 +175,7 @@ export default async (ctx) => {
   });
 
   await test("usage_page_shows_no_one_else_the_whole_system", async () => {
-    const { page, context } = await openAs(s.token, "#/usage");
+    const { page, context } = await openAs(s, "#/usage");
     try {
       await eventually("their own usage", async () => (await page.locator("[data-surface=quota-usage] [data-id]").count()) === 9, 5_000);
       await eventually("the roles asked", async () => (await sentCalls(page)).some((c) => c.method === "auth.requires" && c.params.method === "quota.table"), 5_000);
@@ -189,7 +189,7 @@ export default async (ctx) => {
   });
 
   await test("quota_table_is_an_admins", async () => {
-    const { page, context } = await openAs(s.token, "#/quota");
+    const { page, context } = await openAs(s, "#/quota");
     try {
       await eventually("refused", async () => (await page.locator("[data-surface=quota-table] [data-refused]").count()) === 1);
     } finally {

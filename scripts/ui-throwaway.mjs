@@ -8,6 +8,9 @@
 //   bundle(work, name, edit?)      plexus-ui build → <work>/<name>.tar; `edit(dir)` changes a copy of ui/ first
 //   new Throwaway(work).start(…)   a menger on OS-assigned ports, its files under the work directory,
 //                                  `--auth-provider key`, an admin key and a ui signer, `--seed-synthetic N`
+//                                  — KEEL-48: and `--env test`'s dev sign-in against an issuer in this
+//                                  process, `owner` an admin, so a page signs in for real
+//                                  (throwaway-login.mjs's browserSession)
 //   synapse(server, session, …)    synapse against it, `-j`'s data contents (the error item last)
 //   push(server, session, signer, tar)   signed with plexus-ui sign, pushed through `ui push`
 //   playwright()                   Chromium from perf/node_modules (this checkout's, else the main one's)
@@ -25,6 +28,8 @@ import net from "node:net";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { DEV_PASSWORD, startIssuer } from "./fixture-idp.mjs";
+import { devPrincipal } from "./throwaway-login.mjs";
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const TARGET = process.env.CARGO_TARGET_DIR || path.join(REPO, "target");
@@ -150,6 +155,10 @@ export class Throwaway {
   async start(adminPrincipal, signerHex, seed) {
     this.ws = await freePort();
     this.shell = await freePort();
+    // KEEL-48: a browser signs in for real (plexus-login 0.5 takes an agent's
+    // token as no browser) — menger's dev sign-in against an issuer in this
+    // process (scripts/fixture-idp.mjs); `owner`, the pages' default, is an admin.
+    this.idp = await startIssuer();
     const env = { ...process.env, PLEXUS_NO_REGISTRY: "1" };
     for (const v of ["MENGER_DB_PATH", "MENGER_AUTH_PROVIDERS", "MENGER_ADMINS", "MENGER_UI_DB_PATH", "MENGER_UI_SIGNERS", "MENGER_UI_ALLOW_RHX", "MENGER_MEDIA_DB_PATH", "MENGER_DOCS_DB_PATH", "MENGER_APP_DIST", "RUST_LOG"]) delete env[v];
     const argv = [
@@ -157,6 +166,12 @@ export class Throwaway {
       "--shell-port", String(this.shell),
       "--auth-provider", "key",
       "--admin", adminPrincipal,
+      "--env", "test",
+      "--auth-provider", `idp=${this.idp.iss},plexus:menger`,
+      "--dev-login", "plexus-idp",
+      "--dev-password", DEV_PASSWORD,
+      "--dev-idp-ws", "ws://127.0.0.1:9/",
+      "--admin", devPrincipal("owner"),
       "--db-path", path.join(this.work, "tickets.db"),
       "--data-dir", this.work,
       "--ui-db-path", path.join(this.work, "ui.db"),
@@ -192,6 +207,7 @@ export class Throwaway {
 
   stop() {
     this.child?.kill("SIGKILL");
+    this.idp?.close();
   }
 }
 

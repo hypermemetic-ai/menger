@@ -40,7 +40,7 @@
 // memory ≤ 10 MB. Prints one row the way perf/notes.md records them, and
 // a JSON line after it; exits 1 when a budget is missed, 2 when setup failed.
 import path from "node:path";
-import { makeKey, readToken, sessionCookies, writeSession } from "../scripts/throwaway-login.mjs";
+import { browserSession, makeKey, readToken, writeSession } from "../scripts/throwaway-login.mjs";
 import { INIT, Throwaway, build, bundle, playwright, push, sentCalls, sleep, synapse, workDir } from "../scripts/ui-throwaway.mjs";
 
 const args = process.argv.slice(2);
@@ -96,7 +96,7 @@ async function main() {
     // One warm-up load, not counted (the browser's own first start).
     for (let i = 0; i <= RUNS; i++) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-      await context.addCookies(sessionCookies(server.origin, token));
+      await context.addCookies((await browserSession(server.origin, "owner")).cookies); // KEEL-48: a browser, signed in for real
       await context.addInitScript(INIT);
       const page = await context.newPage();
       const cdp = await context.newCDPSession(page);

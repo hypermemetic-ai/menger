@@ -18,7 +18,7 @@
 // Marks: `[data-surface=component-def]` (`data-name`, `data-state=saving|authored|refused|unsaved`,
 // `[data-field=line]`), `[data-surface=tag-component]` (`data-name`, `data-mode=native|framed`),
 // `[data-tag-name]` on a drawn tag (`data-tag-drawn`, `data-unknown`).
-import { makeKey, principalOf, readToken, writeSession } from "../../scripts/throwaway-login.mjs";
+import { devPrincipal } from "../../scripts/throwaway-login.mjs";
 
 const EPIC = "COMP";
 
@@ -47,7 +47,7 @@ export default async (ctx) => {
     await page.evaluate(() => (document.documentElement.dataset.theme = "light"));
   };
 
-  /** The editor on `id` (as `as`, a session token, else the owner), its document replaced by `text`, saved. */
+  /** The editor on `id` (as `as`, a dev user's name — KEEL-48 — else the owner), its document replaced by `text`, saved. */
   async function writeInEditor(id, text, as = null) {
     const { context, page } = await openPage(`#/edit/${id}`, { as });
     await eventually("the editor is drawn", async () => (await page.locator(`${BODY} .cm-content`).count()) === 1, 15_000);
@@ -98,13 +98,11 @@ export default async (ctx) => {
     await viewB.context.close();
   });
 
-  // An editor of the root alone: ui.author held on a scope, never `*`.
-  const keyFile = path.join(path.dirname(session), "scoped.key");
-  const scoped = makeKey(keyFile);
+  // An editor of the root alone: ui.author held on a scope, never `*` — KEEL-48: a dev user,
+  // its browser signed in for real (openPage's `as`).
+  const scoped = devPrincipal("scoped");
   sy("members", "grant", "--principal", scoped, "--scope", `under ${root}`, "--role", "editor");
-  const scopedSession = path.join(path.dirname(session), "scoped.session");
-  await writeSession(`ws://127.0.0.1:${server.ws}`, keyFile, scopedSession, "scoped");
-  const scopedToken = readToken(scopedSession);
+  const scopedToken = "scoped";
 
   const CARD = "```component x-card html\n<div id=\"card\">not yet</div>\n<p id=\"page\">-</p>\n<p id=\"call\">-</p>\n<script>\n"
     + "  document.getElementById('card').textContent = 'ran: ' + (window.props && window.props.label);\n"
