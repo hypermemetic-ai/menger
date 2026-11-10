@@ -50,11 +50,12 @@
   // (`forbidden`, the grant, its `scope` `*`), no longer `refused` in band. `bus.call` hands a
   // component the refusal's words alone ("needs ui.rollback"); the stream's end carries the typed
   // refusal, so a write goes through it and the row says where the grant is needed ("… on *").
-  function write(method, params) {
+  // `open(on)` is the write's `b.stream("ui.…", params, on)`, its method named where it is called.
+  function write(open) {
     return new Promise((resolve) => {
       const events = [];
       try {
-        b.stream(method, params, (item) => {
+        open((item) => {
           if (item?.type === "data") return void events.push(item.content);
           if (item?.type === "done" || item?.type === "stopped") return resolve(events);
           const e = item?.error ?? {};
@@ -144,7 +145,7 @@
     const seq = (which === "redo" ? redoable : undoable)?.seq;
     const params = seq != null ? { seq } : {};
     stepped = { asked: which };
-    const a = await answer(which === "redo" ? write("ui.redo", params) : write("ui.undo", params));
+    const a = await answer(which === "redo" ? write((on) => b.stream("ui.redo", params, on)) : write((on) => b.stream("ui.undo", params, on)));
     const l = a.events.find((e) => e?.type === "live");
     stepped = a.ok && l ? { which, was, live: l.version, label: l.label ?? null } : { which, refused: a.message };
     if (a.ok && l) pointer = l.version;
@@ -159,7 +160,7 @@
     const had = v.tags ?? [];
     const params = { version: v.hash, tags: want.filter((x) => !had.includes(x)), untag: had.filter((x) => !want.includes(x)) };
     if (label && label !== v.label) params.label = label;
-    const a = await answer(write("ui.tag", params));
+    const a = await answer(write((on) => b.stream("ui.tag", params, on)));
     const t = a.events.find((e) => e?.type === "tagged");
     if (a.ok && t) {
       // A label names one version: moved here, it leaves any other.
@@ -190,17 +191,17 @@
     const was = cur;
     confirm = null;
     answers = { ...answers, [v.hash]: { asked: true } };
-    const a = await answer(write("ui.rollback", { to: v.hash }));
+    const a = await answer(write((on) => b.stream("ui.rollback", { to: v.hash }, on)));
     const moved = a.events.find((e) => e?.type === "live");
     answers = { ...answers, [v.hash]: a.ok ? { live: moved?.version ?? v.hash, was } : { refused: a.message } };
     if (a.ok) pointer = moved?.version ?? v.hash;
   }
   async function preview(v) {
-    const a = await answer(write("ui.preview", { version: v.hash }));
+    const a = await answer(write((on) => b.stream("ui.preview", { version: v.hash }, on)));
     answers = { ...answers, [v.hash]: a.ok ? { preview: true } : { refused: a.message } };
   }
   async function clearPreview(v) {
-    const a = await answer(write("ui.preview", {}));
+    const a = await answer(write((on) => b.stream("ui.preview", {}, on)));
     answers = { ...answers, [v.hash]: a.ok ? {} : { refused: a.message } };
   }
 </script>
