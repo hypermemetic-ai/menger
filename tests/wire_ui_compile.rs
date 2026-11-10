@@ -59,6 +59,10 @@ async fn spawn(compiler: bool, shell: bool) -> Server {
         None => vec!["--no-shell".to_string()],
     };
     extra.extend(ui_args(&dir.path().join("ui.db")));
+    // KEEL-48: with a shell, a browser signs in through the dev sign-in (support::browser).
+    if shell_port.is_some() {
+        extra.extend(support::browser::DevIdp::start().await.args(&["owner"]));
+    }
     if compiler {
         extra.extend(["--ui-compiler".to_string(), support::ui_compiler_wasm().display().to_string()]);
     }
@@ -102,8 +106,7 @@ async fn a_good_version(c: &WsClient) -> Vec<(String, bool)> {
 /// The shell's GET of `/app/<version>/components/<file>` as the admin: status and text.
 async fn served(m: &Server, version: &str, file: &str) -> (u16, String) {
     let shell = m.shell.expect("a shell");
-    let token = support::mint_session(m.s.port).await;
-    let cookie = format!("{}={token}", menger::login_names().session_cookie_for(&format!("http://127.0.0.1:{shell}")));
+    let cookie = support::browser::cookie(shell, &support::browser::session(shell, "owner").await);
     let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
     let r = http.get(format!("http://127.0.0.1:{shell}/app/{version}/components/{file}")).header("cookie", cookie).send().await.unwrap();
     (r.status().as_u16(), r.text().await.unwrap())

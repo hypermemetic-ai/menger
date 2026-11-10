@@ -11,6 +11,7 @@
 #![allow(dead_code)]
 
 mod ports;
+pub mod browser;
 use ed25519_dalek::SigningKey;
 use jsonrpsee::ws_client::{HeaderMap, HeaderValue, WsClient, WsClientBuilder};
 use menger::login::{self, Provider};
@@ -115,7 +116,9 @@ pub async fn service(db_path: &Path, login: &Login) -> Arc<DynamicHub> {
 }
 
 /// A session minted for [`ADMIN`] on the socket at `ws_port`: its token — a
-/// bearer, the `access_token` cookie, or the shell's session cookie.
+/// bearer or the `access_token` cookie, an agent's. KEEL-48: never the
+/// shell's session cookie — plexus-login 0.5 takes it as no browser; a
+/// browser signs in through [`browser::session`].
 pub async fn mint_session(ws_port: u16) -> String {
     mint_session_for(&ADMIN, ws_port).await
 }
