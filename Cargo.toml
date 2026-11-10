@@ -282,5 +282,14 @@ incremental = true
 # checks stay on.
 [profile.test.package.menger-tickets-api]
 opt-level = 1
+
+# KEEL-48: line tables alone in dev and test builds — a panic's backtrace still names its file
+# and line; the full debug info a debugger reads is what goes (a target of the workspace's tests:
+# 103 GB → 24 GB). Nothing here reads more: perf and flamegraphs build `--profile perf`, which
+# keeps its own line tables; deploy builds perf, fast or release.
+[profile.dev]
+debug = "line-tables-only"
+[profile.test]
+debug = "line-tables-only"
 [profile.test.package."*"]
 opt-level = 1
