@@ -174,9 +174,10 @@ impl MembersActivation {
     ///
     /// One `waiting { principal, name, provider, since }` per key on the
     /// waiting list whose code ([`crate::pairing`]) is `code` — none, one,
-    /// or (at 40 bits, rarely) several; nothing else of the list. Needs
-    /// admin somewhere: whoever can grant a machine anything.
-    #[plexus_macros::method(group = "admin")]
+    /// or (at 40 bits, rarely) several; nothing else of the list. KEEL-48:
+    /// `everywhere`, as `requests` is — it reads the whole waiting list, by
+    /// code — so the gate admits only an admin of `*` (`forbidden` on `*`).
+    #[plexus_macros::method(group = "admin", everywhere)]
     pub async fn pairing(
         &self,
         #[from_auth(self.access.verify)] _user: VerifiedUser,

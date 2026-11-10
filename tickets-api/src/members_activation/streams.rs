@@ -140,9 +140,9 @@ pub(super) fn requests_stream(access: Access) -> impl Stream<Item = MembersEvent
     }
 }
 
-/// TETHER-12: `members.pairing` — the gate admitted it held somewhere (admin
-/// on a shortcode); the waiting keys whose pairing code is `code`, and none
-/// of the rest of the list. A code is 40 bits of the key's hash: naming one
+/// TETHER-12: `members.pairing` — the gate admitted it held admin on `*`
+/// (KEEL-48: `everywhere`); the waiting keys whose pairing code is `code`,
+/// and none of the rest of the list. A code is 40 bits of the key's hash: naming one
 /// tells only who shows it, as the terminal beside the person does.
 pub(super) fn pairing_stream(access: Access, code: crate::vocab::PairingCode) -> impl Stream<Item = MembersEvent> + Send + 'static {
     stream! {

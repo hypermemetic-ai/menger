@@ -540,8 +540,8 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `members grant` | `--scope --role [--principal] [--team] [--everyone]` | a role on a scope |
 | `members revoke` | `--scope [--principal] [--team] [--everyone]` | take it away |
 | `members requests` | | who signed in holding nothing (admin of `*`) |
-| `members pairing` | `--code` | the machines waiting on a pairing code (TETHER-12) |
-| `members teams list` · `show` · `create` · `rename` · `delete` · `add` · `remove` | `[--org]` · `--team` · `--name [--org]` · `--team --to` · `--team` · `--team --principal` · `--team --principal` | teams (ACCESS-22) |
+| `members pairing` | `--code` | the machines waiting on a pairing code (TETHER-12; admin of `*`, KEEL-48) |
+| `members teams list` · `show` · `create` · `rename` · `delete` · `add` · `remove` | `[--org]` · `--team` · `--name [--org]` · `--team --to` · `--team` · `--team --principal` · `--team --principal` | teams (ACCESS-22): made, renamed and deleted by an admin of the team's organization; who is in one, by such an admin or, when it holds a grant, by an admin of every scope it holds (KEEL-48) |
 | `orgs list` · `create` · `rename` · `delete` | — · `--name [--admin]` · `--name --to` · `--name` | organizations (ORG-4); each person's own, its `owner` (V2-41) |
 | `session whoami` · `providers` · `login` · `logout` | — · — · `[--ttl-secs] [--scope]` · — | the connection's identity; an agent's session |
 | `auth providers` · `login` · `signup` · `whoami` · `logout` · `requires` | — · `--flow` · `[--via]` · — · — · `--method` | the door (AUTH-7) |
@@ -1228,8 +1228,8 @@ OUGHT"}`. `tests/auth_protocol.rs` runs it over the built binary.
 `#[method(everywhere)]`: the gate admits it only where its grant is held on
 `*`, so an admin of a shortcode or a ticket is refused before it runs —
 `forbidden`, `scope: "*"`, `held_on` where they hold it. menger's are
-`members.requests`, `orgs.create`, `tickets.revisions.usage`, `docs.usage`
-and `quota.reserve | commit | release | credit | table | set | recount`;
+`members.requests`, `members.pairing`, `orgs.create`,
+`tickets.revisions.usage`, `docs.usage` and `quota.reserve | commit | release | credit | table | set | recount`;
 plexus-core's own (`auth.role_set`, `auth.waiting`) and the ui service's
 whole-UI writes are marked too. A `….schema` below a path is answered only
 from the caller's view — an anonymous `menger.tickets.commits.schema` is not
