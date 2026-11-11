@@ -271,6 +271,43 @@ async fn every_check_needs_the_memberships_and_the_ceiling() {
     assert!(a.verify_call(Some(&me), &GateReach::everywhere()).unwrap().administers("*"));
 }
 
+// ── KEEL-48 (ONE-6): a ceiling at an address holds no ticket ─────
+
+#[test]
+fn a_session_is_capped_at_no_address_and_no_self() {
+    let a = login(vec![]);
+    for platform in ["viewer@/tickets.*", "admin@/members", "tickets.get@/tickets.get", "viewer@self"] {
+        assert!(a.ceiling_entry(platform).is_err_and(|why| why.contains("platform")), "{platform}");
+    }
+}
+
+/// An operator's admin on `*`, its session capped by `cap` (the platform's
+/// minting, which menger's own refuses: a key's `_login --scope`).
+fn the_admin_capped_at(cap: &str) -> AuthContext {
+    ctx(json!({ CEILING_KEY: ceiling(&[&[cap]]) }))
+}
+
+#[tokio::test]
+async fn an_admin_capped_at_an_address_reads_no_ticket() {
+    let a = login(vec![ALICE.into()]);
+    a.attach(store().await);
+    let (g, get, list) = (a.gate(), GateGrant::new("tickets.get"), GateGrant::new("tickets.list"));
+    for cap in ["viewer@/tickets.*", "admin@/tickets", "admin@/*", "viewer@self"] {
+        let me = the_admin_capped_at(cap);
+        assert!(g.check(Some(&me), &get, Some("IDENTITY-2")).is_err(), "{cap}: no ticket by id");
+        assert!(g.check(Some(&me), &list, None).is_err(), "{cap}: no list, held nowhere on data");
+        // menger's own reach, behind the gate: it sees nothing, lists nothing.
+        let reach = a.verify_call(Some(&me), &GateReach::everywhere()).unwrap();
+        assert!(reach.sight_filter().is_err(), "{cap}: sees no ticket");
+        assert!(reach.filter_for(&list).is_err(), "{cap}: a list narrows to nothing it may answer");
+        assert!(!reach.administers("*") && !reach.administers("IDENTITY"), "{cap}: administers nothing");
+    }
+    // Beside a ticket scope, an address adds nothing to it.
+    let me = ctx(json!({ CEILING_KEY: ceiling(&[&["viewer@/tickets.*", "viewer@OUGHT"]]) }));
+    assert!(g.check(Some(&me), &get, Some("OUGHT-2")).is_ok());
+    assert!(g.check(Some(&me), &get, Some("IDENTITY-2")).is_err());
+}
+
 #[tokio::test]
 async fn a_ceiling_wider_than_the_memberships_gives_no_more() {
     let a = login(vec![]);

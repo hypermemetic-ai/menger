@@ -664,16 +664,21 @@ question.
 
 - Plexus crates come from the **0.11 line by published version**, the
   fixed one (PLEXUS-16; KEEL-48 moved v2 from 0.8, V2-58 from 0.7):
-  plexus-rpc 0.11 with its floor named — `plexus-core` 0.11.2,
-  `plexus-macros` 0.11.1, `plexus-client` 0.11, `plexus-transport` 0.10.1,
-  `plexus-auth-core` 0.3.3, the security releases of 2026-11-10 — and
+  plexus-rpc 0.11 with its floor named — `plexus-core` 0.11.4 (named
+  0.11.2 until it is published), `plexus-macros` 0.11.2, `plexus-client`
+  0.11, `plexus-transport` 0.10.1, `plexus-auth-core` 0.3.4, the security
+  releases of 2026-11-10 and 2026-11-11 — and
   `plexus-webapp` 0.4, `plexus-login` 0.5, plexus-ui's `plexus-ui-service`
   and `plexus-ui-compiler` 0.4 (at one version; FRAME-1's rule), each once
   in the graph at no less (`tests/apart.rs`, `the_plexus_line_is_the_fixed_one`),
   so a clone of menger alone builds. A method that acts on the whole
   service is `#[method(everywhere)]` — the gate decides it on `*`; never a
   hand-written `is_everywhere()` — and an "also held on `*`?" ask is the
-  gate's `check_everywhere`. Every listener names its hosts: the socket's
+  gate's `check_everywhere`, which means every *data* scope (never
+  `holds_activation()`). A scope beginning `/` (an address: the platform's
+  door on an activation, ONE-6) and the word `self` are the platform's:
+  every scope menger reads (`members::scope_of`, ceilings) refuses them,
+  named, and a ceiling entry on one holds no ticket. Every listener names its hosts: the socket's
   go into `LoginOptions::allowed_hosts`, the shell's into plexus-webapp's
   `HostList` (`serve_on_hosts`); nothing calls `allow_any_origin`,
   `allow_any_host` or `HostList::any`. Developing against a framework worktree is `PLEXUS_UI_SRC`

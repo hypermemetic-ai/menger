@@ -246,6 +246,46 @@ async fn a_scope_is_a_ceiling_on_every_check() {
     assert_eq!(amend(&full, "B-2").await["type"], "amended");
 }
 
+/// The words of a refusal, wherever it is said: the gate's typed error or
+/// a method's own in-band one.
+fn refusal(v: &Value) -> String {
+    let said = v["message"].as_str().or(v["content"]["message"].as_str()).or(v["error"].as_str());
+    said.map(str::to_string).unwrap_or_else(|| v.to_string())
+}
+
+/// KEEL-48 (ONE-6): an address (`/tickets.*`) is the platform's door on an
+/// activation, never tickets. menger keeps grants on tickets, so an admin
+/// grants no member an address — not by `members.grant`, not by the
+/// platform's `auth.grant` — and caps no session at one. `self` is the
+/// platform's `*`: `auth.grant` (the platform's word) reads it so, and
+/// menger's own scopes refuse it, never a shortcode `SELF`.
+#[tokio::test]
+async fn an_admin_grants_no_member_an_address_and_caps_no_session_at_one() {
+    let port = start().await;
+    let boss = bearer(port, &proof(&BOSS, port, "boss")).await;
+    tickets(&boss).await;
+    let agent = principal(&AGENT);
+    for scope in ["/tickets.*", "/members", "self"] {
+        let no = one(&boss, "members.grant", json!({ "principal": agent, "scope": scope, "role": "admin" })).await;
+        assert!(refusal(&no).contains("platform"), "members.grant on {scope}: {no}");
+        let no = login_refused(&boss, json!({ "scope": [format!("viewer@{scope}")] })).await;
+        assert!(no.contains("platform"), "a session capped at {scope}: {no}");
+    }
+    let no = one(&boss, "auth.grant", json!({ "principal": agent, "role": "admin", "scope": "/tickets.*" })).await;
+    assert_ne!(no["type"], "granted", "auth.grant keeps no address in menger: {no}");
+    assert!(refusal(&no).contains("address"), "{no}");
+    // Nothing was kept: the agent holds no grant anywhere.
+    let a = bearer(port, &proof(&AGENT, port, "agent")).await;
+    assert_ne!(one(&a, "tickets.get", json!({ "id": "A-2" })).await["type"], "ticket", "the agent reads no ticket");
+}
+
+/// `session.login`'s refusal, in its words.
+async fn login_refused(c: &WsClient, params: Value) -> String {
+    let l = one(c, "session.login", params).await;
+    assert_ne!(l["type"], "login", "{l}");
+    refusal(&l)
+}
+
 #[tokio::test]
 async fn a_key_s_grants_are_the_most_a_session_holds() {
     let port = start().await;

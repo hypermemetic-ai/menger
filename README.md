@@ -1299,7 +1299,7 @@ forbidden, grant, scope, roles, held_on, message: "needs tickets.amend on
 OUGHT"}`. `tests/auth_protocol.rs` runs it over the built binary.
 
 **Three doors, shut** (KEEL-48, on the Plexus 0.11 line: plexus-core
-0.11.2, plexus-macros 0.11.1). A method that acts on the whole service is
+0.11.4, plexus-macros 0.11.2, plexus-auth-core 0.3.4). A method that acts on the whole service is
 `#[method(everywhere)]`: the gate admits it only where its grant is held on
 `*`, so an admin of a shortcode or a ticket is refused before it runs —
 `forbidden`, `scope: "*"`, `held_on` where they hold it. menger's are
@@ -1310,6 +1310,18 @@ whole-UI writes are marked too. A `….schema` below a path is answered only
 from the caller's view — an anonymous `menger.tickets.commits.schema` is not
 found, with no lookup — and `<ns>.list_children` / `<ns>.search_children`
 are not served. `tests/wire_doors.rs` shows the three on the built binary.
+
+**Addresses are the platform's, never tickets** (KEEL-48, ONE-6/ONE-7). The
+platform may hold a role on an *address* — `/tickets` (an activation's own
+methods), `/tickets.*` (it and all beneath) — which opens the door of a
+whole-service method there and holds no data; `self` is its word for `*`.
+menger's grants are on tickets, so it keeps none on an address: a scope
+beginning `/`, or `self`, is refused by name wherever menger reads one —
+`members.grant` / `revoke` (a principal, a team, `--everyone`), a session's
+`--scope` and `auth.login {session}`'s ceiling, and `auth.grant` (the
+platform reads `self` there as `*`, and its address menger refuses to keep).
+A ceiling entry on an address — minted elsewhere — allows its role on no
+ticket. No scope menger keeps begins with `/`.
 
 ### Limits and caps (ACCESS-29)
 

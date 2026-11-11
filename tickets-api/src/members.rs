@@ -197,6 +197,24 @@ impl TryFrom<&str> for Scope {
 // ACCESS-8: on the wire as its text, the string it always was.
 as_text!(Scope, "A grant's scope as kept: *, an organization (acme:), a shortcode in one by its identity (acme:MENGER), under a ticket's key (under MENGER-12: it and its subtree), or a ticket's key (MENGER-12: it alone)");
 
+/// KEEL-48 (ONE-6): why `text` is a word the platform owns in a scope and
+/// no scope of tickets — an address (`/tickets.*`, `/members`: a door on an
+/// activation's methods, which holds no data) or `self` (the service
+/// called: the platform reads it as `*`). menger's grants and ceilings are
+/// on tickets, so every scope a reader writes refuses both, named, rather
+/// than read `self` as a shortcode `SELF` or keep an address as data.
+/// `None`: not one of them.
+pub fn platform_word(text: &str) -> Option<String> {
+    let t = text.trim();
+    if t.starts_with('/') {
+        return Some(format!(
+            "`{t}` is an address — the platform's door on an activation's methods, never tickets; menger keeps grants on tickets: `*`, an organization (`acme:`), a shortcode (`acme:MENGER`), `under` a ticket or a ticket"
+        ));
+    }
+    t.eq_ignore_ascii_case("self")
+        .then(|| format!("`{t}` is the platform's word for the service called, which it reads as `*`; menger takes no scope by it — write `*`"))
+}
+
 /// A scope as a reader writes it, checked for its spelling only: `*`, an
 /// organization (`acme:`), or a shortcode by any short form of its address
 /// (`acme:MENGER/THEME`, `MENGER/THEME`, `IDENTITY`) — its codes upper
@@ -210,6 +228,9 @@ pub fn scope_of(text: &str) -> Result<String, String> {
     let t = text.trim();
     if t == EVERYWHERE {
         return Ok(t.to_string());
+    }
+    if let Some(why) = platform_word(t) {
+        return Err(why);
     }
     let refused = || {
         format!("`{t}` is not a scope: `*`, an organization (`acme:`), a shortcode in one (`acme:MENGER`, or `IDENTITY` where one organization has it), `under` a ticket (`under MENGER-12`: it and its subtree) or a ticket (`MENGER-12`: it alone)")
@@ -385,6 +406,49 @@ mod tests {
         for old in ["IDENTITY", "acme:menger", "acme:MENGER/THEME", "Acme:"] {
             assert_eq!(Scope::stored(old), None, "{old}");
         }
+    }
+
+    // ── KEEL-48 (ONE-6): `/…` and `self` are the platform's ──────────
+
+    /// What a reader may write as a scope is refused when it is the
+    /// platform's word, and the refusal says whose.
+    fn refused_as_the_platforms(text: &str) -> bool {
+        scope_of(text).is_err_and(|why| why.contains("platform"))
+    }
+
+    #[test]
+    fn a_member_is_granted_no_address_and_no_self() {
+        for address in ["/tickets.*", "/tickets", "/members", "/auth.grant", "/MENGER", "/acme:", "/*", " /ui.* "] {
+            assert!(refused_as_the_platforms(address), "{address}");
+        }
+        for word in ["self", "Self", "SELF"] {
+            assert!(refused_as_the_platforms(word), "{word}");
+        }
+        // A shortcode called SELF is still a scope by its organization.
+        assert_eq!(scope_of("acme:SELF").unwrap(), "acme:SELF");
+    }
+
+    /// Every form a grant is kept in, one of each.
+    fn every_kept_form() -> Vec<Scope> {
+        let acme = OrgId::new("acme").unwrap();
+        vec![
+            Scope::Everywhere,
+            Scope::Org(acme.clone()),
+            Scope::Shortcode { org: acme, id: ShortcodeId::new("MENGER.12") },
+            Scope::Under(TicketId::new("MENGER-12")),
+            Scope::Ticket(TicketId::new("MENGER-12")),
+        ]
+    }
+
+    #[test]
+    fn no_kept_scope_begins_with_a_slash_or_is_self() {
+        for kept in every_kept_form() {
+            let text = kept.text();
+            assert!(!text.starts_with('/') && text != "self", "{text}");
+            assert_eq!(Scope::stored(&text), Some(kept), "kept as it is written");
+            assert_eq!(Scope::stored(&format!("/{text}")), None, "/{text} is no kept scope");
+        }
+        assert_eq!(Scope::stored("self"), None);
     }
 }
 

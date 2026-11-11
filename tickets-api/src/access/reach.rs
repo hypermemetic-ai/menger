@@ -63,17 +63,23 @@ impl Held {
     /// A ceiling entry's scope, as the gate reads it: `*`; a kept scope
     /// (`acme:`, `acme:MENGER`, ACCESS-21: `under MENGER-12`, `MENGER-12`
     /// — the gate's chain holds a ticket's own key alone, so a bare key is
-    /// the ticket alone here too); else the name itself.
-    fn of_ceiling(scope: &ScopeRef) -> Self {
-        let ScopeRef::Named(text) = scope else { return Self::Everywhere };
+    /// the ticket alone here too); else the name itself. KEEL-48 (ONE-6):
+    /// `None` for an address (`/tickets.*`) or the raw word `self` — the
+    /// platform's, holding no ticket (plexus-auth-core 0.3.4: a door, never
+    /// data), so an entry on one allows its role nowhere here.
+    fn of_ceiling(scope: &ScopeRef) -> Option<Self> {
+        let ScopeRef::Named(text) = scope else { return Some(Self::Everywhere) };
+        if crate::members::platform_word(text).is_some() {
+            return None;
+        }
         if let Some(s) = Scope::stored(text) {
-            return Self::of_scope(&s);
+            return Some(Self::of_scope(&s));
         }
         let ticket = text.rsplit_once('-').is_some_and(|(code, n)| !code.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-        match ticket {
+        Some(match ticket {
             true => Self::Ticket(TicketId::new(text.trim().to_ascii_uppercase())),
             false => Self::Named(text.trim().to_string()),
-        }
+        })
     }
 
     /// Whether it covers the ticket `key`, whose chain is `chain` (the
@@ -200,7 +206,7 @@ impl Reach {
         let ceiling = GateCeiling::layers_of(ctx)
             .map_err(|e| Refusal::Ceiling(e.to_string()))?
             .into_iter()
-            .map(|l| Layer { text: l.text(), entries: l.0.iter().map(|(rg, s)| (rg.clone(), Held::of_ceiling(s))).collect() })
+            .map(|l| Layer { text: l.text(), entries: l.0.iter().filter_map(|(rg, s)| Some((rg.clone(), Held::of_ceiling(s)?))).collect() })
             .collect();
         Ok(Self { grants, held, ticket_orgs, ceiling, call: None, gate: Some(gate.clone()), generation, who: who.to_string() })
     }
