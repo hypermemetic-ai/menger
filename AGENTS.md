@@ -273,8 +273,8 @@ and as the signer (the signer is the public key: your principal without
 PLEXUS_NO_REGISTRY=1 cargo run -- --port 4460 --shell-port 4461 --data-dir /tmp/menger-dev \
   --admin "$(synapse _key show builder)" --ui-signer "$(synapse _key show builder | sed 's/^key://')" \
   --ui-compiler dist/ui-compiler.wasm
-scripts/plexus-ui push --url ws://127.0.0.1:4460 --key builder dist/ui.tar
-scripts/plexus-ui versions --url ws://127.0.0.1:4460 --key builder   # `rollback HASH`, `preview HASH` the same way
+scripts/plexus-ui push --url ws://127.0.0.1:4460 --service menger --key builder dist/ui.tar
+scripts/plexus-ui versions --url ws://127.0.0.1:4460 --service menger --key builder   # `rollback HASH`, `preview HASH` the same way
 ```
 
 `push` signs in as the key and, with no `--signer`, signs the bundle with

@@ -1723,7 +1723,7 @@ The bundle is `../plexus-ui/CONTRACT.md`'s. A deploy pushes it
 scripts/plexus-ui build --prebuild --engine dist/engine          # the engine, once
 scripts/plexus-ui build ui --engine dist/engine -o dist/ui.tar   # dist/ui.tar
 scripts/plexus-ui sign operator.seed dist/ui.tar                 # the signature, base64
-scripts/plexus-ui push --url ws://127.0.0.1:4460 --key operator dist/ui.tar
+scripts/plexus-ui push --url ws://127.0.0.1:4460 --service menger --key operator dist/ui.tar
 ```
 
 `tests/wire_ui.rs`, `tests/wire_ui_compile.rs`, `tests/wire_ui_slots.rs`,
