@@ -110,8 +110,10 @@ export default async (ctx) => {
   // storage before) — each charged to the owner, an admin of * (exempt:
   // counted, never capped): quota.usage and media.usage agree, and #/usage says it.
   await test("the_owners_pasted_media_is_counted", async () => {
-    const mediaUsed = () => sy("quota", "usage").find((e) => e.type === "usage").sources.find((x) => x.source === "media.bytes").used;
-    const kept = () => sy("media", "usage").find((e) => e.type === "usage").bytes;
+    // KEEL-48: the page is the owner's browser (devPrincipal("owner")), not the run's agent key: asked by name.
+    const owner = devPrincipal("owner");
+    const mediaUsed = () => sy("quota", "usage", "--principal", owner).find((e) => e.type === "usage").sources.find((x) => x.source === "media.bytes").used;
+    const kept = () => sy("media", "usage", "--principal", owner).find((e) => e.type === "usage").bytes;
     const before = mediaUsed();
     const made = sy("tickets", "create", "--epic", "QUOTA", "--title", "the owner's media");
     const id = made.find((e) => e.type === "created").ticket.id;
@@ -242,7 +244,7 @@ export default async (ctx) => {
     try {
       const line = (chart, source) => root.locator(`[data-chart=${chart}] [data-series="${source}"]`);
       await eventually("the stored chart", async () => (await line("stored", "tickets.bytes").count()) === 1, 10_000);
-      const h = sy("quota", "history", "--days", "90");
+      const h = sy("quota", "history", "--days", "90", "--principal", devPrincipal("owner")); // the page's owner (KEEL-48)
       for (const [chart, source] of [["stored", "media.bytes"], ["stored", "tickets.bytes"], ["stored", "docs.bytes"], ["day", "media.fetch.bytes"], ["day", "media.egress.bytes"]]) {
         const l = line(chart, source);
         assert(Number(await l.getAttribute("data-points")) === 90, `${source}: a point a day`);
