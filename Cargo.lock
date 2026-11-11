@@ -2797,9 +2797,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "plexus-auth-core"
-version = "0.3.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "55208f2ebef4974b27c358cfb9f2a90bca3b959d6896a89924cc7255ba16ca10"
+version = "0.3.4"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2824,8 +2822,6 @@ dependencies = [
 [[package]]
 name = "plexus-client"
 version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "150a94986ca3647817fada7eae0b269313228798968f56af891bdb47404188d1"
 dependencies = [
  "bytes",
  "futures-channel",
@@ -2841,8 +2837,6 @@ dependencies = [
 [[package]]
 name = "plexus-core"
 version = "0.11.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06710cae4456df57fef4185ded7341447a203d99338a986410c8d4d261c62ae1"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -2892,6 +2886,7 @@ dependencies = [
  "base64 0.22.1",
  "futures",
  "jsonrpsee",
+ "libc",
  "plexus-auth-core",
  "plexus-core",
  "plexus-macros",
@@ -2910,9 +2905,7 @@ dependencies = [
 
 [[package]]
 name = "plexus-macros"
-version = "0.11.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5d20f25766bab41ac036eea186f732fcbbb3685eca7a42d4f48bc37e74ebfffe"
+version = "0.11.2"
 dependencies = [
  "heck",
  "proc-macro-crate",

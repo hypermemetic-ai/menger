@@ -33,6 +33,16 @@ as `--admin` (above), on its own ports and database. The tests run the same
 way: `tests/support` starts every server under `key` with a fixture key as
 `--admin`; `tests/first_run.rs` runs the no-flags start on a temp HOME.
 
+**A binary may carry the UI** (DIST-19): `build.rs` includes `embed/ui.tar`
+when `scripts/embed-ui` has put it there (or the file `MENGER_UI_BUNDLE`
+names), and at start `src/embedded_ui.rs` makes that bundle live where
+nothing is, or where the live version is an earlier binary's seed — never
+over a version somebody pushed, rolled back to or authored. The published
+crate ships it (run `scripts/embed-ui` before `cargo publish -p menger
+--allow-dirty` — the bundle is ignored by git, which cargo calls dirty); a
+checkout, the tests and the pipeline's releases carry none, so their
+`/app/` is the placeholder until a push. `embed/ui.tar` is never committed.
+
 Bare `cargo run` takes prod's ports (4455–4456, or the next free ones) and
 the default data directory, `~/.local/share/menger` — prod's directory on
 this machine; it writes `local.key`, `local.json` and `once/` beside prod's
@@ -81,7 +91,9 @@ sha256 in `media.db`, `--media-db-path`), `docs` (V2-29: `docs/`,
 who may is the gate's word on the document's organization, asked through
 its seam; the editor writes it at `#/doc/:id`), and `quota` (V2-31: `quota/`, `menger-quota` —
 every principal's allowance per source in `quota.db`, `--quota-db-path`;
-every storing write reserved through its seam — README "`quota`"). A service reaches another as a
+every storing write reserved through its seam; V2-70: a point a day per
+principal and source kept as history, `quota.history`, backfilled by the
+recount and charted on `#/usage` — README "`quota`"). A service reaches another as a
 client, through plexus-core's `HubTransport::as_(service, caller)` — the ui
 service's seam (`../plexus-ui/service/src/seam.rs`) asks each service a
 component's `uses` names (`tickets`) as the server's own caller; the media
@@ -166,6 +178,14 @@ the compiler's golden pairs by `cargo test -p
 plexus-ui-compiler --test golden` in `../plexus-ui`.
 
 ## Adding a component
+
+**Every frontend change to menger is a plexus-ui runtime component** (owner,
+2026-11-10: "I need you to make sure that all frontend changes are plexus-ui
+runtime components when I'm asking about changing menger. if they aren't
+then that should be raised."). Read
+`../menger-skills/menger-modification-conventions/SKILL.md` before changing
+anything a person sees: what counts as one, and how a part that cannot be
+one is raised to the owner before it is built.
 
 From an idea to a component on app-test, top to bottom. The dialect is
 real Svelte 5 with runes (`svelte/1`, FRAME-13; `ui/src/*.svelte`), the

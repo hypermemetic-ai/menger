@@ -69,7 +69,7 @@ futures = "0.3"
 # takes. `plexus-client` is
 # `default-features = false` here — the browser app adds the `ws-web`
 # backend itself, the server's tests `ws-native`.
-plexus-macros = "0.11.1"
+plexus-macros = "0.11.2"
 plexus-client = { version = "0.11.0", default-features = false }
 # COMP-3: the component registry reads a body as the app renders it — the
 # app's own markdown parser (frontend/src/md.rs, MFE-7), so a fence, a code

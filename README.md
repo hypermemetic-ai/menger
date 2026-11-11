@@ -37,6 +37,33 @@ menger 0.6.2 — running
 `--open` opens that link in the browser too. `menger --help` is the short
 list; `menger --help-all` is every option, grouped; `menger --version`.
 
+**The installed binary carries the app** (DIST-19). The crate on crates.io
+ships the UI's bundle (`embed/ui.tar`, the tar `plexus-ui build` writes),
+`build.rs` includes it in the binary, and at start menger makes it live
+where nobody else chose a UI — so `/app/` is the app on a machine with no
+Node, no bundle and no `--ui-signer`. Whose move the live pointer last was
+decides it (`src/embedded_ui.rs`):
+
+| the ui file's channel | at start |
+|---|---|
+| nothing is live | the bundle is kept and made live, pushed by `menger:embedded`, unsigned |
+| the last move was an earlier binary's seed | this binary's bundle replaces it: an upgrade brings its UI |
+| anyone else moved it last — `ui push`, `rollback`, `author`, `promote`, an undo | nothing is written; a UI somebody chose stands across every restart |
+
+`ui versions` lists a seeded version like any other, and `ui rollback`
+reaches it. `ui.push` is unchanged: it wants a `--ui-signer`'s signature.
+A build that finds no bundle — a checkout, the tests, `deploy/pipeline`'s
+releases, whose bundle the deploy pushes — carries nothing and serves the
+placeholder until a push. To carry one:
+
+```sh
+scripts/embed-ui                 # build the bundle from ui/ into embed/ui.tar (never committed)
+scripts/embed-ui path/to/ui.tar  # or take one already built, e.g. a release's dist/ui.tar
+cargo build -p menger            # build.rs finds embed/ui.tar
+cargo publish -p menger --allow-dirty   # ships it: the bundle is ignored by git, which cargo calls dirty
+MENGER_UI_BUNDLE=path/to/ui.tar cargo build -p menger   # one build, embed/ untouched
+```
+
 **There is no open mode** (ACCESS-24). With no `--auth-provider` (or
 `--identity`) and every listener on loopback, menger signs its one person in
 by itself:
@@ -273,6 +300,34 @@ drawn natively (a bound mark), then the newest authored, drawn in a frame
 its props, its children its `body`, and the table follows `ui.watch`, so a
 definition edited redraws every ticket using it. A tag nothing names keeps
 its words, "no component named x" on hover. `tests/pages/components.mjs`.
+
+**A tag that saves itself** (COMPS-16). A tag in block form — its open line
+and its close line each alone, outside a fence (`ui/src/tag-source.svelte`,
+real Svelte, svelte/1)
+— is one block of the body, whole, its blank lines too; a native component
+drawn from it is handed its `source` (the tag's text), its `children` as
+structure (`[{ tag, attrs, text }]`; any other native tag gets them from the
+drawn DOM), `n` (its place among the body's tags of its name), and the
+`ticket` or `doc` it sits in (`editor` when in the editor). `tweet-writer`
+is one: its content is a thread,
+
+```html
+<tweet-writer>
+<tweet-post video="media:<64 hex>" name="clip.mp4">words
+
+a second paragraph</tweet-post>
+<tweet-post>more</tweet-post>
+</tweet-writer>
+```
+
+drawn as a post composer (each post's count against 280 by code points, its
+video, up, down, remove, +) and saved by rewriting that one tag: `save` (or
+ctrl/⌘+s inside it) reads the body (`tickets.get`), finds its `n`th
+`tweet-writer`, and only while that is still the source it was drawn from
+replaces it and writes the body (`tickets.amend`), every other byte kept;
+else it refuses, saying so. Words are written escaped (`&`, `<`). In the
+editor, in a document, or with no ticket known it is drawn only, and says
+so. `tests/pages/writer.mjs`.
 
 **v1's definitions** (COMPS-5). A fence with no `html` holding v1's custom
 element — a `<template>`, or a script reading `this.root`, `this.menger` or
@@ -571,7 +626,7 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `finish` | `--upload` | the upload hashed and kept: `stored { … }`, or `refused { reason: incomplete }` |
 | `get` | `--hash` | a file's bytes up to 7 MiB: `media { …, data }` (data base64); larger, `refused { reason: too_large }` — read it at `/media/<hash>` |
 | `info` | `--hash` | what a file is, without its bytes: `info { hash, mime, kind, name, bytes, width, height }` |
-| `usage` | `[--principal] [--everyone true]` | what you have put, each file once: `usage { principal, files, bytes }`; V2-31: an admin of `*` names anyone, or every uploader, each file against its first (what `quota.recount` reads) |
+| `usage` | `[--principal] [--everyone true]` | what you have put, each file once: `usage { principal, files, bytes }`; V2-31: an admin of `*` names anyone, or every keeper — V2-69: each file against each principal who put or fetched it, then `unattributed { files, bytes }`, what no one is charged for (what `quota.recount` reads); V2-70: `--daily true` with everyone, `usage_day { principal, day, files, bytes }` by the day each was first kept |
 | `unfurl` | `--url` | a public link read into a card: `unfurled { url, kind, title, description, site, image, provider, embed }` |
 | `fetch` | `--url [--ticket] [--doc] [--name]` | a remote image or file kept as yours (never hot-linked): `stored { … }` |
 
@@ -673,7 +728,7 @@ agents and image references.
 | `here` | `--id --session [--client] [--awareness]` | your caret (a Yjs awareness update, base64), said to everyone on it |
 | `delete` | `--id` | admin's: `deleted { id, at, by }`; its changes stay in the file |
 | `may` | `--id --role` | `may { id, role, held }` — the question the media service asks |
-| `usage` | `--everyone true` | admin of `*` (V2-31): one `usage { principal, count, bytes }` per writer — the documents they made and the bytes their changes keep (a squash's snapshot is nobody's); what `quota.recount` reads |
+| `usage` | `--everyone true` | admin of `*` (V2-31): one `usage { principal, count, bytes }` per writer — the documents they made and the bytes their changes keep (a squash's snapshot is nobody's); what `quota.recount` reads; V2-70: `--daily true`, `usage_day { principal, day, count, bytes }` by the day each change was kept |
 | `ask` | `--id --from --to --text [--to-whom]` | V2-30: a question on characters `from..to` of the text, anchored in the CRDT so it follows the words through every edit: `asked { thread }` — `{ thread, id, anchor { from, to }, from, to, detached, quote, question, to_whom?, by, at, resolved?, replies }` |
 | `reply` | `--id --thread --body` | an answer (markdown: links, images): `replied { thread }` |
 | `resolve` | `--id --thread [--open]` | the thread folded (or opened again): `resolved { thread }` |
@@ -738,7 +793,8 @@ use that to measure and prevent them from exceeding their cap."
 | `usage` | `[--principal]` | anyone signed in (their own); an admin of `*` names anyone | one `usage { principal, exempt, bytes, sources }`: per source its `unit`, `window`, `used`, `held` (reserved, in flight), `cap` (none: unlimited) and `from` (`own`, `team:<name>`, `default`, `exempt`); `bytes` is what they store |
 | `table` | `[--org] [--sort bytes\|principal\|<source>]` | admin of `*` | the tabulation: `box { used_percent, warn_percent, full_percent, state }`, one `usage` per principal (with `org`, everyone granted a role in it), sorted, then `total { principals, bytes, sources }` |
 | `set` | `--principal \| --team \| --default true`, `--source --cap` | admin of `*` | an allowance: `unlimited`, a number, `2 GB` (powers of 1000; `GiB` of 1024), or `clear`: `allowance { holder, source, cap, cleared }`. A cap below what is used blocks new writes and deletes nothing |
-| `recount` | `[--principal]` | admin of `*` | usage rebuilt from the stores, each through its own read: `drift { principal, source, was, counted }` per total that moved, then `recounted { principals, drifted, sources, not_counted }`; the server runs one nightly and logs the drift |
+| `history` | `[--principal] [--source] [--days] [--everyone true]` | anyone signed in (their own); an admin of `*` names anyone, or everyone | V2-70: consumption over time — one `point { day, source, used, estimate }` per source (or `--source`) per UTC day of the last `--days` (90; 1 to 730) to today, oldest first: a total at the day's end (today's: now), carried over days nothing moved; a day's counter its day's total; `everyone` the system's sum per day. Then `end { principal, everyone, from, to, days }` |
+| `recount` | `[--principal]` | admin of `*` | usage rebuilt from the stores, each through its own read: `drift { principal, source, was, counted }` per total that moved, then `recounted { principals, drifted, sources, not_counted, backfilled }`; the server runs one nightly and logs the drift. V2-70: and the history backfilled — each store asked by day (`daily: true` on `tickets.revisions.usage`, `media.usage { everyone }`, `docs.usage`) |
 | `reserve` | `--principal --source --amount` | the server's own caller (admin of `*`) | the seam's first step: `reserved { ticket, remaining, expires }`, or `over_allowance { source, used, cap, asked }`, `too_many_at_once { source, open, max }`, `box_full { used_percent, full_percent }` — nothing held |
 | `commit` | `--ticket [--amount]` | the server's | the write landed: `amount` (what was kept, at most what was held; none: all) counts — `committed { …, used }` |
 | `release` | `--ticket` | the server's | the write did not land: nothing counts |
@@ -749,7 +805,7 @@ name is refused, so a new input registers one):
 
 | source | unit | window | counted when |
 |---|---|---|---|
-| `media.bytes` | bytes | total | a file is put or uploaded (`media.put`, `media.begin`): against its first uploader; a duplicate counts nothing |
+| `media.bytes` | bytes | total | a file is put, uploaded or fetched (`media.put`, `media.begin`, `media.fetch`): against each principal who keeps it, once — V2-69: a duplicate of a file someone else kept is charged to you too (your allowance is what you keep, whoever kept it first; the disk keeps it once), the same file again for another ticket is not. Not charged: a link's preview (`media.unfurl`, kept as anyone's — the server's cache of a public page, one per link), and a ticket's file from before uploaders were recorded; `quota.recount` names both in `not_counted` |
 | `media.fetch.bytes` | bytes | day | the server reads a file for you (`media.fetch`) |
 | `media.fetch.calls` | calls | day | the server reads a link for you (`media.unfurl`, `media.fetch`) |
 | `media.egress.bytes` | bytes | day | `/media/<hash>` serves bytes to you |
@@ -772,6 +828,20 @@ exactly what fits; a commit moves its hold into usage in one transaction. A
 hold not committed within the plan's hold time (an hour) — an abandoned
 upload — is swept, by the next reserve and by the service's minute sweep. A
 day's counter starts at nothing each UTC day.
+
+**History** (V2-70; `quota/src/ledger/history.rs`) — one point per
+principal per source per UTC day in `quota.db`'s `history`: every commit,
+credit and recounted total writes today's (the day's last write is its end;
+a day nothing moved has no row, and a total is carried from the last one),
+so a day's counter keeps its total after the counter's own row is swept.
+**Backfilled** by the recount where the past is knowable: media (each kept
+file on the day each keeper first kept it, from `media.db`), documents (each
+change on the day it was kept; a squash's snapshot on its own day) and
+tickets (each body on the day it was first kept, each ticket's current body
+on the day its writer last wrote it, each ticket on the day it was made) —
+only the days before a principal's first counted point of a source, marked
+`estimate`: what the stores keep now, laid back along when it was written;
+what was deleted since is not in it. Day counters are not backfilled.
 
 **The defaults are data** — a plan, read once into a fresh `quota.db`: the
 built-in `quota/plans/free-1k.json` (the owner's answer to `defaults`, "1k
@@ -797,9 +867,14 @@ synapse -P 4460 menger quota usage
 synapse -P 4460 menger quota table --sort bytes
 synapse -P 4460 menger quota set --default true --source docs.bytes --cap "200 MB"
 synapse -P 4460 menger quota recount
+synapse -P 4460 menger quota history --days 30
+synapse -P 4460 menger quota history --everyone true --source media.bytes --days 365
 ```
 
-The pages: `#/usage` (yours: a bar per source, used against the cap;
+The pages: `#/usage` (yours: a bar per source, used against the cap, and
+V2-70's charts of it over time — stored bytes by source, and the day's
+fetched and served bytes, each its own chart; 30 d, 90 d or 1 y; a table
+view of the same points; for an admin the whole system's too;
 `#/usage/:principal` an admin's look at another) and `#/quota` (an admin's
 table of everyone — sortable by stored or a source's use, the cap edited in
 place).
@@ -1619,14 +1694,7 @@ its key strip), `page-new`, `page-search`, `page-ready` and `page-waves`
 (full-height columns: the list scrolls in its own box under its bar), `page-filters`,
 `page-orgs`, `page-releases`, `page-sheet` (V2-25: `page-epics` and `page-me` went); `page-bulk`, `page-blockers`,
 `page-edit`, `page-actions`, `page-facets` and `page-counts` draw one
-component alone for its browser cases; `page-thread` (COMPS-15, `#/thread/:id`) draws
-`tweet-thread` alone — a ticket's body as a thread laid out like a post
-composer, MENGER-52's form (the text before the first `## Post N` kept as
-it is, each `## Post N` a post, a `[name](media:<hash>)` line alone its
-video, any other heading and what follows kept as it is), each post's count
-against 280, saved to the body by `tickets.amend` when asked; as a tag,
-`<tweet-thread id="X"></tweet-thread>`, it draws natively in any body
-(`tests/pages/thread.mjs`). A placed component keeps its
+component alone for its browser cases. A placed component keeps its
 behaviour and its look and loses the page's chrome to the page — the board
 link and the jump button (app-top's), the page's title, the palette's mark;
 `tests/apart.rs` holds it to that.
@@ -1682,6 +1750,8 @@ any Plexus service. Its `toy/` is its worked example.
 ```
 src/                 the binary: main.rs (flags), builder.rs (the services registered),
                      shell.rs, bind.rs, calls.rs, local.rs, first_run.rs, login_access.rs
+build.rs, embed/     the UI the binary carries (DIST-19): embed/ui.tar, when
+                     scripts/embed-ui put it there, included by build.rs
 tickets-api/         menger-tickets-api: the tickets service — vocabulary, store, filter
                      language, activations (activation/), access (access/)
 media/               menger-media: the media service — images by sha256 in media.db, the

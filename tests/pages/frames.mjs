@@ -241,10 +241,12 @@ export default async (ctx) => {
       const f2 = await inner(page, S, 2);
       assert((await f2.locator("#marked").textContent()) === "a fragment page, run", "the fragment's script ran");
 
-      // Its height is the content's: the frame grew past its start to the page's own height, and the fixed one kept its own.
+      // COMPS-17: a named width is a device — its screen's height, however long the page, drawn inside the device; the fixed one kept its own.
       const h = await page.locator(`${S} ${PF}[data-kind=page]`).evaluateAll((els) => els.map((e) => ({ box: e.querySelector(".pf-box").getBoundingClientRect().height, frame: e.querySelector("iframe").getBoundingClientRect().height })));
       const doc0 = await f0.evaluate(() => document.documentElement.scrollHeight);
-      assert(Math.abs(h[0].frame - doc0) <= 2 && doc0 > 844, `the element's frame is its content's height (${h[0].frame} for ${doc0})`);
+      assert(Math.abs(h[0].frame - 844) <= 2 && doc0 > 844, `the element's frame is a phone's screen, its page longer and scrolling inside (${h[0].frame} for ${doc0})`);
+      const dev = await page.locator(`${S} ${PF}[data-kind=page]`).evaluateAll((els) => els.map((e) => e.dataset.device ?? null));
+      assert(dev[0] === "phone" && dev[1] === "screen" && dev[2] === null, `a 390 is a phone, a 1440 a screen, no width no device: ${JSON.stringify(dev)}`);
       assert(Math.abs(h[2].frame - 300) <= 2, `height=300 is kept (${h[2].frame})`);
 
       // The sandbox: an opaque origin, nothing of the app's reachable.
@@ -308,6 +310,94 @@ export default async (ctx) => {
     }
   });
 
+  // COMPS-19: a mockup is a window — its bar hidden until the pointer is over it, its viewport set by hand past a screen's height.
+  await test("a_mockup_is_a_window_sized_by_hand", async () => {
+    const { context, page } = await openPage(`#/ticket/${tid}`);
+    try {
+      const S = "[data-surface=ticket-page]";
+      await drawn(page, S, 3);
+      const pf = page.locator(`${S} ${PF}[data-kind=page]`).first();
+      const win = pf.locator("[data-field=window]");
+      await page.mouse.move(2, 2);
+      assert((await win.evaluate((e) => getComputedStyle(e).opacity)) === "0", "the window's bar is not drawn at rest");
+      await pf.hover();
+      assert((await win.evaluate((e) => getComputedStyle(e).opacity)) === "1", "the bar is drawn under the pointer");
+      assert((await win.locator("[data-field=h]").inputValue()) === "844", "it says the viewport's height");
+      await win.locator("[data-field=h]").fill("1300");
+      await win.locator("[data-field=h]").press("Enter");
+      await eventually("the frame is 1300 high", async () => Math.abs((await pf.locator("iframe[data-buffer=shown]").evaluate((e) => e.getBoundingClientRect().height / (e.getBoundingClientRect().width / e.offsetWidth))) - 1300) <= 3, 5_000);
+      // The corner drags it; the page takes the new viewport when the drag ends.
+      await pf.locator("[data-action=resize]").scrollIntoViewIfNeeded();
+      const grip = await pf.locator("[data-action=resize]").boundingBox();
+      await page.mouse.move(grip.x + 9, grip.y + 9);
+      await page.mouse.down();
+      await page.mouse.move(grip.x + 9 + 120, grip.y + 9 + 60, { steps: 4 });
+      await page.mouse.up();
+      await eventually("the drag set both", async () => (await win.locator("[data-field=w]").inputValue()) === "510" && (await win.locator("[data-field=h]").inputValue()) === "1360", 5_000);
+      await eventually("the page sees its new width", async () => (await (await inner(page, S, 0)).evaluate(() => window.innerWidth).catch(() => 0)) === 510, 5_000);
+      await win.locator("[data-action=reset-size]").click();
+      await eventually("reset: the size the body names", async () => (await win.locator("[data-field=h]").inputValue()) === "844" && (await win.locator("[data-field=w]").inputValue()) === "390", 5_000);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // COMPS-20: every size side by side at one scale, and a mockup alone over the whole screen.
+  await test("a_mockup_side_by_side_and_full_screen", async () => {
+    const { context, page } = await openPage(`#/ticket/${tid}`);
+    try {
+      const S = "[data-surface=ticket-page]";
+      await drawn(page, S, 3);
+      const pf = page.locator(`${S} ${PF}[data-kind=page]`).first();
+      await pf.locator("[data-action=side]").click();
+      await eventually("a pane a size, each drawn", async () => (await pf.locator(`[data-field=side] ${PF}[data-state=drawn]`).count()) === 2, 8_000);
+      const panes = await pf.locator(`[data-field=side] ${PF}`).evaluateAll((els) => els.map((e) => { const b = e.querySelector(".pf-box").getBoundingClientRect(), f = e.querySelector("iframe"); return { dev: e.dataset.device, w: b.width, h: b.height, k: f.getBoundingClientRect().width / f.offsetWidth }; }));
+      const row = await pf.locator("[data-field=side]").evaluate((e) => e.getBoundingClientRect().width);
+      assert(panes[0].dev === "phone" && panes[1].dev === "screen", `a phone beside a screen: ${JSON.stringify(panes)}`);
+      assert(panes[0].w + panes[1].w <= row + 1 && Math.abs(panes[0].k - panes[1].k) < 0.02, `both in the row, at one scale: ${JSON.stringify(panes)} in ${row}`);
+      assert(Math.abs(panes[0].h / panes[0].w - (844 + 24) / (390 + 24)) < 0.03, `the phone keeps its shape: ${JSON.stringify(panes[0])}`);
+      await pf.locator("[data-action=side]").click();
+      await eventually("one frame again", async () => (await pf.locator(`[data-field=side]`).count()) === 0 && (await pf.locator("iframe[data-buffer=shown]").count()) === 1, 8_000);
+      // Full screen: the page alone at the screen's size; Escape returns.
+      await pf.hover();
+      await pf.locator("[data-action=full]").click();
+      const vp = page.viewportSize();
+      await eventually("the page fills the screen", async () => { const b = await pf.locator(".pf-box").boundingBox(); return !!b && b.x === 0 && b.y === 0 && Math.abs(b.width - vp.width) <= 1 && Math.abs(b.height - vp.height) <= 1; }, 8_000);
+      await eventually("and sees the screen's width", async () => (await (await inner(page, S, 0)).evaluate(() => window.innerWidth).catch(() => 0)) === vp.width, 8_000);
+      assert((await pf.getAttribute("data-device")) === null, "no device around it");
+      await pf.locator("[data-action=close-full]").click();
+      await eventually("back in its phone", async () => (await pf.getAttribute("data-device")) === "phone" && (await pf.locator("[data-field=w]").inputValue()) === "390", 8_000);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // COMPS-21: several pages in one mockup, a link turning to another inside the same frame.
+  await test("a_mockup_of_several_pages_links_inside_one_frame", async () => {
+    const pg = (name, to) => `<!-- page: ${name} -->\n<!doctype html><html><head><title>${name}</title></head><body><h1 id="here">${name}</h1><a id="go" href="page:${to}">to ${to}</a><script>document.body.dataset.ran = "yes";</scr` + `ipt></body></html>`;
+    const mid = made("two pages", "A site of two pages.\n\n```mockup widths=390x500 title=\"Two pages\"\n" + pg("home", "about") + "\n" + pg("about", "home") + "\n```\n", root);
+    const { context, page } = await openPage(`#/ticket/${mid}`);
+    try {
+      const S = "[data-surface=ticket-page]";
+      await drawn(page, S, 1);
+      const pf = page.locator(`${S} ${PF}[data-kind=page]`).first();
+      assert(JSON.stringify(await pf.locator("[data-action=page]").evaluateAll((b) => b.map((e) => e.dataset.page))) === '["home","about"]', "a button a page");
+      const here = async () => { const outer = await inner(page, S, 0); const f = outer?.childFrames()[0]; return f ? await f.locator("#here").textContent({ timeout: 500 }).catch(() => null) : null; };
+      await eventually("it opens on the first page", async () => (await here()) === "home", 8_000);
+      const shown = await pf.locator("iframe[data-buffer=shown]").elementHandle();
+      await (await inner(page, S, 0)).childFrames()[0].locator("#go").click();
+      await eventually("the link turned the page", async () => (await here()) === "about", 8_000);
+      assert((await pf.locator("iframe[data-buffer=shown]").evaluate((e, was) => e === was, shown)), "in the same frame");
+      assert((await (await inner(page, S, 0)).childFrames()[0].evaluate(() => document.body.dataset.ran)) === "yes", "the page's script ran");
+      await (await inner(page, S, 0)).childFrames()[0].locator("#go").click();
+      await eventually("and back", async () => (await here()) === "home", 8_000);
+      await pf.locator("[data-action=page][data-page=about]").click();
+      await eventually("the head opens a page", async () => (await here()) === "about", 8_000);
+    } finally {
+      await context.close();
+    }
+  });
+
   await test("a_whole_page_body_is_one_frame", async () => {
     const { context, page } = await openPage(`#/ticket/${wid}`);
     const S = "[data-surface=ticket-page]";
@@ -317,7 +407,8 @@ export default async (ctx) => {
       assert(f.length === 1 && f[0].label === "A whole page" && JSON.stringify(f[0].widths) === '["390","768","1440"]', `one frame, its title and widths: ${JSON.stringify(f)}`);
       const fr = await inner(page, S, 0);
       assert((await fr.locator("#ran").textContent()) === "whole, run", "its script ran");
-      assert(f[0].h > 1400 && f[0].h <= 2000, `as tall as its content, capped: ${f[0].h}`);
+      // COMPS-17: it names widths, so it is a device — a phone's screen at its first, the 1,400px page scrolling inside.
+      assert(Math.abs(f[0].h - 844) <= 2, `a phone's screen at 390, the page scrolling inside: ${f[0].h}`);
     } finally {
       await context.close();
     }

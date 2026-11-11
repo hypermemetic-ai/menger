@@ -46,6 +46,10 @@ categories = ["web-programming::http-server", "development-tools"]
 # v0.0.1 holds it. The tests, deploy/ and perf/ stay in the repository.
 include = [
     "/src/**",
+    # DIST-19: the UI the binary carries — build.rs includes embed/ui.tar
+    # when scripts/embed-ui has put it there (never committed).
+    "/build.rs",
+    "/embed/**",
     "/README.md",
     "/LICENSE",
 ]
@@ -98,9 +102,11 @@ plexus-ui-service = "0.4.0"
 plexus-webapp = "0.4.0"
 
 # KEEL-48: the plexus 0.11 line, the fixed one (0.8 before it, V2-58) —
-# plexus-core 0.11.2, plexus-macros 0.11.1 (the `client` / `server_cfg`
-# activation flags, MACRO-4; `everywhere`, KEEL-31), plexus-client 0.11.0,
-# plexus-auth-core 0.3.3 and plexus-transport 0.10.1. PLEXUS-16: every one by its published version from crates.io,
+# plexus-core 0.11.4 (ONE-7: the gate passes the call's address; KEEL-51: a
+# ceiling kept through a peer), plexus-macros 0.11.2 (the `client` /
+# `server_cfg` activation flags, MACRO-4; `everywhere`, KEEL-31),
+# plexus-client 0.11.0, plexus-auth-core 0.3.4 (ONE-6: a role held on an
+# address — a door, never data) and plexus-transport 0.10.1. PLEXUS-16: every one by its published version from crates.io,
 # never by path outside this repository, so the graph resolves exactly one
 # of each — plexus-login and plexus-ui's crates too (V2-47), so a clone of
 # menger alone builds.
@@ -118,11 +124,12 @@ plexus-rpc = { version = "0.11.0", features = ["clap", "http-gateway", "mcp", "a
 # KEEL-48: the floor of the fixed line. plexus-rpc 0.11.0 asks only ^0.11.0 of
 # plexus-core and ^0.10 of plexus-transport, which a lock may hold below the
 # security releases of 2026-11-10 (KEEL-19, KEEL-29, KEEL-31, KEEL-32,
-# KEEL-33); named here, no graph of menger's holds less.
+# KEEL-33); named here, no graph of menger's holds less. plexus-core names
+# 0.11.2 until 0.11.4 is published (its main still says 0.11.2): raise it then.
 plexus-core = { version = "0.11.2", default-features = false }
 plexus-transport = { version = "0.10.1", default-features = false }
-plexus-auth-core = "0.3.3"
-plexus-macros = "0.11.1"
+plexus-auth-core = "0.3.4"
+plexus-macros = "0.11.2"
 # SCAFFOLD-3/SCAFFOLD-9: the login — providers, the page, sessions, the
 # gate, the auth backend, the wiring — its own crate and repository
 # (FRAME-4), by published version (V2-47); menger implements its `LoginAccess` over
