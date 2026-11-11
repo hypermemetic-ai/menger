@@ -342,11 +342,10 @@ async fn router(cfg: ShellConfig, at: std::net::SocketAddr, hosts: &plexus_webap
             .session(move |headers| login.as_ref().and_then(|l| l.session(headers)))
             .stamps(stamps)
             .csp(csp)
-            .placeholder(PLACEHOLDER);
-        // STUDIO-32's `.login("/login")` (every page the routes serve naming
-        // its sign-in) is plexus-ui 0.2.3's, on its release-0.2 branch, and
-        // not on the main 0.4.0 is cut from (KEEL-48): it comes back when
-        // plexus-ui carries it forward. ui/index.html names /login itself.
+            .placeholder(PLACEHOLDER)
+            // STUDIO-32: every page the routes serve (/app/, /studio/) names
+            // the sign-in a signed-out page goes to (none without login).
+            .login(if cfg.login.is_some() { "/login" } else { "" });
         // STUDIO-2: /studio/ beside /app/, inside the same session check.
         let routes = match cfg.studio.clone() {
             Some(s) => {

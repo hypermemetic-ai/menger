@@ -664,8 +664,8 @@ question.
 
 - Plexus crates come from the **0.11 line by published version**, the
   fixed one (PLEXUS-16; KEEL-48 moved v2 from 0.8, V2-58 from 0.7):
-  plexus-rpc 0.11 with its floor named — `plexus-core` 0.11.4 (named
-  0.11.2 until it is published), `plexus-macros` 0.11.2, `plexus-client`
+  plexus-rpc 0.11 with its floor named — `plexus-core` 0.11.4,
+  `plexus-macros` 0.11.2, `plexus-client`
   0.11, `plexus-transport` 0.10.1, `plexus-auth-core` 0.3.4, the security
   releases of 2026-11-10 and 2026-11-11 — and
   `plexus-webapp` 0.4, `plexus-login` 0.5, plexus-ui's `plexus-ui-service`

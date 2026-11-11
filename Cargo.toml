@@ -124,9 +124,9 @@ plexus-rpc = { version = "0.11.0", features = ["clap", "http-gateway", "mcp", "a
 # KEEL-48: the floor of the fixed line. plexus-rpc 0.11.0 asks only ^0.11.0 of
 # plexus-core and ^0.10 of plexus-transport, which a lock may hold below the
 # security releases of 2026-11-10 (KEEL-19, KEEL-29, KEEL-31, KEEL-32,
-# KEEL-33); named here, no graph of menger's holds less. plexus-core names
-# 0.11.2 until 0.11.4 is published (its main still says 0.11.2): raise it then.
-plexus-core = { version = "0.11.2", default-features = false }
+# KEEL-33; and 2026-11-11's: ONE-7, KEEL-51); named here, no graph of
+# menger's holds less.
+plexus-core = { version = "0.11.4", default-features = false }
 plexus-transport = { version = "0.10.1", default-features = false }
 plexus-auth-core = "0.3.4"
 plexus-macros = "0.11.2"
