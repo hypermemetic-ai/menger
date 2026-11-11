@@ -159,8 +159,10 @@ export default async (ctx) => {
       assert((await root.locator("[data-sort=bytes]").getAttribute("aria-sort")) === "descending", "stored, most first, by default");
       await root.locator("[data-sort=principal]").click();
       await eventually("sorted by principal", async () => (await root.locator("[data-sort=principal]").getAttribute("aria-sort")) === "ascending");
-      const ids = await root.locator(".tr[data-id]").evaluateAll((rs) => rs.map((r) => r.getAttribute("data-id")));
-      assert(JSON.stringify(ids) === JSON.stringify([...ids].sort()), `in order: ${ids}`);
+      // The header turns at the click; the rows come with quota.table's answer (KEEL-48: a race once the
+      // owner's browser holds a row of its own, so bytes' order is no longer the principals').
+      const ids = () => root.locator(".tr[data-id]").evaluateAll((rs) => rs.map((r) => r.getAttribute("data-id")));
+      await eventually("the rows in the principals' order", async () => { const i = await ids(); return JSON.stringify(i) === JSON.stringify([...i].sort()); }, 5_000);
       const cell = root.locator(`[data-id="${editor}"] [data-cell="tickets.bytes"]`);
       assert((await text(cell.locator("[data-field=used]"))) === "8.6 KB", "the editor's tickets: the body and its revision's copy");
       await cell.locator("[data-action='quota.set']").click();
