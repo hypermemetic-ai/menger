@@ -289,12 +289,14 @@ export default async (ctx) => {
 
   await test("a_viewer_cannot_read_anothers_history", async () => {
     const owner = sy("quota", "usage").find((e) => e.type === "usage").principal;
-    for (const asked of [["--principal", owner], ["--everyone", "true"]]) {
-      const r = as("quota", "history", ...asked);
-      assert(r.some((e) => e.type === "error") && !r.some((e) => e.type === "point"), `${asked.join(" ")}: refused, nothing answered: ${JSON.stringify(r).slice(0, 200)}`);
+    // KEEL-48: the editor asks as its browser does (browserCall), not as an agent's token.
+    const history = (params) => browserCall(`ws://127.0.0.1:${server.ws}`, server.origin, s, "quota.history", params);
+    for (const asked of [{ principal: owner }, { everyone: true }]) {
+      const r = await history(asked);
+      assert(r.some((e) => e.type === "error") && !r.some((e) => e.type === "point"), `${JSON.stringify(asked)}: refused, nothing answered: ${JSON.stringify(r).slice(0, 200)}`);
     }
-    assert(as("quota", "history", "--days", "7").filter((e) => e.type === "point").length === 7 * 9, "their own: every source, every day");
-    const { page, context } = await openAs(s.token, `#/usage/${encodeURIComponent(owner)}`);
+    assert((await history({ days: 7 })).filter((e) => e.type === "point").length === 7 * 9, "their own: every source, every day");
+    const { page, context } = await openAs(s, `#/usage/${encodeURIComponent(owner)}`);
     try {
       await eventually("refused on the page", async () => (await page.locator("[data-surface=quota-history] [data-refused]").count()) === 1, 5_000);
       assert((await page.locator("[data-surface=quota-history] [data-series]").count()) === 0, "no line drawn");

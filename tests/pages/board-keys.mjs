@@ -180,7 +180,7 @@ export default async (ctx) => {
     assert((await rt.locator('[data-action="palette.open"]').count()) === 1, "the palette's button stays");
 
     // A route the studio sets appears in the open page's dropdown, no reload; cleared, it goes.
-    const set = sy("ui", "routes", "set", "--pattern", "#/kiln-log", "--component", "page-thread");
+    const set = sy("ui", "routes", "set", "--pattern", "#/kiln-log", "--component", "page-shell");
     assert(set.some((e) => e.type === "route_set"), `route set: ${JSON.stringify(set)}`);
     try {
       await rt.locator('[data-action="pages.open"]').click();
