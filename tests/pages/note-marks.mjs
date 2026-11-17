@@ -59,6 +59,23 @@ const LEGEND = `<script module>
 </style>
 `;
 
+/** plain-answer: a component that asks for a bare placement (NOTES-14) on its root. */
+const BARE = `<script module>
+  export const uses = [];
+</script>
+
+<script>
+  let { props = "{}" } = $props();
+  const p = $derived.by(() => { try { return JSON.parse(props || "{}"); } catch { return {}; } });
+</script>
+
+<p class="answer" data-placement="bare" data-answer>{p.says ?? "An answer."}</p>
+
+<style>
+  .answer { margin: 0; padding: 2px 0 2px 12px; font: 14px var(--sans); color: var(--ink); border-left: 2px solid var(--line); }
+</style>
+`;
+
 export default async (ctx) => {
   const { test, assert, eventually, sleep, openPage, sy, fs, path, session, ticketAt, server } = ctx;
   const BODY = "[data-surface=editor-body] [data-field=body]";
@@ -282,6 +299,42 @@ export default async (ctx) => {
     } finally {
       await one.context.close();
       await two.context.close();
+    }
+  });
+
+  await test("a_component_that_says_bare_is_drawn_without_the_card", async () => {
+    // NOTES-14: one component whose root says `data-placement="bare"`, one that does not, under two passages.
+    const bareV = author("plain-answer", BARE);
+    const id = note("A bare component", SERVICE_MAP);
+    const carded = place(id);
+    const [a, z] = at(SERVICE_MAP, "Draw every service as a node on a graph.");
+    const bare = mark(id, a, z, "--component", "plain-answer", "--version", bareV, "--props", JSON.stringify({ says: "Each service is one node." }));
+    const { page, context } = await openNote(id);
+    try {
+      await eventually("both drawn", async () => (await legend(page, carded.mark).count()) === 1 && (await card(page, bare.mark).locator("[data-answer]").count()) === 1, 8_000);
+      const look = (m) => page.evaluate((m) => {
+        const c = document.querySelector(`.nm-placed[data-placed="${m}"]`), s = getComputedStyle(c), cap = c.firstElementChild.getBoundingClientRect(), fill = c.lastElementChild.getBoundingClientRect(), r = c.getBoundingClientRect();
+        return { border: s.borderTopWidth, back: s.backgroundColor, cap: [Math.round(cap.width), Math.round(cap.height)], head: c.firstElementChild.innerText, above: Math.round(fill.top - r.top) };
+      }, m);
+      const b = await look(bare.mark);
+      assert(b.border === "0px" && /rgba\(0, 0, 0, 0\)|transparent/.test(b.back), `the bare one: no box (${JSON.stringify(b)})`);
+      assert(b.cap[0] <= 1 && b.cap[1] <= 1 && b.above <= 1, `its head takes no room (${JSON.stringify(b)})`);
+      assert(b.head.includes("plain-answer") && b.head.includes(bare.by), `and is kept for a reader that does not see (${JSON.stringify(b.head)})`);
+      assert((await card(page, bare.mark).locator("[data-answer]").innerText()) === "Each service is one node.", "its component drawn, handed its props");
+      const u = await under(page, bare.mark);
+      assert(u && u.outside && u.gap >= 0 && u.gap < 80, `under its passage: ${JSON.stringify(u)}`);
+      const c = await look(carded.mark);
+      assert(c.border !== "0px" && c.cap[1] > 10 && c.above > 10, `the other in its card, its head in sight (${JSON.stringify(c)})`);
+      if (process.env.PAGES_SHOTS) {
+        for (const theme of ["light", "dark"]) {
+          await page.evaluate((th) => (document.documentElement.dataset.theme = th), theme);
+          await sleep(400);
+          await page.screenshot({ path: path.join(process.env.PAGES_SHOTS, `note-bare-1440-${theme}.png`) });
+        }
+        await page.evaluate(() => (document.documentElement.dataset.theme = "light"));
+      }
+    } finally {
+      await context.close();
     }
   });
 
