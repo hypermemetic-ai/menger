@@ -5,6 +5,8 @@
 // file), and the slot filled with it (`notes fill`): it is drawn beside a
 // note being typed in within two seconds, the caret and the scroll where they
 // were; an earlier fill picked is drawn on that page alone; the component
+// keeps a new fill under the one drawn until it has drawn, and nothing of the
+// one before in the slot (NOTES-10); the component
 // keeps its lines in the slot's props (`notes.props`), which reach a second
 // page's mounted component in place and a reload; a build said shows its
 // steps with the component still usable, a failure its refusal under it; at
@@ -13,7 +15,8 @@
 // `node tests/pages_browser.mjs --group slot`.
 //
 // Marks: `[data-field=slot][data-state=empty|filled|building|failed]`,
-// `[data-slot=fill][data-component][data-version]` (the pinned mark),
+// `[data-slot=fill][data-component][data-version]` (the pinned mark; `.coming`
+// while it is mounted under the one drawn, NOTES-10), `[data-field=fill-stack]`,
 // `[data-field=steps] [data-step=…][data-state=reached|failed|next]`,
 // `[data-field=refusal]`, `[data-field=fills] [data-fill=N]`,
 // `[data-field=which]`; editor-screen's `.page[data-two][data-tab]`,
@@ -96,8 +99,8 @@ export default async (ctx) => {
     return r[0].slot;
   };
   const slotOf = (page) => page.locator("[data-field=slot]");
-  const mark = (page) => page.locator("[data-slot=fill][data-component=graph-nodes]");
-  const graph = (page) => page.locator("[data-slot=fill] [data-graph]");
+  const mark = (page) => page.locator("[data-slot=fill][data-component=graph-nodes]:not(.coming)");
+  const graph = (page) => page.locator("[data-slot=fill]:not(.coming) [data-graph]");
   const lines = async (page) => Number(((await page.locator("[data-slot=fill] [data-field=count]").textContent({ timeout: 1000 }).catch(() => "")) ?? "").match(/(\d+) lines/)?.[1] ?? -1);
   const editorUp = async (page) => eventually("the note's editor", async () => (await page.locator("[data-surface=editor-body] .cm-content").count()) === 1, 15_000);
 
@@ -157,6 +160,42 @@ export default async (ctx) => {
     await eventually("› to v2", async () => (await mark(a.page).getAttribute("data-version")) === v2, 5_000);
     await a.context.close();
     await b.context.close();
+  });
+
+  // NOTES-10: a component written live is many fills in a row on a page that stays open.
+  await test("a_new_fill_takes_the_place_of_the_one_drawn_with_no_gap_and_nothing_left", async () => {
+    const id = note("Fills in a row", "One after another.");
+    fill(id, v1, "nodes on a ring");
+    const { page, context } = await openPage(`#/note/${id}`);
+    await eventually("v1 drawn", async () => (await page.locator("[data-graph][data-look=v1]").count()) === 1, 10_000);
+    const width = await page.locator("[data-field=fill-stack]").evaluate((e) => e.getBoundingClientRect().width);
+    // Every change under the stack, and whether a component was drawn in the mark shown at that moment.
+    await page.evaluate(() => {
+      const stack = document.querySelector("[data-field=fill-stack]");
+      const look = () => window.__seen.push([...stack.querySelectorAll("[data-slot=fill]:not(.coming)")].filter((m) => m.querySelector("[data-graph]")).length);
+      window.__seen = [];
+      new MutationObserver(look).observe(stack, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    });
+    const versions = [v2, v1, v2, v1, v2];
+    for (const [i, v] of versions.entries()) {
+      fill(id, v, `fill ${i + 2}`);
+      await eventually(`fill ${i + 2} drawn`, async () => (await mark(page).getAttribute("data-version").catch(() => null)) === v && (await page.locator("[data-slot=fill].coming").count()) === 0, 5_000);
+    }
+    const held = await page.locator("[data-field=fill-stack]").evaluate((e) => ({
+      marks: e.children.length,
+      inMark: [...e.querySelectorAll("[data-slot=fill]")].map((m) => m.children.length),
+      width: Math.round(e.querySelector("[data-slot=fill] > *").getBoundingClientRect().width),
+      look: e.querySelector("[data-graph]")?.dataset.look,
+    }));
+    assert(held.marks === 1 && held.inMark.length === 1 && held.inMark[0] === 1, `one mark, one component in it: ${JSON.stringify(held)}`);
+    assert(held.width >= width - 1 && held.look === "v2", `the newest, at the slot's whole width (${width}): ${JSON.stringify(held)}`);
+    const seen = await page.evaluate(() => window.__seen);
+    assert(seen.length >= versions.length && seen.every((n) => n === 1), `a component drawn at every moment: ${JSON.stringify(seen)}`);
+    assert(/v6 of 6/.test(await page.locator("[data-field=which]").textContent()), "the sixth fill, said above it");
+    // A fill picked on this page is swapped the same way.
+    await page.locator("[data-field=fills] [data-fill='1']").click();
+    await eventually("v1 picked and drawn alone", async () => (await mark(page).getAttribute("data-version")) === v1 && (await page.locator("[data-field=fill-stack] > *").count()) === 1 && (await page.locator("[data-field=fill-stack] [data-slot=fill] > *").count()) === 1, 5_000);
+    await context.close();
   });
 
   await test("props_patched_on_one_page_reach_the_component_on_another_in_place", async () => {
