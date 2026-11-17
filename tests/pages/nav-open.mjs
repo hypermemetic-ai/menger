@@ -200,6 +200,8 @@ export default async (ctx) => {
       await eventually(`${c} marked, ${bb}'s row drawn`, async () => (await marked(page, c).count()) === 1 && (await rowLink(page, bb).count()) === 1, 20_000);
       await rowLink(page, bb).tap();
       await eventually(`the address is ${bb}'s`, async () => ctx.ticketAt(await page.evaluate(() => location.hash), bb), 5_000);
+      // `location.hash` moves at once, `hashchange` a task later: wait for the page to have heard it, then read its clock.
+      await eventually("the page heard the address change", async () => (await tapTimes(page)).moved != null, 5_000);
       const t = await tapTimes(page);
       assert(t.down != null && t.moved != null && t.moved - t.down < 50, `the address changed within 50 ms of the tap (${Math.round(t.moved - t.down)} ms)`);
       // The opener still opens and closes the row on a tap, and follows nothing.
