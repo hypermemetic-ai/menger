@@ -32,8 +32,8 @@
      The keyboard: the menu key or Shift+F10 (the browser's own context-menu keys, which reach the page
      as a `contextmenu` event on the focused element) open it at that element; focus goes to its
      first item, ↑ ↓ move (Home, End), → opens a group and ← closes it, Enter chooses, Escape closes
-     it and focus goes back where it was. Escape, a press outside, a scroll (from 300 ms after it opened: one already
-     under way, the focus brought into view or the nav moving to the open ticket, is not the person's), a route change, the
+     it and focus goes back where it was. Escape, a press outside, the person's own scroll (a wheel or a touch's move
+     outside the menu; the page scrolling by itself is not theirs), a route change, the
      window losing focus or a choice close it. The menu is drawn on the top layer (a manual popover),
      placed at the pointer and moved left and up as needed to stay inside the window.
 
@@ -151,9 +151,6 @@
   let box = $state(null);
   let opener = null; // where focus was, to go back to
   let seq = 0; // the open's number: an answer to an older one is dropped
-  let openedAt = 0; // when it opened: a scroll already under way then (focus brought into view, the nav
-                    // scrolling to the open ticket) is not the person's and does not close it
-  const SETTLE_MS = 300;
 
   function asked(method) {
     if (!NEEDS.has(method)) NEEDS.set(method, b.call("auth.requires", { method }).then((r) => (r?.events ?? []).find((e) => Array.isArray(e?.roles))?.roles ?? [], () => []));
@@ -166,7 +163,6 @@
     const n = ++seq;
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     at = spot;
-    openedAt = performance.now();
     t = null;
     missing = false;
     may = {};
@@ -281,20 +277,24 @@
     return hold(heard);
   });
 
-  // Closing: a press outside, a scroll (not the menu's own), a route change, the window losing focus.
+  // Closing: a press outside, the person's own scroll (a wheel or a touch's move outside the menu: the page
+  // scrolling by itself, focus brought into view or the nav moving to the open ticket, is not theirs and is
+  // told from theirs by its event, never by a clock), a route change, the window losing focus.
   $effect(() => {
     if (!at || sheet != null) return;
     const away = (e) => { if (!e.composedPath().includes(box)) close(false); };
-    const scrolled = (e) => { if (performance.now() - openedAt > SETTLE_MS && !(e.target instanceof Node && box?.contains(e.target))) close(false); };
+    const scrolled = (e) => { if (!(e.target instanceof Node && box?.contains(e.target))) close(false); };
     const moved = () => close(false);
     addEventListener("pointerdown", away, true);
-    addEventListener("scroll", scrolled, true);
+    addEventListener("wheel", scrolled, { capture: true, passive: true });
+    addEventListener("touchmove", scrolled, { capture: true, passive: true });
     addEventListener("hashchange", moved);
     addEventListener("blur", moved);
     addEventListener("resize", moved);
     return () => {
       removeEventListener("pointerdown", away, true);
-      removeEventListener("scroll", scrolled, true);
+      removeEventListener("wheel", scrolled, { capture: true });
+      removeEventListener("touchmove", scrolled, { capture: true });
       removeEventListener("hashchange", moved);
       removeEventListener("blur", moved);
       removeEventListener("resize", moved);
