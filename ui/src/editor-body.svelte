@@ -1340,6 +1340,10 @@
   .editor-body :global(.nm-cap) { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 5px 10px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); border-bottom: var(--border) solid var(--line); }
   .editor-body :global(.nm-cap b) { font-weight: var(--weight-strong); color: var(--ink); }
   .editor-body :global(.nm-fill) { min-height: 24px; }
+  /* NOTES-14: a placed component whose root says `data-placement="bare"` is drawn without the card — no box,
+     its head out of sight and kept for a reader that does not see. The component says so; the page draws it. */
+  .editor-body :global(.nm-placed:has(> .nm-fill > [data-placement="bare"], > .nm-fill > * > [data-placement="bare"])) { overflow: visible; background: none; border: 0; border-radius: 0; }
+  .editor-body :global(.nm-placed:has(> .nm-fill > [data-placement="bare"], > .nm-fill > * > [data-placement="bare"]) > .nm-cap) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); border: 0; }
   @media (max-width: 640px) {
     .editor-body :global([data-marked] > .nm-mdot), .editor-body :global(.cm-line.nm-dot::before) { left: -10px; width: 6px; height: 6px; }
   }
