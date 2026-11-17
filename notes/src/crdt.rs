@@ -69,28 +69,72 @@ pub fn unb64(text: &str) -> Result<Vec<u8>, StoreError> {
 /// on `body` in `txn` — a diff by characters, applied last first so every
 /// byte offset stands.
 fn rewrite(body: &yrs::TextRef, txn: &mut yrs::TransactionMut, old: &str, new: &str) {
-    let diff = similar::TextDiff::configure().timeout(std::time::Duration::from_millis(250)).diff_chars(old, new);
-    let byte_at: Vec<usize> = old.char_indices().map(|(i, _)| i).chain(std::iter::once(old.len())).collect();
-    let new_chars: Vec<char> = new.chars().collect();
-    let mut ops: Vec<similar::DiffOp> = diff.ops().to_vec();
-    ops.reverse();
-    for op in ops {
-        match op {
-            similar::DiffOp::Equal { .. } => {}
-            similar::DiffOp::Delete { old_index, old_len, .. } => {
-                body.remove_range(txn, byte_at[old_index] as u32, (byte_at[old_index + old_len] - byte_at[old_index]) as u32);
-            }
-            similar::DiffOp::Insert { old_index, new_index, new_len } => {
-                let s: String = new_chars[new_index..new_index + new_len].iter().collect();
-                body.insert(txn, byte_at[old_index] as u32, &s);
-            }
-            similar::DiffOp::Replace { old_index, old_len, new_index, new_len } => {
-                body.remove_range(txn, byte_at[old_index] as u32, (byte_at[old_index + old_len] - byte_at[old_index]) as u32);
-                let s: String = new_chars[new_index..new_index + new_len].iter().collect();
-                body.insert(txn, byte_at[old_index] as u32, &s);
-            }
+    for e in edits(old, new).iter().rev() {
+        if e.remove > 0 {
+            body.remove_range(txn, e.at as u32, e.remove as u32);
+        }
+        if !e.insert.is_empty() {
+            body.insert(txn, e.at as u32, &e.insert);
         }
     }
+}
+
+/// One edit of a text: at byte `at`, `remove` bytes go and `insert` comes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Edit {
+    at: usize,
+    remove: usize,
+    insert: String,
+}
+
+/// The edits that make `old` into `new`, in the order of the text, none
+/// over another. NOTES-12: where each falls is counted here, from the
+/// order and the lengths of the diff's ops alone. `similar` 2.7.0 does not
+/// keep an op's own indices true (an insert after a one-letter equal
+/// carries the letter before it as its place in `old`; a delete's place in
+/// `new` runs ahead), and a save that trusted them kept nine letters out
+/// of place in a note rearranged on 2026-11-17. What the edits make is
+/// made on a plain copy first: edits that do not make `new` are dropped
+/// for one that replaces the whole text, so a save keeps the body given
+/// or nothing.
+pub(crate) fn edits(old: &str, new: &str) -> Vec<Edit> {
+    let whole = || vec![Edit { at: 0, remove: old.len(), insert: new.to_string() }];
+    let diff = similar::TextDiff::configure().timeout(std::time::Duration::from_millis(250)).diff_chars(old, new);
+    let old_at: Vec<usize> = old.char_indices().map(|(i, _)| i).chain(std::iter::once(old.len())).collect();
+    let new_at: Vec<usize> = new.char_indices().map(|(i, _)| i).chain(std::iter::once(new.len())).collect();
+    // The characters of `old` and of `new` the ops before this one took.
+    let (mut o, mut n) = (0usize, 0usize);
+    let mut out = Vec::new();
+    for op in diff.ops() {
+        let (took, gave, same) = match *op {
+            similar::DiffOp::Equal { len, .. } => (len, len, true),
+            similar::DiffOp::Delete { old_len, .. } => (old_len, 0, false),
+            similar::DiffOp::Insert { new_len, .. } => (0, new_len, false),
+            similar::DiffOp::Replace { old_len, new_len, .. } => (old_len, new_len, false),
+        };
+        if o + took >= old_at.len() || n + gave >= new_at.len() {
+            return whole();
+        }
+        if !same {
+            out.push(Edit { at: old_at[o], remove: old_at[o + took] - old_at[o], insert: new[new_at[n]..new_at[n + gave]].to_string() });
+        }
+        o += took;
+        n += gave;
+    }
+    if made(old, &out) == new {
+        out
+    } else {
+        whole()
+    }
+}
+
+/// What `edits` make of `old`: each applied last first, as `rewrite` applies them.
+pub(crate) fn made(old: &str, edits: &[Edit]) -> String {
+    let mut text = old.to_string();
+    for e in edits.iter().rev() {
+        text.replace_range(e.at..e.at + e.remove, &e.insert);
+    }
+    text
 }
 
 /// What a write of the body did.
