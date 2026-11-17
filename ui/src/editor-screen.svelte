@@ -265,9 +265,11 @@
   .editor-screen[data-kind=note][data-drawer=open] .scrim { display: block; position: absolute; inset: 0; z-index: 3; padding: 0; background: transparent; border: 0; }
   .page[data-two] { display: grid; grid-template-columns: minmax(0, 42fr) minmax(0, 58fr); overflow: hidden; }
   .page[data-two] .col { min-width: 0; min-height: 0; overflow: auto; }
-  .note-col { container: note-col / inline-size; background: var(--panel); border-right: var(--border) solid var(--line); }
+  .note-col { container: note-col / size; /* NOTES-11: its height too, a third of which caps a note's picture (editor-body) */ background: var(--panel); border-right: var(--border) solid var(--line); }
   .slot-col { background: var(--bg); }
-  .slot-col > :global([data-slot=note-slot]) { min-height: 100%; }
+  /* NOTES-11: the slot's mark a column the column's height at least, so the slot's card can take the height left. */
+  .slot-col > :global([data-slot=note-slot]) { display: flex; flex-direction: column; min-height: 100%; }
+  .slot-col > :global([data-slot=note-slot] > note-slot) { display: flex; flex: 1; flex-direction: column; }
   .page[data-two] .sheet { max-width: 720px; }
   .tabs { display: none; }
   @media (max-width: 759px) {

@@ -51,7 +51,12 @@
      saves through it: it says `body.tag { kind, id, name, n, was, next, token }` on the bus; the editor
      of that body replaces its `n`th tag of that name alone — only while it is still `was` — and saves
      the body its own way (a ticket's amend, a note's CRDT), answering `body.tag.done { token, ok,
-     message }`. The block is not drawn again (`Drawn.updateDOM`: the tag wrote this text, COMPS-23). -->
+     message }`. The block is not drawn again (`Drawn.updateDOM`: the tag wrote this text, COMPS-23).
+     NOTES-11: on a note, a picture is drawn while the caret is in its block too (above its line, its
+     source hidden until the caret touches it), bordered and no taller than a third of the note's column,
+     alone on its line (the line's words under it, drawn or not), and a click opens it large (image-zoom);
+     a mark's line of state stands under the line its range ends on; a click on an underline is said on
+     the bus, `note.mark.clicked { note, mark }` (note-margin's `markPressed`). -->
 <script module>
   export const uses = ["tickets.get", "tickets.watch", "tickets.amend", "tickets.revisions.list", "tickets.inputs.ask", "tickets.queue", "tickets.inputs.close",
                        "notes.get", "notes.watch", "notes.state", "notes.update", "notes.rename", "notes.present", "notes.here", "notes.history", "notes.replay", "notes.ask"];
@@ -178,7 +183,7 @@
   import { bus, live } from "plexus-ui/host";
   import { ticketHref } from "./ticket-links.svelte";
   import TicketView, { blocks, pageTag, pieceClass, refDefs } from "./ticket-view.svelte";
-  import Margin, { threadMarks, noteMarks, setNoteMarks, marksIn, drawMarks, stateLine, followMark, placedCard } from "./note-margin.svelte";
+  import Margin, { threadMarks, noteMarks, setNoteMarks, marksIn, drawMarks, stateLine, followMark, placedCard, markPressed } from "./note-margin.svelte";
   import PillTable, { providePills } from "./ticket-pills.svelte";
   import { ingest } from "./media-ingest.svelte";
   import { drawAll } from "./media-draw.svelte";
@@ -497,6 +502,8 @@
       d.view = mount(TicketView, { target: d, props: { get body() { return shown.body; }, get piece() { return shown.piece; }, get defs() { return shown.defs; }, block: true }, context: contexts });
       // EDITOR-10: a lone file or URL drawn as its kind — a player, a viewer, a card.
       drawAll(d, b);
+      // NOTES-11: a note's picture alone on its line, the line's words under it.
+      if (isNote) picturesFirst(d);
       // NOTES-5: the marks it holds, underlined in the drawing (again once its pills and cards are drawn).
       if (this.marks.length) {
         const mark = () => { if (d.widget === this) drawMarks(d, this.text, this.marks, this.n, (link) => followMark(b, link)); };
@@ -690,12 +697,62 @@
     get estimatedHeight() { return 160; }
   }
 
-  /** NOTES-5: under the caret's block, the lines of state of the marks it holds. */
+  /** NOTES-5: under the caret's block, the lines of state of the marks it holds. NOTES-11: under the line each
+   *  mark's range ends on (one of these per such line), so a line typed after it is drawn below them all. */
   class MarkStates extends WidgetType {
     constructor(marks, n) { super(); this.marks = marks.filter((m) => m.label); this.n = n; this.key = JSON.stringify([n, this.marks.map((m) => [m.mark, m.by, m.label])]); }
     eq(o) { return o.key === this.key; }
     toDOM() { const d = document.createElement("div"); d.className = "nm-states"; for (const m of this.marks) d.append(stateLine(m, this.n)); return d; }
     ignoreEvent() { return true; }
+  }
+
+  /** NOTES-11: where a note's picture is drawn from — `media:<hash>` the shell's `/media/<hash>`, an http(s) address itself. */
+  const pictureSrc = (url) => {
+    const m = /^\s*media:([0-9a-fA-F]{64})\s*$/.exec(url ?? "");
+    if (m) return `${location.origin}/media/${m[1].toLowerCase()}`;
+    return /^https?:\/\//i.test((url ?? "").trim()) ? url.trim() : null;
+  };
+  /** NOTES-11 (the owner: "I would also like to see the image as I talk"): the pictures written on a line of the
+   *  caret's block, drawn above that line, so the line's words are under them. A click opens one large
+   *  (image-zoom hears it: the widget is `data-zoomable`); the caret stays where it was. */
+  class Pictures extends WidgetType {
+    constructor(pics) { super(); this.pics = pics; this.key = JSON.stringify(pics); }
+    eq(o) { return o.key === this.key; }
+    toDOM(v) {
+      const d = document.createElement("div");
+      d.className = "eb-pics";
+      d.dataset.field = "pictures";
+      d.setAttribute("data-zoomable", "");
+      for (const p of this.pics) {
+        const img = document.createElement("img");
+        img.className = "eb-pic";
+        img.alt = p.alt;
+        img.src = p.src;
+        img.addEventListener("load", () => v.requestMeasure());
+        d.append(img);
+      }
+      d.addEventListener("mousedown", (ev) => { if (ev.button === 0) ev.preventDefault(); });
+      return d;
+    }
+    ignoreEvent() { return true; }
+    get estimatedHeight() { return 160; }
+  }
+  /** NOTES-11: in a drawn paragraph of a note, a picture written after words on its line is moved (in the drawing,
+   *  never the text) to that line's start: its line's words are all drawn under it. */
+  function picturesFirst(el) {
+    for (const img of el.querySelectorAll(".blk-in :is(p, li) > img")) {
+      let before = null, words = false;
+      for (let at = img.previousSibling; at; at = at.previousSibling) {
+        if (at.nodeType === 3) {
+          const nl = at.data.lastIndexOf("\n");
+          if (nl >= 0) { if (at.data.slice(nl + 1).trim()) { words = true; before = at.splitText(nl + 1); } break; }
+          if (at.data.trim()) words = true;
+        } else if (at.nodeName === "BR" || at.nodeName === "IMG") break;
+        else if (at.textContent.trim()) words = true;
+        before = at;
+      }
+      if (words && before) img.parentNode.insertBefore(img, before);
+    }
   }
 
   class Bullet extends WidgetType {
@@ -724,7 +781,10 @@
         shown.push([blk.from, end]);
         if (marks.length) {
           out.push(Decoration.line({ class: "nm-dot" }).range(state.doc.lineAt(blk.from).from));
-          if (marks.some((m) => m.label)) out.push(Decoration.widget({ widget: new MarkStates(marks, k + 1), block: true, side: 1 }).range(state.doc.lineAt(Math.min(blk.to, end)).to));
+          // NOTES-11: each mark's line of state under the line its range ends on; one that ends past the block, in the block it ends in.
+          const byLine = new Map();
+          for (const m of marks) if (m.label && m.ends) { const at = state.doc.lineAt(blk.from + Math.max(m.a, m.z - 1)).to; byLine.set(at, [...(byLine.get(at) ?? []), m]); }
+          for (const [at, ms] of byLine) out.push(Decoration.widget({ widget: new MarkStates(ms, k + 1), block: true, side: 1 }).range(at));
         }
         continue;
       }
@@ -746,6 +806,7 @@
     const lineOf = (pos) => state.doc.lineAt(pos);
     const hide = (from, to) => { if (to > from) out.push(Decoration.replace({}).range(from, to)); };
     const mark = (from, to, cls, attrs) => { if (to > from) out.push(Decoration.mark({ class: cls, ...(attrs ? { attributes: attrs } : {}) }).range(from, to)); };
+    const pics = new Map(); // NOTES-11: a line's start → the pictures written on it
     const lines = (from, to, cls) => { for (let l = lineOf(from); ; l = lineOf(l.to + 1)) { out.push(Decoration.line({ class: cls }).range(l.from)); if (l.to >= to || l.to + 1 > state.doc.length) break; } };
     for (const [a, z] of shown) syntaxTree(state).iterate({
       from: a, to: z,
@@ -773,6 +834,14 @@
             const href = url ? state.doc.sliceString(url.from, url.to) : "";
             const marks = node.getChildren("LinkMark");
             const text = marks.length >= 2 ? [marks[0].to, marks[1].from] : null;
+            // NOTES-11: a note's picture drawn above its line while the caret is in the block; its source hidden
+            // until the caret touches it, so the line's words stand alone under it.
+            const pic = name === "Image" && isNote ? pictureSrc(href) : null;
+            if (pic) {
+              const at = lineOf(ref.from).from;
+              pics.set(at, [...(pics.get(at) ?? []), { src: pic, alt: text ? state.doc.sliceString(text[0], text[1]) : "" }]);
+              if (!touches(ref.from, ref.to)) { hide(ref.from, ref.to); return false; }
+            }
             if (text) mark(text[0], text[1], name === "Link" ? "eb-link" : "eb-alt", href ? { title: href } : null);
             if (!touches(ref.from, ref.to)) {
               for (const m of marks) hide(m.from, m.to);
@@ -819,6 +888,7 @@
         }
       },
     });
+    for (const [at, list] of pics) out.push(Decoration.widget({ widget: new Pictures(list), block: true, side: -1 }).range(at));
     return out;
   }
 
@@ -1116,7 +1186,7 @@
   });
 </script>
 
-<PillTable/><section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isNote ? "note" : "ticket"} bind:this={wrap}>
+<PillTable/><section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isNote ? "note" : "ticket"} bind:this={wrap} onmousedowncapture={isNote ? (ev) => markPressed(b, doc_id, ev) : undefined}>
   {#if isNote && present.length}
     <p class="here" data-field="present" aria-label="who is here">
       {#each present as p (p.session)}<span class="who" data-present={p.session} data-me={p.session === SESSION ? "" : undefined} data-agent={p.agent ? "" : undefined}><i class="dot" style={`background-color: ${p.colour}`} aria-hidden="true"></i>{p.name}{p.session === SESSION ? " (you)" : ""}</span>{/each}
@@ -1260,6 +1330,11 @@
   .editor-body :global(.nm-u.nm-linked:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
   .editor-body :global([data-marked]), .editor-body :global(.cm-line.nm-dot) { position: relative; }
   .editor-body :global([data-marked] > .nm-mdot), .editor-body :global(.cm-line.nm-dot::before) { content: ""; position: absolute; left: -16px; top: .8em; width: 8px; height: 8px; background: var(--ink); border-radius: 50%; transform: translateY(-50%); }
+  /* NOTES-11: a note's picture — bordered, no taller than a third of the note's column (editor-screen's size
+     container `note-col`), alone on its line; drawn (ticket-view's) or above the caret's line (`.eb-pic`). */
+  .editor-body[data-kind=note] :global(.blk-in :is(p, li) > img), .editor-body :global(.eb-pic) { display: block; box-sizing: border-box; max-width: 100%; max-height: calc(100cqh / 3); width: auto; height: auto; margin: 6px 0; object-fit: contain; border: var(--border) solid var(--line); border-radius: var(--radius); cursor: zoom-in; }
+  .editor-body :global(.eb-pics) { padding: 2px 0; }
+  .editor-body :global(.nm-states) { display: flow-root; }
   .editor-body :global(.nm-state) { margin: 2px 0 10px; font-family: var(--mono); font-size: 11.5px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
   .editor-body :global(.nm-placed) { margin: 4px 0 10px; overflow: hidden; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .editor-body :global(.nm-cap) { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 5px 10px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); border-bottom: var(--border) solid var(--line); }

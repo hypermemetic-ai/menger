@@ -17,7 +17,10 @@
      compiled, drawn — and its line, the component that is there still drawn
      and usable; a failed build's refusal under it. Under it every fill,
      newest first: a click draws that version on this page alone (‹ › step
-     through them), nothing kept moves. Live by `notes.slot` and
+     through them), nothing kept moves. NOTES-11 (the owner: "I like this
+     history but I don't like that it eats up the whole slot"): the list is
+     four rows tall, scrolling inside itself under its head, and the
+     component's card takes the rest of the slot's height. Live by `notes.slot` and
      `notes.watch` (`slot_changed`, `building_changed`, `props_changed`, each
      carrying the slot whole). -->
 <script module>
@@ -32,7 +35,7 @@
 </script>
 
 <script>
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
 
   let { note } = $props();
@@ -77,6 +80,18 @@
   const pick = (n) => { picked = n === slot?.fill?.n ? null : n; };
   const hm = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   const next = $derived((fills[0]?.n ?? 0) + 1);
+  /** NOTES-11: the fill drawn kept in sight in the list's own scroll (‹ › step past its four rows); the column never moves. */
+  function inView(node, n) {
+    const show = () => {
+      const row = node.querySelector("[data-current]");
+      if (!row) return;
+      const top = row.offsetTop, bottom = top + row.offsetHeight;
+      if (top < node.scrollTop) node.scrollTop = top;
+      else if (bottom > node.scrollTop + node.clientHeight) node.scrollTop = bottom - node.clientHeight;
+    };
+    show();
+    return { update: () => tick().then(show) };
+  }
   let copied = $state(false);
   async function copy() {
     try { await navigator.clipboard.writeText(`note ${note}`); copied = true; } catch { copied = false; }
@@ -139,29 +154,33 @@
   {#if fills.length || building}
     <div class="list" data-field="fills">
       <p class="list-head"><b>built here</b> {shown?.component ?? building?.component} · {fills.length} {fills.length === 1 ? "version" : "versions"}{fills.length > 1 ? " · pick one to draw it" : ""}</p>
-      {#if building}
-        <div class="row building" data-row="building" data-failed={building.failed ? "" : undefined}>
-          <span class="t">{hm(building.started)}</span><span class="v">v{next}</span><span class="s">{building.failed ? "did not compile" : (building.say ?? building.component)}</span><span class="by">{building.failed ? "failed" : `${building.step ?? "starting"}…`}</span>
-        </div>
-      {/if}
-      {#each fills as f (f.n)}
-        <button type="button" class="row" data-fill={f.n} aria-pressed={f.n === shown?.n} data-current={f.n === shown?.n ? "" : undefined} onclick={() => pick(f.n)}>
-          <span class="t">{hm(f.at)}</span><span class="v">v{f.n}</span><span class="s">{f.say ?? f.component}</span><span class="by">{f.by}</span>
-        </button>
-      {/each}
+      <div class="rows" data-field="fill-rows" use:inView={shown?.n}>
+        {#if building}
+          <div class="row building" data-row="building" data-failed={building.failed ? "" : undefined}>
+            <span class="t">{hm(building.started)}</span><span class="v">v{next}</span><span class="s">{building.failed ? "did not compile" : (building.say ?? building.component)}</span><span class="by">{building.failed ? "failed" : `${building.step ?? "starting"}…`}</span>
+          </div>
+        {/if}
+        {#each fills as f (f.n)}
+          <button type="button" class="row" data-fill={f.n} aria-pressed={f.n === shown?.n} data-current={f.n === shown?.n ? "" : undefined} onclick={() => pick(f.n)}>
+            <span class="t">{hm(f.at)}</span><span class="v">v{f.n}</span><span class="s">{f.say ?? f.component}</span><span class="by">{f.by}</span>
+          </button>
+        {/each}
+      </div>
     </div>
   {/if}
 </section>
 
 <style>
-  .note-slot { display: flex; flex-direction: column; gap: 10px; min-height: 100%; box-sizing: border-box; padding: 16px 20px 24px; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
-  .head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  /* NOTES-11: the slot is the column's height at least; the component's card takes what the head, the build
+     and the list of fills leave, and the list is four rows tall, scrolling inside itself under its head. */
+  .note-slot { display: flex; flex-direction: column; flex: 1; gap: 10px; min-height: 100%; box-sizing: border-box; padding: 16px 20px 24px; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
+  .head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; min-height: 22px; /* NOTES-11: as tall with ‹ › as without, so a second fill moves nothing */ font-family: var(--mono); font-size: 12px; color: var(--muted); }
   .label { font-family: var(--font-text); font-weight: var(--weight-strong); color: var(--ink); }
   .name { color: var(--ink); }
   .pill { padding: 0 6px; font-size: 11px; line-height: 17px; color: var(--ink); border: var(--border) dashed var(--line); border-radius: var(--radius-sm); }
   .pill[data-failed] { color: var(--err-fg); border-style: solid; border-color: var(--err-fg); }
   .nav { display: inline-flex; gap: 6px; margin-left: auto; }
-  .btn { min-width: 26px; padding: 1px 8px; font: inherit; color: var(--ink); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
+  .btn { min-width: 26px; padding: 0 8px; line-height: 18px; font: inherit; color: var(--ink); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
   .btn:hover, .btn:global([data-sheet~=hover]) { background: var(--hover); }
   .btn:focus-visible, .btn:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .btn:disabled, .btn:global([data-sheet~=disabled]) { color: var(--disabled); cursor: not-allowed; }
@@ -173,8 +192,8 @@
   .steps li[data-state=failed] { color: var(--err-fg); }
   .steps li[data-state=failed] i { background: var(--err-fg); border-color: var(--err-fg); }
   .steps .say { color: var(--ink); font-family: var(--font-text); font-size: 12px; }
-  .card { display: flex; flex-direction: column; min-height: 320px; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
-  .stack { position: relative; flex: 1; display: flex; min-height: 320px; min-width: 0; }
+  .card { display: flex; flex: 1 1 0; flex-direction: column; min-height: 320px; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+  .stack { position: relative; flex: 1; display: flex; min-height: 320px; min-width: 0; overflow: auto; } /* NOTES-11: a component taller than the card scrolls in it */
   .fill { flex: 1; min-height: 320px; min-width: 0; display: flex; }
   .fill.coming { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
   .fill > :global(*) { flex: 1; min-width: 0; }
@@ -189,11 +208,12 @@
   button.chip { cursor: pointer; }
   button.chip:hover, button.chip:global([data-sheet~=hover]) { background: var(--hover); }
   button.chip:focus-visible, button.chip:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .list { display: flex; flex-direction: column; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+  .list { --row-h: 33px; display: flex; flex: none; flex-direction: column; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
   .list-head { margin: 0; padding: 8px 12px; font-family: var(--mono); font-size: 11px; color: var(--muted); border-bottom: var(--border) solid var(--line); }
   .list-head b { font-family: var(--font-text); color: var(--ink); }
-  .row { display: grid; grid-template-columns: 48px 32px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; width: 100%; padding: 6px 12px; font: inherit; font-size: 13px; text-align: left; color: var(--ink); background: none; border: 0; border-top: var(--border) solid var(--line); cursor: pointer; }
-  .row:first-of-type, .list-head + .row { border-top: 0; }
+  .rows { position: relative; height: calc(4 * var(--row-h)); overflow-y: auto; overscroll-behavior: contain; }
+  .row { box-sizing: border-box; height: var(--row-h); display: grid; grid-template-columns: 48px 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; padding: 0 12px; font: inherit; font-size: 13px; text-align: left; color: var(--ink); background: none; border: 0; border-top: var(--border) solid var(--line); cursor: pointer; }
+  .rows > .row:first-child { border-top: 0; }
   .row:hover, .row:global([data-sheet~=hover]) { background: var(--hover); }
   .row:focus-visible, .row:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
   .row[data-current], .row:global([data-sheet~=selected]) { background: var(--row-sel); }

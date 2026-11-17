@@ -238,6 +238,43 @@ export default async (ctx) => {
     await context.close();
   });
 
+  // NOTES-11: the owner, of a slot filled fifteen times: "I like this history but I don't like that it eats up the whole slot".
+  await test("fifteen_fills_keep_the_list_four_rows_tall_and_the_card_its_height", async () => {
+    const id = note("Fifteen", "Fill after fill.");
+    fill(id, v1, "fill 1");
+    const { page, context } = await openPage(`#/note/${id}`);
+    await eventually("v1 drawn", async () => (await graph(page).count()) === 1, 10_000);
+    const card = page.locator("[data-field=component-card]");
+    const rows = page.locator("[data-field=fill-rows]");
+    const measure = () => page.evaluate(() => {
+      const r = (s) => document.querySelector(s).getBoundingClientRect();
+      const list = r("[data-field=fill-rows]"), head = r("[data-field=fills] .list-head"), col = document.querySelector("[data-col=slot]");
+      const inList = [...document.querySelectorAll("[data-field=fill-rows] .row")].filter((x) => { const b = x.getBoundingClientRect(); return b.height > 0 && b.top >= list.top - 0.5 && b.bottom <= list.bottom + 0.5; });
+      return { card: r("[data-field=component-card]").height, shown: inList.map((x) => x.dataset.fill), head: head.top, colH: col.clientHeight, colScroll: col.scrollHeight, colTop: col.getBoundingClientRect().top, colBottom: col.getBoundingClientRect().bottom, listBottom: list.bottom };
+    });
+    const one = await measure();
+    assert(one.colScroll <= one.colH + 1, `one fill: the slot is the column's height, nothing past it: ${JSON.stringify(one)}`);
+    assert(one.card > 320, `the card takes the free height: ${one.card}`);
+    for (let i = 2; i <= 15; i++) fill(id, i % 2 ? v1 : v2, `fill ${i}`);
+    await eventually("fifteen fills listed, the fifteenth drawn", async () => (await page.locator("[data-field=fills] [data-fill]").count()) === 15 && /v15 of 15/.test(await page.locator("[data-field=which]").textContent()) && (await page.locator("[data-slot=fill].coming").count()) === 0, 10_000);
+    await sleep(300);
+    const many = await measure();
+    assert(Math.abs(many.card - one.card) < 1, `the card as tall as after the first fill: ${one.card} → ${many.card}`);
+    assert(many.shown.length === 4 && many.shown.join(",") === "15,14,13,12", `four rows shown, the newest first: ${many.shown}`);
+    assert(many.colScroll <= many.colH + 1 && many.listBottom <= many.colBottom, `the slot does not grow past its column: ${JSON.stringify(many)}`);
+    // The first fill (the fifteenth row) reached by scrolling the list; its head stays where it is.
+    assert(!many.shown.includes("1"), "v1 is out of sight at first");
+    await rows.evaluate((e) => (e.scrollTop = e.scrollHeight));
+    await sleep(100);
+    const scrolled = await measure();
+    assert(scrolled.shown.includes("1") && scrolled.shown.length === 4, `scrolled, v1 in sight: ${scrolled.shown}`);
+    assert(Math.abs(scrolled.head - many.head) < 1 && Math.abs(scrolled.card - one.card) < 1, `the head and the card where they were: ${JSON.stringify(scrolled)}`);
+    await page.locator("[data-field=fills] [data-fill='1']").click();
+    await eventually("v1 picked from the scrolled list", async () => (await mark(page).getAttribute("data-version")) === v1 && /v1 of 15/.test(await page.locator("[data-field=which]").textContent()), 5_000);
+    await card.waitFor();
+    await context.close();
+  });
+
   await test("at_390_the_note_and_its_slot_are_two_tabs", async () => {
     const id = note("Narrow", "One sentence.");
     fill(id, v2, "click two nodes to connect");

@@ -654,6 +654,79 @@ graph TD
     }
   });
 
+  // NOTES-11: the owner, writing a note: "I would also like to see the image as I talk"; "border the images,
+  // shrink them down and make them clickable to enlarge"; "make it so no text can be inline with an image".
+  await test("a_pasted_picture_stays_drawn_on_the_caret_line_with_the_words_under_it", async () => {
+    const id = sy("notes", "create", "--title", "Talking over a picture", "--body", bodyFile("talking", "above\n")).find((e) => e.type === "created").note.id;
+    const { context, page, ed } = await openDoc(id);
+    try {
+      // A tall picture (40 × 3000), so its cap shows.
+      const tall = await page.evaluate(() => { const c = document.createElement("canvas"); c.width = 40; c.height = 3000; const g = c.getContext("2d"); g.fillStyle = "#5a8"; g.fillRect(0, 0, 40, 3000); return c.toDataURL("image/png").split(",")[1]; });
+      await caretAt(page, "above".length);
+      await pasteFile(page, tall, "image/png", "the tower.png");
+      await eventually("the note names the picture", async () => /!\[the tower\]\(media:[0-9a-f]{64}\)/.test(docOf(id).body), 8_000);
+      const hash = /media:([0-9a-f]{64})/.exec(docOf(id).body)[1];
+      // The caret on the picture's line, after it; words typed there.
+      const end = (await src(page)).indexOf(`media:${hash})`) + `media:${hash})`.length;
+      await caretAt(page, end);
+      await page.keyboard.type(" words under it");
+      await eventually("typed on the picture's line", async () => (await src(page)).includes(`media:${hash}) words under it`), 3_000);
+      const pic = ed.locator("[data-field=pictures] img");
+      await eventually("the picture drawn with the caret on its line", async () => (await pic.count()) === 1 && (await pic.evaluate((i) => i.complete && i.naturalHeight === 3000)), 5_000);
+      assert((await pic.getAttribute("src")).endsWith(`/media/${hash}`), "from the shell");
+      const look = async (img) => img.evaluate((i, s) => {
+        const v = document.querySelector(s).editorView;
+        const at = v.state.doc.toString().indexOf("words under it");
+        const r = i.getBoundingClientRect(), col = document.querySelector("[data-col=note]").clientHeight, cs = getComputedStyle(i);
+        return { top: r.top, bottom: r.bottom, h: r.height, col, border: parseFloat(cs.borderTopWidth), words: v.coordsAtPos(at)?.top ?? null, head: v.state.selection.main.head, focus: v.hasFocus };
+      }, BODY);
+      const a = await look(pic);
+      assert(a.border >= 1, `bordered: ${a.border}`);
+      assert(a.h > 20 && a.h <= a.col / 3 + 1, `no taller than a third of the column (${a.col}): ${a.h}`);
+      assert(a.words != null && a.words >= a.bottom - 1, `the words under it: picture ${a.top}–${a.bottom}, words at ${a.words}`);
+      // A click opens it large; Escape closes it; the caret was where it was.
+      const ZOOM = "dialog[data-surface=image-zoom]";
+      await pic.click();
+      await eventually("open large", async () => page.evaluate((z) => document.querySelector(z)?.open === true, ZOOM), 3_000);
+      assert((await page.evaluate((z) => document.querySelector(z).querySelector("[data-field=image]").getAttribute("src"), ZOOM)).endsWith(`/media/${hash}`), "the same picture, large");
+      await page.keyboard.press("Escape");
+      await eventually("Escape closes it", async () => page.evaluate((z) => document.querySelector(z)?.open === false, ZOOM), 3_000);
+      assert((await look(pic)).head === a.head, "the caret stayed where it was");
+      // Away from the caret, drawn: the same — bordered, capped, alone on its line, the words under it, and it zooms.
+      await page.evaluate((s) => document.querySelector(s).editorView.contentDOM.blur(), BODY);
+      const drawn = ed.locator(`.blk img[src$="/media/${hash}"]`);
+      await eventually("drawn as its block", async () => (await drawn.count()) === 1 && (await ed.locator("[data-field=pictures]").count()) === 0, 5_000);
+      const d = await drawn.evaluate((i) => {
+        const r = i.getBoundingClientRect(), cs = getComputedStyle(i);
+        const p = i.closest(".blk");
+        const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+        let words = null;
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) { const k = n.data.indexOf("words under it"); if (k >= 0) { const g = document.createRange(); g.setStart(n, k); g.setEnd(n, k + 5); words = g.getBoundingClientRect().top; } }
+        return { bottom: r.bottom, h: r.height, border: parseFloat(cs.borderTopWidth), words, col: document.querySelector("[data-col=note]").clientHeight };
+      });
+      assert(d.border >= 1 && d.h > 20 && d.h <= d.col / 3 + 1 && d.words != null && d.words >= d.bottom - 1, `drawn: bordered, capped, the words under it: ${JSON.stringify(d)}`);
+      await drawn.click();
+      await eventually("drawn, it opens large too", async () => page.evaluate((z) => document.querySelector(z)?.open === true, ZOOM), 3_000);
+      await page.keyboard.press("Escape");
+      await eventually("and Escape closes it", async () => page.evaluate((z) => document.querySelector(z)?.open === false, ZOOM), 3_000);
+      // Words written before a picture on its line are drawn under it as well; the note's text is as written.
+      const body = docOf(id).body;
+      await caretAt(page, body.indexOf(`![the tower]`));
+      await page.keyboard.type("before ");
+      await eventually("typed before it", async () => docOf(id).body.includes(`before ![the tower](media:${hash}) words under it`), 5_000);
+      await page.evaluate((s) => document.querySelector(s).editorView.contentDOM.blur(), BODY);
+      await eventually("words before it drawn under it", async () => drawn.evaluate((i) => {
+        const p = i.closest(".blk");
+        const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) { const k = n.data.indexOf("before"); if (k >= 0) { const g = document.createRange(); g.setStart(n, k); g.setEnd(n, k + 6); return g.getBoundingClientRect().top >= i.getBoundingClientRect().bottom - 1; } }
+        return false;
+      }).catch(() => false), 5_000);
+      await shoot(page, "note-picture");
+    } finally {
+      await context.close();
+    }
+  });
+
   await test("a_truncated_image_is_said_and_leaves_no_line", async () => {
     const id = make("no image", "text\n");
     const { context, page, ed } = await open(id);
