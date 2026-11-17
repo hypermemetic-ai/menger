@@ -54,7 +54,7 @@
 <script>
   import { getContext, setContext } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import { live } from "plexus-ui/host";
+  import { bus, live } from "plexus-ui/host";
   import { ticketHref } from "./ticket-links.svelte";
   import Row from "./nav-row-sv.svelte";
   import NavChildren from "./nav-children-sv.svelte";
@@ -76,6 +76,15 @@
                       params: () => ({ ...(parent != null ? { parent } : { epic }), summary: true, limit: PAGE * pages, fields: FIELDS }),
                       key: "id" });
   const list = $derived($kids.rows);
+  // SHELL.176-8: a node asks its page once and watches nothing, so a write made from the right-click
+  // menu (ticket-menu) is told on the bus — `ticket.changed { ticket }`, the write's answer — and the
+  // row it names draws it at once.
+  const b = bus();
+  let changed = $state({});
+  b.on("ticket.changed", (d) => {
+    const x = d?.ticket;
+    if (x?.id && list.some((c) => c.id === x.id)) changed[x.id] = { title: x.title, kind: x.kind, status: x.status, frozen: x.frozen };
+  });
   const hosted = $derived(parent != null ? nav.hosted(parent) : []);
   // AGS-23: a child that roots a shortcode hosted here is that shortcode's row, in its place.
   const rooted = $derived(new Map(hosted.filter((g) => g.root != null).map((g) => [g.root, g])));
@@ -116,8 +125,9 @@
     {#if sub}
       <NavGroup g={sub}/>
     {:else}
+    {@const now = changed[c.id] ? { ...c, ...changed[c.id] } : c}
     <li class="nav-item" role="treeitem" aria-selected="false" aria-expanded={expandable(c) ? (open ? "true" : "false") : undefined}>
-      <Row id={c.id} href={ticketHref(c, base)} title={c.title} kind={c.kind} status={c.status} frozen={c.frozen}
+      <Row id={c.id} href={ticketHref(now, base)} title={now.title} kind={now.kind} status={now.status} frozen={now.frozen}
            expandable={expandable(c)} {open} children={c.child_count || null} current={nav.current?.() === c.id} ontoggle={() => nav.toggle(c.id)}/>
       {#if open && expandable(c)}
         <NavChildren parent={c.id} count={c.child_count}/>

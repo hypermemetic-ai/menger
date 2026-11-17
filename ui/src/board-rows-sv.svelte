@@ -202,7 +202,7 @@
       <div class="board-window" style={"transform:translateY(" + PITCH * first + "px)"}>
       {#each shown as r (r.id)}
         <div class="board-line">
-        <a class="board-row" data-id={r.id} data-status={r.status} href={ticketHref(r, base)}
+        <a class="board-row" data-id={r.id} data-menu-ticket={r.id} data-status={r.status} href={ticketHref(r, base)}
            data-selected={sel === r.id ? "" : undefined} data-checked={checked.includes(r.id) ? "" : undefined}>
           <i class="kmark" data-kind={r.kind} aria-hidden="true"></i>
           <span class="row-id" data-field="id">{r.id}</span>

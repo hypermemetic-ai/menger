@@ -31,7 +31,7 @@
 
 <ul class="nav-flat" data-nav-flat>
   {#each list as t (t.id)}
-    <li><a class="nav-row" data-nav-flat-row={t.id} data-status={t.status} data-nav-current={t.id === current ? t.id : undefined} aria-current={t.id === current ? "page" : undefined} href={ticketHref(t, base)}><span class="row-id">{t.id}</span> <span class="row-title">{t.title}</span></a></li>
+    <li><a class="nav-row" data-nav-flat-row={t.id} data-menu-ticket={t.id} data-status={t.status} data-nav-current={t.id === current ? t.id : undefined} aria-current={t.id === current ? "page" : undefined} href={ticketHref(t, base)}><span class="row-id">{t.id}</span> <span class="row-title">{t.title}</span></a></li>
   {/each}
 </ul>
 {#if $flat.status === "live" && list.length === 0}<p class="empty" data-empty>No ticket matches this filter.</p>{/if}

@@ -16,7 +16,7 @@
   const title = $derived($t.rows[0]?.title ?? "");
 </script>
 
-<a class="chip" data-chip={kind} data-chip-id={id} href={ticketHref({ id, uid: $t.rows[0]?.uid, title }, base)}>
+<a class="chip" data-chip={kind} data-chip-id={id} data-menu-ticket={id} href={ticketHref({ id, uid: $t.rows[0]?.uid, title }, base)}>
   <span class="chip-kind">{kind}</span>
   <span class="chip-code">{id}</span>
   <span class="chip-title" data-chip-title>{title}</span>

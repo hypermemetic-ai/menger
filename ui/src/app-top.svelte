@@ -19,8 +19,8 @@
      `#/sv/…`, and a pattern whose component a listed one already shows);
      the board's pages first, then the rest by name. Click, Enter or Space
      opens it; the arrows move, typing filters, Enter goes, Escape closes.
-     The global keys (keys-global) and the note window (note-quick) ride
-     here by their bound marks, so every page with the top bar has both; the
+     The global keys (keys-global), the note window (note-quick) and, SHELL.176-8, the right-click
+     menu (ticket-menu) ride here by their bound marks, so every page with the top bar has both; the
      bar's `note` and `jump` buttons emit what the keys emit (`note.open`,
      `palette.open`), and show the chord keys-global lists first. -->
 <script module>
@@ -48,6 +48,7 @@
   import KeysGlobal from "plexus-ui:keys-global";
   import ImageZoom from "plexus-ui:image-zoom";
   import NoteQuick from "plexus-ui:note-quick";
+  import TicketMenu from "plexus-ui:ticket-menu";
   import { capsOf } from "./keys-global.svelte";
 
   let { here = "board", filter = null } = $props();
@@ -221,6 +222,7 @@
   <NoteQuick/>
   <KeysGlobal/>
   <ImageZoom/>
+  <TicketMenu/>
 </header>
 
 <style>
@@ -256,7 +258,7 @@
   .top-search input:hover, .top-search input:global([data-sheet~=hover]) { border-color: var(--muted); }
   .top-search input:focus-visible, .top-search input:global([data-sheet~=focus]) { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
   .top-jump { display: inline-flex; gap: 6px; align-items: center; padding: 3px 8px; font-size: 12px; color: var(--muted); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
-  .app-top > :global([data-slot=note-quick]), .app-top > :global([data-slot=keys-global]), .app-top > :global([data-slot=image-zoom]) { display: contents; }
+  .app-top > :global([data-slot=note-quick]), .app-top > :global([data-slot=keys-global]), .app-top > :global([data-slot=image-zoom]), .app-top > :global([data-slot=ticket-menu]) { display: contents; }
   .top-jump:hover, .top-jump:global([data-sheet~=hover]) { color: var(--ink); border-color: var(--muted); }
   .top-edit { position: relative; display: inline-flex; gap: 6px; align-items: center; padding: 3px 8px; font-size: 12px; color: var(--accent); text-decoration: none; background: var(--sel); border: var(--border) solid var(--accent); border-radius: var(--radius); cursor: pointer; transition: background-color var(--motion-fast) var(--ease); }
   .top-edit:hover, .top-edit:global([data-sheet~=hover]) { background: var(--card); }
