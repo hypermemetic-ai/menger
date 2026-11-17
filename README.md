@@ -324,7 +324,7 @@ service, kept in the live bundle or in a named one (`bundle`), and refused
 `compile_failed` — naming the component and its line — when it does not
 compile. A file that is not the module stops the start, naming the flag and
 the file. The module is handed over for authors alone
-(`UiActivation::svelte_authoring`, plexus-ui 0.2.6): a pushed bundle's
+(`UiActivation::svelte_authoring`, plexus-ui 0.4.1): a pushed bundle's
 `svelte/1` is never compiled in it, so a deploy's push is taken exactly as
 it was before the flag. `ui.author` compiles what it is given together with
 every `svelte/1` source of the bundle it builds on, each within one fixed
@@ -886,7 +886,7 @@ migration — a file from before opens with every slot empty; a delete of the
 note leaves them. A fill asks the ui service whether the version holds the
 component through the seam (`notes/src/seam.rs` `Components`, which the
 builder answers from the ui service's own store, `src/notes_bundle.rs`:
-plexus-ui 0.2.6 has no wire method that says what a version holds).
+plexus-ui 0.4 has no wire method that says what a version holds).
 
 **The bundle `notes`** (NOTES-4): where a component written for a note is
 authored — `ui.author { bundle: "notes", sources: [{ name, profile:
@@ -1313,7 +1313,7 @@ ticket the caller sees, newest first by `at` (then the log's name, then
 `45s`, `2w`; a date, `2026-11-16`, its first moment UTC; or unix ms),
 `--by` (a principal) and `--ticket` (any name of a ticket, matched by its
 uid) narrow either. `--filter` is the log's own language — LOGS-1 wrote
-`--where`, a word Rust keeps (plexus-macros 0.8 names a parameter
+`--where`, a word Rust keeps (plexus-macros 0.11 names a parameter
 `r#where` on the wire as written):
 
 | words | |
@@ -1794,12 +1794,12 @@ forbidden, grant, scope, roles, held_on, message: "needs tickets.amend on
 OUGHT"}`. `tests/auth_protocol.rs` runs it over the built binary.
 
 **Three doors, shut** (KEEL-48, on the Plexus 0.11 line: plexus-core
-0.11.4, plexus-macros 0.11.2, plexus-auth-core 0.3.4). A method that acts on the whole service is
+0.11.3, plexus-macros 0.11.2, plexus-auth-core 0.3.4). A method that acts on the whole service is
 `#[method(everywhere)]`: the gate admits it only where its grant is held on
 `*`, so an admin of a shortcode or a ticket is refused before it runs —
 `forbidden`, `scope: "*"`, `held_on` where they hold it. menger's are
 `members.requests`, `members.pairing`, `orgs.create`,
-`tickets.revisions.usage`, `docs.usage` and `quota.reserve | commit | release | credit | table | set | recount`;
+`tickets.revisions.usage`, `notes.usage` and `quota.reserve | commit | release | credit | table | set | recount`;
 plexus-core's own (`auth.role_set`, `auth.waiting`) and the ui service's
 whole-UI writes are marked too. A `….schema` below a path is answered only
 from the caller's view — an anonymous `menger.tickets.commits.schema` is not

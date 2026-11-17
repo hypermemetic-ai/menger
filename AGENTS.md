@@ -820,7 +820,7 @@ question.
 
 - Plexus crates come from the **0.11 line by published version**, the
   fixed one (PLEXUS-16; KEEL-48 moved v2 from 0.8, V2-58 from 0.7):
-  plexus-rpc 0.11 with its floor named — `plexus-core` 0.11.4,
+  plexus-rpc 0.11 with its floor named — `plexus-core` 0.11.3,
   `plexus-macros` 0.11.2, `plexus-client`
   0.11, `plexus-transport` 0.10.1, `plexus-auth-core` 0.3.4, the security
   releases of 2026-11-10 and 2026-11-11 — and
@@ -831,7 +831,11 @@ question.
   service is `#[method(everywhere)]` — the gate decides it on `*`; never a
   hand-written `is_everywhere()` — and an "also held on `*`?" ask is the
   gate's `check_everywhere`, which means every *data* scope (never
-  `holds_activation()`). A scope beginning `/` (an address: the platform's
+  `holds_activation()`). plexus-core 0.11.3 (KEEL-59) ends a held-open
+  call whose reach lost a scope; a watch that re-scopes itself as the
+  grants move (`entered` / `left`) and ends itself when nothing is held
+  says so with `call::follows_its_reach()` — `tickets-api`'s `Following::of`
+  does, for `tickets.watch` and `await_reply`. A scope beginning `/` (an address: the platform's
   door on an activation, ONE-6) and the word `self` are the platform's:
   every scope menger reads (`members::scope_of`, ceilings) refuses them,
   named, and a ceiling entry on one holds no ticket. Every listener names its hosts: the socket's
