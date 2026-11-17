@@ -116,6 +116,19 @@ export default async (ctx) => {
     assert((await help.locator("[data-chord]").count()) >= 8, "keys-help lists the board's chords at the nav's foot");
   });
 
+  // SHELL.176-9: the count is a link to the board (owner, 2026-11-17: "we need the ticket count to open the tickets").
+  await test("the_ticket_count_opens_the_board", async () => {
+    const { page } = await openPage("#/queue");
+    const health = page.locator("[data-surface=app-top] a[data-field=health]");
+    await eventually("the count is a link in the top", async () => (await health.count()) === 1, 5_000);
+    assert((await health.getAttribute("href")) === "#/board", "it names the board");
+    await health.click();
+    await eventually("the board opens", async () => (await hash(page)) === "#/board", 5_000);
+    // `#/board` is Recent (SHELL.176-3), which a throwaway's seed may leave empty: the board's frame is the proof.
+    await eventually("the board's frame is drawn", async () => (await main(page, B).count()) === 1, 5_000);
+    assert((await top(page).locator("[data-pages-here]").textContent()).trim() === "board", "the top says the board");
+  });
+
   // STUDIO-30: every argument-free page in one dropdown, read live from the routes.
   await test("the_top_lists_every_page_live", async () => {
     // What the live bundle routes (ui/routes.json, no row over it yet): no `:param`, no `#/rhx/` or `#/sv/`

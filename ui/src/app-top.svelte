@@ -1,6 +1,8 @@
 <!-- SURFACE-2: the app's top — board-frame's `top` section. V2-25: the epic
      switcher went with the `epics` activation (the board is the organization's
-     whole set), and the `me` link with its page. The health
+     whole set), and the `me` link with its page. SHELL.176-9: the health is
+     a link to the board (owner, 2026-11-17: "we need the ticket count to open
+     the tickets"). The health
      (`tickets.health`'s count, live by `tickets.watch {
      membership }`: one collection keeps what entered, one what left, so a
      ticket made and deleted counts once each way), a search box (enter →
@@ -184,7 +186,7 @@
 
 <header class="app-top" data-surface="app-top">
   <a class="brand" href="#/">menger</a>
-  <span class="top-health" data-field="health" data-loading={loading ? "" : undefined} data-state={born.status === "live" ? "live" : "offline"} title={born.status}><b data-health-count>{loading ? 0 : count}</b>tickets</span>
+  <a class="top-health" href="#/board" data-field="health" data-action="tickets.open" data-loading={loading ? "" : undefined} data-state={born.status === "live" ? "live" : "offline"} title={"open the tickets (" + born.status + ")"}><b data-health-count>{loading ? 0 : count}</b>tickets</a>
   <nav class="top-pages" aria-label="pages" data-pages>
     <button class="top-pages-toggle" type="button" bind:this={toggle} data-action="pages.open" aria-haspopup="listbox" aria-expanded={open ? "true" : "false"}
             title="every page" onclick={() => (open ? hide(true) : show())} onkeydown={toggled}>
@@ -227,7 +229,8 @@
   .app-top { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 max(14px, env(safe-area-inset-left)); background: var(--panel); border-bottom: var(--border) solid var(--line); white-space: nowrap; }
   .brand { font-family: var(--font-display); font-weight: var(--weight-bold); color: var(--ink); text-decoration: none; padding: 2px 4px; border-radius: var(--radius); transition: color var(--motion-fast) var(--ease); }
   .brand:hover, .brand:global([data-sheet~=hover]) { color: var(--accent); }
-  .top-health { display: inline-flex; gap: 5px; align-items: baseline; font-size: 12px; color: var(--muted); }
+  .top-health { display: inline-flex; gap: 5px; align-items: baseline; padding: 2px 4px; font-size: 12px; color: var(--muted); text-decoration: none; border-radius: var(--radius); transition: color var(--motion-fast) var(--ease); }
+  .top-health:hover, .top-health:global([data-sheet~=hover]) { color: var(--ink); }
   .top-health b { color: var(--ink); font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
   .top-health::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--live); align-self: center; }
   .top-health[data-state=offline]::before { background: var(--warn); }
@@ -250,7 +253,7 @@
   .top-pages-list a[aria-current=page] .top-page-name { font-weight: var(--weight-bold); }
   .top-page-href { font-size: 11px; color: var(--muted); }
   .top-pages-none { margin: 4px 8px; font-size: 12px; color: var(--muted); }
-  .top-pages-toggle:focus-visible, .brand:focus-visible, .top-jump:focus-visible, .top-edit:focus-visible, .top-pages-toggle:global([data-sheet~=focus]), .brand:global([data-sheet~=focus]), .top-jump:global([data-sheet~=focus]), .top-edit:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .top-pages-toggle:focus-visible, .brand:focus-visible, .top-health:focus-visible, .top-jump:focus-visible, .top-edit:focus-visible, .top-pages-toggle:global([data-sheet~=focus]), .brand:global([data-sheet~=focus]), .top-health:global([data-sheet~=focus]), .top-jump:global([data-sheet~=focus]), .top-edit:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .top-search { margin-left: auto; display: flex; }
   .top-search input { width: 260px; padding: 4px 10px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); transition: border-color var(--motion-fast) var(--ease); }
   .top-search input:hover, .top-search input:global([data-sheet~=hover]) { border-color: var(--muted); }
@@ -277,6 +280,6 @@
     .top-search input { width: 100%; min-width: 0; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .brand, .top-pages-toggle, .top-search input, .top-jump, .top-edit { transition: none; }
+    .brand, .top-health, .top-pages-toggle, .top-search input, .top-jump, .top-edit { transition: none; }
   }
 </style>
