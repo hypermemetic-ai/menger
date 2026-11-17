@@ -141,6 +141,7 @@
   import PageQueue from "plexus-ui:page-queue";
   import TicketSubtasks from "plexus-ui:ticket-subtasks";
   import UiVersions from "plexus-ui:ui-versions";
+  import UiVariants from "plexus-ui:ui-variants";
   import WorkBlocker from "plexus-ui:work-blocker";
   import WorkBlockers from "plexus-ui:work-blockers";
   import WorkReady from "plexus-ui:work-ready";
@@ -261,6 +262,8 @@
       ["m-mockup", MMockup, (t) => ({ source: "<m-mockup label=\"a page\" widths=\"390,1440\"><!doctype html><title>a page</title><p>a page in a frame</p></m-mockup>" }), [], {}],
       // APP-110, COMPS-3: the test app at a route — here with no --live-origin, so it says so.
       ["m-live", MLive, (t) => ({ source: "<m-live route=\"#/\" label=\"the board on test\"></m-live>" }), [], {}],
+      // STUDIO-37: a component's drafts — the live hello-list framed at two widths; no draft is tagged `sheet`, so it says none.
+      ["ui-variants", UiVariants, (t) => ({ of: "hello-list", tag: "sheet", ticket: t, input: "sheet-say", widths: "800 390" }), ["hover", "focus", "disabled"], {}],
       // EDITOR-14, COMPS-3: a body of raw HTML, framed whole — its markdown and its HTML in one frame.
       ["m-page", MPage, (t) => ({ source: "## A raw body\n\n<div class=\"note\" style=\"padding:8px;border:1px solid\">raw HTML, framed</div>\n\nAnd **markdown** around it." }), [], {}],
       // COMPS-4: a tag's table (no markup of its own), and a ```component definition's line under its block.
