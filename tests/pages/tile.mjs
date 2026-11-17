@@ -147,6 +147,32 @@ export default async (ctx) => {
     } finally { await context.close(); }
   });
 
+  await test("a_part_that_never_says_ready_is_uncovered_after_15_s_and_not_covered_again", async () => {
+    const { page, context, errors } = await open("#/board");
+    try {
+      await settledOn(page, "the board's tile done");
+      // The ticket's read held 21 s: the tile is shown, and hands off at 15 s with the read still out.
+      const t0 = await go(page, `#/ticket/${ids[5]}`, "tickets.get", 21_000);
+      const shown = await when(page, t0, "shown");
+      assert(shown >= 195 && shown < 600, `shown after 200 ms: at ${shown.toFixed(0)} ms`);
+      const leaving = await when(page, t0, "leaving", 19_000);
+      assert(leaving >= 15_000 && leaving < 16_500, `it hands off at 15 s, the read still out: at ${leaving.toFixed(0)} ms`);
+      const done = await when(page, t0, "done", 6_000);
+      assert(done < 19_500, `uncovered before the read answers: ${done.toFixed(0)} ms`);
+      const after = await page.evaluate(() => ({ covers: document.querySelectorAll("[data-tile] .mt-cover").length, state: document.querySelector("[data-tile]")?.getAttribute("data-state") }));
+      assert(after.covers === 0 && after.state === "done", `no cover over the page while it still waits: ${JSON.stringify(after)}`);
+      // The read answers at 21 s: the page draws, and the tile is not shown a second time for it.
+      await eventually("the ticket's title", async () => (await page.locator("[data-surface=ticket-page] h1, [data-surface=ticket-page] [data-field=title]").first().textContent({ timeout: 500 }).catch(() => ""))?.trim().length > 0, 12_000);
+      await sleep(600);
+      const l = await log(page);
+      assert(l.log.filter(([, s]) => s === "shown").length === 1, `shown once: ${JSON.stringify(l.log.map(([t, s]) => [Math.round(t - t0), s]))}`);
+      // Ready once, it covers the next cold load as before.
+      const m = await cold(page, ids[6]);
+      assert(m.shown >= 195, `the next cold load is covered again: shown at ${m.shown.toFixed(0)} ms`);
+      assert(errors.length === 0, `no page errors: ${errors.join(" | ")}`);
+    } finally { await context.close(); }
+  });
+
   await test("the_tile_draws_nothing_while_the_tab_is_hidden_and_a_frame_is_cheap", async () => {
     const { page, context } = await open("#/board");
     try {

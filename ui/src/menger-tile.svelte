@@ -19,6 +19,10 @@
      a widening circle while the drawing fades: the page starts at 1.0 s and
      is whole at 1.9 s. Done, it says so — `ondone()`, `tile.done` on the bus
      and `[data-state=done]` — and it is shown again if `ready` turns false.
+     It never holds a page for good: shown 15 s with the part still not
+     ready, it hands off all the same and stays away until that part has
+     been ready once, so a read that never answers leaves the page's own
+     waiting state in view, not the tile.
      Reduced motion: one still frame, and a plain 0.2 s cross-fade. No WebGL
      (or another tile holding the page's one context): the same window drawn
      once in lines, still. It draws nothing while the tab is hidden or the
@@ -32,6 +36,8 @@
   const LOCK = Symbol.for("menger.tile.webgl");
   /** A page-sized lens: half the shorter side of what it covers, 120 to 440 px. */
   const PAGE = [0.5, 440];
+  /** The longest a tile stays over a part that never says it is ready, in ms. */
+  const LONGEST = 15000;
   /** The calm hand-off, "lens opens", in seconds: the page starts to show, the drawing is gone. */
   const OPEN = { page: 1.0, end: 1.6 };
   /** The page opening out from the lens: its time and its curve (the mockup's cubic-bezier(.45,0,.25,1)). */
@@ -227,6 +233,8 @@
   let opening = $state(null); // the mask's circle, while the page opens out from the lens
   let cover = $state(null), host = $state(null);
   let lens = null, wait = 0, timers = [], raf = 0;
+  // Handed off at LONGEST with the part still not ready: not shown again until that part has been ready once.
+  let lifted = false;
 
   const later = (f, ms) => { const t = setTimeout(f, ms); timers.push(t); return t; };
   function clear() {
@@ -244,12 +252,13 @@
   });
 
   function step(r) {
+    if (r) lifted = false;
     if (phase === "idle") {
       if (r) { clearTimeout(wait); wait = 0; finish(); } // ready within 200 ms: never drawn
-      else if (!wait) wait = setTimeout(show, 200);
+      else if (!wait && !lifted) wait = setTimeout(show, 200);
     } else if (phase === "shown") {
       if (r) leave();
-    } else if (phase === "done" && !r) {
+    } else if (phase === "done" && !r && !lifted) {
       phase = "idle";
       wait = setTimeout(show, 200);
     }
@@ -261,6 +270,7 @@
     if (isReady || phase !== "idle") return;
     reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     phase = "shown";
+    later(() => { if (phase === "shown" && !isReady) { lifted = true; leave(); } }, LONGEST);
     await settled();
     if (phase !== "shown" || !cover) return;
     // what it covers, from its top to the window's foot; the lens in the middle of what is in view
