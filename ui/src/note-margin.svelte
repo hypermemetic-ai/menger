@@ -26,7 +26,13 @@
      underline them; a drawn block is handed the marks it holds and draws
      them in its drawing (`drawMarks`). A mark whose words were deleted is
      detached and drawn nowhere. Live by `notes.marks` and `notes.watch`
-     (`mark_changed`, `mark_removed`). -->
+     (`mark_changed`, `mark_removed`).
+     NOTES-11: a mark's line of state is drawn under the line its range ends
+     on (the owner: "when i start typing it move up to the top"), so a line
+     typed after a marked paragraph is below them all and stays where it was
+     when its first letter is typed; and a click on an underline says
+     `note.mark.clicked { note, mark }` on the bus (`markPressed`), for a
+     component in the note's slot that listens, the caret placed as before. -->
 <script module>
   import { StateEffect, StateField } from "@codemirror/state";
   import { Decoration, EditorView } from "@codemirror/view";
@@ -105,14 +111,17 @@
   /** NOTES-5: the marks a drawn block holds (`marks`: `marksIn` of it), drawn in its drawing `el` of `text`
    *  (the block's markdown): each range's words underlined — found as a reader sees them, at the same
    *  occurrence the markdown holds them — linked ones in the accent and opened by `follow(link)` on a
-   *  click or enter; the block's dot; under it each mark's line of state, `¶n` its place among the blocks.
+   *  click or enter; the block's dot; each mark's line of state, `¶n` its place among the blocks, under
+   *  the line of the markdown its range ends on (NOTES-11: under the block when that is its last line or
+   *  the place is not found; a mark that ends past the block has it in the block it ends in).
    *  Drawn again whole on every call. */
   export function drawMarks(el, text, marks, n, follow) {
-    for (const old of el.querySelectorAll(":scope > [data-mark-state], :scope > .nm-mdot")) old.remove();
+    for (const old of el.querySelectorAll(".nm-mid, [data-mark-state], :scope > .nm-mdot")) old.remove();
     for (const u of el.querySelectorAll(".nm-u[data-mark]")) u.replaceWith(...u.childNodes);
     el.normalize();
     if (!marks.length) { el.removeAttribute("data-marked"); return; }
     el.setAttribute("data-marked", "");
+    const ended = new Map(); // a mark → where its words end in the reading
     for (const m of marks) {
       const words = seen(text.slice(m.a, m.z)).trim();
       if (!words) continue;
@@ -124,6 +133,7 @@
       for (let k = 0; k <= nth; k++) { at = read.text.indexOf(words, at + 1); if (at < 0) break; }
       if (at < 0) at = read.text.indexOf(words);
       if (at < 0) continue;
+      ended.set(m, at + words.length);
       wrap(read, at, at + words.length, () => {
         const u = document.createElement("span");
         u.className = m.link ? "nm-u nm-linked" : "nm-u";
@@ -139,7 +149,29 @@
         return u;
       });
     }
-    for (const m of marks.filter((x) => x.label)) el.append(stateLine(m, n));
+    // NOTES-11: the lines of state, grouped by the place in the reading where their line of the markdown ends.
+    const read = readOf(el);
+    const last = read.text.trimEnd().length;
+    const places = new Map();
+    for (const m of marks.filter((x) => x.label && x.ends !== false)) {
+      let point = last;
+      const end = ended.get(m);
+      const eol = text.indexOf("\n", Math.max(m.a, m.z - 1));
+      if (end != null && eol >= 0) {
+        const rest = seen(text.slice(m.z, eol)).trimEnd();
+        if (read.text.startsWith(rest, end) && end + rest.length < last) point = end + rest.length;
+      }
+      places.set(point, [...(places.get(point) ?? []), m]);
+    }
+    for (const [point, ms] of [...places].sort((x, y) => y[0] - x[0])) {
+      const [node, i] = read.at[point] ?? [];
+      if (point < last && node && /^(P|LI|DIV|BLOCKQUOTE|H[1-6]|TD|TH)$/.test(node.parentElement?.nodeName ?? "")) {
+        const box = document.createElement("div");
+        box.className = "nm-mid";
+        for (const m of ms) box.append(stateLine(m, n));
+        node.parentNode.insertBefore(box, node.splitText(i));
+      } else for (const m of ms) el.append(stateLine(m, n));
+    }
     // The dot in the margin, level with the block's first line of text wherever its drawing puts it (a paragraph's margin).
     const dot = document.createElement("i");
     dot.className = "nm-mdot";
@@ -193,6 +225,16 @@
     setIf(fill, "data-mark", m.mark);
     setIf(fill, "data-props", JSON.stringify(m.props ?? {}));
     return card;
+  }
+  /** NOTES-11: a press on an underline let go where it began (a click, not a drag) says `note.mark.clicked
+   *  { note, mark }` on the bus — the innermost mark under the pointer. The press is not taken: the caret goes
+   *  where a click puts it, and a linked mark's own click still follows its link. */
+  export function markPressed(b, note, ev) {
+    if (ev.button !== 0) return;
+    const u = ev.target?.closest?.(".nm-u[data-mark]");
+    if (!u) return;
+    const mark = u.dataset.mark, x = ev.clientX, y = ev.clientY;
+    addEventListener("mouseup", (up) => { if (Math.abs(up.clientX - x) < 6 && Math.abs(up.clientY - y) < 6) b.emit("note.mark.clicked", { note, mark }); }, { once: true, capture: true });
   }
   /** A mark's line of state, `¶n · who · label`. */
   export function stateLine(m, n) {

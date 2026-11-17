@@ -13,10 +13,38 @@
 // `[data-field=note-title]`, `[data-field=note-body]`, `[data-action="note.keep"]`,
 // `[data-note-kept=ID]` (the word that it was kept, linking the note),
 // `[data-refused]`, and app-top's `[data-action="note.open"]`.
+//
+// NOTES-11: a mark's line of state under the line its range ends on, so a line
+// typed after a marked paragraph is drawn below them all and stays put when its
+// first letter is typed; and a click on an underline heard by a component in the
+// note's slot (`note.mark.clicked { note, mark }` on the bus), the caret placed.
+// Marks: the caret's block's `.nm-states [data-mark-state]`, an underline
+// `.nm-u[data-mark]`, the listening component's `[data-ear][data-heard]`.
+import { spawnSync } from "node:child_process";
 import { sentCalls } from "../../scripts/ui-throwaway.mjs";
 
+/** mark-ear: a component in a note's slot that says every mark clicked on its note. */
+const EAR = `<script module>
+  export const uses = [];
+</script>
+
+<script>
+  import { bus } from "plexus-ui/host";
+  let { note = "" } = $props();
+  const b = bus();
+  let heard = $state([]);
+  b.on("note.mark.clicked", (d) => { if (d?.note === note) heard = [...heard, d.mark]; });
+</script>
+
+<p class="ear" data-ear data-heard={heard.join(",")}>{heard.length} heard</p>
+
+<style>
+  .ear { margin: 0; padding: 12px; font: 12px var(--mono); color: var(--ink); }
+</style>
+`;
+
 export default async (ctx) => {
-  const { test, assert, eventually, sleep, openPage, sy } = ctx;
+  const { test, assert, eventually, sleep, openPage, sy, fs, path, session, server } = ctx;
   const doc = (id) => sy("notes", "get", "--id", id).find((e) => e.type === "note")?.note;
   const win = (page) => page.locator("[data-surface=note-quick] [data-note-open]");
 
@@ -129,6 +157,128 @@ export default async (ctx) => {
       const words = await page.locator("[data-surface=editor-screen]").evaluate((e) => e.innerText);
       assert(!/\bdocuments?\b/i.test(words), `${route}: no word calls a note a document: ${words.match(/.{0,30}\bdocuments?\b.{0,30}/i)?.[0]}`);
       assert(!(await sentCalls(page)).some((c) => c.method.startsWith("docs.")), `${route}: nothing asks the docs service`);
+      await context.close();
+    }
+  });
+
+  // ── NOTES-11: the marks' lines and a click on an underline ────────────────
+  const scratch = path.dirname(session);
+  const file = (name, text) => { const f = path.join(scratch, `notes-${name}`); fs.writeFileSync(f, text); return `@${f}`; };
+  const noteOf = (title, body) => sy("notes", "create", "--title", title, "--body", file(title.replace(/\W+/g, "-"), body)).find((e) => e.type === "created").note.id;
+  const markOn = (id, from, to, ...flags) => {
+    const m = sy("notes", "mark", "--id", id, "--from", String(from), "--to", String(to), ...flags).find((e) => e.type === "marked");
+    assert(m, "notes.mark");
+    return m.mark.mark; // the event's mark, and its id
+  };
+  const BODY = "[data-surface=editor-body] [data-field=body]";
+  const openNote = async (id) => {
+    const { context, page } = await openPage(`#/note/${id}`);
+    const ed = page.locator(`[data-surface=editor-body][data-kind=note][data-ticket="${id}"]`);
+    await eventually("the note is drawn", async () => (await ed.locator(".cm-content[data-field=body-source]").count()) === 1, 15_000);
+    return { context, page, ed };
+  };
+  const view = (page, fn, arg) => page.evaluate(({ s, fn, arg }) => new Function("v", "arg", `return (${fn})(v, arg)`)(document.querySelector(s).editorView, arg), { s: BODY, fn: fn.toString(), arg });
+
+  // The owner: "when i start typing it move up to the top".
+  await test("a_line_typed_after_a_marked_paragraph_is_drawn_below_its_marks_lines_and_stays", async () => {
+    const PARA = "So this is how it goes, and then this...\nthe thing i really want to prioritize is the grouping of similar ideas\n";
+    const id = noteOf("Five marks", PARA);
+    const last = PARA.indexOf("the thing");
+    const ends = PARA.indexOf("ideas") + "ideas".length;
+    const ids = [
+      markOn(id, last, ends, "--label", "do: underline this note in sections"),
+      markOn(id, PARA.indexOf("grouping"), ends, "--label", "idea: groupings by colour"),
+      markOn(id, 0, PARA.indexOf("prioritize") + "prioritize".length, "--label", "idea: flags need input"),
+      markOn(id, PARA.indexOf("this..."), PARA.indexOf("really") + "really".length, "--label", "ask: the research PDF"),
+      markOn(id, PARA.indexOf("similar"), ends, "--label", "idea: top priority"),
+    ];
+    const { context, page, ed } = await openNote(id);
+    try {
+      await eventually("five underlines", async () => (await ed.locator(".nm-u[data-mark]").evaluateAll((els) => new Set(els.map((e) => e.dataset.mark)).size)) === 5, 5_000);
+      // The caret at the paragraph's end; a new line, straight after it (one newline: it joins the paragraph).
+      await view(page, (v, at) => { v.focus(); v.dispatch({ selection: { anchor: at } }); }, PARA.length - 1);
+      await page.keyboard.press("Enter");
+      const states = ed.locator(".nm-states [data-mark-state]");
+      await eventually("five lines of state", async () => (await states.count()) === 5, 3_000);
+      const place = () => page.evaluate((s) => {
+        const v = document.querySelector(s).editorView;
+        const caret = v.coordsAtPos(v.state.selection.main.head, 1);
+        const marked = v.coordsAtPos(v.state.doc.line(2).to, -1);
+        const st = [...document.querySelectorAll("[data-surface=editor-body] .nm-states [data-mark-state]")].map((e) => e.getBoundingClientRect());
+        return { top: caret.top, marked: marked.bottom, statesTop: Math.min(...st.map((r) => r.top)), statesBottom: Math.max(...st.map((r) => r.bottom)), n: st.length };
+      }, BODY);
+      const before = await place();
+      assert(before.statesTop >= before.marked - 1, `the lines of state under the line the marks end on: ${JSON.stringify(before)}`);
+      assert(before.top >= before.statesBottom - 1, `the new line below the five lines of state: ${JSON.stringify(before)}`);
+      await page.keyboard.type("w");
+      await sleep(150);
+      const after = await place();
+      assert(after.n === 5 && Math.abs(after.top - before.top) < 1, `its place unchanged by its first letter: ${before.top} → ${after.top}`);
+      await page.keyboard.type("hen i start typing");
+      await sleep(150);
+      const typed = await place();
+      assert(Math.abs(typed.top - before.top) < 1 && typed.top >= typed.statesBottom - 1, `still below them as it is written: ${JSON.stringify(typed)}`);
+      // Drawn (the caret away), each line of state still under the line its mark ends on: above the typed line.
+      await page.evaluate((s) => document.querySelector(s).editorView.contentDOM.blur(), BODY);
+      await eventually("drawn", async () => (await ed.locator(`[data-marked] [data-mark-state]`).count()) === 5, 5_000);
+      const drawn = await ed.locator("[data-marked]").evaluate((el) => {
+        const st = [...el.querySelectorAll("[data-mark-state]")].map((e) => e.getBoundingClientRect().bottom);
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) { const k = n.data.indexOf("when i start"); if (k >= 0) { const g = document.createRange(); g.setStart(n, k); g.setEnd(n, k + 4); return { typed: g.getBoundingClientRect().top, states: Math.max(...st) }; } }
+        return null;
+      });
+      assert(drawn && drawn.typed >= drawn.states - 1, `drawn, the typed line below the lines of state: ${JSON.stringify(drawn)}`);
+      assert(ids.length === 5, "five marks");
+    } finally {
+      await context.close();
+    }
+  });
+
+  // The owner: "I want to be able to click the underlined text see what was produced from it".
+  await test("a_click_on_an_underline_is_heard_in_the_slot_and_places_the_caret", async () => {
+    const params = path.join(scratch, `notes-author-ear-${Date.now()}.json`);
+    fs.writeFileSync(params, JSON.stringify({ bundle: "notes", sources: [{ name: "mark-ear", profile: "svelte/1", source: EAR }] }));
+    const r = spawnSync("synapse", ["--no-hold", "--token-file", session, "-j", "-p", `@${params}`, "-P", String(server.ws), "menger", "ui", "author"],
+      { env: { ...process.env, XDG_CACHE_HOME: path.join(server.work, "cache") }, encoding: "utf8" });
+    const authored = (r.stdout ?? "").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((i) => i?.content?.type === "authored");
+    assert(authored, `ui author mark-ear: ${r.stdout} ${r.stderr}`);
+    const BODY_TEXT = "Draw every service as a node on a graph.\n\nA stopped service stays, drawn hollow.\n";
+    const id = noteOf("Clicked", BODY_TEXT);
+    const f = sy("notes", "fill", "--id", id, "--component", "mark-ear", "--version", authored.content.version, "--say", "hears marks");
+    assert(f[0]?.type === "filled", `notes fill: ${JSON.stringify(f)}`);
+    const words = "every service as a node";
+    const a = BODY_TEXT.indexOf(words), z = a + words.length;
+    const m = markOn(id, a, z, "--label", "filed the service map");
+    const other = markOn(id, BODY_TEXT.indexOf("hollow"), BODY_TEXT.indexOf("hollow") + 6, "--label", "built node-legend v1");
+    const { context, page, ed } = await openNote(id);
+    try {
+      const ear = page.locator("[data-slot=fill] [data-ear]");
+      await eventually("the listener in the slot", async () => (await ear.count()) === 1, 10_000);
+      const u = ed.locator(`.nm-u[data-mark="${m}"]`).first();
+      await eventually("underlined", async () => (await u.count()) === 1, 5_000);
+      // Drawn (the caret away): a click on the underline.
+      await u.click();
+      await eventually("heard in the slot, the mark's id", async () => (await ear.getAttribute("data-heard")) === m, 3_000);
+      const head = () => page.evaluate((s) => { const v = document.querySelector(s).editorView; return { head: v.state.selection.main.head, focus: v.hasFocus }; }, BODY);
+      const one = await head();
+      assert(one.focus && one.head >= a && one.head <= z, `the caret placed in the clicked words (${a}–${z}): ${JSON.stringify(one)}`);
+      // In the caret's block (CodeMirror's underline): another click, at the underline's end.
+      const box = await ed.locator(`.cm-line .nm-u[data-mark="${m}"]`).last().boundingBox();
+      await page.mouse.click(box.x + box.width - 2, box.y + box.height / 2);
+      await eventually("heard again", async () => (await ear.getAttribute("data-heard")) === `${m},${m}`, 3_000);
+      const two = await head();
+      assert(two.focus && two.head >= z - 2 && two.head <= z, `the caret placed where it was clicked: ${JSON.stringify(two)}`);
+      // The other underline says its own id; a drag over one is no click.
+      await ed.locator(`.nm-u[data-mark="${other}"]`).first().click();
+      await eventually("the other mark heard", async () => (await ear.getAttribute("data-heard")) === `${m},${m},${other}`, 3_000);
+      const g = await ed.locator(`.nm-u[data-mark="${other}"]`).first().boundingBox();
+      await page.mouse.move(g.x + 2, g.y + g.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(g.x + g.width + 40, g.y + g.height / 2, { steps: 4 });
+      await page.mouse.up();
+      await sleep(300);
+      assert((await ear.getAttribute("data-heard")) === `${m},${m},${other}`, "a drag is not a click");
+    } finally {
       await context.close();
     }
   });
