@@ -2221,7 +2221,7 @@ version = "0.8.0"
 dependencies = [
  "futures",
  "plexus-client 0.11.0",
- "plexus-macros 0.11.1",
+ "plexus-macros 0.11.2",
  "pulldown-cmark",
  "schemars",
  "serde",
@@ -2763,9 +2763,9 @@ dependencies = [
 
 [[package]]
 name = "plexus-macros"
-version = "0.11.1"
+version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5d20f25766bab41ac036eea186f732fcbbb3685eca7a42d4f48bc37e74ebfffe"
+checksum = "ac1c98f0c92bc14e96f9fc603c4f7c7506da75e72c8054e33ec4a085e9917eed"
 dependencies = [
  "heck",
  "proc-macro-crate 3.5.0",
