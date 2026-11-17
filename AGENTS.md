@@ -484,6 +484,27 @@ deploy/pipeline releases                      # every release: its suite, tested
   release passes test, and `remote prod` is the owner's word. Which kinds
   "many kinds" covers is the owner's to say; the component-only reading is an
   agent's, 2026-11-16.
+- **A draft is kept, never pushed live** (STUDIO-37; owner, 2026-11-17: "If
+  it's not possible to update the ocomponent in place in a draft then we need
+  to add that funcitonality … that should really be what the studio is for.
+  showing off multiple different versions of the thing and requesting
+  variants with human input"). A change to a component the owner should
+  choose among is shown as drafts first. One branch a draft,
+  `<TICKET>/draft-<x>`, its one commit over `v2`, kept with `deploy/pipeline
+  ui draft prod`: the whole interface with that component, built and checked
+  as `ui prod` is, kept on the server and live for nobody. Name it as an
+  editor, `ui tag --version <hash> --label "A · …" --tags variant,<tag>` (a
+  tag is one lower-case word). The ticket's body shows them: `<ui-variants
+  of="<component>" tag="<tag>" ticket="<TICKET>" input="<id>" widths="1040
+  390">` over an `<m-input id="<id>" kind="text">`. That draws the live
+  component and every draft, each framed from its own version
+  (`ui/src/ui-variants.svelte`), with *try in the app* (`ui.preview`, an
+  admin's, their own sessions alone), *choose this* and a field to ask for a
+  change; each is an answer to that input, which `tickets await_reply --id
+  <TICKET> --input <id>` hears. Queue the ticket for the owner. A draft's
+  branch is never merged: the chosen one is, with its cases, and the others'
+  tags come off. A component authored alone into a named bundle is not drawn
+  there, since that bundle holds no engine.
 - 2026-10-29: test runs v2, release `20261029T114133Z-06aeff5`; prod runs
   v1 and is the tracker.
 
