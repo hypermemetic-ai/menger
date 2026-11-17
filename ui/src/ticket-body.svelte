@@ -27,8 +27,8 @@
                               commits_linked: "upsert:ticket", commits_unlinked: "upsert:ticket", revision_restored: "upsert:ticket", deleted: "upsert:." } });
   const t = $derived(ticket.rows.find((r) => r.title != null));
   const b = bus();
-  // EDITOR-4: the ticket page is "the ticket last opened" for the editor at #/ (editor-screen reads it).
-  $effect(() => { try { if (id) localStorage.setItem("menger.editor.last", id); } catch { /* a private window */ } });
+  // NOTES-9: a ticket's page no longer names itself the editor's last (EDITOR-4 did): `#/` opens the
+  // note last opened and never a ticket, so the note a person was writing is still what it opens on.
 </script>
 
 <section class="ticket-body" data-surface="ticket-body" use:drawMedia={{ bus: b, text: t?.body }}>
