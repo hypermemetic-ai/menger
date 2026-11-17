@@ -42,6 +42,9 @@
 #   deploy/pipeline ui prod [--watch]       ui/ of this checkout live on PROD, pushed on prod's own socket and
 #                                           checked against prod's server; test takes no part (owner, 2026-11-16:
 #                                           "we want to iterate directly in prod")
+#   deploy/pipeline ui draft [prod]         STUDIO-37: ui/ of this checkout KEPT on test's (or prod's) server and live
+#                                           for nobody: a draft. It prints the version; name it with `ui tag`
+#                                           (an editor's), and an admin tries it with `ui preview`
 #   deploy/pipeline remote prod             app.menger.sh through infra's promote.yml: what test runs, then
 #                                           `ui promote --to prod --from test` (UI-15: one store, prod's pointer
 #                                           onto test's live version, no second push), then the smoke —
@@ -964,11 +967,11 @@ ui_push() { # WS REL → 0 and UI_PUSHED (the version) and UI_MATCHES (contract_
   commit=$(sed -n 's/^commit: *//p' "$r/RELEASE" | head -n 1)
   ui_push_tar "$ws" "$r/dist/ui.tar" "$tool" "$commit"
 }
-ui_push_tar() { # WS TAR TOOL [COMMIT] — ui_push's answer, for any tar (UI-17: a working tree's)
-  local ws=$1 tar=$2 tool=$3 commit=${4:-} out
+ui_push_tar() { # WS TAR TOOL [COMMIT] [keep] — ui_push's answer, for any tar (UI-17: a working tree's); keep: --no-live (STUDIO-37)
+  local ws=$1 tar=$2 tool=$3 commit=${4:-} keep=${5:-} out
   UI_PUSHED="" UI_WHY="" UI_MATCHES=""
   out=$(env -u MENGER_DEPLOY_KEY timeout 70 "$tool" push --url "$ws" --service menger --key-file "$DEPLOY_KEY_FILE" --as pipeline \
-          --timeout 50 --json ${commit:+--commit "$commit"} "$tar" 2>&1) || true
+          --timeout 50 --json ${commit:+--commit "$commit"} ${keep:+--no-live} "$tar" 2>&1) || true
   UI_PUSHED=$(jq -rR 'fromjson? | select(.type == "pushed") | .version' <<<"$out" 2>/dev/null | head -n 1)
   # UI-11/UI-12: whether the running tickets service is the one the bundle was built against
   UI_MATCHES=$(jq -rR 'fromjson? | select(.type == "pushed") | .contract_matches | tostring' <<<"$out" 2>/dev/null | head -n 1)
@@ -1801,8 +1804,8 @@ ui_engine() { # REL → a directory holding REL's engine
   [[ -f $d/engine.wasm ]] && { echo "$d"; return 0; }
   mkdir -p "$d" && tar -xf "$RELEASES/$1/dist/ui.tar" -C "$d" engine.js engine.wasm host.js && echo "$d"
 }
-ui_once() { # WS TOOL ENGINE TAR [ENV] — one build and push to ENV (test; or prod); says what happened; 1 when nothing moved
-  local ws=$1 tool=$2 engine=$3 tar=$4 env=${5:-test} commit t0 ms out
+ui_once() { # WS TOOL ENGINE TAR [ENV] [keep] — one build and push to ENV (test; or prod); says what happened; 1 when nothing moved
+  local ws=$1 tool=$2 engine=$3 tar=$4 env=${5:-test} keep=${6:-} commit t0 ms out
   t0=$(date +%s%3N)
   commit=menger@$(git -C "$REPO" rev-parse --short HEAD)
   [[ -n $(git -C "$REPO" status --porcelain -- ui) ]] && commit+=-dirty
@@ -1813,13 +1816,20 @@ ui_once() { # WS TOOL ENGINE TAR [ENV] — one build and push to ENV (test; or p
     grep -q unknown_method <<<"$out" && say "     a method $env's server does not have: this change needs a release (deploy/pipeline build)"
     return 1
   fi
-  if ! ui_push_tar "$ws" "$tar" "$2"; then
+  if ! ui_push_tar "$ws" "$tar" "$2" "" "$keep"; then
     say "red  $commit: the push refused it — $UI_WHY"
     [[ $env == prod && $UI_WHY == *no_signer* ]] && say "     prod's release is from before prod took a push: promote one that carries MENGER_UI_SIGNERS in deploy/env/app-prod.env (deploy/pipeline remote prod)"
     return 1
   fi
   ms=$(( $(date +%s%3N) - t0 ))
-  say "ok   $commit live on $env: ${UI_PUSHED:0:12} in ${ms} ms, contract_matches: ${UI_MATCHES:-null}"
+  if [[ -n $keep ]]; then
+    # STUDIO-37: a draft. Kept, and live for nobody: the pointer has not moved and no page swapped.
+    say "ok   $commit kept on $env, live for nobody: $UI_PUSHED in ${ms} ms, contract_matches: ${UI_MATCHES:-null}"
+    say "     name it:  synapse --url $ws --as builder menger ui tag --version ${UI_PUSHED:0:12} --label '…' --tags variant,…"
+    say "     try it:   an admin's \`ui preview --version ${UI_PUSHED:0:12}\` (their own sessions alone), or the row's button on #/releases"
+  else
+    say "ok   $commit live on $env: ${UI_PUSHED:0:12} in ${ms} ms, contract_matches: ${UI_MATCHES:-null}"
+  fi
   [[ $UI_MATCHES != false ]]
 }
 ui_stamp() { find "$REPO/ui" -type f -printf '%T@ %s %p\n' | sort | sha256sum; }
@@ -1831,13 +1841,16 @@ ui_prod_ws() { local p; p=$(app_url prod); p=wss://${p#https://}; echo "${p%/}/w
 # pipeline key, live on the channel prod. Test is not asked and its pointer does not move. A release still
 # reaches prod by the promote (UI-15), which puts prod's pointer back onto what test has live.
 cmd_ui() {
-  local watch=0 env=test usage="usage: deploy/pipeline ui [--watch] | ui prod [--watch] | ui promote"
+  local watch=0 env=test keep="" usage="usage: deploy/pipeline ui [--watch] | ui prod [--watch] | ui draft [prod] | ui promote"
   case ${1:-} in
     promote)
       ui_promote "$(ui_prod_ws)" test prod || die "the promote was refused, nothing moved: $UI_WHY"
       say "ok   prod has ${UI_PROMOTED:0:12} live$([[ $UI_MOVED == true ]] || echo ' already')"
       return 0 ;;
     prod) env=prod; shift ;;
+    # STUDIO-37: a draft is a push that makes nothing live (owner, 2026-11-17: "update the component in
+    # place in a draft"). Built and checked as `ui` and `ui prod` are; never watched: each run keeps a version.
+    draft) keep=keep; shift; [[ ${1:-} == prod ]] && { env=prod; shift; }; [[ $# -eq 0 ]] || die "$usage" ;;
   esac
   case ${1:-} in
     --watch) watch=1 ;;
@@ -1856,7 +1869,7 @@ cmd_ui() {
   local uilog; uilog=$(mktemp); plexus_ui_src "$REPO" "$uilog" keep   # V2-47: svelte/1's node_modules, of the plexus-ui this tree takes
   ws=$(app_url "$env"); ws=wss://${ws#https://}; ws=${ws%/}/ws
   tar=$(mktemp --suffix=.tar); trap "rm -f '$tar' '$uilog'" EXIT
-  if [[ $watch == 0 ]]; then ui_once "$ws" "$tool" "$engine" "$tar" "$env"; return; fi
+  if [[ $watch == 0 ]]; then ui_once "$ws" "$tool" "$engine" "$tar" "$env" "$keep"; return; fi
   say "watching $REPO/ui → $ws (release $rel); Ctrl-C ends it"
   stamp=$(ui_stamp); ui_once "$ws" "$tool" "$engine" "$tar" "$env" || true
   while sleep "${MENGER_UI_WATCH_SECS:-0.3}"; do

@@ -94,6 +94,7 @@ deploy/pipeline backfill                               # deployments.log → the
 deploy/pipeline landing [REV] [--check]                # landing/ at REV (default main) → gate → the edge (menger.sh)
 deploy/pipeline ui [--watch]                           # UI-17: ui/ of this checkout, committed or not, live on test: no image, no cargo
 deploy/pipeline ui promote                             # UI-17: what test has live onto prod, a pointer move (the owner's)
+deploy/pipeline ui draft [prod]                        # STUDIO-37: ui/ of this checkout kept on test's (or prod's) server, live for nobody: a draft; name it with `ui tag`
 deploy/pipeline ui prod [--watch]                      # ui/ of this checkout live on PROD: pushed on prod's own socket, checked against prod's server; test takes no part
 deploy/pipeline remote-secret test|prod                # IDENTITY-45: the WorkOS API key on the box, from a pipe
 ```
