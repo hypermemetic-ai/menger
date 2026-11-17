@@ -498,7 +498,8 @@ deploy/pipeline releases                      # every release: its suite, tested
   of="<component>" tag="<tag>" ticket="<TICKET>" input="<id>" widths="1040
   390">` over an `<m-input id="<id>" kind="text">`. That draws the live
   component and every draft, each framed from its own version
-  (`ui/src/ui-variants.svelte`), with *try in the app* (`ui.preview`, an
+  (`ui/src/ui-variants.svelte`, real Svelte, `svelte/1`), with *try in the
+  app* (`ui.preview`, an
   admin's, their own sessions alone), *choose this* and a field to ask for a
   change; each is an answer to that input, which `tickets await_reply --id
   <TICKET> --input <id>` hears. Queue the ticket for the owner. A draft's
