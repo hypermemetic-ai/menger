@@ -105,6 +105,7 @@
   import PageCode from "plexus-ui:page-code";
   // LAYERS-20: the kiln in a worker — its component, and its generated part (a module with no view).
   import KilnLive from "plexus-ui:kiln-live";
+  import MengerTile from "plexus-ui:menger-tile";
   import HeldKinds from "plexus-ui:held-kinds";
   import KilnActivation from "plexus-ui:kiln-activation";
   import TicketChipSv from "plexus-ui:ticket-chip-sv";
@@ -224,6 +225,9 @@
       ["ticket-chip-sv", TicketChipSv, ID, ["hover", "focus"], gone],
       // V2-42: a ticket's link, from the one helper (by name here: the sheet's id has no uid in hand).
       ["ticket-links", TicketLinks, ID, [], {}],
+      // UI-20: the loading tile at 128 px, never ready here — it draws after 200 ms and loops (the page's one
+      // WebGL context goes to the first; another is drawn flat).
+      ["menger-tile", MengerTile, () => ({ size: "128" }), [], {}],
     ]],
     ["the nav", [
       ["nav-tree-sv", NavTreeSv, F, ["hover", "focus", "checked"], fil, false, { checked: ["[data-nav-mode=flat]"] }],

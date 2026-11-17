@@ -107,6 +107,15 @@
 "--chart-2" = ['#eb6834', '#d95926', "a chart's second series (tickets; served)"]
 "--chart-3" = ['#1baf7a', '#199e70', "a chart's third series (notes)"]
 
+[colour.tile]   # UI-20: the loading tile's lens (menger-tile), the mockup's own glass and lines
+"--tile-glass"  = ['#ffffff', '#0b0b0a', "the loading tile's lens: its glass"]
+"--tile-light"  = ['#141412', '#ffffff', "the loading tile's lines of light (WebGL)"]
+"--tile-stroke" = ['#1d1c1a', '#f4f3ee', "the loading tile's lines drawn flat (no WebGL)"]
+"--tile-hi"     = ['#ffffffcc', '#ffffff66', "the flat lens's lit edge"]
+"--tile-lo"     = ['#0000001a', '#00000080', "the flat lens's shaded edge"]
+"--tile-drop"   = ['#1d1c1a24', '#00000099', "the flat lens's shadow"]
+"--tile-veil"   = ['#ffffff8c', '#0b0b0a99', "the flat lens's light falling off toward its rim"]
+
 [type]
 "--font-text"     = ['"Geist Mono", ui-monospace, monospace', '"Geist Mono", ui-monospace, monospace', 'the app']
 "--font-display"  = ['"Geist", system-ui, sans-serif', '"Geist", system-ui, sans-serif', "a ticket's title"]

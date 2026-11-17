@@ -25,7 +25,9 @@
      on the right (note-slot, placed by its bound mark), each scrolling on its
      own; under 760 px the two are tabs, the note first; the list of notes is
      a drawer at every width on a note. A ticket is drawn as before, with no
-     slot. The page is flat on a note: hairlines, no shadow. -->
+     slot. The page is flat on a note: hairlines, no shadow. UI-20: once
+     what is on the surface is drawn it says `editor.ready { id }` (sticky)
+     for page-editor's loading tile. -->
 <script module>
   export const uses = ["tickets.get", "tickets.watch", "notes.list", "notes.watch", "notes.create"];
   export const LAST = "menger.editor.last";
@@ -37,6 +39,7 @@
 </script>
 
 <script>
+  import { untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import { ticketHref, settle } from "./ticket-links.svelte";
   import Editor from "plexus-ui:editor-body";
@@ -110,6 +113,15 @@
     if (r.ok && made) { remember("note:" + made.id); drawer = false; b.navigate("#/note/" + made.id); }
     else refused = String(r.message ?? r.events?.[0]?.message ?? "refused").replace(/^Invalid params: /, "");
   }
+  // UI-20: what is on the surface is drawn — nothing to open (the welcome), or the editor said
+  // `editor.drawn` for it — said as `editor.ready { id }`, sticky, for the page's loading tile (page-editor).
+  let drawnId = $state(undefined);
+  b.on("editor.drawn", (d) => (drawnId = d?.id), { last: true });
+  let readySaid = undefined;
+  $effect(() => {
+    const c = current;
+    if ((c == null || drawnId === c) && readySaid !== c) { readySaid = c; untrack(() => b.emit("editor.ready", { id: c }, { sticky: true })); }
+  });
   b.keys({
     escape: { to: () => (drawer ? (drawer = false) : b.navigate("#/board")), label: "the board" },
     n: { to: create, label: "a new note" },

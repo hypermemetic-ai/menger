@@ -44,7 +44,8 @@
      kept. The width is read in script, so a collapsed column's parts are not placed either. Marks:
      `.tp[data-side=open|closed]` (closed, `data-side-why=hand|width`), `[data-side-hide]` (`[aria-expanded]`).
      SHELL.176-4: the nav section is handed the ticket open here (`data-current`), which the nav opens the
-     way to, marks and scrolls to (nav-tree-sv). -->
+     way to, marks and scrolls to (nav-tree-sv). UI-20: the `tile` section (menger-tile by ui/slots.json)
+     covers the ticket until it is ready (`data-ready`): answered for this id and its body drawn. -->
 <script module>
   export const uses = ["tickets.get", "tickets.watch", "tickets.revisions.list"];
 </script>
@@ -130,7 +131,13 @@
   });
   const loading = $derived(sheet === "loading" || ticket.status === "pending" || (ticket.status === "resyncing" && ticket.rows.length === 0));
   const found = $derived(ticket.rows.some((r) => r.title != null));
+  // UI-20: ready — the ticket answered for this id (not resyncing from the one before), and its body
+  // drawn (ticket-body says `ticket.drawn { id }`, sticky) when there is one to draw; until then the
+  // loading tile covers the ticket (the `tile` section, menger-tile by ui/slots.json).
+  let bodyFor = $state(null);
+  b.on("ticket.drawn", (d) => (bodyFor = d?.id ?? null), { last: true });
   const ambiguous = $derived(ticket.rows.some((r) => Array.isArray(r.choices) || Array.isArray(r.candidates)));
+  const ready = $derived(!loading && ticket.status !== "resyncing" && (deleted || !found || bodyFor === id));
 </script>
 
 <section class="page page-ticket">
@@ -141,6 +148,7 @@
     {#if nav}<div class="tp-nav-slot" data-slot="nav" data-current={id}></div>{/if}
   </aside>
   <article class="ticket-page" data-surface="ticket-page" data-ticket={id} data-edit-asked={knocked}>
+    <div class="tp-tile" data-slot="tile" data-ready={ready ? "true" : "false"}></div>
     <nav class="crumbs" aria-hidden="true"><span class="keys" data-keys><kbd>e</kbd> edit<i class="sep"></i><kbd>esc</kbd> board<i class="sep"></i><kbd>[</kbd><kbd>]</kbd> siblings<i class="sep"></i><kbd>?</kbd> keys</span></nav>
     {#if deleted}
       <section class="tp">
@@ -190,7 +198,9 @@
   .page-ticket { min-height: 100vh; min-height: 100dvh; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
   .page-ticket > [data-slot=top] { position: sticky; top: 0; z-index: 4; }
   .tp-frame { display: flex; align-items: flex-start; }
-  .tp-frame > .ticket-page { flex: 1; min-width: 0; }
+  .tp-frame > .ticket-page { position: relative; flex: 1; min-width: 0; }
+  /* UI-20: the loading tile over the ticket until it is ready. */
+  .tp-tile { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
   .tp-nav { position: sticky; flex: none; width: 300px; box-sizing: border-box; overflow: auto; background: var(--panel); border-right: var(--border) solid var(--line); }
   /* EDITOR-25 (the owner: "I don't want scroll bar on the nav"): it scrolls by the wheel, the keys and touch, and draws no bar. */
   .tp-nav { scrollbar-width: none; }
