@@ -275,4 +275,39 @@ export default async (ctx) => {
       assert(way.length >= 3 && way.every((x) => Array.isArray(x.params.fields) && !x.params.fields.includes("body")), `the way read as thinned rows (${way.length})`);
     } finally { await context.close(); }
   });
+
+  // SHELL.176-7: a row links by uid (`#/t/<uid>/…`). page-t reads the uid, then the key is read once for both
+  // the check for a namesake (page-t-key) and the page (page-ticket): two answers carry the body, not three.
+  await test("a_ticket_opened_by_its_uid_link_reads_its_key_once", async () => {
+    const MARK = `the-glaze-log-${Date.now().toString(36)}`;
+    const file = ctx.path.join(ctx.path.dirname(ctx.session), `nav-uid-${MARK}.md`);
+    ctx.fs.writeFileSync(file, `A body by uid: ${MARK}.\n\n${"The glaze log, line by line. ".repeat(400)}\n`);
+    const [m] = sy("tickets", "create", "--epic", g.epic, "--parent", bb, "--title", `the glaze ${++n}`, "--body", `@${file}`);
+    const d = m?.ticket?.id, uid = m?.ticket?.uid;
+    assert(d && uid, `made the logged ticket with its uid: ${JSON.stringify(m)}`);
+    const { page, context } = await openPage("#/board");
+    try {
+      await context.addInitScript(() => {
+        const R = (window.__recv = []);
+        const W = window.WebSocket;
+        window.WebSocket = class extends W {
+          constructor(...a) { super(...a); this.addEventListener("message", (e) => R.push({ t: performance.now(), d: typeof e.data === "string" ? e.data : "" })); }
+        };
+      });
+      await page.reload();
+      await eventually("the board is drawn", async () => (await page.locator("[data-nav] [data-nav-group]").count()) > 0, 20_000);
+      await sleep(500);
+      const t0 = await page.evaluate(() => performance.now());
+      await page.evaluate((u) => { location.hash = `#/t/${u}`; }, uid);
+      await eventually(`${d} drawn by its uid, its body and its row in the nav`, async () => (await page.locator(`[data-surface=ticket-by-uid][data-uid="${uid}"] [data-surface=ticket-page][data-ticket="${d}"] [data-ticket-title]`).count()) === 1
+        && (await page.getByText(MARK).count()) > 0 && (await marked(page, d).count()) === 1, 20_000);
+      await sleep(1500);
+      const gets = (await sentCalls(page)).filter((x) => x.t >= t0 && x.method === "tickets.get");
+      const byUid = gets.filter((x) => x.params.id === uid).length, byKey = gets.filter((x) => x.params.id === d).length;
+      assert(byUid === 1, `tickets.get for the uid is sent once (${byUid})`);
+      assert(byKey === 1, `tickets.get for the key ${d} is sent once, for the namesake's check and the page both (${byKey})`);
+      const bodies = await page.evaluate(([t, mark]) => window.__recv.filter((r) => r.t >= t && r.d.includes(mark)).length, [t0, MARK]);
+      assert(bodies === 2, `two answers carry its body, the uid's and the key's (${bodies})`);
+    } finally { await context.close(); }
+  });
 };
