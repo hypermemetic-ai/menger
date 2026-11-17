@@ -24,6 +24,31 @@
   const FIELDS = ["id", "uid", "title", "kind", "status", "child_count", "parent"];
   const PAGE = 200;
   export const uses = ["tickets.list"];
+
+  /** SHELL.176-7: what the nav reads of the open ticket and each ancestor — a summary row thinned to these,
+   *  never a whole ticket with its body (the walk was a `get` a level, the body each time). */
+  const WAY = ["id", "uid", "uid_of", "title", "kind", "status", "frozen", "archived", "hidden", "parent", "epic", "shortcode"];
+  /** The ticket `id` names, archived or hidden, as one thinned row; null when it names none, or two (a bare
+   *  name two organizations hold — as `get` answers no ticket for it). */
+  async function one(b, id) {
+    const r = await b.call("tickets.list", { filter: `ticket ${id} and (archived or not archived) and (hidden or not hidden)`, fields: WAY, limit: 2 });
+    if (!r?.ok) return null;
+    const rows = (r.events ?? []).flatMap((e) => (e?.type === "rows" ? e.items ?? [] : [e])).map((e) => e?.summary).filter(Boolean);
+    return rows.length === 1 ? rows[0] : null;
+  }
+  /** SHELL.176-4's walk up from `id` (nav-tree-sv's): the ticket, then its parent, …, each a thinned row, one
+   *  call a level (the service answers no ancestors in one), each parent asked by its uid (`uid_of`), so a
+   *  bare name two organizations share never stops the way. `stop()` ends it early. */
+  export async function lineage(b, id, stop = () => false) {
+    const chain = [];
+    for (let at = id; at && chain.length < 32 && !stop();) {
+      const t = await one(b, at);
+      if (!t) break;
+      chain.push(t);
+      at = t.parent == null ? null : (t.uid_of?.[t.parent] ?? t.parent);
+    }
+    return chain;
+  }
 </script>
 
 <script>
