@@ -5,16 +5,21 @@
      notes service's (NOTES-3: the docs service renamed; the owner, 2026-11-15:
      "we need documents renamed to notes"). The list, a narrow column (a
      drawer under 1024 px, `notes` in the bar): a search (`notes.list
-     { query }`, by title), the notes and tickets opened here lately
+     { query }`, by title), the notes opened here lately
      (`menger.editor.recent`, this browser's) and the notes you read, newest
-     first (`notes.list`, live by `notes.watch`). `+ new` makes a note
+     first (`notes.list`, live by `notes.watch`). NOTES-9 (the owner,
+     2026-11-17: "I want the notes viewer not to render tickets. I want it to
+     show only docs"): the list holds notes and nothing else — a ticket
+     opened here is not kept among the recent, and one a browser kept before
+     is not listed. `+ new` makes a note
      (`notes.create { title: "Untitled" }`) and opens it at `#/note/<id>`.
      `#/note/:note` opens a note on the surface (`#/doc/:doc`, its link before
      NOTES-3, the same), `#/edit/:id` a ticket, as before. Switching keeps
      autosave: the editor is keyed by what it edits, and the one left sends
-     what it holds as it goes. `#/` opens the one last opened in this browser
-     (`menger.editor.last`: a ticket's id, or `note:<id>` — `doc:<id>`, as a
-     browser kept it before NOTES-3, read the same). Keys: `escape` (outside
+     what it holds as it goes. `#/` opens the note last opened in this browser
+     (`menger.editor.last`: `note:<id>` — `doc:<id>`, as a browser kept it
+     before NOTES-3, read the same; NOTES-9: a ticket's id kept there before
+     opens nothing, and a ticket opened at `#/edit/:id` is not remembered). Keys: `escape` (outside
      the text) and the bar's *board* go to `#/board`; `n` is *new*; `/` the
      search. NOTES-4: a note's page is the note on the left and its slot
      on the right (note-slot, placed by its bound mark), each scrolling on its
@@ -33,7 +38,7 @@
 
 <script>
   import { bus, live } from "plexus-ui/host";
-  import { ticketHref, editHref, settle } from "./ticket-links.svelte";
+  import { ticketHref, settle } from "./ticket-links.svelte";
   import Editor from "plexus-ui:editor-body";
   import Questions from "plexus-ui:ticket-questions";
   import NoteSlot from "plexus-ui:note-slot";
@@ -47,15 +52,17 @@
   const resolved = $derived(uid != null && id == null && note == null ? (byUid.rows.find((r) => r.id && r.title != null)?.id ?? null) : null);
   const remembered = () => { try { return localStorage.getItem(LAST) || null; } catch { return null; } };
   const remember = (v) => { try { localStorage.setItem(LAST, v); } catch { /* a private window */ } };
-  const readRecent = () => { try { const r = JSON.parse(localStorage.getItem(RECENT) || "[]"); return Array.isArray(r) ? r.filter((x) => x && typeof x.id === "string") : []; } catch { return []; } };
+  // NOTES-9: the recent are notes alone — a ticket a browser kept there before is left out.
+  const readRecent = () => { try { const r = JSON.parse(localStorage.getItem(RECENT) || "[]"); return Array.isArray(r) ? r.filter((x) => x && typeof x.id === "string" && kindOf(x.kind) === "note") : []; } catch { return []; } };
   // What is on screen: the route's (a note, or a ticket), else the last opened here.
   let last = $state(remembered());
   const route = $derived(note ? { kind: "note", id: note } : id ? { kind: "ticket", id } : resolved ? { kind: "ticket", id: resolved } : null);
-  const cur = $derived(route ?? (uid != null && id == null && note == null ? null : lastOf(last)));
+  // NOTES-9: with no route, the note last opened here — never a ticket.
+  const lastNote = $derived.by(() => { const l = lastOf(last); return l?.kind === "note" ? l : null; });
+  const cur = $derived(route ?? (uid != null && id == null && note == null ? null : lastNote));
   const current = $derived(cur?.id ?? null);
   const isNote = $derived(cur?.kind === "note");
-  const href = (r) => (kindOf(r.kind) === "note" ? "#/note/" + r.id : editHref(r));
-  $effect(() => { if (route) { const v = route.kind === "note" ? "note:" + route.id : route.id; remember(v); last = v; } });
+  $effect(() => { if (route?.kind === "note") { const v = "note:" + route.id; remember(v); last = v; } });
 
   // A ticket on the surface: its kind for the bar (the editor holds the same get and watch).
   const ticket = live({ snapshot: "tickets.get", params: () => ({ id: current }), changes: "tickets.watch", key: "id", when: () => current != null && !isNote,
@@ -70,11 +77,11 @@
   const theirs = $derived(notes.rows.filter((r) => r.id && r.title != null).slice().sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0)));
   const titled = $derived(new Map(notes.rows.filter((r) => r.id && r.title != null).map((r) => [r.id, r.title])));
   let recent = $state(readRecent());
-  /** The one on the surface goes first in recent, by its title now. */
+  /** The note on the surface goes first in recent, by its title now (NOTES-9: a ticket is not kept there). */
   $effect(() => {
-    const title = isNote ? titled.get(current) : t?.title;
+    const title = isNote ? titled.get(current) : null;
     if (!cur || title == null) return;
-    const row = { id: cur.id, title, kind: cur.kind, ...(isNote || !t?.uid ? {} : { uid: t.uid }) };
+    const row = { id: cur.id, title, kind: "note" };
     const next = [row, ...recent.filter((r) => r.id !== row.id)].slice(0, 12);
     if (JSON.stringify(next) === JSON.stringify(recent)) return;
     recent = next;
@@ -88,7 +95,8 @@
   let tab = $state("note");
   $effect(() => { void current; tab = "note"; });
   let searchBox = $state(null);
-  const open = (to) => { drawer = false; q = ""; if (to.id !== current || to.kind !== cur?.kind) b.navigate(href(to)); };
+  // The list opens notes alone (NOTES-9).
+  const open = (to) => { drawer = false; q = ""; if (to.id !== current || !isNote) b.navigate("#/note/" + to.id); };
 
   let making = $state(false);
   let refused = $state("");
@@ -141,7 +149,7 @@
         {#if recent.length}
           <p class="head">recent</p>
           {#each recent as r (r.id)}
-            <button type="button" class="note" data-note={r.id} data-recent data-current={r.id === current ? "" : undefined} onclick={() => open({ kind: kindOf(r.kind), id: r.id })}>{#if kindOf(r.kind) === "ticket"}<span class="did">{r.id}</span>{/if}{r.title}</button>
+            <button type="button" class="note" data-note={r.id} data-recent data-current={r.id === current && isNote ? "" : undefined} onclick={() => open({ kind: "note", id: r.id })}>{r.title}</button>
           {/each}
         {/if}
         <p class="head">notes</p>
@@ -171,7 +179,7 @@
       {:else}
         <div class="welcome" data-welcome>
           <p class="lead">Write a note here. It saves as you type.</p>
-          <p class="muted">Open one from the list, a ticket from the <a href="#/board">board</a>, or make a new one.</p>
+          <p class="muted">Open one from the list, or make a new one.</p>
           <button type="button" class="btn primary" data-action="new" disabled={making} onclick={create}>+ new note <kbd>n</kbd></button>
         </div>
       {/if}
@@ -214,14 +222,12 @@
   .note:hover, .note:global([data-sheet~=hover]) { background: var(--hover); }
   .note:focus-visible, .note:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
   .note[data-current], .note:global([data-sheet~=selected]) { background: var(--row-sel); }
-  .did { margin-right: 6px; font-size: 11px; color: var(--muted); }
   .scrim { display: none; }
   .page { min-width: 0; min-height: 0; overflow: auto; }
   .sheet { max-width: 760px; margin: 0 auto; padding: 24px 28px 64px; }
   .welcome { padding: 40px 20px; text-align: center; }
   .lead { margin: 0 0 6px; font: var(--weight-strong) 18px var(--font-display); }
   .muted { margin: 0 0 14px; color: var(--muted); }
-  .muted a { color: var(--accent); }
   .none { margin: 2px 6px; font-size: 12px; color: var(--muted); }
   kbd { display: inline-block; min-width: 16px; padding: 0 4px; font-family: var(--font-text); font-size: 10px; line-height: 15px; text-align: center; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-bottom-width: 2px; border-radius: var(--radius-sm); }
   @media (max-width: 1023px) {
