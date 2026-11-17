@@ -118,7 +118,7 @@
         <h2>ids and titles <b data-count="find">{found.rows.length}</b></h2>
         {#if sheet === "loading" || found.status === "pending"}<div class="sp-loading" data-loading><i></i><i></i><i></i></div>{/if}
         {#each found.rows as f (f.id)}
-          <a class="res" data-result="find" data-id={f.id} data-status={f.status} data-archived={f.archived ? "" : undefined} href={ticketHref(f)}>
+          <a class="res" data-result="find" data-id={f.id} data-menu-ticket={f.id} data-status={f.status} data-archived={f.archived ? "" : undefined} href={ticketHref(f)}>
             <i class="kmark" data-kind={f.kind}></i>
             <span class="row-id" data-field="id">{f.id}</span>
             <span class="row-title" data-field="title">{#each marked(f.title, q) as m, i (i)}{#if m.hit}<mark>{m.text}</mark>{:else}{m.text}{/if}{/each}</span>
@@ -132,7 +132,7 @@
         {#if namedRows.length}
           <div class="sp-named" data-named>
             {#each namedRows as f (f.id)}
-              <a class="res" data-result="named" data-id={f.id} data-status={f.status} data-archived={f.archived ? "" : undefined} href={ticketHref(f)}>
+              <a class="res" data-result="named" data-id={f.id} data-menu-ticket={f.id} data-status={f.status} data-archived={f.archived ? "" : undefined} href={ticketHref(f)}>
                 <i class="kmark" data-kind={f.kind}></i>
                 <span class="row-id" data-field="id">{f.id}</span>
                 <span class="row-title" data-field="title">{f.title}</span>
@@ -144,7 +144,7 @@
         {/if}
         {#if hits.status === "pending"}<div class="sp-loading" data-loading><i></i><i></i><i></i></div>{/if}
         {#each rows as h (h.summary.id)}
-          <a class="res" data-result="search" data-id={h.summary.id} data-status={h.summary.status} data-corrected={h.corrected ? "" : undefined} data-archived={h.summary.archived ? "" : undefined} href={ticketHref(h.summary)}>
+          <a class="res" data-result="search" data-id={h.summary.id} data-menu-ticket={h.summary.id} data-status={h.summary.status} data-corrected={h.corrected ? "" : undefined} data-archived={h.summary.archived ? "" : undefined} href={ticketHref(h.summary)}>
             <i class="kmark" data-kind={h.summary.kind}></i>
             <span class="row-id" data-field="id">{h.summary.id}</span>
             <span class="row-title" data-field="title">{#each h.title as m, i (i)}{#if m.hit}<mark>{m.text}</mark>{:else}{m.text}{/if}{/each}</span>

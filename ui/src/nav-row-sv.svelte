@@ -52,7 +52,7 @@
   };
 </script>
 
-<div class="nav-row" data-kind={kind} data-status={status} data-nav-current={current ? id : undefined} ondblclick={flip}>
+<div class="nav-row" data-menu-ticket={mark === "row" ? id : undefined} data-kind={kind} data-status={status} data-nav-current={current ? id : undefined} ondblclick={flip}>
   {#if expandable}
     <button class="toggle" data-nav-toggle={id} tabindex="-1" aria-label={open ? "close" : "open"} onclick={(e) => { if (e.detail < 2) ontoggle(); }}>{open ? "▾" : "▸"}</button>
   {:else}

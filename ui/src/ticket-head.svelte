@@ -68,7 +68,7 @@
   }
 </script>
 
-<header class="ticket-head" data-surface="ticket-head">
+<header class="ticket-head" data-surface="ticket-head" data-menu-ticket={t?.id}>
   {#if t}
     <div class="top">
       <i class="kmark" data-kind={t.kind} aria-hidden="true"></i>

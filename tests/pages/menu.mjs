@@ -1,0 +1,317 @@
+// SHELL.176-8: menger's own right-click menu (ticket-menu, placed by app-top's bound mark). A right
+// click on a drawn ticket — a nav row, a board row, the ticket page's head — opens its menu: Open,
+// Open in new tab, Copy id, Copy link, then the writes the person holds (Status, Kind, Labels,
+// Archive or Restore); on a section, for whoever holds ui.slots.set, the section, what fills it,
+// its default and "back to default". The browser keeps its own menu in a field; the engine's
+// section menu is on Alt + right click alone. Run alone by
+// `node tests/pages_browser.mjs --group menu`; MENU_SHOTS=DIR keeps a screenshot of each case.
+//
+// Marks: `[data-ticket-menu]` (`data-for`, `data-keyboard`), `[data-menu-item=…]`,
+// `[data-status-to=S]`, `[data-kind-to=K]`, `[data-label-off=L]`, `input[data-label-add]`,
+// `[data-menu-section]` with `[data-section-name]`, `[data-section-component]`,
+// `[data-section-default]`, `[data-refused]`; on the ticket elements `[data-menu-ticket=<id>]`.
+import { sentCalls } from "../../scripts/ui-throwaway.mjs";
+import { makeKey, readToken, writeSession } from "../../scripts/throwaway-login.mjs";
+
+/** In the page before the engine: each right click's fate, read once its dispatch is over —
+ *  whether something prevented the browser's menu. */
+const SEEN = () => {
+  window.__menu = [];
+  addEventListener("contextmenu", (e) => {
+    setTimeout(() => window.__menu.push({ prevented: e.defaultPrevented, tag: e.target?.tagName ?? null }), 0);
+  }, true);
+};
+
+export default async (ctx) => {
+  const { test, assert, eventually, sleep, openPage, sy, groupsNow, server, path } = ctx;
+  const shots = process.env.MENU_SHOTS || null;
+  const shoot = async (page, name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
+  const g = groupsNow().filter((x) => x.root && !x.shortcode.startsWith("AAA")).at(-1);
+  let n = 0;
+  const make = (title) => {
+    const [m] = sy("tickets", "create", "--epic", g.epic, "--parent", g.root, "--title", `${title} ${++n}`);
+    assert(m?.ticket?.id, `made "${title}": ${JSON.stringify(m)}`);
+    return m.ticket.id;
+  };
+  const got = (id) => sy("tickets", "get", "--id", id).find((e) => e.type === "ticket")?.ticket;
+  const menu = (page) => page.locator("[data-ticket-menu]");
+  const engineMenu = (page) => page.locator("[data-engine-menu]");
+  const navRow = (page, id) => page.locator(`[data-layout=page-ticket][data-slot=nav] .nav-row[data-menu-ticket="${id}"]`);
+  const setCalls = async (page, from, method) => (await sentCalls(page)).slice(from).filter((c) => c.method === method);
+  /** Whether the open menu's box is inside the window. */
+  const inside = (page) => menu(page).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && r.width > 0;
+  });
+  async function open(route, opts = {}) {
+    const o = await openPage(route, opts);
+    await o.context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: server.origin }).catch(() => {});
+    await o.page.addInitScript(SEEN);
+    await o.page.reload();
+    await o.page.locator("[data-surface=app-top]").first().waitFor({ timeout: 20_000 });
+    return o;
+  }
+  async function ticketPage(id, opts) {
+    const o = await open(`#/ticket/${id}`, opts);
+    await eventually(`${id}'s nav row`, async () => (await navRow(o.page, id).count()) === 1, 20_000);
+    await eventually(`${id}'s head`, async () => (await o.page.locator(`.ticket-head[data-menu-ticket="${id}"]`).count()) === 1, 20_000);
+    return o;
+  }
+  const items = (page) => menu(page).locator("[role^=menuitem]").evaluateAll((els) => els.map((e) => e.getAttribute("data-menu-item")));
+
+  await test("menu_sets_a_status_from_a_nav_row", async () => {
+    const id = make("the glaze kiln");
+    const { page, context } = await ticketPage(id);
+    try {
+      const from = (await sentCalls(page)).length;
+      await navRow(page, id).locator("a.link").click({ button: "right" });
+      await eventually("the menu opens on the row's ticket", async () => (await menu(page).getAttribute("data-for")) === id, 5_000);
+      const first = await items(page);
+      assert(JSON.stringify(first.slice(0, 4)) === JSON.stringify(["open", "open-tab", "copy-id", "copy-link"]), `the four reads first: ${first}`);
+      await eventually("Status is offered to the admin", async () => (await menu(page).locator("[data-menu-item=status]").count()) === 1, 5_000);
+      for (const w of ["kind", "labels", "archive"]) assert((await menu(page).locator(`[data-menu-item=${w}]`).count()) === 1, `${w} is offered`);
+      assert(await inside(page), "the menu is inside the window");
+      assert((await engineMenu(page).count()) === 0, "the engine's menu did not open");
+      await menu(page).locator("[data-menu-item=status]").click();
+      assert((await menu(page).locator(`[data-status-to="${got(id).status}"]`).getAttribute("aria-checked")) === "true", "the current status is marked");
+      await shoot(page, "nav-status");
+      await menu(page).locator('[data-status-to="Ready"]').click();
+      await eventually("the menu closes", async () => (await menu(page).count()) === 0, 5_000);
+      await eventually("the row shows Ready", async () => (await navRow(page, id).locator(".tag").textContent()) === "Ready", 5_000);
+      const calls = await setCalls(page, from, "tickets.set_status");
+      assert(calls.length === 1 && calls[0].params.id === id && calls[0].params.status === "Ready", `one set_status: ${JSON.stringify(calls)}`);
+      assert(got(id).status === "Ready", "the store holds Ready");
+      const ctx = await page.evaluate(() => window.__menu.at(-1));
+      assert(ctx?.prevented === true, "the browser's menu was kept from opening");
+    } finally { await context.close(); }
+  });
+
+  await test("menu_on_a_board_row_stays_in_the_window_and_writes", async () => {
+    const { page, context } = await open("#/board");
+    try {
+      const row = page.locator(".board-row[data-menu-ticket]").first();
+      await row.waitFor({ timeout: 20_000 });
+      const id = await row.getAttribute("data-menu-ticket");
+      const box = await row.boundingBox();
+      // At the row's right end, near the window's edge: the menu is moved left to fit.
+      await row.click({ button: "right", position: { x: box.width - 4, y: box.height / 2 } });
+      await eventually("the menu opens on the board row", async () => (await menu(page).getAttribute("data-for")) === id, 5_000);
+      await eventually("its writes are offered", async () => (await menu(page).locator("[data-menu-item=kind]").count()) === 1, 5_000);
+      assert(await inside(page), "the menu is inside the window at the right edge");
+      // Copy id: the clipboard holds the id.
+      await menu(page).locator("[data-menu-item=copy-id]").click();
+      await eventually("Copy id closes the menu", async () => (await menu(page).count()) === 0, 5_000);
+      const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => null);
+      assert(clip === null || clip === id, `the clipboard holds ${id}: ${clip}`);
+      // A status, from the board.
+      const before = got(id).status;
+      const to = before === "Blocked" ? "Ready" : "Blocked";
+      const from = (await sentCalls(page)).length;
+      await row.click({ button: "right" });
+      await eventually("the menu again", async () => (await menu(page).locator("[data-menu-item=status]").count()) === 1, 5_000);
+      await menu(page).locator("[data-menu-item=status]").click();
+      await menu(page).locator(`[data-status-to="${to}"]`).click();
+      await eventually(`the board row shows ${to}`, async () => (await page.locator(`.board-row[data-menu-ticket="${id}"] [data-field=status]`).textContent()) === to, 5_000);
+      assert((await setCalls(page, from, "tickets.set_status")).length === 1, "one set_status");
+      await shoot(page, "board");
+    } finally { await context.close(); }
+  });
+
+  await test("menu_on_the_ticket_head_sets_kind_and_labels", async () => {
+    const id = make("the head's kiln");
+    const { page, context } = await ticketPage(id);
+    try {
+      const head = page.locator(`.ticket-head[data-menu-ticket="${id}"] h1`);
+      await head.click({ button: "right" });
+      await eventually("Kind is offered", async () => (await menu(page).locator("[data-menu-item=kind]").count()) === 1, 5_000);
+      await menu(page).locator("[data-menu-item=kind]").click();
+      const kind = got(id).kind;
+      assert((await menu(page).locator(`[data-kind-to="${kind}"]`).getAttribute("aria-checked")) === "true", "the current kind is marked");
+      const to = kind === "gap" ? "spike" : "gap";
+      await menu(page).locator(`[data-kind-to="${to}"]`).click();
+      await eventually(`the head shows ${to}`, async () => (await page.locator("[data-ticket-kind]").textContent()) === to, 5_000);
+      // A label, added by typing, then taken off.
+      await head.click({ button: "right" });
+      await eventually("Labels is offered", async () => (await menu(page).locator("[data-menu-item=labels]").count()) === 1, 5_000);
+      await menu(page).locator("[data-menu-item=labels]").click();
+      await menu(page).locator("input[data-label-add]").fill("kiln-hot");
+      await menu(page).locator("input[data-label-add]").press("Enter");
+      await eventually("the head shows the label", async () => (await page.locator('.ticket-head [data-label="kiln-hot"]').count()) === 1, 5_000);
+      await head.click({ button: "right" });
+      await eventually("Labels again", async () => (await menu(page).locator("[data-menu-item=labels]").count()) === 1, 5_000);
+      await menu(page).locator("[data-menu-item=labels]").click();
+      await menu(page).locator('[data-label-off="kiln-hot"]').click();
+      await eventually("the label is gone", async () => (await page.locator('.ticket-head [data-label="kiln-hot"]').count()) === 0, 5_000);
+      // A refusal is said in the menu: Complete over an open child.
+      const [kid] = sy("tickets", "create", "--epic", g.epic, "--parent", id, "--title", "an open child");
+      assert(kid?.ticket?.id, "a child made");
+      await head.click({ button: "right" });
+      await eventually("Status", async () => (await menu(page).locator("[data-menu-item=status]").count()) === 1, 5_000);
+      await menu(page).locator("[data-menu-item=status]").click();
+      await menu(page).locator('[data-status-to="Complete"]').click();
+      await eventually("the refusal is said in the menu", async () => (await menu(page).locator("[data-refused]").count()) === 1, 5_000);
+      assert((await menu(page).locator("[data-refused]").textContent()).trim().length > 0, "in the service's words");
+      await shoot(page, "refused");
+      await page.keyboard.press("Escape");
+      await eventually("Escape closes it", async () => (await menu(page).count()) === 0, 5_000);
+    } finally { await context.close(); }
+  });
+
+  await test("menu_offers_a_viewer_the_four_reads_alone", async () => {
+    const keyFile = path.join(server.work, "menu-viewer.key");
+    const principal = makeKey(keyFile);
+    const gr = sy("members", "grant", "--principal", principal, "--scope", "*", "--role", "viewer");
+    assert(gr.some((e) => e.type === "grant"), `viewer granted: ${JSON.stringify(gr)}`);
+    const file = path.join(server.work, "menu-viewer.session");
+    await writeSession(`ws://127.0.0.1:${server.ws}`, keyFile, file, "viewer");
+    const { page, context } = await open("#/board", { as: readToken(file) });
+    try {
+      const row = page.locator(".board-row[data-menu-ticket]").first();
+      await row.waitFor({ timeout: 20_000 });
+      await row.click({ button: "right" });
+      await eventually("the menu opens", async () => (await menu(page).count()) === 1, 5_000);
+      await eventually("the ticket is read", async () => (await menu(page).locator("[data-menu-item=copy-link]").isEnabled()), 5_000);
+      await sleep(1_500);
+      const all = await items(page);
+      assert(JSON.stringify(all) === JSON.stringify(["open", "open-tab", "copy-id", "copy-link"]), `the four reads alone: ${all}`);
+      assert((await menu(page).locator("[data-menu-section]").count()) === 0, "no section part for a viewer");
+      await shoot(page, "viewer");
+      // Nothing to offer (no ticket, no section a viewer may set): the browser's menu.
+      await page.locator(".board-head").first().click({ button: "right" });
+      await sleep(300);
+      assert((await menu(page).count()) === 0, "nothing to offer: menger's menu stays shut");
+      const last = await page.evaluate(() => window.__menu.at(-1));
+      assert(last?.prevented === false, "and the browser's menu was left to open");
+      assert((await engineMenu(page).count()) === 0, "nor the engine's");
+    } finally {
+      await context.close();
+      sy("members", "revoke", "--principal", principal, "--scope", "*");
+    }
+  });
+
+  await test("menu_by_the_keyboard", async () => {
+    const id = make("the keyed kiln");
+    const { page, context } = await ticketPage(id);
+    try {
+      const link = navRow(page, id).locator("a.link");
+      await link.focus();
+      await page.keyboard.press("ContextMenu");
+      await eventually("the menu key opens it", async () => (await menu(page).getAttribute("data-for")) === id && (await menu(page).getAttribute("data-keyboard")) === "", 5_000);
+      await eventually("focus on its first item", async () => (await page.evaluate(() => document.activeElement?.getAttribute("data-menu-item"))) === "open", 3_000);
+      const r = await navRow(page, id).boundingBox(), m = await menu(page).boundingBox(); // the ticket's element, the row
+      // At the element: below it, or moved up as far as the window needs.
+      assert(Math.abs(m.x - (r.x + 8)) < 4 && m.y <= r.y + r.height + 4 && m.y + m.height >= r.y, `opened at the element: menu ${JSON.stringify(m)}, row ${JSON.stringify(r)}`);
+      await page.keyboard.press("ArrowDown");
+      assert((await page.evaluate(() => document.activeElement?.getAttribute("data-menu-item"))) === "open-tab", "ArrowDown moves");
+      await page.keyboard.press("ArrowUp");
+      assert((await page.evaluate(() => document.activeElement?.getAttribute("data-menu-item"))) === "open", "ArrowUp moves back");
+      await page.keyboard.press("Escape");
+      await eventually("Escape closes it", async () => (await menu(page).count()) === 0, 3_000);
+      assert(await link.evaluate((e) => e === document.activeElement), "focus is back on the row");
+
+      // Shift+F10, the arrows to Status, Enter, the arrows to Pending, Enter.
+      const from = (await sentCalls(page)).length;
+      await page.keyboard.press("Shift+F10");
+      await eventually("Shift+F10 opens it", async () => (await menu(page).getAttribute("data-for")) === id, 5_000);
+      await eventually("Status offered", async () => (await menu(page).locator("[data-menu-item=status]").count()) === 1, 5_000);
+      const at = () => page.evaluate(() => document.activeElement?.getAttribute("data-menu-item") ?? document.activeElement?.getAttribute("data-status-to"));
+      for (let i = 0; i < 8 && (await at()) !== "status"; i++) await page.keyboard.press("ArrowDown");
+      assert((await at()) === "status", `the arrows reach Status: ${await at()}`);
+      await page.keyboard.press("Enter");
+      await eventually("Enter opens the status group", async () => (await menu(page).locator("[data-status-to]").count()) > 0, 3_000);
+      for (let i = 0; i < 12 && (await at()) !== "Pending"; i++) await page.keyboard.press("ArrowDown");
+      assert((await at()) === "Pending", `the arrows reach Pending: ${await at()}`);
+      await page.keyboard.press("Enter");
+      await eventually("Enter chooses: the menu closes", async () => (await menu(page).count()) === 0, 5_000);
+      await eventually("the row shows Pending", async () => (await navRow(page, id).locator(".tag").textContent()) === "Pending", 5_000);
+      assert((await setCalls(page, from, "tickets.set_status")).length === 1, "one set_status");
+      assert(await link.evaluate((e) => e === document.activeElement), "focus is back on the row after the choice");
+    } finally { await context.close(); }
+  });
+
+  await test("menu_closes_on_escape_outside_scroll_and_route", async () => {
+    const id = make("the closing kiln");
+    const { page, context } = await ticketPage(id);
+    try {
+      const row = navRow(page, id).locator("a.link");
+      const reopen = async (why) => {
+        await row.click({ button: "right" });
+        await eventually(`open (${why})`, async () => (await menu(page).count()) === 1, 5_000);
+      };
+      await reopen("escape");
+      await page.keyboard.press("Escape");
+      await eventually("Escape closes it", async () => (await menu(page).count()) === 0, 3_000);
+      await reopen("outside");
+      await page.mouse.click(700, 20);
+      await eventually("a press outside closes it", async () => (await menu(page).count()) === 0, 3_000);
+      await reopen("scroll");
+      await sleep(400);
+      await page.evaluate(() => document.querySelector("[data-surface=ticket-nav]")?.dispatchEvent(new Event("scroll")));
+      await eventually("a scroll closes it", async () => (await menu(page).count()) === 0, 3_000);
+      await reopen("route");
+      await page.evaluate(() => { location.hash = "#/search/kiln"; });
+      await eventually("a route change closes it", async () => (await menu(page).count()) === 0, 3_000);
+    } finally { await context.close(); }
+  });
+
+  await test("menu_leaves_the_search_field_to_the_browser", async () => {
+    const { page, context } = await open("#/board");
+    try {
+      const field = page.locator("[data-form=search] input").first();
+      await field.click({ button: "right" });
+      await sleep(400);
+      assert((await menu(page).count()) === 0, "menger's menu did not open");
+      assert((await engineMenu(page).count()) === 0, "nor the engine's");
+      const last = await page.evaluate(() => window.__menu.at(-1));
+      assert(last?.tag === "INPUT" && last.prevented === false, `the browser's menu was not prevented: ${JSON.stringify(last)}`);
+    } finally { await context.close(); }
+  });
+
+  await test("menu_the_engines_menu_is_on_alt", async () => {
+    const { page, context } = await open("#/board");
+    try {
+      const row = page.locator(".board-row[data-menu-ticket]").first();
+      await row.waitFor({ timeout: 20_000 });
+      await row.click({ button: "right" });
+      await eventually("menger's menu opens", async () => (await menu(page).count()) === 1, 5_000);
+      await sleep(1_000);
+      assert((await engineMenu(page).count()) === 0, "a plain right click opens no engine menu");
+      await page.keyboard.press("Escape");
+      await eventually("closed", async () => (await menu(page).count()) === 0, 3_000);
+      await row.click({ button: "right", modifiers: ["Alt"] });
+      await eventually("Alt + right click opens the engine's menu", async () => (await engineMenu(page).count()) === 1, 10_000);
+      assert((await menu(page).count()) === 0, "and not menger's");
+    } finally { await context.close(); }
+  });
+
+  await test("menu_puts_a_section_back_to_its_default", async () => {
+    const id = make("the section's kiln");
+    const set = sy("ui", "slots", "set", "--layout", "page-ticket", "--slot", "nav", "--component", "app-top");
+    assert(set.some((e) => e.type === "set"), `nav set to app-top: ${JSON.stringify(set)}`);
+    const { page, context } = await open(`#/ticket/${id}`);
+    try {
+      const navSec = page.locator("[data-layout=page-ticket][data-slot=nav]");
+      await eventually("the nav is filled by app-top", async () => (await navSec.locator("app-top").count()) === 1, 20_000);
+      const from = (await sentCalls(page)).length;
+      await navSec.locator(".top-health").first().click({ button: "right" });
+      await eventually("the section's part", async () => (await menu(page).locator("[data-menu-section]").count()) === 1, 5_000);
+      assert((await menu(page).locator("[data-section-name]").textContent()).includes("page-ticket · nav"), "it names the section");
+      assert((await menu(page).locator("[data-section-component]").textContent()) === "app-top", "app-top fills it");
+      assert((await menu(page).locator("[data-section-default]").textContent()) === "nav-tree-sv", "nav-tree-sv is its default");
+      await shoot(page, "section");
+      await menu(page).locator("[data-menu-item=section-default]").click();
+      await eventually("the nav returns", async () => (await navSec.locator("nav-tree-sv").count()) === 1, 10_000);
+      assert((await setCalls(page, from, "ui.slots.clear")).length === 1, "one ui.slots.clear");
+      await eventually("the menu closes", async () => (await menu(page).count()) === 0, 3_000);
+      // At its default, the part says so and offers no way back.
+      await eventually("the nav marks the open ticket again", async () => (await navRow(page, id).count()) === 1, 10_000);
+      await navSec.click({ button: "right", position: { x: 6, y: 6 } });
+      await eventually("the section's part again", async () => (await menu(page).locator("[data-menu-section]").count()) === 1, 5_000);
+      assert((await menu(page).locator("[data-section-default]").textContent()) === "nav-tree-sv", "its default");
+      assert((await menu(page).locator("[data-menu-item=section-default]").count()) === 0, "no back to default at the default");
+    } finally {
+      await context.close();
+      sy("ui", "slots", "clear", "--layout", "page-ticket", "--slot", "nav");
+    }
+  });
+};

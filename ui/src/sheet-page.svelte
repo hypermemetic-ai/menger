@@ -37,6 +37,7 @@
   import JumpPaletteSv from "plexus-ui:jump-palette-sv";
   import KeysGlobal from "plexus-ui:keys-global";
   import ImageZoom from "plexus-ui:image-zoom";
+  import TicketMenu from "plexus-ui:ticket-menu";
   import KeysHelp from "plexus-ui:keys-help";
   import NoteQuick from "plexus-ui:note-quick";
   import NavChildrenSv from "plexus-ui:nav-children-sv";
@@ -223,6 +224,8 @@
       ["keys-global", KeysGlobal, (t) => ({ sheet: "list" }), [], {}],
       // EDITOR-31: an image in a body, opened large — the modal as a click on one draws it.
       ["image-zoom", ImageZoom, (t) => ({ sheet: "open" }), ["hover", "focus"], {}],
+      // SHELL.176-8: the right-click menu, open on a sample ticket with its status group and a section.
+      ["ticket-menu", TicketMenu, (t) => ({ sheet: "open" }), ["hover", "focus", "checked", "disabled"], {}, false, { hover: [".tm-item"], focus: [".tm-item"], checked: [".tm-opt"], disabled: [".tm-item"] }],
       ["ticket-chip-sv", TicketChipSv, ID, ["hover", "focus"], gone],
       // V2-42: a ticket's link, from the one helper (by name here: the sheet's id has no uid in hand).
       ["ticket-links", TicketLinks, ID, [], {}],

@@ -945,7 +945,8 @@ async function main() {
         await page.evaluate((s) => (document.querySelector(s).__kept = true), navSel);
         const asked = (await sentCalls(page)).length;
 
-        await main(page, B).locator(".board-row[data-id]").first().click({ button: "right" });
+        // SHELL.176-8: a plain right click is menger's own menu (ticket-menu); the engine's is on Alt.
+        await main(page, B).locator(".board-row[data-id]").first().click({ button: "right", modifiers: ["Alt"] });
         const menu = page.locator("[data-engine-menu]");
         await eventually("the engine's menu opens on the board", async () => menu.isVisible());
         await eventually("the menu offers the older board", async () => (await menu.locator(`[data-version="${v1.version}"]`).count()) === 1, 3_000);
