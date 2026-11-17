@@ -314,7 +314,7 @@ async fn the_wire_assertions_through_the_generated_client() {
     // -- find (SCALE-6) -----------------------------------------------------
     // The generated client's `find`: typed `summary` rows, then the page.
     let found = client
-        .find(p(" OVER the "), None, None, None, None, None).try_collect::<Vec<_>>()
+        .find(p(" OVER the "), None, None, None, None, None, None).try_collect::<Vec<_>>()
         .await
         .expect("find");
     match flat(found).as_slice() {
@@ -325,17 +325,17 @@ async fn the_wire_assertions_through_the_generated_client() {
         other => panic!("expected one `summary` and the page, got {other:?}"),
     }
     assert!(
-        rows(client.find(p("zzz"), None, Some(2), None, None, None).try_collect::<Vec<_>>().await.expect("find")).is_empty(),
+        rows(client.find(p("zzz"), None, Some(2), None, None, None, None).try_collect::<Vec<_>>().await.expect("find")).is_empty(),
         "nothing matches"
     );
 
     // -- FILTER-15: find under a filter, and member -------------------------
     // WIRE-1 is Ready: a filter that does not admit it hides it from find.
     assert!(
-        rows(client.find(p(" OVER the "), None, None, Some(p("status Draft")), None, None).try_collect::<Vec<_>>().await.expect("find")).is_empty(),
+        rows(client.find(p(" OVER the "), None, None, Some(p("status Draft")), None, None, None).try_collect::<Vec<_>>().await.expect("find")).is_empty(),
         "the filter does not admit it"
     );
-    assert_eq!(rows(client.find(p(" OVER the "), None, None, Some(p("ready")), None, None).try_collect::<Vec<_>>().await.expect("find")).len(), 1);
+    assert_eq!(rows(client.find(p(" OVER the "), None, None, Some(p("ready")), None, None, None).try_collect::<Vec<_>>().await.expect("find")).len(), 1);
     let members = client
         .nav()
         .member(vec![p("WIRE-1"), p("NOPE-1"), p("wire-1")], p("status Ready"), None).try_collect::<Vec<_>>()

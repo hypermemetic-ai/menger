@@ -175,6 +175,12 @@ async fn every_view_leaves_the_archive_out_unless_the_filter_names_it() {
     assert!(hits(None).await.iter().all(|id| !id.starts_with("K-")), "search without a filter");
     assert_eq!(hits(Some(Lens::parse("archived").unwrap())).await.len(), 8);
     assert!(page_ids(&store.find_page(SYS, "K-", None, None).unwrap()).is_empty(), "find");
+    // SHELL.176-6: ranked, the same rule — an id named is no exception.
+    let recent = |q: &str, lens: Option<Lens>| page_ids(&store.find_ordered(SYS, q, lens.as_ref(), None, None, crate::vocab::FindOrder::Recent).unwrap());
+    assert!(recent("K-", None).is_empty() && recent("k 2", None).is_empty(), "find, recent");
+    assert_eq!(recent("k 2", Some(Lens::parse("archived").unwrap())).first().map(|id| id.to_string()), Some("K-2".to_string()));
+    let hits = store.search_ordered(SYS, "kiln glaze", None, None, None, crate::vocab::SearchOrder::Recent).await.unwrap().hits;
+    assert!(!hits.is_empty() && hits.iter().all(|h| !h.summary.id.starts_with("K-")), "search, recent");
     assert_eq!(store.member(SYS, &["K-2".into(), "G-2".into()], &Lens::live()), [false, true]);
     assert_eq!(store.member(SYS, &["K-2".into()], &Lens::parse("archived").unwrap()), [true]);
     assert_eq!(store.member(SYS, &["K-2".into()], &Lens::all()), [true], "an access check reaches it");

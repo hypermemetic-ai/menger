@@ -39,8 +39,10 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     return made.ticket.id;
   };
   const findIds = (q, ...f) => sy("tickets", "find", "--query", q, "--limit", "12", ...f).filter((e) => e.type === "summary").map((e) => e.summary.id);
+  // SHELL.176-6: the palette's find, and both lists' search, ask `order: recent`.
+  const palFind = (q, ...f) => findIds(q, ...f, "--order", "recent");
   const searchOf = (q, ...f) => {
-    const out = sy("tickets", "search", "--query", q, "--limit", "8", ...f);
+    const out = sy("tickets", "search", "--query", q, "--limit", "8", "--order", "recent", ...f);
     return { ids: out.filter((e) => e.type === "hit").map((e) => e.summary.id), hits: out.filter((e) => e.type === "hit"), searched: out.find((e) => e.type === "searched") };
   };
   const sp = (page) => page.locator("[data-surface=search-page]");
@@ -89,6 +91,31 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     // A row opens its ticket.
     await sp(page).locator(`[data-result=find][data-id="${titled}"]`).click();
     await eventually(`${titled}'s page`, async () => ticketAt(await hash(page), titled), 3_000);
+  });
+
+  // SHELL.176-6: search is newest first, and above its hits the tickets a
+  // number or an id names, newest first — `[data-named] [data-result=named]`.
+  await test("the_search_page_names_the_tickets_of_a_number_or_an_id_newest_first", async () => {
+    const older = make("a zentrix shelf, first", "zentrix once");
+    await sleep(1_100);
+    const newer = make("a zentrix shelf, second", "zentrix again");
+    const { ids } = searchOf("zentrix");
+    assert(JSON.stringify(ids.slice(0, 2)) === JSON.stringify([newer, older]), `search recent answers the newer first: ${ids}`);
+    const { page } = await openPage("#/search/zentrix");
+    await eventually("search's rows, newest first", async () => JSON.stringify(await resultIds(page, "search")) === JSON.stringify(ids), 5_000);
+    assert((await sp(page).locator("[data-named]").count()) === 0, "words name no ticket: no group");
+    const calls = (await sentCalls(page)).filter((c) => c.method === "tickets.search");
+    assert(calls.length > 0 && calls.every((c) => c.params.order === "recent"), `search asks order recent: ${JSON.stringify(calls.map((c) => c.params))}`);
+    // A number: the tickets of it, in find's ranked order, numbered all.
+    const num = newer.slice(newer.lastIndexOf("-") + 1);
+    const ofNumber = palFind(num).filter((id) => id.slice(id.lastIndexOf("-") + 1) === num).slice(0, 5);
+    assert(ofNumber[0] === newer, `the newest of ${num} is ${newer}: ${ofNumber}`);
+    await page.evaluate((n) => (location.hash = "#/search/" + n), num);
+    await eventually(`the tickets numbered ${num}, newest first`, async () => JSON.stringify(await resultIds(page, "named")) === JSON.stringify(ofNumber), 5_000);
+    // An id with a space for its dash: that ticket.
+    const spaced = newer.replace(/-(?=[^-]*$)/, " ").toLowerCase();
+    await page.evaluate((q) => (location.hash = "#/search/" + encodeURIComponent(q)), spaced);
+    await eventually(`${spaced} names ${newer}`, async () => JSON.stringify(await resultIds(page, "named")) === JSON.stringify([newer]), 5_000);
   });
 
   await test("search_pages_through_results", async () => {
@@ -156,7 +183,7 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     await eventually("ctrl+k focuses the palette's field", async () => palInput(page).evaluate((e) => e === document.activeElement), 2_000);
     // ctrl+k in the field is still the host's (a ctrl chord).
     taken(await pressed(page, "Control+k"), "ctrl+k in the field");
-    const found = findIds("qorvex");
+    const found = palFind("qorvex");
     const { ids } = searchOf("qorvex");
     await palInput(page).fill("qorvex");
     await eventually("the find hits are drawn", async () => JSON.stringify(await attrs(pal(page).locator("[data-palette-hit]"), "data-palette-hit")) === JSON.stringify(found), 3_000);
@@ -387,7 +414,7 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     const archived = sy("tickets", "archive", "--ids", `${goneTitle},${goneBody}`, "--message", "the first season");
     assert(!archived.some((e) => e.type === "refused" || e.type === "error"), `archived: ${JSON.stringify(archived)}`);
     try {
-      const found = findIds("vexlor", "--filter", EITHER), searched = searchOf("vexlor", "--filter", EITHER).ids;
+      const found = palFind("vexlor", "--filter", EITHER), searched = searchOf("vexlor", "--filter", EITHER).ids;
       assert(found.includes(goneTitle) && searched.includes(goneBody), `the service answers the archived under the filter: ${found} / ${searched}`);
       const palHits = () => attrs(pal(page).locator("[data-palette-hit]"), "data-palette-hit");
       const palBest = () => attrs(pal(page).locator("[data-search-hit]"), "data-search-hit");

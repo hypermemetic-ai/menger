@@ -670,26 +670,26 @@ async fn find_yields_summary_rows_then_one_page_fifty_by_default() {
     }
     one(service.create(operator(), "OTH".into(), "The Ticket Page".into(), Some("scope".into()), None, None, None, None, None, None).await).await;
 
-    let evs: Vec<TicketsEvent> = Box::pin(flat(service.find(operator(), "".into(), None, None, None, None, None).await)).collect().await;
+    let evs: Vec<TicketsEvent> = Box::pin(flat(service.find(operator(), "".into(), None, None, None, None, None, None).await)).collect().await;
     assert_eq!(evs.len(), 51, "50 rows and the page");
     let row = serde_json::to_value(&evs[0]).unwrap();
     assert_eq!((row["type"].as_str(), row["summary"]["id"].as_str()), (Some("summary"), Some("FND-1")));
     assert!(row["summary"].get("body").is_none(), "a summary carries no body: {row}");
-    let (ids, page) = ids_and_page(flat(service.find(operator(), "".into(), None, None, None, None, None).await)).await;
+    let (ids, page) = ids_and_page(flat(service.find(operator(), "".into(), None, None, None, None, None, None).await)).await;
     assert_eq!(ids.len(), 50, "the palette's 50 when no limit is asked");
     assert_eq!(page, Some((Some("FND-50".into()), 11)));
 
-    let (ids, page) = ids_and_page(flat(service.find(operator(), "  fnd-5 ".into(), None, None, None, None, None).await)).await;
+    let (ids, page) = ids_and_page(flat(service.find(operator(), "  fnd-5 ".into(), None, None, None, None, None, None).await)).await;
     let expected: Vec<String> =
         std::iter::once(5).chain(50..=59).map(|n| format!("FND-{n}")).collect();
     assert_eq!(ids, expected, "trimmed, case-folded, in (epic, seq) order");
     assert_eq!(page, Some((None, 0)));
 
     let (ids, page) =
-        ids_and_page(flat(service.find(operator(), "ticket page".into(), Some("fnd-3".into()), Some(1), None, None, None).await)).await;
+        ids_and_page(flat(service.find(operator(), "ticket page".into(), Some("fnd-3".into()), Some(1), None, None, None, None).await)).await;
     assert_eq!((ids, page), (vec!["OTH-1".to_string()], Some((None, 0))));
 
-    let evs: Vec<TicketsEvent> = Box::pin(flat(service.find(operator(), "row".into(), Some("ZZZ-9".into()), None, None, None, None).await))
+    let evs: Vec<TicketsEvent> = Box::pin(flat(service.find(operator(), "row".into(), Some("ZZZ-9".into()), None, None, None, None, None).await))
         .collect()
         .await;
     match evs.as_slice() {

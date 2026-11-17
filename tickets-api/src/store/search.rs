@@ -45,6 +45,7 @@
 use super::filtered::view;
 use super::*;
 use crate::types::{Marked, SearchWord};
+use crate::vocab::SearchOrder;
 use rusqlite::{params, OptionalExtension};
 
 /// The index. `search_rows.row` is the FTS5 row a ticket is indexed as —
@@ -941,6 +942,60 @@ fn ranked(
     rows.collect()
 }
 
+/// SHELL.176-6: the tickets `expr` matches and `without` (if any) does
+/// not, each one's index row and id — unranked, for an order of its own.
+fn matching(conn: &Connection, expr: &str, without: Option<&str>) -> rusqlite::Result<Vec<(i64, String)>> {
+    let not = match without {
+        Some(_) => "AND search.rowid NOT IN (SELECT rowid FROM search WHERE search MATCH ?2)",
+        None => "AND ?2 IS NULL",
+    };
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT search.rowid, search_rows.id FROM search JOIN search_rows ON search_rows.row = search.rowid
+             WHERE search MATCH ?1 {not}"
+    ))?;
+    let rows = stmt.query_map(params![expr, without], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    rows.collect()
+}
+
+/// SHELL.176-6: `search { order: recent }`'s window — every match, those
+/// of the words as typed (`exact`) before the corrected ones (`fuzzy`),
+/// each part the most recently changed first (`updated_unix`; a tie in the
+/// store's order), of them the ones `lens` admits; the `limit` of that
+/// order from `offset`, each with its index row, and how many there are.
+fn recent_window(
+    conn: &Connection,
+    cache: &RwLock<Cache>,
+    (exact, fuzzy): (&str, Option<&str>),
+    lens: Option<Lens>,
+    (offset, limit): (usize, usize),
+) -> Result<(Vec<(i64, Row, bool)>, usize), StoreError> {
+    let mut all: Vec<(i64, String, bool)> = matching(conn, exact, None)?.into_iter().map(|(r, id)| (r, id, false)).collect();
+    if let Some(fuzzy) = fuzzy {
+        all.extend(matching(conn, fuzzy, Some(exact))?.into_iter().map(|(r, id)| (r, id, true)));
+    }
+    let cache = cache.read().expect("store lock poisoned");
+    let admits = match lens {
+        Some(lens) => Some(view(&cache, &Filtered { lens, epic: None, status: None, parent: None, keep: None })?),
+        None => None,
+    };
+    let mut rows: Vec<(i64, &Row, bool)> = all
+        .into_iter()
+        .filter_map(|(row, id, corrected)| {
+            let key = cache.at.get(&id)?;
+            if admits.as_ref().is_some_and(|v| !v.contains(&key.shortcode, key.seq)) {
+                return None;
+            }
+            Some((row, cache.order.get(key)?, corrected))
+        })
+        .collect();
+    rows.sort_by(|(_, a, ca), (_, b, cb)| {
+        ca.cmp(cb).then(b.updated_unix.cmp(&a.updated_unix)).then_with(|| OrderKey::of(a).cmp(&OrderKey::of(b)))
+    });
+    let matched = rows.len();
+    let page = rows.into_iter().skip(offset).take(limit).map(|(r, t, c)| (r, t.clone(), c)).collect();
+    Ok((page, matched))
+}
+
 /// A hit's title and passage, the words `expr` matches marked.
 fn passage(conn: &Connection, expr: &str, row: i64) -> rusqlite::Result<(Vec<Marked>, Vec<Marked>)> {
     let marked: Option<(String, String)> = conn
@@ -1012,6 +1067,7 @@ impl Store {
         lens: Option<Lens>,
         limit: Option<u32>,
         offset: Option<u32>,
+        order: SearchOrder,
     ) -> Result<SearchPage, StoreError> {
         let parts = parts(query);
         if parts.is_empty() {
@@ -1025,12 +1081,14 @@ impl Store {
                 let tx = conn.transaction()?;
                 let plan = plan(&tx, &parts)?;
                 let (exact, fuzzy) = (plan.exact.as_str(), plan.fuzzy.as_deref());
-                let (page, matched) = match lens {
+                let (page, matched) = match (order, lens) {
+                    // SHELL.176-6: every match, newest first.
+                    (SearchOrder::Recent, lens) => recent_window(&tx, &cache, (exact, fuzzy), lens, (offset, limit))?,
                     // No filter: every match is counted (the corrected
                     // expression holds the exact one), and only the window
                     // is ranked — the uncorrected matches' part of it, then
                     // the corrected ones'.
-                    None => {
+                    (SearchOrder::Best, None) => {
                         let matched = count(&tx, fuzzy.unwrap_or(exact))?;
                         let first = if fuzzy.is_some() { count(&tx, exact)? } else { matched };
                         let mut window: Vec<(i64, String, bool)> = Vec::new();
@@ -1055,7 +1113,7 @@ impl Store {
                     }
                     // A filter: every match ranked, the uncorrected first,
                     // and kept or not by the filter's cells.
-                    Some(lens) => {
+                    (SearchOrder::Best, Some(lens)) => {
                         let mut all: Vec<(i64, String, bool)> =
                             ranked(&tx, exact, None, None)?.into_iter().map(|(r, id)| (r, id, false)).collect();
                         if let Some(fuzzy) = fuzzy {

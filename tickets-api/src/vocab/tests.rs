@@ -267,6 +267,10 @@ fn the_enums_read_every_alias_and_say_their_canonical_spelling() {
     assert_eq!(serde_json::to_value(SeverityChange::Clear).unwrap(), json!("none"));
     assert_eq!(de::<DeleteChildren>("Reparent"), Ok(DeleteChildren::Reparent));
     assert_eq!(de::<AmendedField>("title"), Ok(AmendedField::Title));
+    assert_eq!(de::<FindOrder>(" Recent "), Ok(FindOrder::Recent));
+    assert!(de::<FindOrder>("best").unwrap_err().contains("id (the store's order"));
+    assert_eq!(de::<SearchOrder>("BEST"), Ok(SearchOrder::Best));
+    assert!(de::<SearchOrder>("id").unwrap_err().contains("best (the best match first)"));
     // The schema stays the closed enum of the canonical spellings — an
     // `enum`, or (variants with docs) a `oneOf` of `enum`s and `const`s.
     let schema = serde_json::to_value(schemars::schema_for!(Status)).unwrap();
@@ -295,6 +299,8 @@ fn every_enum_a_method_takes_is_a_closed_enum_in_the_schema() {
     assert_eq!(closed::<crate::members::Role>(), ["chatter", "viewer", "deployer", "editor", "admin"]);
     assert_eq!(closed::<CallerSource>(), ["app", "api", "pipeline"]);
     assert_eq!(closed::<DeleteChildren>(), ["reparent", "delete"]);
+    assert_eq!(closed::<FindOrder>(), ["id", "recent"]);
+    assert_eq!(closed::<SearchOrder>(), ["best", "recent"]);
     assert_eq!(closed::<SeverityChange>(), ["Critical", "High", "Medium", "Low", "none"]);
 }
 

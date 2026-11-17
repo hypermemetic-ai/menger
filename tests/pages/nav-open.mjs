@@ -10,6 +10,13 @@
 // nav's row `[data-nav-current=<id>]` (its link `[aria-current=page]`), the
 // pin `[data-nav-pinned=<id>]` with `[data-nav-pinned-why]`, `[data-nav-mode]`.
 // NAV_SHOTS=DIR keeps a screenshot of each case there.
+//
+// SHELL.176-7: a tap on a row with children follows it at once (a mouse still waits for a double
+// click, which opens the row); a ticket opened from the board is asked for once, its body in one answer,
+// and the nav reads the way up without a whole ticket.
+import { INIT, sentCalls } from "../../scripts/ui-throwaway.mjs";
+import { sessionCookies } from "../../scripts/throwaway-login.mjs";
+
 export default async (ctx) => {
   const { test, assert, eventually, sleep, openPage, sy, groupsNow, summaries } = ctx;
   const shots = process.env.NAV_SHOTS || null;
@@ -165,5 +172,107 @@ export default async (ctx) => {
       await navOf(p2).locator("[data-nav-mode=tree]").click();
       await eventually("back in Tree, the pin goes and the row is marked", async () => (await pin.count()) === 0 && (await marked(p2, c).count()) === 1, 20_000);
     } finally { await c2.close(); }
+  });
+
+  // SHELL.176-7 (the owner, 2026-11-17: "menger takes forever on mobile to load a page when clicking from
+  // the nav. what's that ?"): a tap follows a row with children at once; the ticket's body is read once.
+  const rowLink = (page, id) => navOf(page).locator(`[data-nav] .nav-body a[data-nav-row="${id}"]`).first();
+  /** The page's clock from the tap's end (the finger lifted: the touch's end, else the pointer's up — the
+   *  driver's start and end of a touch are two round trips apart) to the next change of the address, as
+   *  `hashchange` hears it. */
+  const ARM = () => {
+    window.__tap = { down: null, moved: null };
+    const press = () => { if (window.__tap.down == null || window.__tap.moved != null) window.__tap = { down: performance.now(), moved: null }; };
+    for (const ev of ["touchend", "pointerup", "mouseup"]) addEventListener(ev, press, { capture: true });
+    addEventListener("hashchange", () => { if (window.__tap.down != null && window.__tap.moved == null) window.__tap.moved = performance.now(); });
+  };
+  const tapTimes = (page) => page.evaluate(() => window.__tap);
+
+  await test("a_tap_on_a_row_with_children_follows_at_once", async () => {
+    // A touch screen: the click a tap makes says `pointerType: touch`.
+    const context = await ctx.browser.newContext({ viewport: { width: 1440, height: 900 }, hasTouch: true });
+    try {
+      await context.addCookies(sessionCookies(ctx.server.origin, ctx.token));
+      await context.addInitScript(INIT);
+      await context.addInitScript(ARM);
+      const page = await context.newPage();
+      await page.goto(`${ctx.server.origin}/app/#/ticket/${c}`);
+      await eventually(`${c} marked, ${bb}'s row drawn`, async () => (await marked(page, c).count()) === 1 && (await rowLink(page, bb).count()) === 1, 20_000);
+      await rowLink(page, bb).tap();
+      await eventually(`the address is ${bb}'s`, async () => ctx.ticketAt(await page.evaluate(() => location.hash), bb), 5_000);
+      // `location.hash` moves at once, `hashchange` a task later: wait for the page to have heard it, then read its clock.
+      await eventually("the page heard the address change", async () => (await tapTimes(page)).moved != null, 5_000);
+      const t = await tapTimes(page);
+      assert(t.down != null && t.moved != null && t.moved - t.down < 50, `the address changed within 50 ms of the tap (${Math.round(t.moved - t.down)} ms)`);
+      // The opener still opens and closes the row on a tap, and follows nothing.
+      await eventually(`${bb} marked`, async () => (await marked(page, bb).count()) === 1, 20_000);
+      const item = navOf(page).locator(`.nav-body [role=treeitem]:has(> .nav-row [data-nav-toggle="${bb}"])`).first();
+      const was = await item.getAttribute("aria-expanded");
+      await navOf(page).locator(`.nav-body [data-nav-toggle="${bb}"]`).first().tap();
+      await eventually("the toggle flipped the row", async () => (await item.getAttribute("aria-expanded")) !== was, 2_000);
+      assert(ctx.ticketAt(await page.evaluate(() => location.hash), bb), "the toggle followed no link");
+    } finally { await context.close(); }
+  });
+
+  await test("a_mouse_click_waits_for_a_double_click_and_a_double_click_opens_the_row", async () => {
+    const { page, context } = await openTicket(c);
+    try {
+      await context.addInitScript(ARM);
+      await page.reload();
+      await eventually(`${c} marked, ${bb}'s row drawn`, async () => (await marked(page, c).count()) === 1 && (await rowLink(page, bb).count()) === 1, 20_000);
+      // A double click opens or closes the row and follows nothing.
+      const item = navOf(page).locator(`.nav-body [role=treeitem]:has(> .nav-row [data-nav-toggle="${bb}"])`).first();
+      const was = await item.getAttribute("aria-expanded");
+      await rowLink(page, bb).dblclick();
+      await eventually("the double click flipped the row", async () => (await item.getAttribute("aria-expanded")) !== was, 2_000);
+      await sleep(400);
+      assert(ctx.ticketAt(await page.evaluate(() => location.hash), c), "the double click followed no link");
+      await rowLink(page, bb).dblclick();
+      await eventually("and back", async () => (await item.getAttribute("aria-expanded")) === was, 2_000);
+      await sleep(400);
+      // One click: the link, after the wait for a second.
+      await rowLink(page, bb).click();
+      await eventually(`the address is ${bb}'s`, async () => ctx.ticketAt(await page.evaluate(() => location.hash), bb), 5_000);
+      const t = await tapTimes(page);
+      assert(t.moved - t.down >= 200, `a mouse waits out the double click (${Math.round(t.moved - t.down)} ms)`);
+    } finally { await context.close(); }
+  });
+
+  await test("a_ticket_opened_from_the_board_is_read_once", async () => {
+    const MARK = `the-kiln-log-${Date.now().toString(36)}`;
+    const file = ctx.path.join(ctx.path.dirname(ctx.session), `nav-once-${MARK}.md`);
+    ctx.fs.writeFileSync(file, `A body read once: ${MARK}.\n\n${"The firing log, line by line. ".repeat(400)}\n`);
+    const [m] = sy("tickets", "create", "--epic", g.epic, "--parent", bb, "--title", `the log ${++n}`, "--body", `@${file}`);
+    const d = m?.ticket?.id;
+    assert(d, `made the logged ticket: ${JSON.stringify(m)}`);
+    const { page, context } = await openPage("#/board");
+    try {
+      // Every frame the page receives, kept (from the next load on).
+      await context.addInitScript(() => {
+        const R = (window.__recv = []);
+        const W = window.WebSocket;
+        window.WebSocket = class extends W {
+          constructor(...a) { super(...a); this.addEventListener("message", (e) => R.push({ t: performance.now(), d: typeof e.data === "string" ? e.data : "" })); }
+        };
+      });
+      await page.reload();
+      await eventually("the board is drawn", async () => (await page.locator("[data-nav] [data-nav-group]").count()) > 0, 20_000);
+      await sleep(500);
+      const t0 = await page.evaluate(() => performance.now());
+      await page.evaluate((id) => { location.hash = `#/ticket/${id}`; }, d);
+      await eventually(`${d} drawn, its body and its row in the nav`, async () => (await page.locator(`[data-surface=ticket-page][data-ticket="${d}"] [data-ticket-title]`).count()) === 1
+        && (await page.getByText(MARK).count()) > 0 && (await marked(page, d).count()) === 1, 20_000);
+      await sleep(1500);
+      const gets = (await sentCalls(page)).filter((x) => x.t >= t0 && x.method === "tickets.get" && x.params.id === d);
+      assert(gets.length === 1, `tickets.get for ${d} is sent once (${gets.length})`);
+      const bodies = await page.evaluate(([t, mark]) => window.__recv.filter((r) => r.t >= t && r.d.includes(mark)).length, [t0, MARK]);
+      assert(bodies === 1, `one answer carries its body (${bodies})`);
+      // The nav read the way up by thinned rows: no whole ancestor (the head's chip reads the parent, bb).
+      const sent = (await sentCalls(page)).filter((x) => x.t >= t0);
+      const up = sent.filter((x) => x.method === "tickets.get" && [a, g.root].includes(x.params.id));
+      assert(up.length === 0, `no ancestor read whole (${up.map((x) => x.params.id)})`);
+      const way = sent.filter((x) => x.method === "tickets.list" && /^ticket /.test(x.params.filter ?? ""));
+      assert(way.length >= 3 && way.every((x) => Array.isArray(x.params.fields) && !x.params.fields.includes("body")), `the way read as thinned rows (${way.length})`);
+    } finally { await context.close(); }
   });
 };
