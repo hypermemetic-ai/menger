@@ -245,9 +245,13 @@ export default async (ctx) => {
       await page.mouse.click(700, 20);
       await eventually("a press outside closes it", async () => (await menu(page).count()) === 0, 3_000);
       await reopen("scroll");
-      await sleep(400);
+      // The page scrolling by itself (the nav moving to the open ticket) is not the person's: it stays open.
       await page.evaluate(() => document.querySelector("[data-surface=ticket-nav]")?.dispatchEvent(new Event("scroll")));
-      await eventually("a scroll closes it", async () => (await menu(page).count()) === 0, 3_000);
+      await sleep(150);
+      assert((await menu(page).count()) === 1, "a scroll that is not the person's leaves it open");
+      // Their wheel outside the menu closes it, at once (no clock).
+      await page.evaluate(() => document.querySelector("[data-surface=ticket-nav]")?.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 120 })));
+      await eventually("the person's scroll closes it", async () => (await menu(page).count()) === 0, 3_000);
       await reopen("route");
       await page.evaluate(() => { location.hash = "#/search/kiln"; });
       await eventually("a route change closes it", async () => (await menu(page).count()) === 0, 3_000);
