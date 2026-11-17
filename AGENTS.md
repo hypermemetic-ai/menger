@@ -825,7 +825,7 @@ question.
   0.11, `plexus-transport` 0.10.1, `plexus-auth-core` 0.3.4, the security
   releases of 2026-11-10 and 2026-11-11 — and
   `plexus-webapp` 0.4, `plexus-login` 0.5, plexus-ui's `plexus-ui-service`
-  and `plexus-ui-compiler` 0.4 (at one version; FRAME-1's rule), each once
+  and `plexus-ui-compiler` 0.4.1 (at one version; FRAME-1's rule), each once
   in the graph at no less (`tests/apart.rs`, `the_plexus_line_is_the_fixed_one`),
   so a clone of menger alone builds. A method that acts on the whole
   service is `#[method(everywhere)]` — the gate decides it on `*`; never a

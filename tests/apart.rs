@@ -355,8 +355,8 @@ const PLEXUS_LINE: &[(&str, &str, u64)] = &[
     ("plexus-auth-core", "0.3", 4),
     ("plexus-login", "0.5", 0),
     ("plexus-webapp", "0.4", 0),
-    ("plexus-ui-service", "0.4", 0),
-    ("plexus-ui-compiler", "0.4", 0),
+    ("plexus-ui-service", "0.4", 1),
+    ("plexus-ui-compiler", "0.4", 1),
 ];
 
 /// What the graph `pkgs` breaks of [`PLEXUS_LINE`]: a crate missing, held
