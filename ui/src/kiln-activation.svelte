@@ -367,7 +367,7 @@ class Server {
   /// passed back; this side never learns the child's interface.
   remote(at        , far            , farAt        )       {
     this.mounts.push(at);
-    this.passes.push({ at: at + ".", run: (rest, params) => far.stream(farAt + "." + rest, params) });
+    this.passes.push({ at: at + ".", run: (rest, params) => far["stream"](farAt + "." + rest, params) });
   }
 
           mounts           = [];
@@ -825,7 +825,7 @@ class KilnClient {
   /// to the cone's temperature, holding there, then cooling. The
   /// next reading is not worked out until the last one is taken.
   heat(cone        , hours        )                         {
-    return each(this.conn.stream(this.at + ".heat", { "cone": cone, "hours": hours }), (j     ) => fromReading(j));
+    return each(this.conn["stream"](this.at + ".heat", { "cone": cone, "hours": hours }), (j     ) => fromReading(j));
   }
   /// The hottest firing so far, if there was one.
   async hottest()                              {
@@ -842,7 +842,7 @@ function serveKiln(activation                , server        , at         = "kil
   server.method(at + ".fire", async (p     ) => { const v = await activation.fire(p["cone"], p["hours"], p["loaded-by"]); return toFiring(v); }, (e     ) => toKilnError(e));
   server.method(at + ".log", async (p     ) => { const v = await activation.log(); return v.map((x     ) => toFiring(x)); });
   server.method(at + ".get", async (p     ) => { const v = await activation.get(p["id"]); return toFiring(v); }, (e     ) => toKilnError(e));
-  server.stream(at + ".heat", (p     ) => each(activation.heat(p["cone"], p["hours"]), (v     ) => toReading(v)));
+  server["stream"](at + ".heat", (p     ) => each(activation.heat(p["cone"], p["hours"]), (v     ) => toReading(v)));
   server.method(at + ".hottest", async (p     ) => { const v = await activation.hottest(); return (v == null ? undefined : toFiring(v)); });
   server.describe(at, kilnIr);
 }

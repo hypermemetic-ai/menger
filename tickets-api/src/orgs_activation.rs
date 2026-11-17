@@ -127,6 +127,7 @@ impl OrgsActivation {
     /// from this grant. Needs admin on `*`. Yields `created { org, admin }`.
     #[plexus_macros::method(
         group = "admin",
+        everywhere,
         description = "Make an organization (admin on *), naming its first admin",
         params(
             name = "Its name: lower-case letters, digits and -, unique, e.g. acme",

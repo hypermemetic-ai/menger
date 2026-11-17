@@ -8,7 +8,7 @@
 // Marks: `a.tpill[data-pill=<id as asked>][data-status][data-stage]` (its `href` the link helper's, its
 // `title` "<id> · <status> — <title>"), `m-ticket[data-pilled]`, ticket-view's `[data-ticket-body]` and
 // `.blk`, the editor's `[data-surface=editor-body]`, doc-margin's `[data-thread] .md`.
-import { makeKey, readToken, writeSession } from "../../scripts/throwaway-login.mjs";
+import { devPrincipal } from "../../scripts/throwaway-login.mjs";
 import { sentCalls } from "../../scripts/ui-throwaway.mjs";
 
 const EPIC = "PILL";
@@ -131,12 +131,10 @@ graph TD
 
   await test("an_id_the_reader_cannot_see_stays_plain", async () => {
     // A viewer of the pills' tree alone: the secret, outside it, is words; the rest are pills.
-    const keyFile = path.join(path.dirname(session), "pills-viewer.key");
-    const viewer = makeKey(keyFile);
+    // KEEL-48: a dev user, its browser signed in for real (openPage's `as`).
+    const viewer = devPrincipal("pills-viewer");
     sy("members", "grant", "--principal", viewer, "--scope", `under ${root}`, "--role", "viewer");
-    const viewerSession = path.join(path.dirname(session), "pills-viewer.session");
-    await writeSession(`ws://127.0.0.1:${server.ws}`, keyFile, viewerSession, "viewer");
-    const { context, page } = await ticketPage(host, readToken(viewerSession));
+    const { context, page } = await ticketPage(host, "pills-viewer");
     try {
       const scope = "[data-surface=ticket-body]";
       await eventually("the seen ids are pills", async () => (await pillsIn(page, scope)).length === PROSE.length, 10_000);

@@ -82,14 +82,13 @@ impl Seam {
         self.at.get().and_then(|(w, c)| w.upgrade().map(|h| (h, c.clone())))
     }
 
-    /// Whether `ctx` holds [`ADMIN_GRANT`] on `*` — the gate's word now.
-    /// A service with no gate: everyone is.
+    /// Whether `ctx` holds [`ADMIN_GRANT`] on `*` — the gate's own rule
+    /// (`Gate::check_everywhere`, KEEL-48: its sign-in standing, every
+    /// ceiling layer), asked now. Not attached, or no gate (ACCESS-24: none
+    /// serves without one): no one does.
     pub fn admin_everywhere(&self, ctx: &AuthContext) -> bool {
         let Some((service, _)) = self.service() else { return false };
-        match service.gate() {
-            None => true,
-            Some(gate) => gate.held_on(ctx, &plexus_rpc::auth_core::grants::Grant::new(ADMIN_GRANT)).iter().any(|s| s.is_everywhere()),
-        }
+        service.gate().is_some_and(|gate| gate.check_everywhere(Some(ctx), &plexus_rpc::auth_core::grants::Grant::new(ADMIN_GRANT)).is_ok())
     }
 
     /// Whether `principal` is exempt from every cap: an admin of `*` (the
@@ -100,10 +99,8 @@ impl Seam {
         if system.principal().is_some_and(|p| p.to_string() == principal) {
             return true;
         }
-        match service.gate() {
-            None => false,
-            Some(gate) => gate.held_on(&identity(principal), &plexus_rpc::auth_core::grants::Grant::new(ADMIN_GRANT)).iter().any(|s| s.is_everywhere()),
-        }
+        // KEEL-48: the gate's own rule for "held on `*`", not a copy of it.
+        service.gate().is_some_and(|gate| gate.check_everywhere(Some(&identity(principal)), &plexus_rpc::auth_core::grants::Grant::new(ADMIN_GRANT)).is_ok())
     }
 
     /// Which of `teams` `principal` is in — each team's members asked of

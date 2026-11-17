@@ -376,15 +376,6 @@ impl Authority {
         }
     }
 
-    /// ACCESS-22: whether it is admin on some scope, or the system — what
-    /// making a team takes.
-    pub(super) fn administers_somewhere(&self, what: &str) -> Result<(), StoreError> {
-        let _ = what;
-        match &self.0 {
-            AuthorityBy::System | AuthorityBy::Admin(_) => Ok(()),
-        }
-    }
-
     /// Whether it is admin on exactly `scope`, or the system.
     pub(super) fn admin_on(&self, scope: &Scope, what: &str) -> Result<(), StoreError> {
         match &self.0 {

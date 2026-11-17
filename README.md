@@ -28,7 +28,7 @@ alone, the same thing — keeps its data in `~/.local/share/menger`
 prints where to open it and how an agent reaches it:
 
 ```
-menger 0.8.0 — running
+menger 0.9.0 — running
   open:  http://127.0.0.1:4456/login?once=…   (one-time; `menger login` for another)
   agents: synapse -P 4455 _login menger --key menger-local --as menger-local
   mcp:   claude mcp add --scope user menger -- menger mcp
@@ -324,7 +324,7 @@ service, kept in the live bundle or in a named one (`bundle`), and refused
 `compile_failed` — naming the component and its line — when it does not
 compile. A file that is not the module stops the start, naming the flag and
 the file. The module is handed over for authors alone
-(`UiActivation::svelte_authoring`, plexus-ui 0.2.6): a pushed bundle's
+(`UiActivation::svelte_authoring`, plexus-ui 0.4.1): a pushed bundle's
 `svelte/1` is never compiled in it, so a deploy's push is taken exactly as
 it was before the flag. `ui.author` compiles what it is given together with
 every `svelte/1` source of the bundle it builds on, each within one fixed
@@ -682,8 +682,8 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `members grant` | `--scope --role [--principal] [--team] [--everyone]` | a role on a scope |
 | `members revoke` | `--scope [--principal] [--team] [--everyone]` | take it away |
 | `members requests` | | who signed in holding nothing (admin of `*`) |
-| `members pairing` | `--code` | the machines waiting on a pairing code (TETHER-12) |
-| `members teams list` · `show` · `create` · `rename` · `delete` · `add` · `remove` | `[--org]` · `--team` · `--name [--org]` · `--team --to` · `--team` · `--team --principal` · `--team --principal` | teams (ACCESS-22) |
+| `members pairing` | `--code` | the machines waiting on a pairing code (TETHER-12; admin of `*`, KEEL-48) |
+| `members teams list` · `show` · `create` · `rename` · `delete` · `add` · `remove` | `[--org]` · `--team` · `--name [--org]` · `--team --to` · `--team` · `--team --principal` · `--team --principal` | teams (ACCESS-22): made, renamed and deleted by an admin of the team's organization; who is in one, by such an admin or, when it holds a grant, by an admin of every scope it holds (KEEL-48) |
 | `orgs list` · `create` · `rename` · `delete` | — · `--name [--admin]` · `--name --to` · `--name` | organizations (ORG-4); each person's own, its `owner` (V2-41) |
 | `session whoami` · `providers` · `login` · `logout` | — · — · `[--ttl-secs] [--scope]` · — | the connection's identity; an agent's session |
 | `auth providers` · `login` · `signup` · `whoami` · `logout` · `requires` | — · `--flow` · `[--via]` · — · — · `--method` | the door (AUTH-7) |
@@ -886,7 +886,7 @@ migration — a file from before opens with every slot empty; a delete of the
 note leaves them. A fill asks the ui service whether the version holds the
 component through the seam (`notes/src/seam.rs` `Components`, which the
 builder answers from the ui service's own store, `src/notes_bundle.rs`:
-plexus-ui 0.2.6 has no wire method that says what a version holds).
+plexus-ui 0.4 has no wire method that says what a version holds).
 
 **The bundle `notes`** (NOTES-4): where a component written for a note is
 authored — `ui.author { bundle: "notes", sources: [{ name, profile:
@@ -1313,7 +1313,7 @@ ticket the caller sees, newest first by `at` (then the log's name, then
 `45s`, `2w`; a date, `2026-11-16`, its first moment UTC; or unix ms),
 `--by` (a principal) and `--ticket` (any name of a ticket, matched by its
 uid) narrow either. `--filter` is the log's own language — LOGS-1 wrote
-`--where`, a word Rust keeps (plexus-macros 0.8 names a parameter
+`--where`, a word Rust keeps (plexus-macros 0.11 names a parameter
 `r#where` on the wire as written):
 
 | words | |
@@ -1793,6 +1793,31 @@ a read has none and answers only from where its grant is held. A caller's
 forbidden, grant, scope, roles, held_on, message: "needs tickets.amend on
 OUGHT"}`. `tests/auth_protocol.rs` runs it over the built binary.
 
+**Three doors, shut** (KEEL-48, on the Plexus 0.11 line: plexus-core
+0.11.3, plexus-macros 0.11.2, plexus-auth-core 0.3.4). A method that acts on the whole service is
+`#[method(everywhere)]`: the gate admits it only where its grant is held on
+`*`, so an admin of a shortcode or a ticket is refused before it runs —
+`forbidden`, `scope: "*"`, `held_on` where they hold it. menger's are
+`members.requests`, `members.pairing`, `orgs.create`,
+`tickets.revisions.usage`, `notes.usage` and `quota.reserve | commit | release | credit | table | set | recount`;
+plexus-core's own (`auth.role_set`, `auth.waiting`) and the ui service's
+whole-UI writes are marked too. A `….schema` below a path is answered only
+from the caller's view — an anonymous `menger.tickets.commits.schema` is not
+found, with no lookup — and `<ns>.list_children` / `<ns>.search_children`
+are not served. `tests/wire_doors.rs` shows the three on the built binary.
+
+**Addresses are the platform's, never tickets** (KEEL-48, ONE-6/ONE-7). The
+platform may hold a role on an *address* — `/tickets` (an activation's own
+methods), `/tickets.*` (it and all beneath) — which opens the door of a
+whole-service method there and holds no data; `self` is its word for `*`.
+menger's grants are on tickets, so it keeps none on an address: a scope
+beginning `/`, or `self`, is refused by name wherever menger reads one —
+`members.grant` / `revoke` (a principal, a team, `--everyone`), a session's
+`--scope` and `auth.login {session}`'s ceiling, and `auth.grant` (the
+platform reads `self` there as `*`, and its address menger refuses to keep).
+A ceiling entry on an address — minted elsewhere — allows its role on no
+ticket. No scope menger keeps begins with `/`.
+
 ### Limits and caps (ACCESS-29)
 
 | what | limit (default) | past it |
@@ -2201,7 +2226,7 @@ The bundle is `../plexus-ui/CONTRACT.md`'s. A deploy pushes it
 scripts/plexus-ui build --prebuild --engine dist/engine          # the engine, once
 scripts/plexus-ui build ui --engine dist/engine -o dist/ui.tar   # dist/ui.tar
 scripts/plexus-ui sign operator.seed dist/ui.tar                 # the signature, base64
-scripts/plexus-ui push --url ws://127.0.0.1:4460 --key operator dist/ui.tar
+scripts/plexus-ui push --url ws://127.0.0.1:4460 --service menger --key operator dist/ui.tar
 ```
 
 `tests/wire_ui.rs`, `tests/wire_ui_compile.rs`, `tests/wire_ui_slots.rs`,

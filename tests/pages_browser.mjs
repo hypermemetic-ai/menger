@@ -21,7 +21,7 @@
 // synapse: v1 is ui/ as it is; v2 the same with one line added to
 // board-rows-sv.svelte (`<p class="board-newer">`), so the two differ in
 // the board alone. v2 is pushed last, so it is live. Chromium from Playwright,
-// signed in with the shell's session cookie (scripts/throwaway-login.mjs).
+// signed in with a browser's session (scripts/throwaway-login.mjs's browserSession, KEEL-48).
 //
 // Measured in the page (scripts/ui-throwaway.mjs's INIT, before the
 // engine): every frame the page sends, stamped; the frame that carries a
@@ -50,7 +50,7 @@
 // Exit 0 when every test passed, 1 when one failed, 2 when setup failed.
 import fs from "node:fs";
 import path from "node:path";
-import { makeKey, mintSession, readToken, sessionCookies, writeSession } from "../scripts/throwaway-login.mjs";
+import { browserSession, makeKey, readToken, writeSession } from "../scripts/throwaway-login.mjs";
 import { INIT, TARGET, Throwaway, build, bundle, compilerModule, playwright, push, sentCalls, sleep, svelteCompilerModule, synapse, workDir } from "../scripts/ui-throwaway.mjs";
 import { githubStandIn } from "./code-github.mjs";
 
@@ -304,8 +304,9 @@ async function main() {
      *  engine's frames counted from INIT. */
     async function openPage(route = "", { signedIn = true, as = null } = {}) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-      // COMPS-4: `as`, another principal's session token (tests/pages/components.mjs).
-      if (signedIn) await context.addCookies(sessionCookies(server.origin, as ?? token));
+      // COMPS-4: `as`, another principal's page (tests/pages/components.mjs) — KEEL-48: a dev
+      // user's name, signed in for real (browserSession); `owner`, an admin, by default.
+      if (signedIn) await context.addCookies((await browserSession(server.origin, as ?? "owner")).cookies);
       await context.addInitScript(INIT);
       const page = await context.newPage();
       const seen = { sockets: 0, console: [], requests: [] };
@@ -892,7 +893,7 @@ async function main() {
         const { page, context } = await openPage(`${B.ticketRoute}${t.id}`, { signedIn: false });
         await eventually("no session: the login page", async () => new URL(page.url()).pathname === "/login", 5_000);
         assert(new URL(page.url()).hash === `${B.ticketRoute}${t.id}`, `the route rides along: ${page.url()}`);
-        await context.addCookies(sessionCookies(server.origin, token));
+        await context.addCookies((await browserSession(server.origin, "owner")).cookies);
         await page.reload();
         await eventually(`signed in: back on ${B.ticketRoute}${t.id}`, async () => {
           const u = new URL(page.url());
@@ -906,9 +907,8 @@ async function main() {
       // its next call, and comes back there once signed in.
       await onBoard(B, "a_signed_out_page_goes_to_sign_in_and_comes_back", async () => {
         const t = summaries("--limit", "3")[1];
-        const ws = `ws://127.0.0.1:${server.ws}`;
-        const own = await mintSession(ws, adminKey, "owner"); // its own session: the run's is never ended
-        const { page, context, seen } = await openPage(B.route, { as: own.token });
+        // its own browser session (openPage signs each page in apart): the run's is never ended
+        const { page, context, seen } = await openPage(B.route);
         await boardUp(page, B);
         const out = await page.evaluate(() => fetch("/logout", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "", redirect: "manual" }).then((r) => r.type));
         assert(out === "opaqueredirect", `/logout answered ${out}`);
@@ -919,8 +919,7 @@ async function main() {
         // (the /logout's own 303 to a bare /login is no send of the page's)
         const sent = seen.requests.filter((u) => new URL(u).pathname === "/login" && new URL(u).searchParams.has("next"));
         assert(sent.length === 1, `sent to the sign-in once, not ${sent.length}×: ${sent.join(" ")}`);
-        const again = await mintSession(ws, adminKey, "owner");
-        await context.addCookies(sessionCookies(server.origin, again.token));
+        await context.addCookies((await browserSession(server.origin, "owner")).cookies);
         await page.reload();
         await eventually(`signed in: back on ${B.ticketRoute}${t.id}`, async () => {
           const u = new URL(page.url());

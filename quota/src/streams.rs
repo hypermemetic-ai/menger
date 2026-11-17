@@ -61,17 +61,7 @@ fn box_now(act: &QuotaActivation) -> (Option<f64>, BoxState) {
     (used, state)
 }
 
-/// KEEL-56: the seam's four — `reserve`, `commit`, `release`, `credit` —
-/// move anyone's allowance, so they are an admin of `*`'s (the server's own
-/// caller, which every service's seam asks as), whatever the gate admitted.
-fn the_seams(act: &QuotaActivation, user: &Caller, what: &str) -> Option<QuotaEvent> {
-    (!act.seam.admin_everywhere(user.context())).then(|| admins_only(what))
-}
-
-pub(crate) async fn reserve(act: QuotaActivation, user: Caller, principal: String, source: String, amount: u64) -> QuotaEvent {
-    if let Some(refused) = the_seams(&act, &user, "a reservation against an allowance") {
-        return refused;
-    }
+pub(crate) async fn reserve(act: QuotaActivation, principal: String, source: String, amount: u64) -> QuotaEvent {
     let who = who(&act, &principal).await;
     let (used, _) = box_now(&act);
     let now = ledger::now();
@@ -82,10 +72,7 @@ pub(crate) async fn reserve(act: QuotaActivation, user: Caller, principal: Strin
     }
 }
 
-pub(crate) async fn commit(act: QuotaActivation, user: Caller, ticket: String, amount: Option<u64>) -> QuotaEvent {
-    if let Some(refused) = the_seams(&act, &user, "counting a reservation") {
-        return refused;
-    }
+pub(crate) async fn commit(act: QuotaActivation, ticket: String, amount: Option<u64>) -> QuotaEvent {
     let t = ticket.clone();
     match blocking(&act.ledger, move |l| l.commit(&t, amount)).await {
         Ok(Ok(c)) => QuotaEvent::Committed { ticket, principal: c.principal, source: c.source, amount: c.amount, used: c.used },
@@ -94,10 +81,7 @@ pub(crate) async fn commit(act: QuotaActivation, user: Caller, ticket: String, a
     }
 }
 
-pub(crate) async fn release(act: QuotaActivation, user: Caller, ticket: String) -> QuotaEvent {
-    if let Some(refused) = the_seams(&act, &user, "letting a reservation go") {
-        return refused;
-    }
+pub(crate) async fn release(act: QuotaActivation, ticket: String) -> QuotaEvent {
     let t = ticket.clone();
     match blocking(&act.ledger, move |l| l.release(&t)).await {
         Ok(Ok((principal, source, amount))) => QuotaEvent::Released { ticket, principal, source, amount },
@@ -106,10 +90,7 @@ pub(crate) async fn release(act: QuotaActivation, user: Caller, ticket: String) 
     }
 }
 
-pub(crate) async fn credit(act: QuotaActivation, user: Caller, principal: String, source: String, amount: u64) -> QuotaEvent {
-    if let Some(refused) = the_seams(&act, &user, "giving usage back") {
-        return refused;
-    }
+pub(crate) async fn credit(act: QuotaActivation, principal: String, source: String, amount: u64) -> QuotaEvent {
     let (p, s) = (principal.clone(), source.clone());
     match blocking(&act.ledger, move |l| l.credit(&p, &s, amount, ledger::now())).await {
         Ok(Ok(used)) => QuotaEvent::Credited { principal, source, used },
@@ -169,12 +150,9 @@ fn sort_key(ev: &QuotaEvent, sort: &str) -> u64 {
     }
 }
 
-pub(crate) fn table(act: QuotaActivation, user: Caller, org: Option<String>, sort: Option<String>) -> impl Stream<Item = QuotaEvent> + Send + 'static {
+/// `quota.table`: a holder on `*`'s, which the gate decided (KEEL-48: `everywhere`).
+pub(crate) fn table(act: QuotaActivation, org: Option<String>, sort: Option<String>) -> impl Stream<Item = QuotaEvent> + Send + 'static {
     async_stream::stream! {
-        if !act.seam.admin_everywhere(user.context()) {
-            yield admins_only("the table of everyone's usage");
-            return;
-        }
         let lines = act.ledger.settings().box_lines;
         let (used, state) = box_now(&act);
         yield QuotaEvent::Box { used_percent: used, warn_percent: lines.warn_percent, full_percent: lines.full_percent, state };
@@ -220,10 +198,8 @@ pub(crate) fn table(act: QuotaActivation, user: Caller, org: Option<String>, sor
     }
 }
 
+/// `quota.set`: a holder on `*`'s, which the gate decided (KEEL-48: `everywhere`).
 pub(crate) async fn set(act: QuotaActivation, user: Caller, who: (Option<String>, Option<String>, bool), source: String, cap: CapText) -> QuotaEvent {
-    if !act.seam.admin_everywhere(user.context()) {
-        return admins_only("setting an allowance");
-    }
     let holder = match who {
         (Some(p), None, false) => Holder::Principal(p),
         (None, Some(t), false) => Holder::Team(t),
@@ -256,14 +232,10 @@ pub const COUNTERS: &[(&str, &str, Option<&str>, Option<&str>)] = &[
     ("notes.usage", r#"{"everyone": true}"#, Some("notes.count"), Some("notes.bytes")),
 ];
 
-pub(crate) fn recount(act: QuotaActivation, user: Option<Caller>, principal: Option<String>) -> impl Stream<Item = QuotaEvent> + Send + 'static {
+/// `quota.recount` (a holder on `*`'s, which the gate decided — KEEL-48:
+/// `everywhere`), and the server's nightly one.
+pub(crate) fn recount(act: QuotaActivation, principal: Option<String>) -> impl Stream<Item = QuotaEvent> + Send + 'static {
     async_stream::stream! {
-        if let Some(u) = &user {
-            if !act.seam.admin_everywhere(u.context()) {
-                yield admins_only("a recount");
-                return;
-            }
-        }
         let (mut counted_sources, mut not_counted) = (Vec::new(), Vec::new());
         let (mut seen, mut drifted) = (std::collections::BTreeSet::new(), 0u32);
         for (method, params, count_src, bytes_src) in COUNTERS {
@@ -411,7 +383,7 @@ pub fn upkeep(act: QuotaActivation) {
             let next = (now.div_euclid(86_400) + 1) * 86_400 + 3 * 3600;
             let wait = (next - now).rem_euclid(86_400).max(60);
             tokio::time::sleep(std::time::Duration::from_secs(wait as u64)).await;
-            let mut s = Box::pin(recount(act.clone(), None, None));
+            let mut s = Box::pin(recount(act.clone(), None));
             while let Some(ev) = s.next().await {
                 if let QuotaEvent::Recounted { principals, drifted, not_counted, .. } = ev {
                     tracing::info!("V2-31: nightly recount — {principals} principal(s), {drifted} drifted; not counted: {}", if not_counted.is_empty() { "none".into() } else { not_counted.join("; ") });

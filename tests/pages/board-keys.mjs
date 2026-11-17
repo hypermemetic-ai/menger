@@ -22,7 +22,7 @@
 // The keys are FRAME-36's: a window listener the test adds before the page's
 // scripts (an init script) records each press and reads `defaultPrevented`
 // after the host had it; a document listener says whether it reached the page.
-import { makeKey, readToken, sessionCookies, writeSession } from "../../scripts/throwaway-login.mjs";
+import { browserSession, devPrincipal } from "../../scripts/throwaway-login.mjs";
 
 export default async (ctx) => {
   const { test, assert, eventually, sleep, openPage, marked, sameDocument, sy, main, section, boardUp, BOARDS, server, path, fs, ticketAt } = ctx;
@@ -193,8 +193,9 @@ export default async (ctx) => {
     // ctrl+k is unchanged: the palette's button is still there.
     assert((await rt.locator('[data-action="palette.open"]').count()) === 1, "the palette's button stays");
 
-    // A route the studio sets appears in the open page's dropdown, no reload; cleared, it goes.
-    const set = sy("ui", "routes", "set", "--pattern", "#/kiln-log", "--component", "page-thread");
+    // A route the studio sets appears in the open page's dropdown, no reload; cleared, it goes. Its component is one no
+    // plain route names (page-t-key): the dropdown shows each component once (STUDIO-30).
+    const set = sy("ui", "routes", "set", "--pattern", "#/kiln-log", "--component", "page-t-key");
     assert(set.some((e) => e.type === "route_set"), `route set: ${JSON.stringify(set)}`);
     try {
       await rt.locator('[data-action="pages.open"]').click();
@@ -388,16 +389,14 @@ export default async (ctx) => {
   });
 
   await test("ctrl_e_does_nothing_for_a_viewer", async () => {
-    const keyFile = path.join(server.work, "viewer-edit.key");
-    const principal = makeKey(keyFile);
+    // KEEL-48: the viewer's page, a browser signed in for real as a dev user.
+    const principal = devPrincipal("viewer-edit");
     const g = sy("members", "grant", "--principal", principal, "--scope", "*", "--role", "viewer");
     assert(g.some((e) => e.type === "grant"), `viewer granted: ${JSON.stringify(g)}`);
-    const file = path.join(server.work, "viewer-edit.session");
-    await writeSession(`ws://127.0.0.1:${server.ws}`, keyFile, file, "viewer");
     const { context, page: first } = await openPage("");
     await first.close();
     await context.clearCookies();
-    await context.addCookies(sessionCookies(server.origin, readToken(file)));
+    await context.addCookies((await browserSession(server.origin, "viewer-edit")).cookies);
     await context.addInitScript(SPY);
     const page = await context.newPage();
     try {

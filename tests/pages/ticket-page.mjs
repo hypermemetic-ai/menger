@@ -586,7 +586,7 @@ export default async (ctx) => {
       },
     });
     const m = JSON.parse(alone.manifest);
-    // COMPS-4: and what draws its tags and says its definitions (tag-components, component-def); EDITOR-22: its folds' line (m-details).
+    // COMPS-4: and what draws its tags and says its definitions (tag-components, component-def; COMPS-16: tag-source, which reads a tag's own content); EDITOR-22: its folds' line (m-details).
     const drawers = Object.keys(m.components).filter((c) => c === "mermaid-diagram" || ["m-mockup", "m-live", "m-page", "m-details", "tag-components", "tag-source", "component-def"].includes(c) || c === "ticket-links" || (c.startsWith("code-") && !c.startsWith("code-ide")));
     assert(JSON.stringify(Object.keys(m.components).filter((c) => !drawers.includes(c)).sort()) === JSON.stringify(["ticket-view", "view-host"]) && drawers.includes("mermaid-diagram") && ["m-mockup", "m-live", "m-page"].every((c) => drawers.includes(c)) && drawers.includes("code-card") && drawers.includes("code-rust"), `the bundle holds the view, what draws its diagrams and code, and its page: ${Object.keys(m.components)}`);
     // COMPS-4: nothing of menger's called — the only uses are the framework's ui service's (what a tag names,

@@ -17,11 +17,15 @@
 //! principal column holds `team:<name>`, as ACCESS-48 made it hold a
 //! grantee. A file in form 10, 11 or 12 gains the two, empty, in place.
 //!
-//! **The rule** (owner, 2026-10-09): a team is made by an admin of
-//! somewhere; who is in it, its name and its end are changed only by one
-//! who is admin on **every** scope it holds a grant on (admin of `*`, on
-//! any) — [`OnTeam`], checked under the write lock against the grants as
-//! they stand; granting to it is admin on the scope, as for a person.
+//! **The rule** (owner, 2026-10-09; KEEL-48): a team is made, renamed and
+//! deleted only by an admin of its organization (or of `*`); who is in it
+//! is changed by such an admin, or — when the team holds a grant — by one
+//! who is admin on **every** scope it holds. A team that holds nothing is
+//! its organization's admins' alone: before KEEL-48 an admin of anywhere
+//! made, joined and ended one, so a scoped admin could join a team made to
+//! be granted `*` before the grant. [`OnTeam`] is checked under the write
+//! lock against the team and its grants as they stand; granting to it is
+//! admin on the scope, as for a person.
 
 use super::*;
 use crate::access::AdminOf;
@@ -59,29 +63,63 @@ pub(crate) struct Record {
     pub(super) members: BTreeMap<String, (GrantedBy, i64)>,
 }
 
-/// ACCESS-22: what a change to a team takes — the system's word, or admin
-/// on every scope the team holds a grant on, minted by the caller as the
-/// grants stood ([`crate::access::VerifiedUser::admin_of`] each). The store
-/// checks it under its write lock against the grants as they stand: one
-/// granted to the team since is not covered, and the write is refused.
+/// ACCESS-22, KEEL-48: what a change to a team takes — the system's word;
+/// admin on its organization (or `*`), [`OnTeam::of_org`]; or, for who is
+/// in a team that holds a grant, admin on every scope it holds,
+/// [`OnTeam::of_held`] — minted by the caller as the grants stood
+/// ([`crate::access::VerifiedUser::admin_of`] each). The store checks it
+/// under its write lock against the team and its grants as they stand: a
+/// scope granted to the team since is not covered, and the write is refused.
 #[derive(Debug)]
-pub struct OnTeam(Option<Vec<AdminOf>>);
+pub struct OnTeam(Option<Proof>);
+
+#[derive(Debug)]
+enum Proof {
+    Org(AdminOf),
+    Held(Vec<AdminOf>),
+}
+
+/// What a write changes of a team: who is in it, or the team itself (its
+/// name, its end).
+#[derive(Clone, Copy, PartialEq)]
+enum Change {
+    Members,
+    Team,
+}
 
 impl OnTeam {
-    /// A user's: admin on each of the scopes the team held when it asked
-    /// ([`Store::team_scopes`]) — and at least one (admin somewhere), so a
-    /// team that holds nothing is still changed by an admin only.
-    pub fn new(admins: Vec<AdminOf>) -> Self {
-        Self(Some(admins))
+    /// Admin on the team's organization, or on `*` — what every change to a
+    /// team takes, and all a team that holds nothing can be changed by.
+    pub fn of_org(admin: AdminOf) -> Self {
+        Self(Some(Proof::Org(admin)))
     }
 
-    /// Under the write lock: whether it covers every scope `team` holds.
-    fn check(&self, cache: &Cache, team: &TeamName) -> Result<(), StoreError> {
-        let Some(admins) = &self.0 else { return Ok(()) };
-        if admins.is_empty() {
-            return Err(StoreError::Invalid("a team is changed by an admin: nothing written".into()));
-        }
+    /// Admin on each of the scopes the team held when it asked
+    /// ([`Store::team_scopes`]): who is in a team holding a grant, and
+    /// nothing else of it.
+    pub fn of_held(admins: Vec<AdminOf>) -> Self {
+        Self(Some(Proof::Held(admins)))
+    }
+
+    /// Under the write lock: whether it covers `change` of `team`.
+    fn check(&self, cache: &Cache, team: &TeamName, change: Change) -> Result<(), StoreError> {
+        let Some(proof) = &self.0 else { return Ok(()) };
+        let org = named(cache, team).map(|r| cache.shortcodes.orgs.get(&r.org).cloned())?;
+        let of_org = |s: &Scope| *s == Scope::Everywhere || org.as_ref().is_some_and(|o| *s == Scope::Org(o.clone()));
+        let needs_org = || {
+            let org = org.as_ref().map_or_else(|| "its organization".to_string(), |o| o.to_string());
+            refused(format!("changing team {team} needs admin on its organization, {org}"))
+        };
+        let admins = match proof {
+            Proof::Org(a) if of_org(a.scope()) => return Ok(()),
+            Proof::Org(_) => return Err(needs_org()),
+            Proof::Held(_) if change == Change::Team => return Err(needs_org()),
+            Proof::Held(admins) => admins,
+        };
         let held = held_scopes(cache, team);
+        if held.is_empty() || admins.is_empty() {
+            return Err(refused(format!("team {team} holds no grant: who is in it is changed by an admin of its organization")));
+        }
         match held.iter().find(|s| !admins.iter().any(|a| a.scope() == *s || *a.scope() == Scope::Everywhere)) {
             None => Ok(()),
             Some(s) => Err(StoreError::Invalid(format!("changing team {team} needs admin on every scope it holds, and {s} is one (nothing written)"))),
@@ -172,7 +210,9 @@ impl Store {
         Some((card(&cache, name, r), members, cache.members.of(&Grantee::Team(name.clone()).to_string())))
     }
 
-    /// KEEL-56: the organization `team` is in; `None` when there is no such team.
+    /// KEEL-48: the organization `team` is in, by its name now — whose
+    /// admins change it ([`OnTeam::of_org`]); `None` when there is no such
+    /// team.
     pub fn team_org(&self, team: &TeamName) -> Option<OrgId> {
         let cache = self.tickets.read().expect("store lock poisoned");
         cache.members.records.get(team).map(|r| card(&cache, team, r).org)
@@ -188,17 +228,21 @@ impl Store {
     /// ACCESS-22: makes the team `name`, empty, in `org` — its name unique
     /// app-wide, its org one there is. One row committed, then the cache.
     ///
-    /// By `by`: the system, or admin on some scope (an [`AdminOf`], minted
-    /// while login is on): a team is made by an admin of somewhere.
+    /// By `by`: the system, or admin on `org` or on `*` (an [`AdminOf`],
+    /// minted while login is on) — KEEL-48: a team is made by an admin of
+    /// its organization.
     pub async fn create_team(&self, by: impl Into<Authority>, name: TeamName, org: &OrgId, created_by: GrantedBy) -> Result<Team, StoreError> {
-        by.into().administers_somewhere("a team is made by an admin of somewhere")?;
+        let by = by.into();
         let serial = self.serial().await;
         let row = {
             let cache = self.tickets.read().expect("store lock poisoned");
             if cache.members.records.contains_key(&name) {
                 return Err(refused(format!("there is a team {name} already: a team's name is unique")));
             }
-            cache.shortcodes.org_named(org.as_str()).map(|(row, _)| row).ok_or_else(|| StoreError::NoOrg(org.to_string()))?
+            let (row, named) = cache.shortcodes.org_named(org.as_str()).ok_or_else(|| StoreError::NoOrg(org.to_string()))?;
+            let what = format!("a team is made by an admin of its organization, {named} (or of *)");
+            by.admin_on(&Scope::Org(named.clone()), &what).or_else(|_| by.admin_on(&Scope::Everywhere, &what))?;
+            row
         };
         let at = chrono::Utc::now().timestamp();
         let (stored, by_text) = (name.clone(), created_by.to_string());
@@ -226,7 +270,7 @@ impl Store {
         {
             let cache = self.tickets.read().expect("store lock poisoned");
             let r = named(&cache, team)?;
-            on.check(&cache, team)?;
+            on.check(&cache, team, Change::Members)?;
             if let Some(m) = r.members.get(principal.as_str()).and_then(|m| member_card(team, principal.as_str(), m)) {
                 return Ok(m);
             }
@@ -270,7 +314,7 @@ impl Store {
         {
             let cache = self.tickets.read().expect("store lock poisoned");
             let r = named(&cache, team)?;
-            on.check(&cache, team)?;
+            on.check(&cache, team, Change::Members)?;
             if !r.members.contains_key(principal.as_str()) {
                 return Ok(false);
             }
@@ -300,7 +344,7 @@ impl Store {
         let grants = {
             let cache = self.tickets.read().expect("store lock poisoned");
             named(&cache, team)?;
-            on.check(&cache, team)?;
+            on.check(&cache, team, Change::Team)?;
             if cache.members.records.contains_key(&to) {
                 return Err(refused(format!("there is a team {to} already: a team's name is unique")));
             }
@@ -352,7 +396,7 @@ impl Store {
         let (grants, held) = {
             let cache = self.tickets.read().expect("store lock poisoned");
             let r = named(&cache, team)?;
-            on.check(&cache, team)?;
+            on.check(&cache, team, Change::Team)?;
             (cache.members.of(&Grantee::Team(team.clone()).to_string()), r.members.len() as u32)
         };
         let n = grants.len() as u32;

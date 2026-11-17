@@ -244,7 +244,8 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     ("tickets.history", Today::Viewer, None),
     // V2-24: the permit question another service asks through the seam.
     ("tickets.may", Today::Viewer, None),
-    ("tickets.frame_reach", Today::Viewer, None), // COMP-16
+    // COMP-16: what a body's frame may read (its row came with KEEL-48's run of the suite).
+    ("tickets.frame_reach", Today::Viewer, None),
     ("tickets.create", Today::Editor, None),
     ("tickets.set_status", Today::Editor, Some("id")),
     ("tickets.set_kind", Today::Editor, Some("id")),
@@ -831,9 +832,10 @@ async fn an_agent_asks_for_access_with_auth_signup() {
 }
 
 /// TETHER-12: a machine waiting is found by the code its terminal shows —
-/// by an admin of a shortcode, who cannot read the whole waiting list; the
-/// code typed in any spelling, an unknown one answered with nothing, and a
-/// viewer refused by the gate.
+/// the code typed in any spelling, an unknown one answered with nothing.
+/// KEEL-48 (the review's F2): it reads the whole waiting list by code, so it
+/// is `everywhere`, as `members.requests` is: an admin of a shortcode is
+/// refused by the gate, `forbidden` on `*`, and so is a viewer.
 #[tokio::test]
 async fn a_machine_waiting_is_found_by_its_pairing_code() {
     let dir = tmp();
@@ -845,15 +847,17 @@ async fn a_machine_waiting_is_found_by_its_pairing_code() {
     one(&agent, "auth.signup", json!({})).await;
     let code = menger_tickets_api::pairing::code(&principal(&AGENT)).unwrap();
     assert_eq!(one(&admin_of_a, "members.requests", json!({})).await["type"], "error", "the whole list is *'s");
+    let scoped = one(&admin_of_a, "members.pairing", json!({ "code": code })).await;
+    assert_eq!((scoped["error_kind"].as_str(), scoped["scope"].as_str()), (Some("forbidden"), Some("*")), "the list by code is *'s too: {scoped}");
     let typed = code.to_lowercase().replace('-', " ");
-    let found = one(&admin_of_a, "members.pairing", json!({ "code": typed })).await;
+    let found = one(&boss, "members.pairing", json!({ "code": typed })).await;
     assert_eq!((found["type"].as_str(), found["principal"].as_str(), found["name"].as_str()), (Some("waiting"), Some(principal(&AGENT).as_str()), Some("worker-1")), "{found}");
     let other = if code == "AAAA-AAAA" { "BBBB-BBBB" } else { "AAAA-AAAA" };
-    assert!(call(&admin_of_a, "members.pairing", json!({ "code": other })).await.is_empty(), "no machine shows that code");
-    let bad = call(&admin_of_a, "members.pairing", json!({ "code": "K7QF-29X1" })).await;
+    assert!(call(&boss, "members.pairing", json!({ "code": other })).await.is_empty(), "no machine shows that code");
+    let bad = call(&boss, "members.pairing", json!({ "code": "K7QF-29X1" })).await;
     assert!(format!("{bad:?}").contains("pairing code"), "a code it cannot be is refused, naming why: {bad:?}");
     one(&boss, "members.grant", json!({ "principal": principal(&AGENT), "scope": "A", "role": "viewer" })).await;
-    assert!(call(&admin_of_a, "members.pairing", json!({ "code": code })).await.is_empty(), "granted: it waits no longer");
+    assert!(call(&boss, "members.pairing", json!({ "code": code })).await.is_empty(), "granted: it waits no longer");
     assert_eq!(one(&agent, "members.pairing", json!({ "code": code })).await["error_kind"], "forbidden", "a viewer pairs nothing");
 }
 

@@ -11,6 +11,7 @@
 #![allow(dead_code)]
 
 mod ports;
+pub mod browser;
 use ed25519_dalek::SigningKey;
 use jsonrpsee::ws_client::{HeaderMap, HeaderValue, WsClient, WsClientBuilder};
 use menger::login::{self, Provider};
@@ -115,7 +116,9 @@ pub async fn service(db_path: &Path, login: &Login) -> Arc<DynamicHub> {
 }
 
 /// A session minted for [`ADMIN`] on the socket at `ws_port`: its token — a
-/// bearer, the `access_token` cookie, or the shell's session cookie.
+/// bearer or the `access_token` cookie, an agent's. KEEL-48: never the
+/// shell's session cookie — plexus-login 0.5 takes it as no browser; a
+/// browser signs in through [`browser::session`].
 pub async fn mint_session(ws_port: u16) -> String {
     mint_session_for(&ADMIN, ws_port).await
 }
@@ -365,9 +368,19 @@ pub async fn signing_proxy(upstream: u16) -> u16 {
                     head.push(byte[0]);
                 }
                 let Ok(mut server) = tokio::net::TcpStream::connect(("127.0.0.1", upstream)).await else { return };
-                let auth = format!("Authorization: Bearer {}\r\n\r\n", proof_of(&ADMIN, upstream));
-                head.truncate(head.len() - 2);
-                head.extend_from_slice(auth.as_bytes());
+                // KEEL-48 (plexus-transport 0.10.1, KEEL-29): a loopback
+                // socket answers only its own port's names, so the proxy
+                // names its upstream, as a reverse proxy does — the client's
+                // `Host` (the proxy's port) would be refused 421.
+                let text = String::from_utf8_lossy(&head[..head.len() - 2]).to_string();
+                let mut head: Vec<u8> = text
+                    .split("\r\n")
+                    .filter(|l| !l.is_empty())
+                    .map(|l| if l.to_ascii_lowercase().starts_with("host:") { format!("Host: 127.0.0.1:{upstream}") } else { l.to_string() })
+                    .collect::<Vec<_>>()
+                    .join("\r\n")
+                    .into_bytes();
+                head.extend_from_slice(format!("\r\nAuthorization: Bearer {}\r\n\r\n", proof_of(&ADMIN, upstream)).as_bytes());
                 if server.write_all(&head).await.is_err() {
                     return;
                 }

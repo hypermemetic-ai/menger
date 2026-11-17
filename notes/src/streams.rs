@@ -429,12 +429,10 @@ pub(crate) async fn waiting(store: Arc<NotesStore>, seam: Seam, user: Caller, to
     }
 }
 
-/// `notes.usage`: every principal's notes made and bytes, for quota.recount — an admin of `*`'s.
+/// `notes.usage`: every principal's notes made and bytes, for
+/// quota.recount — a holder on `*`'s, which the gate decided (`everywhere`).
 /// V2-70: `daily`, by the day each change was kept.
-pub(crate) async fn usage(store: Arc<NotesStore>, seam: Seam, user: Caller, daily: bool) -> Vec<NotesEvent> {
-    if !seam.everywhere(user.context(), "quota.set") {
-        return vec![NotesEvent::Error { message: "every principal's usage is an admin of *'s".into() }];
-    }
+pub(crate) async fn usage(store: Arc<NotesStore>, daily: bool) -> Vec<NotesEvent> {
     if daily {
         return match store.usage_daily().await {
             Ok(rows) => rows.into_iter().map(|(principal, day, count, bytes)| NotesEvent::UsageDay { principal, day, count, bytes }).collect(),

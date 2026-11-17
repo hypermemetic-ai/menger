@@ -610,8 +610,22 @@ async fn run(args: Args) -> anyhow::Result<()> {
     // adapters (IDENTITY-42: a key proof names this socket), the session
     // table (IDENTITY-38: its cookie named for this shell, so prod and test
     // on one host keep apart), the page, the gate and the auth backend.
+    // ACCESS-25: each listener answers only its own names — RUN-8: and a
+    // specific --bind address by its literal.
+    let hosts = |port| {
+        let mut extra = args.allowed_host.clone();
+        extra.extend(menger::bind::bind_hosts(args.bind, port));
+        local::listener_hosts(port, args.public_url.as_deref(), &extra)
+    };
+    // KEEL-48 (plexus-login 0.5): `--trusted-proxy`, parsed once — the
+    // page's and, through `apply`, the socket's.
+    let trusted_proxies = plexus_rpc::transport::TrustedProxies::parse(&args.trusted_proxy).map_err(anyhow::Error::msg)?;
     let wiring = Wiring::new(LoginOptions {
         providers,
+        // KEEL-48 (plexus-login 0.5): the socket's names — `apply` names them
+        // to the transport (with the loopback and public URL's own), and
+        // replaces any list set on the builder before it.
+        allowed_hosts: hosts(ws_port),
         buttons: args.login_button.clone(),
         email: args.login_email.clone(),
         password: args.login_password.clone(),
@@ -633,7 +647,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
         service_worker: Some(shell::SERVICE_WORKER),
         names: menger::login_names(),
         identity: args.identity.as_ref().map(|s| s.build(menger::login_access::BRANDING.app)).transpose()?,
-        trusted_proxies: plexus_login::client_ip::TrustedProxies::parse(&args.trusted_proxy).map_err(anyhow::Error::msg)?,
+        trusted_proxies,
         return_origins: args.return_origin.clone(),
         // AUTH-24 #8: `memory` and `plexus-idp` sign people in only where
         // the dev sign-in may (IDENTITY-38: `--env test`).
@@ -827,23 +841,17 @@ async fn run(args: Args) -> anyhow::Result<()> {
         per_connection: args.max_calls_per_connection,
         idle: (args.idle_timeout_secs > 0).then(|| std::time::Duration::from_secs(args.idle_timeout_secs)),
     };
-    // ACCESS-25: each listener answers only its own names — RUN-8: and a
-    // specific --bind address by its literal.
-    let hosts = |port| {
-        let mut extra = args.allowed_host.clone();
-        extra.extend(menger::bind::bind_hosts(args.bind, port));
-        local::listener_hosts(port, args.public_url.as_deref(), &extra)
-    };
     // TRANSPORT-7: one builder for the WebSocket and the REST bridge, both
     // on --bind (RUN-8; the registry is told a specific address), with every
     // check it keeps — ACCESS-25's hosts, AUTH-12's quotas, IDENTITY-29's
     // origins, the login gate, RED-4's check at build.
     // The per-IP and anonymous-per-IP quotas count the client a
     // --trusted-proxy forwards; a forwarded header from any other peer is
-    // ignored. ClientIp and SecureTransport read the same set.
+    // ignored. ClientIp and SecureTransport read the same set — KEEL-48: the
+    // one parsed above, handed to the transport by `wired.apply`, as are the
+    // socket's names.
     let mut builder = TransportServer::builder(service.clone(), move |service| menger::calls::rpc_module(service, limits))
         .bind(args.bind)
-        .with_trusted_proxies(plexus_rpc::transport::TrustedProxies::parse(&args.trusted_proxy).map_err(anyhow::Error::msg)?)
         .with_websocket(ws_port)
         .with_connection_quotas(ConnectionQuotas {
             max_connections: args.max_connections,
@@ -859,8 +867,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
         // RPC-5 (PERF-20): --idle-timeout-secs reaches the socket that never
         // makes a call too — the transport closes it; menger's sweep keeps
         // the ones that did (src/calls.rs). Pings find a dead peer.
-        .with_socket_limits(plexus_rpc::transport::SocketLimits { idle_timeout: limits.idle, max_message_size: args.max_message_bytes, ..Default::default() })
-        .with_allowed_hosts(hosts(ws_port));
+        .with_socket_limits(plexus_rpc::transport::SocketLimits { idle_timeout: limits.idle, max_message_size: args.max_message_bytes, ..Default::default() });
     tracing::info!("WebSocket: ws://{}", std::net::SocketAddr::new(args.bind, ws_port));
     // IDENTITY-29: only menger's own pages may open the socket from a
     // browser, login or not; synapse sends no Origin and is unaffected.

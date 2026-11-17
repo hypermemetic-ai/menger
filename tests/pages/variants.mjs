@@ -20,7 +20,7 @@
 // `[data-action=try|stop|choose|ask|another]`, an answer `[data-said]`, a
 // refusal `[data-refused]`, `[data-empty]`.
 import { spawn } from "node:child_process";
-import { makeKey, sessionCookies, writeSession } from "../../scripts/throwaway-login.mjs";
+import { browserSession, devPrincipal } from "../../scripts/throwaway-login.mjs";
 import { TOOL, bundle, run, sentCalls } from "../../scripts/ui-throwaway.mjs";
 
 const EPIC = "VARS";
@@ -94,14 +94,14 @@ export default async (ctx) => {
   }, 30_000);
   const inputNow = () => sy("tickets", "inputs", "list", "--ticket", id).map((e) => e.input ?? e).find((i) => i?.id === INPUT);
 
-  /** A session of another key: `{ token, principal }`, `role` granted on `*`. */
+  /** Another person's browser: `{ cookies, principal }`, `role` granted on `*` — KEEL-48: a dev
+   *  user, signed in for real (browserSession). */
   async function another(name, role) {
-    const keyFile = path.join(work, `${name}.key`);
-    const principal = makeKey(keyFile);
+    const principal = devPrincipal(name);
     const g = sy("members", "grant", "--principal", principal, "--scope", "*", "--role", role);
     assert(ok(g, "grant"), `${role} granted to ${name}: ${JSON.stringify(g)}`);
-    const s = await writeSession(`ws://127.0.0.1:${server.ws}`, keyFile, path.join(work, `${name}.session`), name);
-    return { token: s.token, principal };
+    const { cookies } = await browserSession(server.origin, name);
+    return { cookies, principal };
   }
 
   await test("the_live_one_and_two_drafts_each_at_two_widths_named_and_their_own", async () => {
@@ -188,7 +188,7 @@ export default async (ctx) => {
     const { page, context } = await openPage("", { signedIn: false });
     try {
       await context.clearCookies();
-      await context.addCookies(sessionCookies(server.origin, viewer.token));
+      await context.addCookies(viewer.cookies);
       await page.goto(`${server.origin}/app/#/ticket/${id}`);
       await eventually("three versions", async () => (await variants(page).count()) === 3, 15_000);
       await allDrawn(page, [v2.version, va, vb]);

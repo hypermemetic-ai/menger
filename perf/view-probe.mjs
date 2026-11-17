@@ -23,7 +23,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, execSync } from "node:child_process";
 import { gzipSync } from "node:zlib";
-import { makeKey, readToken, sessionCookies, writeSession } from "../scripts/throwaway-login.mjs";
+import { browserSession, makeKey, readToken, writeSession } from "../scripts/throwaway-login.mjs";
 import { INIT, REPO, Throwaway, build, bundle, playwright, push, sentCalls, sleep, synapse, workDir } from "../scripts/ui-throwaway.mjs";
 
 const args = process.argv.slice(2);
@@ -189,7 +189,7 @@ async function main() {
     /** One cold load of `kind` at `n`. */
     async function load(kind, n) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-      await context.addCookies(sessionCookies(server.origin, token));
+      await context.addCookies((await browserSession(server.origin, "owner")).cookies); // KEEL-48: a browser, signed in for real
       await context.addInitScript(INIT);
       await context.addInitScript((want) => {
         const up = () => {

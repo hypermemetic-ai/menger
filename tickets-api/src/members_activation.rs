@@ -161,21 +161,23 @@ impl MembersActivation {
     /// Everyone who signed in and holds no grant yet, oldest first: one
     /// `waiting { principal, name, provider, since }` each. ACCESS-19: only
     /// an admin of `*` — the list is every sign-in, whatever shortcode it
-    /// came for; anyone else is refused in band. Kept in memory, at most
-    /// [`crate::access::WAITING_MAX`]: a restart forgets them until they
-    /// come back.
-    #[plexus_macros::method(group = "admin")]
-    pub async fn requests(&self, #[from_auth(self.access.verify)] user: VerifiedUser) -> impl Stream<Item = MembersEvent> + Send + 'static {
-        requests_stream(self.access.clone(), user)
+    /// came for; KEEL-48: `everywhere` (plexus-macros 0.11.1), so the gate
+    /// refuses anyone else before it runs — `forbidden` on `*`. Kept in
+    /// memory, at most [`crate::access::WAITING_MAX`]: a restart forgets
+    /// them until they come back.
+    #[plexus_macros::method(group = "admin", everywhere)]
+    pub async fn requests(&self, #[from_auth(self.access.verify)] _user: VerifiedUser) -> impl Stream<Item = MembersEvent> + Send + 'static {
+        requests_stream(self.access.clone())
     }
 
     /// The machines waiting whose pairing code is this one (TETHER-12: a code typed on #/pair).
     ///
     /// One `waiting { principal, name, provider, since }` per key on the
     /// waiting list whose code ([`crate::pairing`]) is `code` — none, one,
-    /// or (at 40 bits, rarely) several; nothing else of the list. Needs
-    /// admin somewhere: whoever can grant a machine anything.
-    #[plexus_macros::method(group = "admin")]
+    /// or (at 40 bits, rarely) several; nothing else of the list. KEEL-48:
+    /// `everywhere`, as `requests` is — it reads the whole waiting list, by
+    /// code — so the gate admits only an admin of `*` (`forbidden` on `*`).
+    #[plexus_macros::method(group = "admin", everywhere)]
     pub async fn pairing(
         &self,
         #[from_auth(self.access.verify)] _user: VerifiedUser,

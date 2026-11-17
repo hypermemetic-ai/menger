@@ -15,7 +15,7 @@
 // click, which opens the row); a ticket opened from the board is asked for once, its body in one answer,
 // and the nav reads the way up without a whole ticket.
 import { INIT, sentCalls } from "../../scripts/ui-throwaway.mjs";
-import { sessionCookies } from "../../scripts/throwaway-login.mjs";
+import { browserSession } from "../../scripts/throwaway-login.mjs";
 
 export default async (ctx) => {
   const { test, assert, eventually, sleep, openPage, sy, groupsNow, summaries } = ctx;
@@ -192,7 +192,7 @@ export default async (ctx) => {
     // A touch screen: the click a tap makes says `pointerType: touch`.
     const context = await ctx.browser.newContext({ viewport: { width: 1440, height: 900 }, hasTouch: true });
     try {
-      await context.addCookies(sessionCookies(ctx.server.origin, ctx.token));
+      await context.addCookies((await browserSession(ctx.server.origin, "owner")).cookies); // KEEL-48: the owner's browser
       await context.addInitScript(INIT);
       await context.addInitScript(ARM);
       const page = await context.newPage();

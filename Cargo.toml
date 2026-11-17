@@ -37,7 +37,7 @@ name = "menger"
 # SCAFFOLD-9: 0.6 — the login moved to plexus-login; `menger::sessions`,
 # `menger::login`, … are its re-exports, and their signatures changed
 # (`Sessions::new(ttl, &names)`, `LoginAuth::new(…, app)`).
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 license = "MIT"
 description = "A plan is a program whose leaves are prose — ticketing on Plexus RPC"
@@ -91,42 +91,44 @@ scale = ["menger-tickets-api/scale"]
 # and its generated client, from one declaration — shared with the browser
 # app (frontend/), which takes it with `default-features = false`. Default
 # features here: `server`, the real thing.
-menger-tickets-api = { path = "tickets-api", version = "0.8.0" }
+menger-tickets-api = { path = "tickets-api", version = "0.9.0" }
 # V2-24: the media service — `media.put` and `media.get`, its own file, the
 # ticket's permit asked of `tickets` through the seam; the shell's
 # `/media/<hash>` is its client too (menger_media::fetch).
-menger-media = { path = "media", version = "0.8.0" }
+menger-media = { path = "media", version = "0.9.0" }
 # V2-29, NOTES-3: the notes service — notes on their own API and file (`notes.db`),
 # every write a revision, the organization's roles held by the gate.
-menger-notes = { path = "notes", version = "0.8.0" }
+menger-notes = { path = "notes", version = "0.9.0" }
 # V2-31: the quota service — allowances per principal and source, `quota.*`,
 # its own file (`quota.db`); the meter the tickets service's writes reserve
 # through; the write-rate bucket the call layer keeps.
-menger-quota = { path = "quota", version = "0.8.0" }
+menger-quota = { path = "quota", version = "0.9.0" }
 # CODE-2: the code service — a public GitHub repository's commits fetched
 # once and kept (`code.db` and its blobs), the tree and files answered from
 # them; every new byte reserved through the quota service (`code.bytes`).
-menger-code = { path = "code", version = "0.8.0" }
+menger-code = { path = "code", version = "0.9.0" }
 # LOGS-2: the logs service — a typed table per log made from a JSON Schema,
 # tied to a ticket by its uid and taking its reach (asked of `tickets` through
 # the seam, as the caller), every entry reserved through the quota service
 # (`logs.bytes`); its own file (`logs.db`).
-menger-logs = { path = "logs", version = "0.8.0" }
+menger-logs = { path = "logs", version = "0.9.0" }
 # UI-3, FRAME-5: the ui service — the framework's (plexus-ui's `service/`):
 # its activation registered beside `tickets`, its routes mounted on the
 # shell, serving `/`, `/app/` and `/app/<hash>/…` from its store.
 # V2-47: by published version; scripts/plexus-ui-release moves it.
-plexus-ui-service = "0.2.7"
+plexus-ui-service = "0.4.1"
 
 # SCAFFOLD-5: the shell (the app's build as a table, stamped and served) and
 # the local server (`menger::local`'s serving) — plexus-webapp, a repository
 # of its own (FRAME-4), published as the plexus line is (PLEXUS-16).
-plexus-webapp = "0.3.1"
+plexus-webapp = "0.4.0"
 
-# V2-58: the plexus 0.8 line — plexus-core 0.8.0, plexus-macros 0.8.0
-# (the `client` / `server_cfg` activation flags, MACRO-4), plexus-client
-# 0.8.0, plexus-auth-core 0.3.0 and plexus-transport 0.7.0 (MFE-10 took
-# the 0.7 line). PLEXUS-16: every one by its published version from crates.io,
+# KEEL-48: the plexus 0.11 line, the fixed one (0.8 before it, V2-58) —
+# plexus-core 0.11.3 (KEEL-54; ONE-7: the gate passes the call's address; KEEL-51: a
+# ceiling kept through a peer), plexus-macros 0.11.2 (the `client` /
+# `server_cfg` activation flags, MACRO-4; `everywhere`, KEEL-31),
+# plexus-client 0.11.0, plexus-auth-core 0.3.4 (ONE-6: a role held on an
+# address — a door, never data) and plexus-transport 0.10.1. PLEXUS-16: every one by its published version from crates.io,
 # never by path outside this repository, so the graph resolves exactly one
 # of each — plexus-login and plexus-ui's crates too (V2-47), so a clone of
 # menger alone builds.
@@ -140,12 +142,21 @@ plexus-webapp = "0.3.1"
 # IDENTITY-14: `auth-adapters` — login at the boundary, the provider adapters
 # (IDENTITY-13) turn each provider's credential into Plexus types at the
 # WebSocket upgrade. Used only when an --auth-provider is given.
-plexus-rpc = { version = "0.8.0", features = ["clap", "http-gateway", "mcp", "auth-adapters"] }
+plexus-rpc = { version = "0.11.0", features = ["clap", "http-gateway", "mcp", "auth-adapters"] }
+# KEEL-48: the floor of the fixed line. plexus-rpc 0.11.0 asks only ^0.11.0 of
+# plexus-core and ^0.10 of plexus-transport, which a lock may hold below the
+# security releases of 2026-11-10 (KEEL-19, KEEL-29, KEEL-31, KEEL-32,
+# KEEL-33; and 2026-11-11's: ONE-7, KEEL-51); named here, no graph of
+# menger's holds less.
+plexus-core = { version = "0.11.3", default-features = false }
+plexus-transport = { version = "0.10.1", default-features = false }
+plexus-auth-core = "0.3.4"
+plexus-macros = "0.11.2"
 # SCAFFOLD-3/SCAFFOLD-9: the login — providers, the page, sessions, the
 # gate, the auth backend, the wiring — its own crate and repository
 # (FRAME-4), by published version (V2-47); menger implements its `LoginAccess` over
 # `Access` (src/login_access.rs) and `main` runs on its `Wiring`.
-plexus-login = "0.3.1"
+plexus-login = "0.5.0"
 # IDENTITY-19: the login page — the shell asks the provider itself (discovery,
 # token endpoint), keeps sessions keyed by a random id (hashed), and runs the
 # code flow with PKCE. All already in the lock through plexus-auth-core.
@@ -201,7 +212,7 @@ serde_json = "1"
 # tests/seam.rs declares a probe activation of its own, beside `tickets` in a
 # test service — plexus-client's ws-native and the macros, through the
 # umbrella (PLEXUS-44).
-plexus-rpc = { version = "0.8.0", features = ["client-ws"] }
+plexus-rpc = { version = "0.11.0", features = ["client-ws"] }
 schemars = { version = "1.1", features = ["derive"] }
 async-stream = "0.3"
 # tests/durability.rs inspects the database file directly.
@@ -232,7 +243,7 @@ flate2 = "1"
 # `tickets` — a probe activation (plexus-macros, schemars, async-stream:
 # V2-4's, above) — to show the lint reads the running service.
 # FRAME-3, V2-47: by published version, the service's; scripts/plexus-ui-release moves it.
-plexus-ui-compiler = "0.2.7"
+plexus-ui-compiler = "0.4.1"
 # UI-7: the in-process tests' stub compiler modules, written as text.
 wat = "1"
 # V2-29: tests/wire_notes.rs types into a note as two browsers would — two
@@ -316,5 +327,14 @@ incremental = true
 # checks stay on.
 [profile.test.package.menger-tickets-api]
 opt-level = 1
+
+# KEEL-48: line tables alone in dev and test builds — a panic's backtrace still names its file
+# and line; the full debug info a debugger reads is what goes (a target of the workspace's tests:
+# 103 GB → 24 GB). Nothing here reads more: perf and flamegraphs build `--profile perf`, which
+# keeps its own line tables; deploy builds perf, fast or release.
+[profile.dev]
+debug = "line-tables-only"
+[profile.test]
+debug = "line-tables-only"
 [profile.test.package."*"]
 opt-level = 1

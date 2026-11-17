@@ -7,18 +7,18 @@
 # client seam; it reads the other stores only through their own methods.
 [package]
 name = "menger-quota"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 license = "MIT"
 description = "menger's quota service — per-principal allowances per source, usage counted and tabulated, every write reserved against the cap over the client seam"
 repository = "https://github.com/hypermemetic-ai/menger"
 
 [dependencies]
-# The 0.8 line, by published version (PLEXUS-16), as the server takes it,
+# The 0.11 line (KEEL-48), by published version (PLEXUS-16), as the server takes it,
 # through the umbrella (PLEXUS-44): plexus-core, plexus-macros, plexus-client,
 # plexus-auth-core and every crate the activation macro's expansion names.
 # No transport: the service is served by menger's binary.
-plexus-rpc = { version = "0.8.0", default-features = false, features = ["child-ws"] }
+plexus-rpc = { version = "0.11.0", default-features = false, features = ["child-ws"] }
 async-trait = "0.1"
 async-stream = "0.3"
 futures = "0.3"

@@ -245,8 +245,10 @@ fn too_many(ns: &str, max: usize) -> Value {
 
 /// V2-31: an admin of `*` (the operator among them) writes at any rate, as
 /// it stores past any cap — asked of the gate only once its bucket is empty.
+/// KEEL-48: the gate's own rule (`Gate::check_everywhere`), not a copy; a
+/// service with no gate (ACCESS-24: none serves without one) exempts no one.
 fn admin_everywhere(service: &DynamicHub, caller: &AuthContext) -> bool {
-    service.gate().is_none_or(|g| g.held_on(caller, &plexus_rpc::auth_core::grants::Grant::new(menger_quota::seam::ADMIN_GRANT)).iter().any(|s| s.is_everywhere()))
+    service.gate().is_some_and(|g| g.check_everywhere(Some(caller), &plexus_rpc::auth_core::grants::Grant::new(menger_quota::seam::ADMIN_GRANT)).is_ok())
 }
 
 /// V2-31: the connections `principal` may hold: an agent's key (a `key:`

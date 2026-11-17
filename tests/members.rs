@@ -536,8 +536,10 @@ async fn the_waiting_list_takes_admin_on_everything() {
     assert_eq!(call(&bob, "tickets.list", json!({})).await[0]["type"], "error");
     call(&ada, "members.grant", grant(ALICE, "IDENTITY", "admin")).await;
     let alice = as_(&w, ALICE, "alice").await;
+    // KEEL-48: `members.requests` is `everywhere` — the gate refuses an
+    // admin of one shortcode, out of band, `forbidden` on `*`.
     let r = call(&alice, "members.requests", json!({})).await;
-    assert!(r[0]["message"].as_str().unwrap().contains("admin on *"), "{r:?}");
+    assert_eq!((r[0]["error_kind"].as_str(), r[0]["scope"].as_str()), (Some("forbidden"), Some("*")), "{r:?}");
     let r = call(&ada, "members.requests", json!({})).await;
     assert_eq!(r[0]["principal"], format!("idp:{BOB}"), "{r:?}");
 }
@@ -673,9 +675,10 @@ async fn the_waiting_list_is_for_admins_of_star_only() {
     let _bob = as_(&w, BOB, "bob").await;
     call(&ada, "members.grant", grant(ALICE, "IDENTITY", "admin")).await;
     let alice = as_(&w, ALICE, "alice").await;
+    // KEEL-48: the gate's refusal (`everywhere`), not the method's in-band one.
     let refused = call(&alice, "members.requests", json!({})).await;
     assert_eq!(refused.len(), 1, "{refused:?}");
-    assert!(refused[0]["message"].as_str().unwrap().contains("needs admin on *"), "{refused:?}");
+    assert_eq!((refused[0]["error_kind"].as_str(), refused[0]["grant"].as_str(), refused[0]["scope"].as_str()), (Some("forbidden"), Some("members.requests"), Some("*")), "{refused:?}");
     let waiting = call(&ada, "members.requests", json!({})).await;
     assert!(waiting.iter().any(|e| e["type"] == "waiting" && e["principal"] == format!("idp:{BOB}")), "{waiting:?}");
     // Alice administers IDENTITY: she grants there, and nowhere else.
@@ -843,9 +846,10 @@ async fn access_22_a_team_s_members_hold_what_it_holds() {
 }
 
 /// ACCESS-22's acceptance: an admin of IDENTITY only cannot add anyone to a
-/// team holding a grant on OUGHT — nor rename it, nor delete it — and may
-/// make a team of their own, change it, and grant it only what they
-/// administer.
+/// team holding a grant on OUGHT — nor rename it, nor delete it. KEEL-48:
+/// nor make a team (its organization's admins do); on a team that holds
+/// IDENTITY alone they change who is in it, grant it only what they
+/// administer, and neither rename nor delete it.
 #[tokio::test]
 async fn access_22_an_admin_of_identity_only_cannot_change_a_team_holding_ought() {
     let w = start().await;
@@ -861,17 +865,56 @@ async fn access_22_an_admin_of_identity_only_cannot_change_a_team_holding_ought(
     assert_eq!(call(&bob, "members.teams.rename", json!({ "team": "crew", "to": "mine" })).await[0]["type"], "error");
     assert_eq!(call(&bob, "members.teams.delete", json!({ "team": "crew" })).await[0]["type"], "error");
     assert_eq!(call(&ada, "members.teams.show", json!({ "team": "crew" })).await.iter().filter(|e| e["type"] == "team_member").count(), 0, "nothing written");
-    // Their own team: made, joined, granted where they are admin only.
-    assert_eq!(call(&bob, "members.teams.create", json!({ "name": "bobs" })).await[0]["type"], "team");
+    // KEEL-48: a team is made by an admin of its organization, not Bob.
+    assert_eq!(call(&bob, "members.teams.create", json!({ "name": "bobs" })).await[0]["type"], "error");
+    assert_eq!(call(&ada, "members.teams.create", json!({ "name": "bobs" })).await[0]["type"], "team");
+    assert_eq!(call(&bob, "members.teams.add", teamed("bobs", ALICE)).await[0]["type"], "error", "it holds nothing yet");
+    // Holding IDENTITY alone: Bob changes who is in it, grants it only what he administers.
+    assert_eq!(call(&ada, "members.grant", to_team("bobs", "IDENTITY", "viewer")).await[0]["type"], "grant");
     assert_eq!(call(&bob, "members.teams.add", teamed("bobs", ALICE)).await[0]["type"], "team_member");
-    assert_eq!(call(&bob, "members.grant", to_team("bobs", "IDENTITY", "viewer")).await[0]["type"], "grant");
+    assert_eq!(call(&bob, "members.grant", to_team("bobs", "IDENTITY", "editor")).await[0]["type"], "grant");
     assert_eq!(call(&bob, "members.grant", to_team("bobs", "OUGHT", "viewer")).await[0]["type"], "error");
+    assert_eq!(call(&bob, "members.teams.rename", json!({ "team": "bobs", "to": "bobs-2" })).await[0]["type"], "error", "its name is its organization's");
+    assert_eq!(call(&bob, "members.teams.delete", json!({ "team": "bobs" })).await[0]["type"], "error", "its end too");
     let alice = as_(&w, ALICE, "alice").await;
     assert_eq!(ids(&call(&alice, "tickets.list", json!({})).await), set(&["IDENTITY-1", "IDENTITY-2"]));
     // Once his team holds OUGHT too, Bob is admin on one of its two scopes: not enough.
     call(&ada, "members.grant", to_team("bobs", "OUGHT", "viewer")).await;
     assert_eq!(call(&bob, "members.teams.remove", teamed("bobs", ALICE)).await[0]["type"], "error", "bobs holds OUGHT now");
     assert_eq!(call(&ada, "members.teams.remove", teamed("bobs", ALICE)).await[0]["existed"], true);
+}
+
+/// KEEL-48 (the review's F1): a team is changed by an admin of its
+/// organization. An admin of one ticket makes no team, and neither joins,
+/// renames nor deletes another's empty one — the race it closes: a team
+/// made to be granted `*` is not joined by a scoped admin before the grant.
+/// An admin of the organization (not of `*`) does all of it.
+#[tokio::test]
+async fn keel_48_a_team_is_changed_by_an_admin_of_its_organization() {
+    let w = start().await;
+    let ada = as_(&w, ADA, "ada").await;
+    tickets(&ada).await;
+    call(&ada, "members.grant", grant(BOB, "IDENTITY-2", "admin")).await;
+    let bob = as_(&w, BOB, "bob").await;
+    let made = call(&bob, "members.teams.create", json!({ "name": "crew" })).await;
+    assert_eq!(made[0]["type"], "error", "a scoped admin makes no team: {made:?}");
+    assert!(made[0]["message"].as_str().unwrap().contains("hypermemetic"), "the organization is named: {made:?}");
+    assert_eq!(call(&ada, "members.teams.create", json!({ "name": "crew" })).await[0]["type"], "team");
+    let joined = call(&bob, "members.teams.add", teamed("crew", BOB)).await;
+    assert_eq!(joined[0]["type"], "error", "nor joins an empty one: {joined:?}");
+    assert_eq!(call(&bob, "members.teams.rename", json!({ "team": "crew", "to": "bobs" })).await[0]["type"], "error");
+    assert_eq!(call(&bob, "members.teams.delete", json!({ "team": "crew" })).await[0]["type"], "error");
+    let shown = call(&ada, "members.teams.show", json!({ "team": "crew" })).await;
+    assert_eq!((shown[0]["team"]["name"].as_str(), shown.len()), (Some("crew"), 1), "nothing written: {shown:?}");
+    // An admin of the organization: makes, joins, renames and deletes.
+    call(&ada, "members.grant", grant(ALICE, "hypermemetic:", "admin")).await;
+    let alice = as_(&w, ALICE, "alice").await;
+    assert_eq!(call(&alice, "members.teams.create", json!({ "name": "alices" })).await[0]["type"], "team");
+    assert_eq!(call(&alice, "members.teams.add", teamed("crew", BOB)).await[0]["type"], "team_member");
+    assert_eq!(call(&alice, "members.teams.remove", teamed("crew", BOB)).await[0]["existed"], true);
+    assert_eq!(call(&alice, "members.teams.rename", json!({ "team": "crew", "to": "crew-2" })).await[0]["type"], "team");
+    assert_eq!(call(&alice, "members.teams.delete", json!({ "team": "crew-2" })).await[0]["type"], "team_deleted");
+    assert_eq!(call(&alice, "members.teams.delete", json!({ "team": "alices" })).await[0]["type"], "team_deleted");
 }
 
 /// KEEL-56: a team that holds nothing is its organization's. An admin of

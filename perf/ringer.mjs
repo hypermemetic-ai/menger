@@ -33,7 +33,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { connect } from "../deploy/menger-call.mjs";
-import { makeKey, readToken, sessionCookies, writeSession } from "../scripts/throwaway-login.mjs";
+import { browserSession, makeKey, readToken, writeSession } from "../scripts/throwaway-login.mjs";
 import { INIT, TARGET, Throwaway, build, bundle, playwright, push, sleep, workDir } from "../scripts/ui-throwaway.mjs";
 
 const args = process.argv.slice(2);
@@ -399,7 +399,7 @@ async function rung(exp, built) {
     try {
       for (let i = 0; i < 6; i++) {
         const context = await browser.newContext();
-        await context.addCookies(sessionCookies(server.origin, token));
+        await context.addCookies((await browserSession(server.origin, "owner")).cookies); // KEEL-48: a browser, signed in for real
         await context.addInitScript(INIT);
         await context.addInitScript(() => {
           window.__queued = {};
