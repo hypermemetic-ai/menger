@@ -834,6 +834,55 @@ async fn find_over_the_wire() {
     assert_eq!(evs, [json!({"type": "error", "message": "after: no ticket ZZZ-9"})]);
 }
 
+/// SHELL.176-6: `find` and `search` take `order` — `find`'s `recent`
+/// ranks the ticket named, then its number, then the rest, newest first,
+/// and refuses `after`; a word that is no order is refused at dispatch.
+#[tokio::test]
+async fn find_and_search_take_an_order_over_the_wire() {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("tempdir");
+    let db = dir.path().join("tickets.db");
+    drop(menger::store::Store::open(&db).expect("create the schema"));
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    for (id, epic, seq, title, updated) in [
+        ("AGS-1", "AGS", 1, "Keyboard navigation", 5),
+        ("AGS-18", "AGS", 18, "The jump palette", 1),
+        ("MFE-7", "MFE", 7, "The 18 rules", 20),
+        ("MFE-18", "MFE", 18, "The Ticket Page", 9),
+    ] {
+        conn.execute(
+            "INSERT INTO tickets (id, epic, seq, title, status, kind, blocked_by, unlocks, body, created_unix, updated_unix)
+             VALUES (?1, ?2, ?3, ?4, 'Pending', 'scope', '[]', '[]', 'bodies are not searched', 0, ?5)",
+            rusqlite::params![id, epic, seq, title, updated],
+        )
+        .unwrap();
+    }
+    drop(conn);
+    let port = start_server_at(db, Some(dir)).await;
+    let client = connect(port).await;
+    let ids = |evs: &[Value]| -> Vec<String> { evs.iter().map(|e| e["summary"]["id"].as_str().unwrap().to_string()).collect() };
+
+    let (evs, _) = paged(call(&client, "tickets.find", json!({"query": "18"})).await).await;
+    assert_eq!(ids(&evs), ["AGS-18", "MFE-7", "MFE-18"], "no order: the store's");
+    let (evs, page) = paged(call(&client, "tickets.find", json!({"query": "18", "order": "recent", "limit": 2})).await).await;
+    assert_eq!(ids(&evs), ["MFE-18", "AGS-18"]);
+    assert_eq!(page, json!({"type": "page", "next": null, "remaining": 1}));
+    let (evs, _) = paged(call(&client, "tickets.find", json!({"query": "ags 18", "order": "recent"})).await).await;
+    assert_eq!(ids(&evs), ["AGS-18"]);
+    let (evs, _) = paged(call(&client, "tickets.find", json!({"query": "18", "order": "id"})).await).await;
+    assert_eq!(ids(&evs), ["AGS-18", "MFE-7", "MFE-18"]);
+    let evs = collect(call(&client, "tickets.find", json!({"query": "18", "order": "recent", "after": "AGS-1"})).await).await;
+    assert_eq!(evs.len(), 1, "{evs:?}");
+    assert_eq!(evs[0]["type"], "error");
+    assert!(evs[0]["message"].as_str().unwrap().contains("order recent ranks the matches"), "{evs:?}");
+
+    let evs = collect(call(&client, "tickets.search", json!({"query": "palette", "order": "recent"})).await).await;
+    assert_eq!(evs.last().map(|e| e["type"].clone()), Some(json!("searched")), "{evs:?}");
+    for (method, word) in [("tickets.find", "best"), ("tickets.search", "id"), ("tickets.search", "newest")] {
+        let message = invalid(&client, method, json!({"query": "18", "order": word})).await;
+        assert!(message.contains("order"), "{method} {word}: {message}");
+    }
+}
+
 /// MNG-10 acceptance 1 and 2 over the real wire. `groups {}` answers one
 /// `group` item per shortcode row and then the stream's own `done` — no
 /// page, nothing else — with exactly the numbers AGS-20's nav `plan()`
@@ -1359,6 +1408,17 @@ async fn scope_first_default_parent_and_set_parent_over_the_wire() {
     let evs = collect(call(&client, "tickets.set_parent",
         json!({"id": "SC-7", "parent": "SC-1"})).await).await;
     assert_eq!(evs[0]["type"], "not_found");
+
+    // TICKETS-40: `none` makes a shortcode's root a root of its
+    // organization — SD leaves SC-1, its address its own — and refuses
+    // anything else, naming the root.
+    let evs = collect(call(&client, "tickets.set_parent", json!({"id": "SC-2", "parent": "none"})).await).await;
+    assert_eq!(evs[0]["type"], "error");
+    assert!(evs[0]["message"].as_str().unwrap().contains("not SC's root"), "{}", evs[0]);
+    let evs = collect(call(&client, "tickets.set_parent", json!({"id": "SD-1", "parent": "none"})).await).await;
+    assert_eq!((evs.len(), evs[0]["type"].as_str()), (1, Some("parent_changed")), "{evs:?}");
+    assert!(evs[0]["ticket"]["parent"].is_null(), "{}", evs[0]);
+    assert_eq!((evs[0]["previous"].as_str(), evs[0]["ticket"]["address"].as_str()), (Some("SC-1"), Some("hypermemetic:SD-1")));
 }
 
 /// SDLC-11 over the wire, the ticket's "done when": a doc root, a doc child
@@ -2705,7 +2765,8 @@ async fn revisions_over_the_wire() {
     let seen = watch_until(&mut watch, "revised").await;
     assert_eq!((seen[0]["type"].as_str(), seen.last().unwrap()["rev"].clone()), (Some("amended"), json!(2)), "{seen:?}");
     collect(call(&client, "tickets.amend", json!({"id": "REV-1", "title": "renamed"})).await).await;
-    watch_until(&mut watch, "revised").await;
+    // SURFACE-24: `revised` says the title its revision keeps.
+    assert_eq!(watch_until(&mut watch, "revised").await.last().unwrap()["title"], "renamed");
 
     // V2-37: the title, by the same hand within the window, folds into the
     // body's revision.
@@ -2713,6 +2774,8 @@ async fn revisions_over_the_wire() {
     let revs: Vec<i64> = listed.iter().filter(|e| e["type"] == "revision").map(|e| e["revision"]["rev"].as_i64().unwrap()).collect();
     assert_eq!(revs, [2, 1], "{listed:?}");
     assert_eq!(listed[0]["revision"]["fields"], json!(["title", "body"]));
+    // SURFACE-24: each row says the title as it stood at that revision.
+    assert_eq!((listed[0]["revision"]["title"].as_str(), listed[1]["revision"]["title"].as_str()), (Some("renamed"), Some("root")));
     assert_eq!((listed[0]["revision"]["added"].clone(), listed[0]["revision"]["removed"].clone()), (json!(2), json!(1)));
     assert_eq!((listed[2]["type"].as_str(), listed[2]["count"].clone(), listed[2]["latest"].clone()), (Some("revisions_end"), json!(2), json!(2)));
 

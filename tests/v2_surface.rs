@@ -3,7 +3,7 @@
 //! browser's sign-in — `members` (with `teams`), `orgs`, `session` (V2-25:
 //! `epics` went; the board is the organization's whole set)
 //! — beside the protocol's `auth`, (UI-3) the `ui` service, (V2-24) the
-//! `media` service and (V2-29) the `docs` service and (V2-31) the `quota` service, and nothing else; `tickets`' children are
+//! `media` service and (V2-29, NOTES-3) the `notes` service and (V2-31) the `quota` service and (CODE-2) the `code` service and (LOGS-2) the `logs` service, and nothing else; `tickets`' children are
 //! `commits`, `nav`, `work`, `filters`, `subtasks` and `revisions`, and
 //! nothing else (components and assign went with their services, and so did
 //! their methods and parameters; V2-20: inputs and the queue came back). A body is text: what
@@ -140,7 +140,7 @@ async fn the_service_registers_tickets_members_orgs_session_and_nothing_else() {
     assert_eq!(
         (service, tickets),
         (
-            set(&["auth", "tickets", "members", "orgs", "session", "ui", "media", "docs", "quota"]),
+            set(&["auth", "tickets", "members", "orgs", "session", "ui", "media", "notes", "quota", "code", "logs"]),
             set(&["commits", "inputs", "nav", "work", "filters", "subtasks", "revisions"])
         ),
         "(the service's activations, tickets' children)"
@@ -159,6 +159,26 @@ async fn the_service_registers_tickets_members_orgs_session_and_nothing_else() {
     assert!(!params(&tickets_schema, "create").contains("chat"), "create takes no chat: {:?}", params(&tickets_schema, "create"));
     let many = params(&tickets_schema, "update_many");
     assert!(!many.contains("assign") && !many.contains("unassign"), "update_many takes no assign: {many:?}");
+}
+
+/// NOTES-5: the notes service marks a range and says a note as text — `mark`,
+/// `unmark`, `marks`, and `watch`'s `text` — and nothing among them writes
+/// the note.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn notes_mark_a_range_and_say_a_note_as_text() {
+    let port = start_server().await;
+    let c = support::connect(port).await;
+    let notes = one(&c, "notes.schema", json!({})).await;
+    let have = methods(&notes);
+    // The caller's own (`auth`, `user`) is no parameter a call sends.
+    let params = |m: &str| -> BTreeSet<String> { params(&notes, m).into_iter().filter(|p| p != "auth" && p != "user").collect() };
+    let lacking: Vec<&str> = ["mark", "unmark", "marks", "mark_props", "watch", "ask", "threads"].into_iter().filter(|m| !have.contains(*m)).collect();
+    assert!(lacking.is_empty(), "notes lacks {lacking:?}");
+    assert_eq!(params("mark"), set(&["id", "from", "to", "mark", "link", "label", "component", "version", "props"]));
+    assert_eq!(params("mark_props"), set(&["id", "mark", "patch"]));
+    assert_eq!(params("unmark"), set(&["id", "mark"]));
+    assert_eq!(params("marks"), set(&["id"]));
+    assert_eq!(params("watch"), set(&["id", "session", "text"]));
 }
 
 /// A body is text but for its inputs: a `theme` block the theme registry

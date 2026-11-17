@@ -36,7 +36,7 @@
      around the raw HTML, a page block in it a nested sandboxed frame).
      EDITOR-20: every block's drawn text is given its ticket ids as pills, after the markdown and its
      sanitizer, by the pass ticket-pills provides through a context (`providePills`) — so the ticket page,
-     the editor's drawn blocks, a document, a revision and a preview draw them, and this file still calls
+     the editor's drawn blocks, a note, a revision and a preview draw them, and this file still calls
      nothing; a framed page does not. -->
 <script module>
   import { PAGE_TAG, WHOLE, fencePage, pageEnd, pageSpec, holdsRaw } from "./m-mockup.svelte";
@@ -204,10 +204,26 @@
       // (Stats stay one piece: a row of tiles side by side.)
       const lineByLine = end - start > 1 && lines.slice(start, end).every((l) => blank(l) || (own(l) && own(l)[1] !== "m-stat"));
       const items = lineByLine ? lines.slice(start, end).map((_, k) => [start + k, start + k + 1]).filter(([a]) => !blank(lines[a]))
-        : LIST.test(lines[start]) ? listItems(lines, start, end) : [[start, end]];
+        : LIST.test(lines[start]) ? listItems(lines, start, end) : underText(lines, start, end);
       items.forEach(([a, z], n) => piece(a, z, { part: n > 0 }));
       i = end;
     }
+  }
+
+  /** EDITOR-34: what may end a paragraph from the line under it — a bullet, or an ordered item numbered 1,
+   *  with words (CommonMark's rule for a list that interrupts a paragraph). */
+  const INTERRUPTS = /^ {0,3}(?:[-*+]|1[.)])\s+\S/;
+  /** EDITOR-34: lines [start, end) that begin as text and hold a list begun right under a line of it (no blank
+   *  line between): markdown ends the paragraph there, so the piece does — the text one piece, then the list
+   *  item by item. `[[start, end]]` when no list begins inside; never in a fence, and never under a line of
+   *  HTML, whose block runs to the blank line. */
+  function underText(lines, start, end) {
+    for (let k = start; k < end; k++) {
+      if (FENCE.test(lines[k])) { k = fenceEnd(lines, k) - 1; continue; }
+      if (/^\s*</.test(lines[k])) break;
+      if (k > start && INTERRUPTS.test(lines[k])) return [[start, k], ...listItems(lines, k, end)];
+    }
+    return [[start, end]];
   }
 
   /** The items of the list on lines [start, end): each `[from, to)` line range, an item from a line
@@ -301,7 +317,7 @@
   // with no card of its own (an unknown `m-*`, a custom tag kept as `m-el`, a known inline mark used as
   // a box) is marked `any`: its words drawn in a neutral box, captioned by its label, name, title or
   // field — the tag's own name when it holds no words at all; inline among words, a caption beside them.
-  // COMPS-16: the body this draws sits in — `{ kind: ticket | doc, id, editor }`, from the context ticket-body
+  // COMPS-16: the body this draws sits in — `{ kind: ticket | note, id, editor }`, from the context ticket-body
   // and editor-body give (none elsewhere: a preview, a revision); handed to a drawn tag with its own source.
   const bodyOf = getContext("menger:body-of") ?? null;
   function enhance(node, given) {
@@ -378,7 +394,9 @@
     const seen = new Map();
     return blocks(body).map((p) => {
       // COMPS-23: a block-form tag is kept by its name and place, so its own save moves no block.
-      const t = p.src ? `tag\u0000${p.src.name}\u0000${p.src.n ?? ""}` : `${p.wrap?.open ?? ""}\u0000${p.h ?? ""}\u0000${p.text}`;
+      // EDITOR-29: a framed piece (a mockup, a live page, a body framed whole) is kept by its tag and place too,
+      // so an amend hands its component the new text and the new page loads behind the one on screen.
+      const t = p.src ? `tag\u0000${p.src.name}\u0000${p.src.n ?? ""}` : p.page ? `page\u0000${pageTag(p)}` : `${p.wrap?.open ?? ""}\u0000${p.h ?? ""}\u0000${p.text}`;
       const c = seen.get(t) ?? 0;
       seen.set(t, c + 1);
       return { ...p, k: `${t}\u0000${c}` };
@@ -461,6 +479,7 @@
   .md :global(th) { font-weight: var(--weight-strong); }
   .md :global(blockquote) { margin: 6px 0; padding-left: 14px; color: var(--muted); border-left: 2px solid var(--line); }
   .md :global(img) { max-width: 100%; height: auto; }
+  .md :global(img:not(a img, button img, label img, [role=radio] img, [data-no-zoom] img)) { cursor: zoom-in; } /* EDITOR-31: image-zoom opens it large */
   .md :global(hr) { margin: 12px 0; border: 0; border-top: var(--border) solid var(--line); }
   /* The house's marks as typography in the flow. Every mark is a plain block or a run of text; what it says
      beside its words (a label, a kicker, a status, who and when) is small muted text. */

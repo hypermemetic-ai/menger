@@ -1,0 +1,272 @@
+#!/usr/bin/env -S node --no-warnings
+// LAYERS-20: writes ui/src/kiln-activation.svelte — the generated part of
+// kiln-live (a component, placed in a section) — from the v2 packages beside this checkout:
+//
+//   scripts/kiln-activation            build it all and write the file
+//   scripts/kiln-activation --check    exit 1 when the file is stale against the kiln's interface
+//                                      hash (plexus-examples/ir/kiln.json), naming both; builds nothing
+//   scripts/kiln-activation --out F    write F instead (the default: ui/src/kiln-activation.svelte)
+//
+// PLEXUS_FRESH names the directory holding the packages side by side
+// (plexus-examples, plexus-rt, plexus-gen, plexus-proto-web, …); without it
+// the first `fresh/` beside this checkout or beside its parent (a worktree
+// sits one level deeper). Each is read as committed in its repository; a
+// dirty one is said in the header (`+dirty`).
+//
+// What goes in, one `<script module>` and nothing else (LSTORE-5: the kiln
+// stores through the import plexus:store/sql, and SQLite is the engine's, once):
+//   - the kiln: plexus-examples' storing kiln (Rust) with no SQLite inside,
+//     built for wasm32 by plain cargo (plexus-rt/scripts/kiln.sh), turned into
+//     JavaScript by jco, minified, with its wasm inline as base64 — wrapped in
+//     an async function, so nothing of it runs until a worker asks;
+//   - the one SQLite engine (plexus/engine, built in a container by
+//     plexus-rt/scripts/engine.sh): its three core modules as base64, compiled
+//     once by the page and given to the worker, and its JavaScript (jco's,
+//     minified), wrapped in a function the worker calls;
+//   - plexus-rt (plexus-rt.ts) and plexus-rt's store (store.ts: the page's
+//     `give`, the worker's `openStore`, and the import itself), their types
+//     stripped, and the codec's wasm (plexus-proto-web, built by
+//     plexus-rt/scripts/codec.sh) as base64;
+//   - the kiln's client and serving side, written by plexus-gen from the
+//     kiln's IR (plexus-examples/ir/kiln.json), its types stripped;
+//   - both sides, written here: in a worker named `plexus-kiln` the module
+//     opens the kiln's store (in OPFS, `kiln/kiln.db`, when the browser gives
+//     one, else in memory, said to the page first as a string message) and
+//     serves the kiln over the worker's messages; in a page it puts
+//     `startKiln` on globalThis[Symbol.for("menger.kiln-activation")].
+//
+// Every wasm in it is built with this machine's paths remapped (the scripts
+// of plexus-rt and plexus-examples do it): scripts/tests/kiln-activation
+// decodes each and finds no home directory.
+//
+// Why a global and not an import: a component's module exports only the
+// host's `mount` and `css` (plexus-ui's svelte/1 wrapper), and a sibling
+// imported by `./x.svelte` is bundled into its importer AND kept as its own
+// module — the kiln twice (LAYERS-12). kiln-live imports nothing of this
+// file: it imports this file's own module by URL, once, and starts the
+// worker from the same URL. The kiln is in the bundle once.
+//
+// The text is rewritten for plexus-ui's linter, which reads `<name>.call(…)`
+// and `<name>.live(…)` as a call on the bus: each is written `<name>["call"](…)`
+// (LAYERS-12's first obstacle). Deterministic: the same packages write the
+// same bytes.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { createRequire, stripTypeScriptTypes } from "node:module";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const args = process.argv.slice(2);
+const CHECK = args.includes("--check");
+const OUT = args.includes("--out") ? path.resolve(args[args.indexOf("--out") + 1]) : path.join(ROOT, "ui/src/kiln-activation.svelte");
+const say = (m) => process.stderr.write(`kiln-activation: ${m}\n`);
+const die = (m, code = 2) => { say(m); process.exit(code); };
+
+function fresh() {
+  if (process.env.PLEXUS_FRESH) return path.resolve(process.env.PLEXUS_FRESH);
+  for (const d of [path.join(ROOT, "../fresh"), path.join(ROOT, "../../fresh")]) {
+    if (fs.existsSync(path.join(d, "plexus-examples"))) return path.resolve(d);
+  }
+  die(`no fresh/ with plexus-examples beside ${ROOT} or its parent: set PLEXUS_FRESH`);
+}
+const FRESH = fresh();
+const at = (...p) => path.join(FRESH, ...p);
+const read = (f) => fs.readFileSync(f, "utf8");
+const irHash = () => {
+  const f = at("plexus-examples/ir/kiln.json");
+  if (!fs.existsSync(f)) die(`${f}: no kiln IR there`);
+  return JSON.parse(read(f)).hash;
+};
+const HEADER_HASH = /^\s*\/\/ interface ([0-9a-f]+)$/m;
+
+if (CHECK) {
+  if (!fs.existsSync(OUT)) die(`${path.relative(ROOT, OUT)}: no such file — run scripts/kiln-activation`, 1);
+  const kept = HEADER_HASH.exec(read(OUT))?.[1];
+  const now = irHash();
+  if (!kept) die(`${path.relative(ROOT, OUT)}: no "// interface <hash>" line in its header`, 1);
+  if (kept !== now) {
+    say(`stale: ${path.relative(ROOT, OUT)} carries the kiln's interface ${kept}; ${path.join(FRESH, "plexus-examples/ir/kiln.json")} says ${now} — run scripts/kiln-activation`);
+    process.exit(1);
+  }
+  console.log(`kiln-activation: fresh — interface ${now}`);
+  process.exit(0);
+}
+
+// --- build ---------------------------------------------------------------
+const run = (cmd, argv, opts = {}) => execFileSync(cmd, argv, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], ...opts }).trim();
+const TARGET = process.env.CARGO_TARGET_DIR ?? path.join(os.homedir(), ".cache/cargo-target/kiln-activation");
+const env = { ...process.env, CARGO_TARGET_DIR: TARGET };
+const work = fs.mkdtempSync(path.join(os.tmpdir(), "kiln-activation-"));
+try {
+  const repos = ["plexus-examples", "plexus-rt", "plexus-gen", "plexus-proto-web", "plexus", "plexus-macros", "plexus-proto", "plexus-ir"]
+    .filter((r) => fs.existsSync(at(r, ".git")))
+    .map((r) => {
+      const head = run("git", ["-C", at(r), "rev-parse", "HEAD"]);
+      const dirty = run("git", ["-C", at(r), "status", "--porcelain", "--untracked-files=no"]) !== "";
+      return `${r} ${head}${dirty ? "+dirty" : ""}`;
+    });
+  if (!fs.existsSync(at("plexus-rt/node_modules/.bin/jco"))) die(`${at("plexus-rt")}: npm ci there first (jco)`);
+  say("the kiln, for wasm32 by cargo, then jco …");
+  const kilnDir = run(at("plexus-rt/scripts/kiln.sh"), [path.join(work, "kiln")], { env });
+  say("the engine, for wasm32 in a container, then jco …");
+  const engineDir = run(at("plexus-rt/scripts/engine.sh"), [path.join(work, "engine")], { env });
+  say("the codec …");
+  const codecWasm = fs.readFileSync(run(at("plexus-rt/scripts/codec.sh"), [], { env }));
+  say("the client, by plexus-gen …");
+  const clientTs = run("cargo", ["run", "-q", "--manifest-path", at("plexus-gen/Cargo.toml"), "--", "ts", at("plexus-examples/ir/kiln.json")], { env });
+  const jco = run(at("plexus-rt/node_modules/.bin/jco"), ["--version"]);
+
+  const hash = irHash();
+  const clientHash = /static readonly interface = "([0-9a-f]+)"/.exec(clientTs)?.[1];
+  if (clientHash !== hash) die(`plexus-gen wrote interface ${clientHash}; the IR says ${hash}`);
+
+  // plexus-ui's linter reads `<name>.call(` / `.live(` as a call on the bus.
+  const unbus = (js) => js.replace(/(\b[A-Za-z_$][\w$]*)\.(call|live)\(/g, '$1["$2"](');
+  // An ES module's text as a scope: its exports returned as one object, its imports from `from`.
+  const scope = (name, js, from = {}) => {
+    js = js.replace(/^import \{([^}]*)\} from "([^"]+)";?[ \t]*$/gm, (_, names, spec) => {
+      if (!from[spec]) throw new Error(`${name}: an import of ${spec}`);
+      return `const {${names}} = ${from[spec]};`;
+    });
+    const names = [];
+    js = js.replace(/^export (async function\*?|function\*?|class|const|let) ([A-Za-z_$][\w$]*)/gm, (_, kw, n) => (names.push(n), `${kw} ${n}`));
+    if (/^\s*(import|export)\b/m.test(js)) throw new Error(`${name}: an import or export is left`);
+    return `const ${name} = (() => {\n${unbus(js).trim()}\nreturn { ${names.join(", ")} };\n})();`;
+  };
+  const strip = (ts) => stripTypeScriptTypes(ts).replace(/^[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n");
+  // Svelte reserves a name beginning with `$`, which jco's minifier gives some locals (`$`, `$e`):
+  // each such short name becomes `_$…`, found as a token by acorn (jco's), never in a string. The
+  // longer `$root`, `$imports` are wasm's names, keys and properties only, and stay.
+  const acorn = createRequire(at("plexus-rt/node_modules/"))("acorn");
+  const undollar = (name, js) => {
+    const toks = [...acorn.tokenizer(js, { ecmaVersion: "latest", sourceType: "module" })].filter((t) => t.type.label === "name");
+    if (toks.some((t) => t.value.startsWith("_$"))) throw new Error(`${name}: a name begins with _$ already`);
+    let out = "", from = 0;
+    for (const t of toks.filter((t) => /^\$\w?$/.test(t.value))) (out += js.slice(from, t.start) + "_" + t.value), (from = t.end);
+    return out + js.slice(from);
+  };
+  // jco's minified JavaScript is one line: its statements are cut at `;`, `}` or the start.
+  const unexport = (name, js, swaps) => {
+    js = undollar(name, js.replace(/^"use components";/, ""));
+    for (const [from, to] of swaps) {
+      if (!from.test(js)) throw new Error(`${name}: no ${from}`);
+      js = js.replace(from, to);
+    }
+    if (/(^|[;}])(import|export)\b/.test(js)) throw new Error(`${name}: an import or export is left`);
+    return unbus(js);
+  };
+
+  const rt = scope("rt", strip(read(at("plexus-rt/plexus-rt.ts"))));
+  const store = scope("store", strip(read(at("plexus-rt/store.ts"))));
+  const client = scope("generated", strip(clientTs), { "./plexus-rt.ts": "rt" });
+
+  // The kiln's import plexus:store/sql is the store's `open`, `execute`, `query`: bound first in the
+  // function, as an import is bound before any of the module runs.
+  let sqlNames;
+  const kiln = unexport("kiln.js", read(path.join(kilnDir, "kiln.js")), [
+    [/import\{([^}]*)\}from"\.\/store\.js";/, (_, names) => ((sqlNames = names.replace(/ as /g, ":")), "")],
+    [/;export\{(\w+) as kiln,[^}]*\}/, ";const kiln=$1"],
+    [/;export const _util=/, ";const _util="],
+  ]).replace(/^/, () => `const{${sqlNames}}=store;`) + ";return kiln;";
+  const glue = unexport("sqlite.js", read(path.join(engineDir, "sqlite.js")), [
+    [/;export function instantiate\(/, ";function instantiate("],
+    // Its way of reading a core module in Node, never taken in a page: a bundler would try to resolve it.
+    [/import\(`node:fs\/promises`\)/, 'Promise.reject(new Error("no node:fs in a page"))'],
+    [/\}export const _util=\{\};?\s*$/, "}"],
+  ]) + ";return instantiate;";
+  const cores = Object.fromEntries(["sqlite.core.wasm", "sqlite.core2.wasm", "sqlite.core3.wasm"].map((n) => [n, fs.readFileSync(path.join(engineDir, n))]));
+  if (/<\/script/i.test(kiln + glue + rt + store + client)) throw new Error("a </script in the text");
+
+  const b64 = (bytes) => Buffer.from(bytes).toString("base64");
+  const text = `<script module>
+  // kiln-activation — GENERATED by scripts/kiln-activation (LAYERS-20, LSTORE-5). Never edited by hand: run the script.
+  // The kiln activation of plexus-examples (Rust) as wasm with no SQLite inside, the one SQLite engine it stores
+  // through (plexus:store/sql), the runtime plexus-rt with its store and its codec, the client plexus-gen wrote
+  // from the kiln's IR, and both sides: a worker that serves the kiln, and startKiln() for a page
+  // (globalThis[Symbol.for("menger.kiln-activation")]). kiln-live reaches this file's own module by URL; nothing
+  // imports it as a sibling, so the kiln and the engine are in the bundle once.
+  // interface ${hash}
+${repos.map((r) => `  // from ${r}`).join("\n")}
+  // jco ${jco}
+  export const uses = [];
+
+  // ---- plexus-rt: frames over a channel ----
+${rt}
+
+  // ---- plexus-rt's store: the page gives the engine, the worker opens the store, the import itself ----
+${store}
+
+  // ---- the codec's wasm (plexus-proto-web) ----
+  const CODEC = "${b64(codecWasm)}";
+  const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const codec = () => rt.Codec.load(bytes(CODEC));
+
+  // ---- the kiln's client and serving side (plexus-gen, from plexus-examples/ir/kiln.json) ----
+${client}
+
+  // ---- the engine: SQLite's core modules, compiled once by the page; its JavaScript, run by the worker ----
+  const CORES = {
+${Object.entries(cores).map(([n, b]) => `    "${n}": "${b64(b)}",`).join("\n")}
+  };
+  let engine;
+  const theEngine = () => (engine ??= store.loadEngine(Object.fromEntries(Object.entries(CORES).map(([n, b]) => [n, bytes(b)]))));
+  function engineGlue() {
+${glue}
+  }
+
+  // ---- the kiln: jco's JavaScript, its wasm inline, its store the import above; run only when a worker asks ----
+  async function loadKiln() {
+${kiln}
+  }
+
+  // ---- the worker's side ----
+  async function serveInWorker() {
+    // The page names the activation (\`give\`): the store is the kiln's own, kiln/kiln.db in the
+    // browser's file store when it gives one; a reload's worker waits for the last page's to let go.
+    const opened = await store.openStore({ keep: ["kiln"], instantiate: engineGlue() });
+    // Said first, as a string: a frame is never one.
+    globalThis.postMessage(JSON.stringify({ store: opened.kept ? { kept: true } : { kept: false, why: opened.why } }));
+    const [kiln, c] = await Promise.all([loadKiln(), codec()]);
+    const server = new rt.Server(rt.hostChannel(), c);
+    generated.serveKiln(kiln, server);
+    server.hello(generated.KilnClient.interface);
+  }
+
+  // ---- the page's side ----
+  /** The kiln started in a worker made from \`url\` (this file's own module), given the engine,
+   *  and its generated client in this page. \`tap(from, frame)\` sees every frame that crosses.
+   *  Answers { client, store: { kept, why? }, interface, worker, PlexusFailure }. */
+  async function startKiln(url, tap) {
+    const worker = store.give(new Worker(url, { type: "module", name: "plexus-kiln" }), "kiln", theEngine());
+    const kept = new Promise((ok) => worker.addEventListener("message", (e) => {
+      if (typeof e.data !== "string") return;
+      e.stopImmediatePropagation();
+      ok(JSON.parse(e.data).store);
+    }));
+    const conn = new rt.Connection(rt.workerChannel(worker, tap), await codec(), generated.KilnClient.interface);
+    const client = new generated.KilnClient(conn);
+    try {
+      await conn.ready;
+      await client.bind();
+    } catch (e) {
+      worker.terminate();
+      throw e;
+    }
+    return { client, store: await kept, interface: conn.interface, worker, PlexusFailure: rt.PlexusFailure };
+  }
+
+  if (typeof WorkerGlobalScope !== "undefined" && globalThis instanceof WorkerGlobalScope) {
+    // A failure is thrown out of the worker, so the page's channel closes saying it.
+    if (globalThis.name === "plexus-kiln") serveInWorker().catch((e) => setTimeout(() => { throw e; }));
+  } else {
+    globalThis[Symbol.for("menger.kiln-activation")] = { startKiln, interface: "${hash}" };
+  }
+</script>
+`;
+  fs.writeFileSync(OUT, text);
+  console.log(`kiln-activation: wrote ${OUT.startsWith(ROOT + "/") ? path.relative(ROOT, OUT) : OUT} — interface ${hash}, ${text.length} bytes`);
+} finally {
+  fs.rmSync(work, { recursive: true, force: true });
+}

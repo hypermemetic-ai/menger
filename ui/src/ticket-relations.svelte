@@ -36,7 +36,7 @@
   <div class="rows" data-field="children">
     {#if sheet === "loading" || children.status === "pending"}<div data-loading aria-busy="true"><i class="bone"></i><i class="bone"></i></div>{/if}
     {#each kids as c (c.id)}
-      <a class="row" data-id={c.id} data-ticket-child={c.id} data-status={c.status} href={ticketHref(c, base)}>
+      <a class="row" data-id={c.id} data-menu-ticket={c.id} data-ticket-child={c.id} data-status={c.status} href={ticketHref(c, base)}>
         <i class="kmark" data-kind={c.kind} aria-hidden="true"></i>
         <span class="row-id" data-field="id">{c.id}</span>
         <span class="row-title" data-field="title">{c.title}</span>

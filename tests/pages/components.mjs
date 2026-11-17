@@ -19,6 +19,7 @@
 // `[data-field=line]`), `[data-surface=tag-component]` (`data-name`, `data-mode=native|framed`),
 // `[data-tag-name]` on a drawn tag (`data-tag-drawn`, `data-unknown`).
 import { devPrincipal } from "../../scripts/throwaway-login.mjs";
+import { sentCalls } from "../../scripts/ui-throwaway.mjs";
 
 const EPIC = "COMP";
 
@@ -222,14 +223,14 @@ export default async (ctx) => {
   });
 
   // COMPS-5, the owner (2026-11-05): "all tickets are the same surface. doc or not. they all need the exact same
-  // rendering capabilites". One body, opened as a doc (the docs service's, `#/doc/<id>`, drawn by the editor)
+  // rendering capabilites". One body, opened as a note (the notes service's, `#/note/<id>`, drawn by the editor)
   // and as a ticket (`#/ticket/<id>`): both draw the same things — the house's card, a code card, a definition's
   // line (v1's element), the tag drawn framed by plexus-ui, raw HTML — through the one renderer, ticket-view.
   await test("a_body_draws_the_same_as_a_doc_and_as_a_ticket", async () => {
     const SAME = "Intro.\n\n<m-summary>\n\n<m-answer data-field=\"answer\">**One surface.**</m-answer>\n\n</m-summary>\n\n"
       + "```rust\nfn main() {}\n```\n\n```component x-film\n" + FILM + "```\n\n<x-film label=\"Same\"></x-film>\n\nA line with <b>raw HTML</b> the sanitizer keeps.\n";
     const t = make("one body, as a ticket", SAME);
-    const docId = sy("docs", "create", "--title", "one body, as a doc", "--body", bodyFile("same-doc", SAME)).find((e) => e.type === "created")?.doc.id;
+    const docId = sy("notes", "create", "--title", "one body, as a doc", "--body", bodyFile("same-doc", SAME)).find((e) => e.type === "created")?.note.id;
     assert(docId, "the doc made");
     const drawn = async (page) => page.evaluate(() => ({
       card: document.querySelectorAll("m-summary").length > 0,
@@ -247,7 +248,7 @@ export default async (ctx) => {
     const asTicket = await ticketPage(t);
     const ticketDrew = await settled(asTicket.page, "the ticket");
     noLoop(asTicket.seen, "the ticket");
-    const asDoc = await openPage(`#/doc/${docId}`);
+    const asDoc = await openPage(`#/note/${docId}`);
     await eventually("the doc's editor is drawn", async () => (await asDoc.page.locator(`${BODY} .cm-content`).count()) === 1, 15_000);
     const docDrew = await settled(asDoc.page, "the doc");
     noLoop(asDoc.seen, "the doc");
@@ -263,7 +264,7 @@ export default async (ctx) => {
   await test("a_definitions_source_is_hidden_until_asked", async () => {
     const BODY8 = "Before.\n\n```rust\nfn main() {}\n```\n\n```component x-film\n" + FILM + "```\n\n<x-film label=\"Hidden\"></x-film>\n\nAfter.\n";
     const t = make("a definition, hidden", BODY8);
-    const docId = sy("docs", "create", "--title", "a definition, hidden, as a doc", "--body", bodyFile("hidden-doc", BODY8)).find((e) => e.type === "created")?.doc.id;
+    const docId = sy("notes", "create", "--title", "a definition, hidden, as a doc", "--body", bodyFile("hidden-doc", BODY8)).find((e) => e.type === "created")?.note.id;
     assert(docId, "the doc made");
     const SRC = "[data-surface=component-def][data-name=x-film] [data-field=source]";
     const sourceShown = (page) => page.evaluate(() => [...document.querySelectorAll(".code.def-src")].some((c) => c.offsetParent !== null));
@@ -285,7 +286,7 @@ export default async (ctx) => {
     noLoop(asTicket.seen, "the ticket");
     await shoot(asTicket.page, "comps8-hidden");
     await asTicket.context.close();
-    const asDoc = await openPage(`#/doc/${docId}`);
+    const asDoc = await openPage(`#/note/${docId}`);
     await eventually("the doc's editor is drawn", async () => (await asDoc.page.locator(`${BODY} .cm-content`).count()) === 1, 15_000);
     await check(asDoc.page, "the doc");
     await asDoc.context.close();
@@ -299,5 +300,55 @@ export default async (ctx) => {
     assert((await el.getAttribute("title")) === "no component named x-nobody-here", `the hover: ${await el.getAttribute("title")}`);
     assert(/the words stay/.test(await el.textContent()), "its words drawn");
     await view.context.close();
+  });
+
+  // SHELL.176-7 (the owner, 2026-11-17: "menger takes forever on mobile to load a page when clicking from the
+  // nav"): the table of components (556 KB on the tracker) is never read whole — a body asks for the names it
+  // holds, and what was read is kept for the page's life; a component made while the page is open still arrives.
+  const asked = async (page, since = 0) => (await sentCalls(page)).filter((c) => c.t >= since && c.method === "ui.components");
+  await test("a_second_ticket_with_tags_asks_only_its_names", async () => {
+    const one = make("tags, the first", "<x-hello words=\"first\"></x-hello>\n");
+    const two = make("tags, the second", "<x-hello words=\"second\"></x-hello>\n\n<x-nobody-second>kept words</x-nobody-second>\n");
+    const view = await ticketPage(one);
+    try {
+      const host = view.page.locator("[data-surface=tag-component][data-name=x-hello]");
+      await eventually("the first draws x-hello", async () => /first/.test((await host.locator(".x-hello").textContent({ timeout: 1000 }).catch(() => "")) ?? ""), 20_000);
+      // Away from every body for longer than the engine keeps a collection, then the second ticket.
+      await view.page.evaluate(() => { location.hash = "#/board"; });
+      await eventually("the board", async () => (await view.page.locator("[data-surface=ticket-view]").count()) === 0, 10_000);
+      await sleep(6_000);
+      const t0 = await view.page.evaluate(() => performance.now());
+      await view.page.evaluate((id) => { location.hash = `#/ticket/${id}`; }, two);
+      await eventually("the second draws x-hello", async () => /second/.test((await host.locator(".x-hello").textContent({ timeout: 1000 }).catch(() => "")) ?? ""), 20_000);
+      const el = view.page.locator("[data-tag-name=x-nobody-second]");
+      await eventually("and says the unknown one is none", async () => (await el.getAttribute("data-unknown")) != null, 15_000);
+      const all = await asked(view.page);
+      const whole = all.filter((c) => !Array.isArray(c.params.names) || c.params.names.length === 0);
+      assert(whole.length === 0, `ui.components never asked for the whole table (${whole.length} of ${all.length})`);
+      const later = (await asked(view.page, t0)).flatMap((c) => c.params.names).filter((n) => n !== "x-none");
+      assert(later.length > 0 && later.every((n) => n === "x-hello" || n === "x-nobody-second"), `the second asked its own names: ${later}`);
+    } finally { await view.context.close(); }
+  });
+
+  // A component made while the page is open: authored by another into their namespace (heard as a write on
+  // ui.watch), drawn framed in place of the words that waited for it. (A native one authored into the live
+  // bundle while the page is open is not drawn until a reload, with this change or without: the engine says
+  // "no component … in this version" — the page's version is older than the bundle's.)
+  await test("a_component_made_while_the_page_is_open_is_drawn", async () => {
+    const user = make("uses x-late", "<x-late words=\"waited\"></x-late>\n");
+    const def = make("defines x-late", "Late.\n");
+    const view = await ticketPage(user);
+    try {
+      const el = view.page.locator("[data-tag-name=x-late]");
+      await eventually("x-late is none yet", async () => (await el.getAttribute("data-unknown")) != null, 15_000);
+      const ed = await writeInEditor(def, `Late.\n\n${hello("late").replace(/x-hello/g, "x-late")}`, scopedToken);
+      await defSays(ed.page, "x-late", "authored");
+      await ed.context.close();
+      const host = view.page.locator("[data-surface=tag-component][data-name=x-late]");
+      await eventually("the open page draws x-late, framed", async () => (await host.getAttribute("data-mode").catch(() => null)) === "framed" && (await host.locator("iframe").count()) === 1, 30_000)
+        .catch(async (e) => { throw new Error(`${e.message}: asked ${JSON.stringify((await asked(view.page)).map((c) => [Math.round(c.t), c.params]))}`); });
+      const whole = (await asked(view.page)).filter((c) => !Array.isArray(c.params.names) || c.params.names.length === 0);
+      assert(whole.length === 0, `and asked for no whole table (${whole.length})`);
+    } finally { await view.context.close(); }
   });
 };

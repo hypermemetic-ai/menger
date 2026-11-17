@@ -294,6 +294,9 @@ pub(crate) struct Broadcast {
     filtered: broadcast::Sender<Change>,
     /// TICKETS-7: the revisions writes keep — `watch { revisions }`'s.
     revisions: broadcast::Sender<Change>,
+    /// TICKETS-39: every change of `filtered` and `revisions`, each with who
+    /// made its write — `watch { actor }`'s; fed only while one is open.
+    wrote: broadcast::Sender<wrote::Wrote>,
     /// ORG-23: `epics.watch`'s — an epic's change, a principal moved.
     pub(super) epics: broadcast::Sender<era_archive::EpicSignal>,
     /// ACCESS-12: the grants generation, as the last write left it — what
@@ -311,6 +314,7 @@ impl Broadcast {
             plain: broadcast::channel(BROADCAST_CAPACITY).0,
             filtered: broadcast::channel(BROADCAST_CAPACITY).0,
             revisions: broadcast::channel(BROADCAST_CAPACITY).0,
+            wrote: broadcast::channel(BROADCAST_CAPACITY).0,
             epics: broadcast::channel(BROADCAST_CAPACITY).0,
             grants: Arc::new(tokio::sync::watch::channel(0).0),
         }
@@ -325,6 +329,8 @@ impl Broadcast {
     /// Sends `change` to every subscriber it is for: a cell move to the
     /// filtered channel alone; anything else to both.
     fn send(&self, change: Change) {
+        // TICKETS-39: with the writer the write runs as, while anyone asks.
+        self.wrote(&change);
         let watched = self.filtered.receiver_count() > 0;
         if let Change::CellsMoved { .. } | Change::UnderMoved { .. } = change {
             if watched {
@@ -874,8 +880,9 @@ pub enum Change {
     /// what `watch { epic }` filters by; it does not cross the wire.
     InputChanged { shortcode: ShortcodeId, input: Input },
     Queue { shortcode: ShortcodeId, change: queue::QueueChange },
-    /// TICKETS-7: a revision a write kept — after the write's other events.
-    Revised { shortcode: ShortcodeId, ticket: TicketId, rev: u32, fields: Vec<String> },
+    /// TICKETS-7: a revision a write kept — after the write's other events;
+    /// SURFACE-24: with the title it keeps.
+    Revised { shortcode: ShortcodeId, ticket: TicketId, rev: u32, fields: Vec<String>, title: String },
 }
 
 impl Change {
@@ -1178,6 +1185,9 @@ pub enum StoreError {
     /// to resume from. Distinct from `NotFound`: the miss is the cursor,
     /// not the thing asked for, and the message says so.
     CursorNotFound(String),
+    /// SHELL.176-6: `find { after, order: recent }` — a ranked page has no
+    /// position to resume from. Nothing was read.
+    RankedCursor,
     /// WAVE-10: `create { path }` with a path outside `_MENGER/` (or
     /// `_MENGER/` and nothing after it) — the one prefix menger accepts.
     /// Nothing was stored.
@@ -1435,6 +1445,11 @@ impl std::fmt::Display for StoreError {
                  and seeding into an existing database was not explicitly allowed"
             ),
             Self::CursorNotFound(id) => write!(f, "after: no ticket {id}"),
+            Self::RankedCursor => write!(
+                f,
+                "after pages the store's order, and order recent ranks the matches, which has no position to resume from: \
+                 leave out after (and ask a larger limit), or leave out order"
+            ),
             Self::PathNotReserved { path } => write!(
                 f,
                 "a path must start with {MENGER_PATH_PREFIX} — the prefix menger reserves for its own \
@@ -2621,19 +2636,25 @@ impl Cache {
     /// ORG-3: moving a shortcode's root rehomes the shortcode — its namespace
     /// moves with it, and a move into a namespace that holds its code is
     /// refused, naming the one there ([`Cache::namespaces`]).
+    ///
+    /// TICKETS-40: `child` with no parent is made a root — its tree a top of
+    /// its shortcode's pool ([`rollup::Rollups::unparenting`]), and a root's
+    /// shortcode its organization's top namespace.
     fn reparent(&self, child: &Row, previous: Option<&str>) -> Result<Derived, StoreError> {
-        let parent = child.parent.as_deref().expect("set_parent sets a parent");
+        let parent = child.parent.as_deref();
         let rows = self.rows();
         let mut rollups = self.rollups.clone();
-        let moving = rollups.reparenting(
-            rows,
-            rows.get(&child.id).expect("the child exists"),
-            rows.get(parent).expect("the parent exists"),
-        );
+        let was = rows.get(&child.id).expect("the child exists");
+        let moving = match parent {
+            Some(p) => rollups.reparenting(rows, was, rows.get(p).expect("the parent exists")),
+            None => rollups.unparenting(rows, was),
+        };
         let groups = rollups.reparented(rows.with(child), moving);
         let namespaces = self.namespaces(rows.with(child), &rollups, None, Some(&child.id))?;
         let mut derived = Derived::rolled(self, rollups, groups).namespaced(namespaces);
-        derived.stored.counts.push((parent.to_string(), self.children.count(parent) + 1));
+        if let Some(parent) = parent {
+            derived.stored.counts.push((parent.to_string(), self.children.count(parent) + 1));
+        }
         if let Some(p) = previous {
             derived.stored.counts.push((p.to_string(), self.children.count(p).saturating_sub(1)));
         }
@@ -2681,8 +2702,9 @@ impl Cache {
     /// the only row that changes. It leaves `previous`'s children and joins
     /// its new parent's, and each parent's count is set from the index;
     /// returns the groups, then the new parent's count and the old one's.
+    /// TICKETS-40: made a root, it joins no one (the new count `0`).
     fn reparented(&mut self, child: Row, previous: Option<&str>, moved: Moved) -> (Vec<Group>, u64, u64) {
-        let parent = child.parent.clone().expect("set_parent sets a parent");
+        let parent = child.parent.clone();
         let key = OrderKey::of(&child);
         self.insert(child);
         let left = previous.map_or(0, |p| {
@@ -2690,8 +2712,11 @@ impl Cache {
             self.set_child_count(p, count);
             count
         });
-        let joined = self.children.add(&parent, &key);
-        self.set_child_count(&parent, joined);
+        let joined = parent.map_or(0, |parent| {
+            let joined = self.children.add(&parent, &key);
+            self.set_child_count(&parent, joined);
+            joined
+        });
         (self.take(moved), joined, left)
     }
 
@@ -4003,17 +4028,26 @@ impl Store {
     /// its permits name — and, under the write-serial lock, the parent the
     /// child has now the one its caller was allowed to take it from (one
     /// that moved since refuses), a root's re-hosting admin on both hosts.
+    ///
+    /// TICKETS-40: a move to no parent ([`System::rooting`],
+    /// [`Parenting::root`]) makes the ticket a root — only its shortcode's
+    /// root may be ([`rules::root_refusal`]): its shortcode rehomes to its
+    /// organization's top namespace, by the same rules; `ChildrenChanged`
+    /// is not sent (nothing joins). One with no parent writes nothing.
     pub async fn set_parent(&self, mv: Move) -> Result<Change, StoreError> {
         let (id, parent) = mv.ids();
         // TICKETS-35 (TICKETS-32): both by the permits' keys, read as keys.
         let id = self.keyed(id)?;
-        let parent = {
-            let cache = self.tickets.read().expect("store lock poisoned");
-            match cache.keyed(parent) {
-                Ok(key) => key,
-                Err(e @ StoreError::Ambiguous { .. }) => return Err(e),
-                Err(_) => parent.trim().to_ascii_uppercase(),
-            }
+        let parent = match parent {
+            None => None,
+            Some(parent) => Some({
+                let cache = self.tickets.read().expect("store lock poisoned");
+                match cache.keyed(parent) {
+                    Ok(key) => key,
+                    Err(e @ StoreError::Ambiguous { .. }) => return Err(e),
+                    Err(_) => parent.trim().to_ascii_uppercase(),
+                }
+            }),
         };
         let serial = self.serial().await;
         // The parent it already has: no write. SCALE-14: the answer still
@@ -4024,17 +4058,17 @@ impl Store {
             let child = tickets
                 .get(&id)
                 .ok_or_else(|| StoreError::NotFound(id.clone()))?;
-            if tickets.get(&parent).is_none() {
-                return Err(StoreError::ParentNotFound { id, parent });
+            if let Some(parent) = parent.as_ref().filter(|p| tickets.get(p).is_none()) {
+                return Err(StoreError::ParentNotFound { id, parent: parent.clone() });
             }
-            mv.check(&tickets, child, &parent)?;
-            (child.parent.as_deref() == Some(parent.as_str()))
+            mv.check(&tickets, child, parent.as_deref())?;
+            (child.parent.as_deref() == parent.as_deref())
                 .then(|| (child.clone(), tickets.written))
         };
         if let Some((child, written)) = unchanged {
             return Ok(Change::ParentChanged {
                 ticket: self.full_one(child, written).await?,
-                previous: Some(parent),
+                previous: parent,
             });
         }
         let (child, new_epic, old_epic, previous) = {
@@ -4042,13 +4076,22 @@ impl Store {
             // Both checked above, under the write-serial lock: nothing has
             // changed them since.
             let mut child = tickets.get(&id).expect("the child exists").clone();
-            let parent_ticket = tickets.get(&parent).expect("the parent exists");
             // MNG-14: only the shortcode's scope root may hang under
             // another shortcode; everything else stays inside its own.
-            rules::parent_refusal(&tickets, &child, &parent)?;
+            // TICKETS-40: and only it may hang under nothing.
+            let new_epic = match &parent {
+                Some(p) => {
+                    rules::parent_refusal(&tickets, &child, p)?;
+                    Some(tickets.get(p).expect("the parent exists").shortcode.clone())
+                }
+                None => {
+                    rules::root_refusal(&tickets, &child)?;
+                    None
+                }
+            };
             let now = chrono::Utc::now().timestamp();
             let previous = child.parent.take();
-            child.parent = Some(crate::address::TicketId::new(parent.clone()));
+            child.parent = parent.clone().map(crate::address::TicketId::new);
             child.updated_unix = now;
 
             // A previous parent that names no ticket (a hand-edited
@@ -4057,7 +4100,7 @@ impl Store {
                 .as_deref()
                 .and_then(|p| tickets.get(p))
                 .map(|t| t.shortcode.clone());
-            (child, parent_ticket.shortcode.clone(), old_epic, previous)
+            (child, new_epic, old_epic, previous)
         };
 
         // SCALE-28: both parents' counts and the roll-ups it moves, stored
@@ -4099,12 +4142,9 @@ impl Store {
                     previous: previous.clone().map(String::from),
                 };
                 let _ = tx.send(change.clone());
-                let _ = tx.send(Change::ChildrenChanged {
-                    id: parent,
-                    shortcode: new_epic,
-                    added: id.clone(),
-                    child_count: joined,
-                });
+                if let (Some(parent), Some(shortcode)) = (parent, new_epic) {
+                    let _ = tx.send(Change::ChildrenChanged { id: parent, shortcode, added: id.clone(), child_count: joined });
+                }
                 if let (Some(old), Some(epic)) = (previous, old_epic) {
                     let _ = tx.send(Change::ChildRemoved {
                         id: String::from(old),
@@ -4740,6 +4780,13 @@ impl Store {
     pub fn subscribe_filtered(&self) -> broadcast::Receiver<Change> {
         self.tx.filtered.subscribe()
     }
+
+    /// TICKETS-39: `watch { actor }`'s channel — what [`Store::subscribe_filtered`]
+    /// and [`Store::subscribe_revisions`] give, in their order, each change
+    /// with the writer of the write that made it ([`Wrote`]).
+    pub fn subscribe_wrote(&self) -> broadcast::Receiver<Wrote> {
+        self.tx.wrote.subscribe()
+    }
 }
 
 /// MNG-10: the per-shortcode roll-ups — AGS-20's nav tree, computed by the
@@ -5005,7 +5052,7 @@ pub use reshortcode::{Rename, Reshortcode, Reshortcoded};
 /// ticket's work runs — the `deployed` cells.
 // TICKETS-7: every change keeps a revision.
 pub(crate) mod revisions;
-pub use revisions::{acting, say_act, BodyCharge, DiffView, RevisionPage, Restoring};
+pub use revisions::{acting, acting_stream, say_act, BodyCharge, DiffView, RevisionPage, Restoring};
 pub use eras::{reading_as, reading_now};
 /// TICKETS-9: the assignees and their history.
 /// APP-23: a change request — a comment and an unqueue, one write.
@@ -5057,8 +5104,15 @@ mod tests_frames;
 /// the reach and redacted as a read is; a moved reach's entered and left.
 mod watching;
 pub use watching::WatchSight;
+/// TICKETS-39: who made each write, as `watch { actor }` hears it.
+mod wrote;
+pub use wrote::{Writer, Wrote};
+#[cfg(test)]
+mod tests_wrote;
 mod reads;
 mod lensed;
+// SHELL.176-6: `find` and `search` with `order: recent`.
+mod recent;
 pub use lensed::{narrowing, narrowing_lens, narrowing_of, ready_and, MEMBER_MAX};
 
 /// FILTER-36: `saved "Name"` — the saved filters' texts kept in the cache,
@@ -5195,6 +5249,9 @@ mod tests_times;
 /// watch hears a touched ticket leave.
 #[cfg(test)]
 mod tests_touched;
+/// SHELL.176-3: `· order changed` — newest last touch first.
+#[cfg(test)]
+mod tests_order_changed;
 
 /// MNG-16: `amend` — every row of its table, byte-exact bodies through the
 /// file, and nothing else about the ticket moving.
@@ -5364,3 +5421,6 @@ mod tests_child_scopes;
 /// ORG-9: a shortcode may hold hyphens — SYNAPSE-CC-1, end to end in the store.
 #[cfg(test)]
 mod tests_hyphens;
+/// TICKETS-40: a shortcode's root made a root of its organization.
+#[cfg(test)]
+mod tests_root;

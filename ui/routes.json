@@ -35,7 +35,10 @@
   "#/search": "page-search",
   "#/search/:q": "page-search",
   "#/search/:q/f/:filter": "page-search",
+  "#/search/:q/include/:include": "page-search",
+  "#/search/:q/include/:include/f/:filter": "page-search",
   "#/edit/:id": "page-editor",
+  "#/note/:note": "page-editor",
   "#/doc/:doc": "page-editor",
   "#/form/:id": "page-edit",
   "#/actions/:id": "page-actions",
@@ -50,5 +53,9 @@
   "#/sheet/:id": "page-sheet",
   "#/usage": "page-usage",
   "#/usage/:principal": "page-usage",
-  "#/quota": "page-quota"
+  "#/quota": "page-quota",
+  "#/media": "page-media",
+  "#/code/:owner/:name": "page-code",
+  "#/code/:owner/:name/:ref": "page-code",
+  "#/code/:owner/:name/:ref/:view": "page-code"
 }

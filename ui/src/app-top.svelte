@@ -1,6 +1,8 @@
 <!-- SURFACE-2: the app's top — board-frame's `top` section. V2-25: the epic
      switcher went with the `epics` activation (the board is the organization's
-     whole set), and the `me` link with its page. The health
+     whole set), and the `me` link with its page. SHELL.176-9: the health is
+     a link to the board (owner, 2026-11-17: "we need the ticket count to open
+     the tickets"). The health
      (`tickets.health`'s count, live by `tickets.watch {
      membership }`: one collection keeps what entered, one what left, so a
      ticket made and deleted counts once each way), a search box (enter →
@@ -18,7 +20,11 @@
      as the engine's router merges them. Aliases are left out (`#/rhx/…`,
      `#/sv/…`, and a pattern whose component a listed one already shows);
      the board's pages first, then the rest by name. Click, Enter or Space
-     opens it; the arrows move, typing filters, Enter goes, Escape closes. -->
+     opens it; the arrows move, typing filters, Enter goes, Escape closes.
+     The global keys (keys-global), the note window (note-quick) and, SHELL.176-8, the right-click
+     menu (ticket-menu) ride here by their bound marks, so every page with the top bar has both; the
+     bar's `note` and `jump` buttons emit what the keys emit (`note.open`,
+     `palette.open`), and show the chord keys-global lists first. -->
 <script module>
   export const uses = ["tickets.health", "tickets.watch", "auth.requires", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history"];
 
@@ -41,6 +47,11 @@
 <script>
   import { tick } from "svelte";
   import { bus, live } from "plexus-ui/host";
+  import KeysGlobal from "plexus-ui:keys-global";
+  import ImageZoom from "plexus-ui:image-zoom";
+  import NoteQuick from "plexus-ui:note-quick";
+  import TicketMenu from "plexus-ui:ticket-menu";
+  import { capsOf } from "./keys-global.svelte";
 
   let { here = "board", filter = null } = $props();
   const b = bus();
@@ -159,24 +170,12 @@
     return () => removeEventListener("pointerdown", away, true);
   });
   // On the app's own page only: drawn in a studio frame, it binds nothing.
-  const onApp = location.pathname.startsWith("/app");
-  $effect(() => {
-    if (!editor || !onApp) return;
-    return b.keys({ "ctrl+e": { to: () => location.assign("/studio/#/page/" + encodeURIComponent(location.hash || "#/")), label: "edit this page" } });
-  });
-  // EDITOR-13: the app's page-wide chords are the engine's on every route, so the browser never acts
-  // on them: ctrl/⌘+s is `page.save` (the editor's own binding saves on its page and runs alone), and
-  // for a viewer ctrl+e is held too — it does nothing, where the browser would take it to its search.
-  if (onApp) {
-    b.keys({
-      "ctrl+s": { to: () => b.emit("page.save", {}), label: "save" },
-      "meta+s": { to: () => b.emit("page.save", {}), label: "save" },
-    });
-  }
-  $effect(() => {
-    if (editor || !onApp) return;
-    return b.keys({ "ctrl+e": { to: () => {}, label: "edit this page (an editor's)" } });
-  });
+  // The shell serves the app at `/` as well as `/app/` (owner, 2026-11-13: the keys were dead at the bare
+  // address), so "the app's own page" is every page but the studio's and a frame's.
+  const onApp = !/^\/(studio|frame)(\/|$)/.test(location.pathname) && window.parent === window;
+  // The page-wide chords are keys-global's (placed below): ctrl+e emits `page.edit`, which an editor's
+  // top answers — a viewer's does nothing, and the browser never takes the press to its search.
+  b.on("page.edit", () => { if (editor && onApp) location.assign("/studio/#/page/" + encodeURIComponent(location.hash || "#/")); });
 
   const enc = (t) => t.trim().replaceAll("%", "%25").replaceAll("/", "%2F").replaceAll("#", "%23");
   function searched(ev) {
@@ -188,7 +187,7 @@
 
 <header class="app-top" data-surface="app-top">
   <a class="brand" href="#/">menger</a>
-  <span class="top-health" data-field="health" data-loading={loading ? "" : undefined} data-state={born.status === "live" ? "live" : "offline"} title={born.status}><b data-health-count>{loading ? 0 : count}</b>tickets</span>
+  <a class="top-health" href="#/board" data-field="health" data-action="tickets.open" data-loading={loading ? "" : undefined} data-state={born.status === "live" ? "live" : "offline"} title={"open the tickets (" + born.status + ")"}><b data-health-count>{loading ? 0 : count}</b>tickets</a>
   <nav class="top-pages" aria-label="pages" data-pages>
     <button class="top-pages-toggle" type="button" bind:this={toggle} data-action="pages.open" aria-haspopup="listbox" aria-expanded={open ? "true" : "false"}
             title="every page" onclick={() => (open ? hide(true) : show())} onkeydown={toggled}>
@@ -214,20 +213,26 @@
   <div class="top-search" data-form="search" role="search">
     <input type="search" name="q" placeholder="search titles and bodies" aria-label="search" spellcheck="false" autocomplete="off" onkeydown={searched}/>
   </div>
-  <button class="top-jump" type="button" data-action="palette.open" onclick={() => b.emit("palette.open", {})}>jump <kbd class="top-kbd">ctrl</kbd><kbd class="top-kbd">k</kbd></button>
+  <button class="top-jump" type="button" data-action="note.open" title={"write a note (" + capsOf("note.open").join("+") + ")"} onclick={() => b.emit("note.open", {})}>note {#each capsOf("note.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
+  <button class="top-jump" type="button" data-action="palette.open" onclick={() => b.emit("palette.open", {})}>jump {#each capsOf("palette.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
   {#if editor && onApp}
     <a class="top-edit" href={studio} data-action="page.edit" aria-keyshortcuts="Control+E" aria-label="edit this page" title={"edit this page in the studio: " + hash}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.2 1.8l3 3L5.6 13.4 2 14l.6-3.6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M9.6 3.4l3 3" stroke="currentColor" stroke-width="1.5"/></svg>edit <kbd class="top-kbd">ctrl</kbd><kbd class="top-kbd">e</kbd>
       <span class="top-tip" role="tooltip">edit this page in the studio<br><code>{studio}</code></span>
     </a>
   {/if}
+  <NoteQuick/>
+  <KeysGlobal/>
+  <ImageZoom/>
+  <TicketMenu/>
 </header>
 
 <style>
   .app-top { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 max(14px, env(safe-area-inset-left)); background: var(--panel); border-bottom: var(--border) solid var(--line); white-space: nowrap; }
   .brand { font-family: var(--font-display); font-weight: var(--weight-bold); color: var(--ink); text-decoration: none; padding: 2px 4px; border-radius: var(--radius); transition: color var(--motion-fast) var(--ease); }
   .brand:hover, .brand:global([data-sheet~=hover]) { color: var(--accent); }
-  .top-health { display: inline-flex; gap: 5px; align-items: baseline; font-size: 12px; color: var(--muted); }
+  .top-health { display: inline-flex; gap: 5px; align-items: baseline; padding: 2px 4px; font-size: 12px; color: var(--muted); text-decoration: none; border-radius: var(--radius); transition: color var(--motion-fast) var(--ease); }
+  .top-health:hover, .top-health:global([data-sheet~=hover]) { color: var(--ink); }
   .top-health b { color: var(--ink); font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
   .top-health::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--live); align-self: center; }
   .top-health[data-state=offline]::before { background: var(--warn); }
@@ -250,12 +255,13 @@
   .top-pages-list a[aria-current=page] .top-page-name { font-weight: var(--weight-bold); }
   .top-page-href { font-size: 11px; color: var(--muted); }
   .top-pages-none { margin: 4px 8px; font-size: 12px; color: var(--muted); }
-  .top-pages-toggle:focus-visible, .brand:focus-visible, .top-jump:focus-visible, .top-edit:focus-visible, .top-pages-toggle:global([data-sheet~=focus]), .brand:global([data-sheet~=focus]), .top-jump:global([data-sheet~=focus]), .top-edit:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .top-pages-toggle:focus-visible, .brand:focus-visible, .top-health:focus-visible, .top-jump:focus-visible, .top-edit:focus-visible, .top-pages-toggle:global([data-sheet~=focus]), .brand:global([data-sheet~=focus]), .top-health:global([data-sheet~=focus]), .top-jump:global([data-sheet~=focus]), .top-edit:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .top-search { margin-left: auto; display: flex; }
   .top-search input { width: 260px; padding: 4px 10px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); transition: border-color var(--motion-fast) var(--ease); }
   .top-search input:hover, .top-search input:global([data-sheet~=hover]) { border-color: var(--muted); }
   .top-search input:focus-visible, .top-search input:global([data-sheet~=focus]) { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
   .top-jump { display: inline-flex; gap: 6px; align-items: center; padding: 3px 8px; font-size: 12px; color: var(--muted); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
+  .app-top > :global([data-slot=note-quick]), .app-top > :global([data-slot=keys-global]), .app-top > :global([data-slot=image-zoom]), .app-top > :global([data-slot=ticket-menu]) { display: contents; }
   .top-jump:hover, .top-jump:global([data-sheet~=hover]) { color: var(--ink); border-color: var(--muted); }
   .top-edit { position: relative; display: inline-flex; gap: 6px; align-items: center; padding: 3px 8px; font-size: 12px; color: var(--accent); text-decoration: none; background: var(--sel); border: var(--border) solid var(--accent); border-radius: var(--radius); cursor: pointer; transition: background-color var(--motion-fast) var(--ease); }
   .top-edit:hover, .top-edit:global([data-sheet~=hover]) { background: var(--card); }
@@ -276,6 +282,6 @@
     .top-search input { width: 100%; min-width: 0; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .brand, .top-pages-toggle, .top-search input, .top-jump, .top-edit { transition: none; }
+    .brand, .top-health, .top-pages-toggle, .top-search input, .top-jump, .top-edit { transition: none; }
   }
 </style>

@@ -296,7 +296,7 @@ async fn a_body_past_the_cap_is_the_typed_body_too_large() {
 async fn amend_yields_amended_and_watch_carries_only_what_changed() {
     let service = service();
     one(service.create(operator(), "AM".into(), "root".into(), Some("scope".into()), None, None, None, None, None, None).await).await;
-    let mut watch = Box::pin(service.watch(operator(), None, None, None, None, None).await);
+    let mut watch = Box::pin(service.watch(operator(), None, None, None, None, None, None).await);
 
     let ev = one(service.amend(operator(), "am-1".into(), None, Some("the body, now".into())).await).await;
     let wire = serde_json::to_value(&ev).unwrap();
@@ -336,7 +336,7 @@ async fn amend_yields_amended_and_watch_carries_only_what_changed() {
 #[tokio::test]
 async fn watch_sees_creations_and_status_changes() {
     let service = service();
-    let mut watch = Box::pin(service.watch(operator(), None, None, None, None, None).await);
+    let mut watch = Box::pin(service.watch(operator(), None, None, None, None, None, None).await);
 
     one(service.create(operator(), "MNG".into(), "a".into(), Some("scope".into()), None, None, None, None, None, None).await).await;
     match watch.next().await.expect("change") {
@@ -403,7 +403,7 @@ async fn ids_and_page(
 async fn create_adds_new_id_to_blockers_unlocks_and_watch_carries_it() {
     let service = service();
     one(service.create(operator(), "DAG".into(), "a".into(), Some("scope".into()), None, None, None, None, None, None).await).await;
-    let mut watch = Box::pin(untransitioned(service.watch(operator(), None, None, None, None, None).await));
+    let mut watch = Box::pin(untransitioned(service.watch(operator(), None, None, None, None, None, None).await));
 
     one(service
         .create(operator(), "DAG".into(), "b".into(), None, None, Some(vec!["DAG-1".into()]), None, None, None, None)
@@ -450,7 +450,7 @@ async fn create_adds_new_id_to_blockers_unlocks_and_watch_carries_it() {
 async fn create_with_parent_updates_children_and_watch_carries_the_parent() {
     let service = service();
     one(service.create(operator(), "FAM".into(), "P".into(), Some("scope".into()), None, None, None, None, None, None).await).await;
-    let mut watch = Box::pin(untransitioned(service.watch(operator(), None, None, None, None, None).await));
+    let mut watch = Box::pin(untransitioned(service.watch(operator(), None, None, None, None, None, None).await));
 
     match one(
         service.create(operator(), 
@@ -670,26 +670,26 @@ async fn find_yields_summary_rows_then_one_page_fifty_by_default() {
     }
     one(service.create(operator(), "OTH".into(), "The Ticket Page".into(), Some("scope".into()), None, None, None, None, None, None).await).await;
 
-    let evs: Vec<TicketsEvent> = Box::pin(flat(service.find(operator(), "".into(), None, None, None, None, None).await)).collect().await;
+    let evs: Vec<TicketsEvent> = Box::pin(flat(service.find(operator(), "".into(), None, None, None, None, None, None).await)).collect().await;
     assert_eq!(evs.len(), 51, "50 rows and the page");
     let row = serde_json::to_value(&evs[0]).unwrap();
     assert_eq!((row["type"].as_str(), row["summary"]["id"].as_str()), (Some("summary"), Some("FND-1")));
     assert!(row["summary"].get("body").is_none(), "a summary carries no body: {row}");
-    let (ids, page) = ids_and_page(flat(service.find(operator(), "".into(), None, None, None, None, None).await)).await;
+    let (ids, page) = ids_and_page(flat(service.find(operator(), "".into(), None, None, None, None, None, None).await)).await;
     assert_eq!(ids.len(), 50, "the palette's 50 when no limit is asked");
     assert_eq!(page, Some((Some("FND-50".into()), 11)));
 
-    let (ids, page) = ids_and_page(flat(service.find(operator(), "  fnd-5 ".into(), None, None, None, None, None).await)).await;
+    let (ids, page) = ids_and_page(flat(service.find(operator(), "  fnd-5 ".into(), None, None, None, None, None, None).await)).await;
     let expected: Vec<String> =
         std::iter::once(5).chain(50..=59).map(|n| format!("FND-{n}")).collect();
     assert_eq!(ids, expected, "trimmed, case-folded, in (epic, seq) order");
     assert_eq!(page, Some((None, 0)));
 
     let (ids, page) =
-        ids_and_page(flat(service.find(operator(), "ticket page".into(), Some("fnd-3".into()), Some(1), None, None, None).await)).await;
+        ids_and_page(flat(service.find(operator(), "ticket page".into(), Some("fnd-3".into()), Some(1), None, None, None, None).await)).await;
     assert_eq!((ids, page), (vec!["OTH-1".to_string()], Some((None, 0))));
 
-    let evs: Vec<TicketsEvent> = Box::pin(flat(service.find(operator(), "row".into(), Some("ZZZ-9".into()), None, None, None, None).await))
+    let evs: Vec<TicketsEvent> = Box::pin(flat(service.find(operator(), "row".into(), Some("ZZZ-9".into()), None, None, None, None, None).await))
         .collect()
         .await;
     match evs.as_slice() {
@@ -787,7 +787,7 @@ async fn create_rejects_longer_cycles() {
 #[tokio::test]
 async fn watch_epic_filter_drops_other_epics() {
     let service = service();
-    let mut watch = Box::pin(service.watch(operator(), Some("mng".into()), None, None, None, None).await);
+    let mut watch = Box::pin(service.watch(operator(), Some("mng".into()), None, None, None, None, None).await);
 
     one(service.create(operator(), "OTHER".into(), "x".into(), Some("scope".into()), None, None, None, None, None, None).await).await;
     one(service.create(operator(), "MNG".into(), "y".into(), Some("scope".into()), None, None, None, None, None, None).await).await;
@@ -826,8 +826,8 @@ async fn a_watch_that_falls_behind_reads_one_lagged_then_the_newest_changes() {
     const HELD: u64 = 256; // Store::with_connection's broadcast capacity
     let service = service();
     one(service.create(operator(), "LAG".into(), "root".into(), Some("scope".into()), None, None, None, None, None, None).await).await;
-    let mut watch = Box::pin(service.watch(operator(), None, None, None, None, None).await);
-    let mut other = Box::pin(service.watch(operator(), Some("other".into()), None, None, None, None).await);
+    let mut watch = Box::pin(service.watch(operator(), None, None, None, None, None, None).await);
+    let mut other = Box::pin(service.watch(operator(), Some("other".into()), None, None, None, None, None).await);
 
     let mut broadcast: Vec<String> = Vec::new();
     for k in 2..=CREATES + 1 {
@@ -878,7 +878,7 @@ async fn set_parent_yields_parent_changed_and_maps_errors_in_band() {
     one(service.create(operator(), "SP".into(), "a".into(), None, None, None, None, None, None, None).await).await; // SP-2 → SP-1
     one(service.create(operator(), "SP".into(), "b".into(), None, None, None, None, None, None, None).await).await; // SP-3 → SP-1
     one(service.create(operator(), "OT".into(), "other".into(), Some("scope".into()), None, None, None, None, None, None).await).await;
-    let mut watch = Box::pin(service.watch(operator(), None, None, None, None, None).await);
+    let mut watch = Box::pin(service.watch(operator(), None, None, None, None, None, None).await);
 
     match one(service.set_parent(operator(), "sp-3".into(), "sp-2".into()).await).await {
         TicketsEvent::ParentChanged { ticket, previous } => {
@@ -931,6 +931,43 @@ async fn set_parent_yields_parent_changed_and_maps_errors_in_band() {
         TicketsEvent::ParentChanged { ticket, .. } => assert_eq!(ticket.parent.as_deref(), Some("OT-1")),
         other => panic!("expected ParentChanged, got {other:?}"),
     }
+}
+
+/// TICKETS-40: `set_parent --parent none` over the activation — a hosted
+/// root made a root of its organization by its admin, its address losing the
+/// host; any other ticket refused in band, naming the root; an editor
+/// without the admin refused, saying what it takes. `update`'s `none` asks
+/// the store to remove the parent, and names no ticket.
+#[tokio::test]
+async fn set_parent_none_makes_a_shortcode_s_root_a_root() {
+    use crate::access::Held;
+    use crate::members::Role;
+    let service = service();
+    one(service.create(operator(), "HOST".into(), "host".into(), Some("scope".into()), None, None, None, None, None, None).await).await;
+    let hosted = |title: &str, kind: Option<&str>, parent: &str| service.create(operator(), "GUEST".into(), title.into(), kind.map(Into::into), None, None, None, Some(parent.into()), None, None);
+    one(hosted("guest", Some("scope"), "HOST-1").await).await;
+    one(hosted("a build", None, "GUEST-1").await).await;
+
+    let editor = VerifiedUser::for_tests(&Access::for_tests(), "idp:0b0e1d2c-60aa-4534-b2e3-83634591fee2".parse().unwrap(), vec![(Held::Everywhere, Role::Editor)]);
+    match one(service.set_parent(editor, "GUEST-1".into(), "none".parse().unwrap()).await).await {
+        TicketsEvent::Error { message } => assert!(message.contains("takes admin on the host it leaves and on its organization"), "{message}"),
+        other => panic!("expected Error, got {other:?}"),
+    }
+    match one(service.set_parent(operator(), "GUEST-2".into(), "none".parse().unwrap()).await).await {
+        TicketsEvent::Error { message } => assert!(message.contains("GUEST-2 is not GUEST's root") && message.contains("GUEST-1"), "{message}"),
+        other => panic!("expected Error, got {other:?}"),
+    }
+    match one(service.set_parent(operator(), "HOST/GUEST-1".into(), "NONE".parse().unwrap()).await).await {
+        TicketsEvent::ParentChanged { ticket, previous } => {
+            assert_eq!((ticket.id.as_str(), ticket.parent.as_deref(), previous.as_deref()), ("GUEST-1", None, Some("HOST-1")));
+            assert_eq!(ticket.address, "hypermemetic:GUEST-1");
+        }
+        other => panic!("expected ParentChanged, got {other:?}"),
+    }
+    let ask = update::update_of(None, None, None, None, Some("none".parse().unwrap()), None, None, None);
+    assert!(ask.unparent && ask.parent.is_none(), "{ask:?}");
+    let ask = update::update_of(None, None, None, None, Some("HOST-1".parse().unwrap()), None, None, None);
+    assert!(!ask.unparent && ask.parent.as_deref() == Some("HOST-1"), "{ask:?}");
 }
 
 /// MNG-12: the first ticket of a prefix must be a scope — over the

@@ -46,6 +46,155 @@ export default async (ctx) => {
     return { ...o, tp };
   }
 
+  // The nav beside the ticket: the page's `nav` section in a column left of it, hidden and shown by its
+  // button, and hidden still after the page is opened again (this browser keeps it).
+  await test("the_nav_sits_beside_the_ticket_and_collapses", async () => {
+    const g = root();
+    const { context, page } = await openPage(`${ROUTE}${g.root}`);
+    try {
+      const nav = page.locator("[data-surface=ticket-nav]");
+      await eventually("the nav is drawn beside the ticket", async () => (await nav.locator("[data-nav-mode]").count()) > 0, 20_000);
+      assert((await nav.getAttribute("data-nav")) === "open", "the nav starts open");
+      const left = await nav.evaluate((e) => e.getBoundingClientRect().right), ticketLeft = await page.locator("[data-surface=ticket-page]").evaluate((e) => e.getBoundingClientRect().left);
+      assert(left <= ticketLeft + 1, `the nav (${left}) is left of the ticket (${ticketLeft})`);
+      const fills = await nav.evaluate((e) => { const r = e.getBoundingClientRect(); return Math.abs(r.bottom - innerHeight) <= 1 && r.top >= 0; });
+      assert(fills, "the nav runs to the bottom of the window");
+      await nav.locator("[data-nav-hide]").click();
+      await eventually("hidden, the nav is not placed", async () => (await nav.getAttribute("data-nav")) === "closed" && (await nav.locator("[data-slot=nav]").count()) === 0, 5_000);
+      await page.reload();
+      await eventually("it is hidden still", async () => (await page.locator("[data-surface=ticket-nav]").getAttribute("data-nav").catch(() => null)) === "closed", 20_000);
+      await page.locator("[data-surface=ticket-nav] [data-nav-hide]").click();
+      await eventually("shown again, it is drawn", async () => (await page.locator("[data-surface=ticket-nav] [data-nav-mode]").count()) > 0, 20_000);
+    } finally { await context.close(); }
+  });
+
+  // EDITOR-25: the owner, 2026-11-13: "I don't want scroll bar on the nav". Taller than the window, the nav
+  // still scrolls (by the wheel, and by script as keys and touch do), and shows no bar: `scrollbar-width: none`,
+  // no width taken by one (`offsetWidth === clientWidth` less its border).
+  await test("the_nav_scrolls_with_no_scroll_bar", async () => {
+    const g = root();
+    const { context, page } = await openPage(`${ROUTE}${g.root}`);
+    try {
+      await page.setViewportSize({ width: 1280, height: 400 });
+      const nav = page.locator("[data-surface=ticket-nav]");
+      await eventually("the nav is drawn", async () => (await nav.locator("[data-nav-mode]").count()) > 0, 20_000);
+      // Taller than itself whatever the seed: a spacer under the tree, as a long tree would be.
+      await nav.evaluate((e) => { const s = document.createElement("div"); s.style.height = "3000px"; s.dataset.spacer = ""; e.append(s); });
+      const m = await nav.evaluate((e) => { const c = getComputedStyle(e); return { sh: e.scrollHeight, ch: e.clientHeight, ow: e.offsetWidth, cw: e.clientWidth, bl: parseFloat(c.borderLeftWidth), br: parseFloat(c.borderRightWidth), sbw: c.scrollbarWidth, oy: c.overflowY }; });
+      assert(m.sh > m.ch, `the nav is taller than its box: ${JSON.stringify(m)}`);
+      assert(m.oy === "auto" || m.oy === "scroll", `the nav scrolls: ${JSON.stringify(m)}`);
+      assert(m.sbw === "none", `no scroll bar drawn: scrollbar-width ${m.sbw}`);
+      assert(m.ow - m.bl - m.br === m.cw, `no width taken by a bar: ${JSON.stringify(m)}`);
+      const box = await nav.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, 600);
+      await eventually("the wheel scrolls it", async () => (await nav.evaluate((e) => e.scrollTop)) > 0, 5_000);
+    } finally { await context.close(); }
+  });
+
+  // The column right of the body collapses the same way: hidden, its parts are not placed and the body takes
+  // the width; hidden still when the page is opened again.
+  await test("the_side_column_collapses", async () => {
+    const t = made("the kiln's side");
+    const { page, tp, context } = await open(t.id);
+    try {
+      const grid = page.locator("[data-surface=ticket-page] .tp");
+      await eventually("the side is drawn", async () => (await tp.locator("[data-mark=ticket-actions]").count()) === 1, 10_000);
+      assert((await grid.getAttribute("data-side")) === "open", "the side starts open");
+      const width = () => tp.locator("[data-surface=ticket-body]").evaluate((e) => e.getBoundingClientRect().width);
+      const before = await width();
+      await page.locator("[data-side-hide]").click();
+      await eventually("hidden, its parts are not placed", async () => (await grid.getAttribute("data-side")) === "closed" && (await tp.locator("[data-mark=ticket-actions], [data-surface=ticket-history], [data-surface=ticket-revisions]").count()) === 0, 5_000);
+      assert((await width()) > before + 200, "the body takes the width");
+      await page.reload();
+      await eventually("it is hidden still", async () => (await page.locator("[data-surface=ticket-page] .tp").getAttribute("data-side").catch(() => null)) === "closed", 20_000);
+      await page.locator("[data-side-hide]").click();
+      await eventually("shown again", async () => (await page.locator("[data-surface=ticket-page] [data-mark=ticket-actions]").count()) === 1, 10_000);
+    } finally { await context.close(); }
+  });
+
+  // The column right of the body collapses by itself under 1360px, before the nav (which goes under 960px):
+  // its button shows it there without keeping anything, and a column hidden by hand stays hidden at every
+  // width. Collapsed either way, its parts are not placed. Each width is set after the page opens, then the
+  // page is reloaded where it must be opened at that width.
+  await test("the_side_column_collapses_by_width", async () => {
+    const t = made("the kiln's narrow window");
+    const { page, tp, context } = await open(t.id);
+    try {
+      const grid = () => page.locator("[data-surface=ticket-page] .tp");
+      const parts = () => page.locator("[data-surface=ticket-page]").locator("[data-mark=ticket-actions], [data-surface=ticket-history], [data-surface=ticket-revisions]").count();
+      const navDrawn = () => page.locator("[data-surface=ticket-nav]").isVisible();
+      const state = async () => [await grid().getAttribute("data-side", { timeout: 1000 }).catch(() => null), await grid().getAttribute("data-side-why", { timeout: 1000 }).catch(() => null)];
+      const collapsed = (why) => async () => { const [s, w] = await state(); return s === "closed" && w === why && (await parts()) === 0; };
+      const drawn = async () => (await state())[0] === "open" && (await page.locator("[data-surface=ticket-page] [data-mark=ticket-actions]").count()) === 1;
+      const reopen = async () => {
+        await page.reload();
+        await eventually("the head is drawn again", async () => (await text(page.locator("[data-surface=ticket-head] [data-field=title]"))).length > 0, 20_000);
+      };
+      // 1. Opened at 1200px, nothing hidden: the nav is drawn, the column collapsed, its button offers it.
+      await page.setViewportSize({ width: 1200, height: 900 });
+      await reopen();
+      await eventually("at 1200px the column is collapsed for want of room", collapsed("width"), 10_000);
+      assert(await navDrawn(), "at 1200px the nav is drawn");
+      const button = page.locator("[data-side-hide]");
+      assert((await button.getAttribute("aria-expanded")) === "false" && /show/i.test(await button.getAttribute("title")), "its button offers to show it");
+      // 2. Widened to 1500px: drawn, with no click.
+      await page.setViewportSize({ width: 1500, height: 900 });
+      await eventually("widened, the column is drawn by itself", drawn, 10_000);
+      // 3. At 1200px the button shows it; nothing is kept, so at 1500px after a reload it is shown as well.
+      await page.setViewportSize({ width: 1200, height: 900 });
+      await eventually("narrowed, it collapses again", collapsed("width"), 10_000);
+      await button.click();
+      await eventually("its button shows it in the narrow window", drawn, 10_000);
+      assert((await page.evaluate(() => localStorage.getItem("menger.ticket.side"))) !== "closed", "showing it kept no hidden");
+      await page.setViewportSize({ width: 1500, height: 900 });
+      await reopen();
+      await eventually("reloaded at 1500px, it is shown", drawn, 10_000);
+      // 4. Hidden by hand at 1500px: hidden at 1200px and at 1500px again.
+      await page.locator("[data-side-hide]").click();
+      await eventually("hidden by hand", collapsed("hand"), 5_000);
+      await page.setViewportSize({ width: 1200, height: 900 });
+      await eventually("narrowed, hidden by hand still", collapsed("hand"), 5_000);
+      await page.setViewportSize({ width: 1500, height: 900 });
+      await eventually("widened, hidden by hand still", collapsed("hand"), 5_000);
+      await page.locator("[data-side-hide]").click();
+      await eventually("shown again by hand", drawn, 10_000);
+      // 5. Opened at 800px: neither the nav nor the column is drawn, and the body has the width.
+      await page.setViewportSize({ width: 800, height: 900 });
+      await reopen();
+      await eventually("at 800px the column is collapsed", collapsed("width"), 10_000);
+      assert(!(await navDrawn()), "at 800px the nav is not drawn");
+      const w = await tp.locator("[data-surface=ticket-body]").evaluate((e) => e.getBoundingClientRect().width);
+      assert(w >= 720, `the body has the width (${w} of 800)`);
+    } finally { await context.close(); }
+  });
+
+  // A link by uid followed from a ticket's page gives the page another ticket: the page, its nav and its top
+  // are the ones that were there (nothing flashes), and the head says the new ticket.
+  await test("a_ticket_followed_from_a_ticket_keeps_the_page", async () => {
+    const a = made("the kiln, stayed on"), z = made("the kiln, gone to");
+    const hashOf = async (id) => {
+      const o = await openPage(`${ROUTE}${id}`);
+      try {
+        await eventually(`${id}'s address is its uid's`, async () => /#\/(?:sv\/)?t\//.test(o.page.url()), 10_000);
+        return o.page.url().slice(o.page.url().indexOf("#"));
+      } finally { await o.context.close(); }
+    };
+    const ha = await hashOf(a.id), hz = await hashOf(z.id);
+    const { context, page } = await openPage(ha);
+    try {
+      const head = page.locator("[data-surface=ticket-head] [data-field=title]");
+      await eventually("the first is drawn, its nav too", async () => /stayed on/.test(await text(head)) && (await page.locator("[data-surface=ticket-nav] [data-nav-mode]").count()) > 0, 20_000);
+      await page.evaluate(() => { const q = (s) => document.querySelector(s); window.__kept = { page: q(".page-ticket"), nav: q("[data-surface=ticket-nav] [data-nav-mode]"), top: q(".page-ticket > [data-slot=top] > *") }; });
+      for (const [hash, want] of [[hz, /gone to/], [ha, /stayed on/]]) {
+        await page.evaluate((h) => { location.hash = h.slice(1); }, hash);
+        await eventually(`the head says ${want}`, async () => want.test(await text(head)), 10_000);
+        const kept = await page.evaluate(() => Object.entries(window.__kept).filter(([, n]) => !n || !document.contains(n)).map(([k]) => k));
+        assert(kept.length === 0, `made again: ${kept.join(", ")}`);
+      }
+    } finally { await context.close(); }
+  });
+
   await test("the_page_draws_every_field", async () => {
     const parent = made("the kiln's parent");
     const blocker = made("the kiln's blocker");
@@ -321,7 +470,8 @@ export default async (ctx) => {
       assert(calls.filter((c) => c.method === "tickets.get" && c.params.id === t.id).length === 1, `one get of ${t.id}: ${JSON.stringify(by)}`);
       // STUDIO-12: the page carries the app's top (app-top, its count live on `watch { membership }`), apart from the six (V2-20: ticket-questions the sixth).
       const own = calls.filter((c) => c.method === "tickets.watch" && c.params?.membership !== true).length;
-      assert(own <= 6, `at most six watches of the ticket's (${own}): ${JSON.stringify(by)}`);
+      // The nav beside the ticket (owner, 2026-11-12) keeps its groups on one watch more, as it does on the board: seven with it shown.
+      assert(own <= 7, `at most six watches of the ticket's and the nav's one (${own}): ${JSON.stringify(by)}`);
       for (const [mark, where] of [["ticket-edit", tp], ["ticket-actions", tp], ["work-blockers", tp.locator("[data-surface=ticket-relations]")]]) {
         const m = where.locator(`[data-mark=${mark}]`);
         assert((await m.count()) === 1, `${mark}'s mark is placed`);
@@ -381,6 +531,7 @@ export default async (ctx) => {
 
   // SURFACE-16: ticket-body keeps its live spec and places ticket-view, a
   // sibling inlined in its module: the marks as before, no section of its own.
+  // EDITOR-29: the page's body is drawn, never the editor (EDITOR-24 had put editor-body here).
   await test("ticket_body_draws_through_ticket_view", async () => {
     const t = made("the view's ticket", "--body", body("The **glaze** fires at cone 6.\n"));
     const none = made("the view's empty ticket");
@@ -391,6 +542,7 @@ export default async (ctx) => {
       assert(trimmed(await b.locator("strong").textContent({ timeout: 1000 })) === "glaze", "the body as markdown");
       assert((await tp.locator("[data-surface=ticket-body] [data-field=title], [data-surface=ticket-body] [data-field=status]").count()) === 0, "the page's title and status stay ticket-head's");
       assert((await tp.locator("[data-surface=ticket-body] [data-slot]").count()) === 0, "the view is no section of ticket-body's");
+      assert((await page.locator("[data-surface=page-ticket] [data-surface=editor-body], [data-surface=page-ticket] .cm-editor").count()) === 0, "the page holds no editor (EDITOR-29)");
       assert(!seen.requests.some((u) => /\/components\/ticket-view\.js$/.test(new URL(u).pathname)), "the view's code came inside ticket-body's module");
       sy("tickets", "amend", "--id", t.id, "--body", body("Now *bisque* first.\n"));
       await eventually("an amend redraws the body in place", async () => (await text(b)).includes("bisque"), 5_000);
@@ -406,7 +558,7 @@ export default async (ctx) => {
   // of menger — by its sibling import and by its bound mark — draws from props
   // alone: `uses` empty, and no call of a service's on the wire. EDITOR-9: and
   // what draws its diagrams and code beside it: mermaid-diagram (Pele) and the
-  // code card's components (code-card, code-paint, a painter per language), EDITOR-14: and its pages' components (m-mockup, m-live, m-page; COMPS-3), each
+  // code card's components (code-card, code-paint, a painter per language; CODE-3: not code-ide, a view of the code service's of its own), EDITOR-14: and its pages' components (m-mockup, m-live, m-page; COMPS-3), each
   // `uses` empty too.
   await test("ticket_view_draws_from_props_with_no_call", async () => {
     const live = () => sy("ui", "versions").find((e) => e.type === "version" && e.live)?.hash;
@@ -427,7 +579,7 @@ export default async (ctx) => {
     const alone = bundle(path.dirname(session), "view-alone", {
       engine: v1.engine,
       edit: (ui) => {
-        for (const f of fs.readdirSync(path.join(ui, "src"))) if (f !== "ticket-view.svelte" && f !== "mermaid-diagram.svelte" && !["m-mockup.svelte", "m-live.svelte", "m-page.svelte", "m-details.svelte", "tag-components.svelte", "tag-source.svelte", "component-def.svelte"].includes(f) && f !== "ticket-links.svelte" && !f.startsWith("code-")) fs.rmSync(path.join(ui, "src", f));
+        for (const f of fs.readdirSync(path.join(ui, "src"))) if (f !== "ticket-view.svelte" && f !== "mermaid-diagram.svelte" && !["m-mockup.svelte", "m-live.svelte", "m-page.svelte", "m-details.svelte", "tag-components.svelte", "tag-source.svelte", "component-def.svelte"].includes(f) && f !== "ticket-links.svelte" && !(f.startsWith("code-") && !f.startsWith("code-ide"))) fs.rmSync(path.join(ui, "src", f));
         fs.writeFileSync(path.join(ui, "src", "view-host.svelte"), host);
         fs.writeFileSync(path.join(ui, "routes.json"), JSON.stringify({ "#/": "view-host" }));
         fs.writeFileSync(path.join(ui, "slots.json"), "{}");
@@ -435,7 +587,7 @@ export default async (ctx) => {
     });
     const m = JSON.parse(alone.manifest);
     // COMPS-4: and what draws its tags and says its definitions (tag-components, component-def; COMPS-16: tag-source, which reads a tag's own content); EDITOR-22: its folds' line (m-details).
-    const drawers = Object.keys(m.components).filter((c) => c === "mermaid-diagram" || ["m-mockup", "m-live", "m-page", "m-details", "tag-components", "tag-source", "component-def"].includes(c) || c === "ticket-links" || c.startsWith("code-"));
+    const drawers = Object.keys(m.components).filter((c) => c === "mermaid-diagram" || ["m-mockup", "m-live", "m-page", "m-details", "tag-components", "tag-source", "component-def"].includes(c) || c === "ticket-links" || (c.startsWith("code-") && !c.startsWith("code-ide")));
     assert(JSON.stringify(Object.keys(m.components).filter((c) => !drawers.includes(c)).sort()) === JSON.stringify(["ticket-view", "view-host"]) && drawers.includes("mermaid-diagram") && ["m-mockup", "m-live", "m-page"].every((c) => drawers.includes(c)) && drawers.includes("code-card") && drawers.includes("code-rust"), `the bundle holds the view, what draws its diagrams and code, and its page: ${Object.keys(m.components)}`);
     // COMPS-4: nothing of menger's called — the only uses are the framework's ui service's (what a tag names,
     // asked only once a tag or a definition is on screen; a definition's save), which every tenant mounts.

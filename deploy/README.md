@@ -28,7 +28,7 @@ a branch's tip → build (no gate) → release → image (GHCR) → remote test 
 | deployed by | `deploy/pipeline remote test --image …` (infra's `app.yml`) | `deploy/pipeline remote prod` (infra's `promote.yml`: what test runs) |
 | recorded as | `test` | `app-prod`, promoting from `test` |
 | its data | its own tracker, in the box's volume | the tracker since RUN-13 |
-| its UI | UI-15: one component store, `menger-shared`'s `/shared/ui.db`, on the channel `test` — a deploy pushes the bundle here | the same file, on the channel `prod` — `remote prod` promotes test's live version onto it, no second push |
+| its UI | UI-15: one component store, `menger-shared`'s `/shared/ui.db`, on the channel `test` — a deploy pushes the bundle here | the same file, on the channel `prod` — `remote prod` promotes test's live version onto it, no second push; `ui prod` pushes a working tree's `ui/` onto it directly |
 | settings | `deploy/env/app-test.env` | `deploy/env/app-prod.env` |
 
 **What each runs** is what `deploy/pipeline status` says — ask it, never
@@ -80,8 +80,9 @@ deploy/pipeline build [REV] [--branch B] [--no-gate] [--fast]
                                                        # CI-9: --fast, test's quick build (never a prod candidate)
 deploy/pipeline image [RELEASE]                        # RUN-10: the release as an image (IMAGE_STORE=ghcr pushes it to GHCR)
 deploy/pipeline remote test --image IMG                # app-test.menger.sh through infra, the bundle pushed, then the smoke
-deploy/pipeline suite RELEASE                          # DEPLOY-52: the full suite at the release's commit, plexus-bench's counts
-                                                       # and bench beside it (PERF-6, PERF.115-29); marks the release
+deploy/pipeline suite RELEASE                          # DEPLOY-52: the full suite at the release's commit; marks the release
+deploy/pipeline perf RELEASE                           # perf, apart from the suite: plexus-bench's counts and bench against their
+                                                       # goldens; marks the release's PERF; nothing reads it to decide a deploy
 deploy/pipeline suite --status RELEASE                 # suite: passed | failed | running | none
 deploy/pipeline remote prod                            # what test runs → app.menger.sh, only once its suite passed
 deploy/pipeline smoke test|prod                        # the smoke against app-test / app.menger.sh, on its own
@@ -93,6 +94,8 @@ deploy/pipeline backfill                               # deployments.log → the
 deploy/pipeline landing [REV] [--check]                # landing/ at REV (default main) → gate → the edge (menger.sh)
 deploy/pipeline ui [--watch]                           # UI-17: ui/ of this checkout, committed or not, live on test: no image, no cargo
 deploy/pipeline ui promote                             # UI-17: what test has live onto prod, a pointer move (the owner's)
+deploy/pipeline ui draft [prod]                        # STUDIO-37: ui/ of this checkout kept on test's (or prod's) server, live for nobody: a draft; name it with `ui tag`
+deploy/pipeline ui prod [--watch]                      # ui/ of this checkout live on PROD: pushed on prod's own socket, checked against prod's server; test takes no part
 deploy/pipeline remote-secret test|prod                # IDENTITY-45: the WorkOS API key on the box, from a pipe
 ```
 
@@ -181,7 +184,12 @@ the owner's.
    - `ui-compiler-wasm` — the framework's `$PUI/scripts/ui-compiler-wasm.sh
      dist/ui-compiler.wasm` (rustup's `wasm32-unknown-unknown`; FRAME-7):
      the compiler module. A release of v2 always carries it: no script, a
-     failed one, or no module after it fails the build, named.
+     failed one, or no module after it fails the build, named;
+   - `svelte-compiler-wasm` (NOTES-2) — the framework's
+     `$PUI/scripts/svelte-compiler-wasm.sh dist/svelte-compiler.wasm` (Node
+     22 and javy, which the script fetches once and holds to its sha256):
+     the Svelte compiler module, which `ui.author` compiles `svelte/1` in.
+     A release always carries it, by the same three refusals.
 
    The release is `~/.local/share/menger-deploy/releases/<UTC time>-<sha>/`:
 
@@ -191,6 +199,7 @@ the owner's.
    bin/plexus-ui               the tool that built the bundle, and pushes it (not in the image)
    dist/ui.tar                 the UI's bundle, pushed after the deploy
    dist/ui-compiler.wasm       the compiler module, --ui-compiler
+   dist/svelte-compiler.wasm   what ui.author compiles svelte/1 in, --ui-svelte-compiler (NOTES-2)
    RELEASE                     release, commit, branch, subject, built, rustc, profile, steps, gate
    SUITE, TESTED               marks, once its suite ran and once test passed it
    ```
@@ -227,8 +236,13 @@ the owner's.
    workspace reads — an example's `path`, another member's manifest; the
    suite does: `20261029T173657Z-454cd56`'s went red before a test ran on an
    example path V2-9 had removed (V2-12; `tickets-api/tests/leftovers.rs`
-   now holds every manifest `path` to a file in the tree). **Beside it,
-   plexus-bench** (PERF-6, PERF.115-29; V2-44 brought both to v2). First its
+   now holds every manifest `path` to a file in the tree). **Perf is apart**
+   (the owner, 2026-11-12: "we want a perf but not in the standard tests.
+   they should be run separately"): `deploy/pipeline perf RELEASE` runs
+   plexus-bench and marks the release's `PERF`; the suite runs none of it, its
+   `SUITE` line names no bench, and `remote prod` never reads `PERF`. What
+   follows is what `perf` does, where it says the suite read perf.
+   **plexus-bench** (PERF-6, PERF.115-29; V2-44 brought both to v2). First its
    `../plexus-bench/scripts/ci-check.sh`: every scenario's instructions and allocations
    against `goldens/ci`, under callgrind in the `plexus-bench-ci` image. They
    read no clock, so a count past its line is not noise, and it marks the
@@ -249,7 +263,12 @@ the owner's.
 6. **Promote** (`remote prod`). infra's `promote.yml` ships the image test
    runs — the release `deployments.log` last shows test running `ok` — and
    only when that release's suite `passed`: `failed`, `running` or no result
-   is refused before infra is asked, naming why. Then, for a release that
+   is refused before infra is asked, naming why — unless the owner sends it
+   ahead: `remote prod --ahead-of-suite WHY` (owner, 2026-11-15: "prod should
+   take the plexus ui feature instantly. if anything is noticed then the
+   release is rolled back. if the tests fail they are repaired behind the
+   scenes") takes test's release whatever its suite says, WHY in the log;
+   a red suite is then fixed forward. Then, for a release that
    carries a bundle, **the UI's promote** (UI-15): once `tickets.health`
    answers on app.menger.sh, `ui promote --to prod --from test` as the
    pipeline key on prod's socket — prod's live pointer onto the version
@@ -264,10 +283,11 @@ the owner's.
    the promoted version live and `/app/` serving the bundle's page; recorded
    as `app-prod` (from `test`). A failed smoke is recorded `failed`;
    `bin/infra rollback.yml -e app_dir=<checkout>` puts prod back on its
-   previous image ("On the Linode"). prod takes no push, so
-   `deploy/env/app-prod.env` names no `MENGER_UI_SIGNERS`; it names the
-   store and its channel (`MENGER_UI_DB_PATH=/shared/ui.db`,
-   `MENGER_UI_CHANNEL=prod`), as test's names its (`test`). The pipeline key
+   previous image ("On the Linode"). A release is never pushed to prod a
+   second time; `deploy/env/app-prod.env` names the store and its channel
+   (`MENGER_UI_DB_PATH=/shared/ui.db`, `MENGER_UI_CHANNEL=prod`), as test's
+   names its (`test`), and the pipeline key as its signer
+   (`MENGER_UI_SIGNERS`, for `ui prod` alone: below). The pipeline key
    must hold `deployer` on `*` on prod, as it does on test (the operator
    grants it once).
 
@@ -278,17 +298,57 @@ The image copies `dist/` to `/opt/menger/dist`, and `run-menger` starts the
 the database, in the data volume — UI-15: on the box, `/shared/ui.db`, the
 one store both environments mount; the channel is `MENGER_UI_CHANNEL`,
 read by menger itself), one `--ui-signer` per key of
-`MENGER_UI_SIGNERS` (`;`-separated 64-hex public keys) and `--ui-compiler`
-when the module is there. A service names its signers at start: app-test's
+`MENGER_UI_SIGNERS` (`;`-separated 64-hex public keys), `--ui-compiler`
+when the module is there and `--ui-svelte-compiler` when its module is
+(NOTES-2: a release from before it starts as it did, and refuses a
+`svelte/1` source `no_compiler`). The `svelte/1` module is for `ui.author`
+alone: the deploy's push is not compiled in it, and is taken as before. A service names its signers at start: app-test's
 line in `deploy/env/app-test.env` is the pipeline key's public key, written
-by hand, never by a test; prod names none (UI-15: it takes no push).
+by hand, never by a test; prod's names the same key (owner, 2026-11-16: `ui prod`, below).
 
 V2-24: the media service keeps its file beside the database in the data
 volume by default (`media.db`; `--media-db-path`, `MENGER_MEDIA_DB_PATH`
 to name another) — nothing in the env files or `run-menger` for it.
-V2-29: the docs service alike — `docs.db` beside the database
-(`--docs-db-path`, `MENGER_DOCS_DB_PATH`); a release carries it, so the
-first deploy after it opens an empty `docs.db` in the data volume.
+V2-29: the notes service alike — `notes.db` beside the database
+(`--notes-db-path`, `MENGER_NOTES_DB_PATH`; the docs service's `docs.db`
+until NOTES-3); a release carries it, so the first deploy after it opens an
+empty file in the data volume.
+CODE-2: the code service alike — `code.db` beside the database and its
+files' bytes in `code/blobs/` (`--code-db-path`, `--code-blob-dir`,
+`--code-max-bytes`, 5 GiB unless named); the first deploy after it opens
+an empty one, and the server reads `github.com` and
+`codeload.github.com` over https from then on.
+LOGS-2: the logs service alike — `logs.db` beside the database
+(`--logs-db-path`, `MENGER_LOGS_DB_PATH`); the first deploy after it opens
+an empty `logs.db` in the data volume.
+
+### Notes, once documents (NOTES-3)
+
+The docs service is the notes service from the release that carries
+NOTES-3: every method `notes.<name>`, the route `#/note/:note` (`#/doc/:doc`
+still opens the note), the quota sources `notes.bytes` and `notes.count`.
+What a deploy of it does, and what going back needs:
+
+- **The first start moves what was kept** (`src/notes_move.rs`): `docs.db`
+  in the data volume becomes `notes.db` (its `-wal`, `-shm` with it) before
+  anything opens it, a relative link `docs.db → notes.db` left beside it;
+  the quota ledger's `docs.*` rows become `notes.*` in one transaction; a
+  role an admin edited that grants `docs.<method>` gains `notes.<method>`
+  beside it. The log says each once. Every later start does nothing.
+- **The window.** Nothing answers to both names. Between the restart and
+  the bundle's push — minutes, on test and prod alike — the pages still open
+  call `docs.*`, which the server no longer has: the editor says it cannot
+  reach the service, and recovers on the hot-swap the push brings.
+- **A rollback** to the release before: it opens `docs.db` — the link — and
+  reads the same notes as its documents (the tables kept their names), and
+  its stored roles still grant it `docs.*` (the old grants were left beside
+  the new). Its quota counts documents from zero, its rows under `docs.*`
+  being gone: run `quota recount` (admin of `*`) on it to count them again.
+  The caps moved too, the default's among them, so on it documents are
+  uncapped until `quota set --default true --source docs.bytes --cap …`
+  (and a principal's or a team's cap set again by hand).
+  Rolled forward again, the rows it wrote under `docs.*` fold into `notes.*`
+  (usage added, the later cap kept).
 
 After a deploy is healthy — `remote test`, and `local` — the pipeline
 pushes the release's bundle: `ui.push { bundle, manifest, signature,
@@ -316,16 +376,48 @@ deploy — recorded `failed`, the reason (`bad_signature`, `no_signer`, …) on
 stderr and in deployments.log — and leaves live the version that was live;
 the pipeline never calls `ui.rollback`.
 
-**Prod is a promote, not a push** (UI-15). The store is one file for both
-environments (infra's `menger-shared` volume, `/shared/ui.db`; `deploy/app.yml`
-`shared`), test on the channel `test`, prod on `prod`: a push on test moves
-`live:test` alone, and `remote prod` calls `ui.promote { to: prod, from:
-test }` as the pipeline key on prod's socket — `deploy/menger-call.mjs`, no
-bundle on the wire — which moves `live:prod` onto test's live version in one
-write; prod's open pages hear `live` and swap. The smoke on prod then wants
-that version live and `/app/` serving the bundle's page. The UI alone goes
-back on prod with `ui rollback --to <version> --channel prod` (an admin's,
-from either socket), or forward again with another promote.
+**A release reaches prod by a promote, not a push** (UI-15). The store is one
+file for both environments (infra's `menger-shared` volume, `/shared/ui.db`;
+`deploy/app.yml` `shared`), test on the channel `test`, prod on `prod`: a
+push on test moves `live:test` alone, and `remote prod` calls `ui.promote {
+to: prod, from: test }` as the pipeline key on prod's socket —
+`deploy/menger-call.mjs`, no bundle on the wire — which moves `live:prod`
+onto test's live version in one write; prod's open pages hear `live` and
+swap. The smoke on prod then wants that version live and `/app/` serving the
+bundle's page. The UI alone goes back on prod with `ui rollback --to
+<version> --channel prod` (an admin's, from either socket), or forward again
+with another promote.
+
+**`ui prod` pushes a working tree's `ui/` straight to prod** (owner,
+2026-11-16: "we do not wait for a deployment. we need to get that down from
+taking any time at all to being practically instant. we want to iterate
+directly in prod"; and, shown that prod could only take what test's server
+had accepted, of letting prod take pushes checked against its own server:
+"take the first"). `deploy/pipeline ui prod` is `ui` with prod where test
+was: it builds `ui/` of the checkout it is run from, committed or not, with
+the tool and the engine of the release prod runs, checks every method the
+components call against prod's own server (`--contract-from` prod's
+socket), and pushes it there as the pipeline key, live on the channel
+`prod`; `--watch` does it again on every change under `ui/`. It says `ok
+<commit> live on prod: <hash> in <ms> ms`. Test is asked nothing and its
+pointer does not move, so the two servers may run different releases: what
+matters is that the tree's `ui/` fits prod's. A tree ahead of prod's server
+is refused `unknown_method` and nothing moves — run it from a checkout at
+the commit prod's server runs, with the component changed. For this, prod
+names a signer: `MENGER_UI_SIGNERS` in `deploy/env/app-prod.env` is the
+pipeline key's public key, as test's is; a prod started from a release
+before that line refuses `no_signer`, and the command says to promote one
+that carries it. Three things follow from pushing where no release went:
+
+- **A push replaces the whole interface**, not one component: look at the
+  app on prod after it.
+- **The next `remote prod` puts prod's pointer back onto what test has
+  live.** What was pushed to prod alone stays live only until then, so its
+  source is committed and merged to `v2` in the same pass and the next
+  release carries it.
+- **Prod's interface may differ from test's** until that release. `ui`
+  (test) and `ui promote` (test's live version onto prod) are still there
+  for the case where both run one release.
 
 ### The smoke
 
@@ -355,8 +447,8 @@ gone after the deploy fails it, recorded `sessions lost`.
 Every log a run writes is a file of its own, never overwritten:
 `~/.local/state/menger-deploy/logs/<UTC yyyymmddThhmmssZ>-<short sha>-<step>.log`
 (`MENGER_DEPLOY_LOGS` moves the directory). `build` keeps `gate-workspace`,
-`build-release`, `build-ui-prebuild`, `build-ui` and `build-ui-compiler`
-apart; `build`, `suite`, `smoke`, `landing`, `image`, `local` and `remote`
+`build-release`, `build-ui-prebuild`, `build-ui`, `build-ui-compiler` and
+`build-svelte-compiler` (the `svelte/1` module's) apart; `build`, `suite`, `smoke`, `landing`, `image`, `local` and `remote`
 also keep everything they said as `<stamp>-<command>[-<arg>].log`. Each
 says `log: <path>` as it opens one, and a failure names the file. The gate
 runs `cargo test --workspace --no-fail-fast`, so one red shows every
@@ -542,7 +634,7 @@ Let's Encrypt, http → https 308), the A record, and sets
 | environment | host | settings (copied to the box as `app.env`) |
 |---|---|---|
 | test | `app-test.menger.sh` | `deploy/env/app-test.env` — WorkOS staging, `MENGER_UI_SIGNERS` the pipeline key's, `MENGER_UI_DB_PATH=/shared/ui.db`, `MENGER_UI_CHANNEL=test` |
-| prod | `app.menger.sh` | `deploy/env/app-prod.env` — WorkOS production; the GitHub button through WorkOS's API with the key on the box; `MENGER_UI_DB_PATH=/shared/ui.db`, `MENGER_UI_CHANNEL=prod`, no signer |
+| prod | `app.menger.sh` | `deploy/env/app-prod.env` — WorkOS production; the GitHub button through WorkOS's API with the key on the box; `MENGER_UI_DB_PATH=/shared/ui.db`, `MENGER_UI_CHANNEL=prod`, the pipeline key as `MENGER_UI_SIGNERS` (`ui prod`) |
 
 The settings are menger's own (README "Run"): `MENGER_PUBLIC_URL=https://<host>`,
 `MENGER_BIND=0.0.0.0`, `MENGER_AUTH_PROVIDERS` = WorkOS (AuthKit) and
@@ -691,6 +783,24 @@ an editor's; `none`: records only). `status` shows each environment's last
 record sent and what waits; `backfill` replays `deployments.log` through the
 outbox, and the tracker answers what it kept already `duplicate`. A v2
 server keeps no records — the tracker does.
+
+**A tracker without v1's record method** (DEPLOY-62): menger v2 cut the
+service that kept the records, and its gate answers a call to the absent
+method as it answers a missing grant (`forbidden`, naming the method). So a
+run asks once, before its first record, `deploy/record --probe` — the gate's
+own `auth.requires` for that method, which v2 answers `no method … here`
+(exit 4). Then nothing is sent and nothing queued, the run says once that
+the tracker (v2) keeps no records and the deploy is in deployments.log,
+and the deploy goes on: deployments.log,
+`status` and `releases` are the record. What waited in the outbox is set
+aside — moved, never deleted — into `outbox/undeliverable/`, whose `README`
+gains a line saying when, how many and why; the drain never reads that
+directory and `status` counts it. `deploy/pipeline outbox` asks the same and
+sets aside what waits; `backfill` sends nothing to such a tracker. A
+`deploy/record --send` refused there exits 4 and says so, told apart from a
+refused grant (3, `refused`; the pipeline's hint then names the grant the
+key lacks) and from no answer (3). A tracker that has the method (v1, or a
+later one) is recorded exactly as above.
 
 A record's shape is `deploy/record.schema.json`; `deploy/record --validate`
 checks one, and `deploy/record --send --url …` sends it:
@@ -846,8 +956,10 @@ Each runs on a throwaway root and touches nothing real; none runs under
 - `deploy/tests/pipeline` — the pipeline itself, `HOME` a scratch directory,
   infra, `synapse`, `docker`, `gh`, `node` and the tracker stand-ins: every
   record, the smoke (each check failing on its own), the push (signed,
-  refused, no key), a tracker down, hung or refusing, `remote prod`'s suite
-  check and its promote (UI-15: no push to prod, one `ui.promote` as the
+  refused, no key), a tracker down, hung, refusing or without v1's
+  record method (DEPLOY-62: nothing sent or queued, what waited set
+  aside), `remote prod`'s suite
+  check and its promote (UI-15: a release is not pushed to prod, one `ui.promote` as the
   pipeline key, the hash in the log line, a refusal failing it with nothing
   moved), the suite green and red, `build --branch` on a tree with no
   `frontend/`, `local`, `status`, `backfill` and the retired commands.
@@ -864,7 +976,9 @@ Each runs on a throwaway root and touches nothing real; none runs under
 - the build's checkout: `../menger-build`; the suite's: `../menger-suite`
 - every build, image, remote run, suite and secret: `~/.local/share/menger-deploy/deployments.log`
 - records waiting for the tracker: `~/.local/share/menger-deploy/outbox/`
-  (refused: `outbox/refused/`); the last sent per environment: `…/menger-deploy/sent/`
+  (refused: `outbox/refused/`; set aside for a tracker without v1's
+  record method, DEPLOY-62: `outbox/undeliverable/` and its `README`);
+  the last sent per environment: `…/menger-deploy/sent/`
 - logs: `~/.local/state/menger-deploy/logs/`; the runner's `~/.local/state/menger-deploy-runner/runs/`;
   the boxes': `../hypermemetic-infra/bin/infra status.yml`
 - the build-output sweep (CI-2): `menger-sweep.timer`, hourly

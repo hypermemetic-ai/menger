@@ -13,26 +13,51 @@ versioned by content hash and drawn by a small engine. SV-4: rhx (Rhai in
 markup, `rhx/1`) is retired from menger's UI — its sources are kept in
 `ui/retired-rhx/`, out of the bundle.
 
-v1 is tag `v0.0.1`; what v2 cut — the chats, comments, deployments, themes, notes, assignees and components, the Leptos app (trunk) with the frames' SDK (sdk-codegen) and mockups, the diagrams service — lives there. Media came back as a service of its own (V2-24, "The services"), and documents have a service of their own (V2-29, `docs`). Every input is held to a per-user allowance by the quota service (V2-31).
+v1 is tag `v0.0.1`; what v2 cut — the chats, comments, deployments, themes, v1's notes, assignees and components, the Leptos app (trunk) with the frames' SDK (sdk-codegen) and mockups, the diagrams service — lives there. Media came back as a service of its own (V2-24, "The services"), and documents have a service of their own (V2-29) — notes since NOTES-3 (`notes`). Every input is held to a per-user allowance by the quota service (V2-31). Public GitHub repositories are read through a service of menger's own, `code` (CODE-2), and structured facts — a benchmark's results first — are kept in typed tables made from a JSON Schema by another, `logs` (LOGS-2).
 
 ## Run
 
 ```sh
 cargo install menger
-menger --open
+menger start
 ```
 
-That is the whole first run (DIST-14). With no flags menger keeps its data
-in `~/.local/share/menger` (`local.db`; `--data-dir`, `--db-path`), listens
-on this machine only, and prints where to open it:
+That is the whole first run (DIST-14, DIST-21). `menger start` — or `menger`
+alone, the same thing — keeps its data in `~/.local/share/menger`
+(`local.db`; `--data-dir`, `--db-path`), listens on this machine only, and
+prints where to open it and how an agent reaches it:
 
 ```
-menger 0.6.2 — running
+menger 0.8.0 — running
   open:  http://127.0.0.1:4456/login?once=…   (one-time; `menger login` for another)
   agents: synapse -P 4455 _login menger --key menger-local --as menger-local
+  mcp:   claude mcp add --scope user menger -- menger mcp
   data:  ~/.local/share/menger/local.db
   stop:  Ctrl-C
+
+  keys:  o + Enter opens the app · a + Enter adds menger to Claude Code
 ```
+
+**The `mcp:` line is the whole of an agent's setup** (DIST-21). It adds
+`menger mcp` to Claude Code as an MCP server it runs itself; any client
+that runs a command takes the same `menger mcp`. **`menger mcp`** is MCP on
+stdin and stdout — the bridge `/mcp` is, over the local menger's WebSocket
+— signed in as the local admin with a fresh key proof per connection, made
+from `local.key` in the data directory. Nobody signs in and nothing is
+opened: no token is printed or pasted, and a process that cannot read that
+0600 file still reaches the auth door alone. It reads `local.json` at every
+connect, so a restart or a moved port needs nothing from the agent; with no
+local menger running on the data directory it says so and exits 1.
+`menger mcp --print` prints the line alone. The line names this binary by
+its path when `menger` on `PATH` is not it, and `--data-dir` when that is
+not the default; a start with a login provider, `--no-mcp` or `--no-shell`
+prints none (`src/start.rs`).
+
+**The `keys:` line** is printed only when stdin and stdout are a terminal:
+`o` then Enter opens the app with a fresh one-time link (printed where
+there is no browser), `a` then Enter runs the `mcp:` line when `claude` is
+on `PATH` and says it where it is not. Anywhere else — a unit, a pipe —
+stdin is never read.
 
 `--open` opens that link in the browser too. `menger --help` is the short
 list; `menger --help-all` is every option, grouped; `menger --version`.
@@ -55,6 +80,17 @@ reaches it. `ui.push` is unchanged: it wants a `--ui-signer`'s signature.
 A build that finds no bundle — a checkout, the tests, `deploy/pipeline`'s
 releases, whose bundle the deploy pushes — carries nothing and serves the
 placeholder until a push. To carry one:
+
+**A built binary, for `cargo binstall menger`** (DIST-22). `scripts/package`
+makes the archive binstall downloads — one stripped binary carrying the UI
+(the `dist` profile: 85 MB, 31 MB packed), named and laid out as
+`Cargo.toml`'s `[package.metadata.binstall]` says: `menger-<target>-v<version>.tar.gz`,
+an asset of the GitHub release tagged `v<version>`. `--container
+rust:1-bullseye` builds it against an old glibc so it runs on older
+systems than this one; `--check` runs the packed binary on a fresh HOME and
+wants the app at `/app/`; `--binstall` has cargo-binstall install it from
+loopback by the manifest's own URL. It never tags, releases or publishes:
+`deploy/release/README.md` has those steps, the owner's, in order.
 
 ```sh
 scripts/embed-ui                 # build the bundle from ui/ into embed/ui.tar (never committed)
@@ -101,9 +137,20 @@ synapse -P 4460 _login menger --key builder --as builder   # once per server sta
 synapse -P 4460 menger tickets health
 ```
 
-The ui service's file is `ui.db` beside the database unless
-`--ui-db-path` names another; two dev servers in one directory share it, so
-give each its own. A push needs `--ui-signer` (below, "The ui service").
+**Every file of a server is named after its database** (SCRATCH-NAMES).
+The ui, media, notes, quota, code and logs services each keep a file beside the
+database unless its flag (`--ui-db-path`, `--media-db-path`,
+`--notes-db-path`, `--quota-db-path`, `--code-db-path`, `--logs-db-path`) names another. Beside a database
+named as a data directory's — `tickets.db` (prod, test, the image) or
+`local.db` (a local start) — they are `ui.db`, `media.db`, `notes.db`,
+`quota.db`, `code.db`, `logs.db`, the media's bytes in `media/blobs/` and the code's in
+`code/blobs/`; beside any other, they
+carry the database's stem: `/tmp/menger-dev.db` → `/tmp/menger-dev.ui.db`,
+`.media.db`, `.notes.db`, `.quota.db`, `.code.db`, `.logs.db`, `/tmp/menger-dev.media.blobs/`
+and `/tmp/menger-dev.code.blobs/`, as
+its sessions are `/tmp/menger-dev.sessions.jsonl`. So two dev servers in
+one directory share no file, and `scripts/cleanup-gate.sh dev` takes all of
+one. A push needs `--ui-signer` (below, "The ui service").
 
 **A restart keeps every session** (FRAME-21). The login's session table —
 every browser's sign-in and every agent's `session login` token — is kept
@@ -152,7 +199,9 @@ the placeholder too (or the entrypoint of an `--app-dist` build). `/studio/` (ST
 plexus-ui's `studio/` built `--name studio` and pushed `--no-live` keeps as
 `bundle:studio` (a deploy pushes it after the app's) — to a session the gate
 says holds `ui.author` on `*` — admin, an `editor` on `*` (403 otherwise), with `--ui-compiler`'s module at
-`/studio/ui-compiler.wasm`, which it compiles a new page in. The
+`/studio/ui-compiler.wasm`, which it compiles a new page in, and
+`--ui-svelte-compiler`'s at `/studio/svelte-compiler.wasm`, which it
+compiles `svelte/1` in (NOTES-2; 404 on a server started without it). The
 login routes (`/login`, `/login/start`, `/login/callback`, `/logout`,
 `/auth/cli`, …) are plexus-login's. Every page goes out under a
 Content-Security-Policy (ACCESS-28, `PAGE_CSP`): no inline script but the
@@ -165,7 +214,7 @@ on the app's origin (`http://127.0.0.1:4456/mcp` here,
 `--no-mcp` / `MENGER_NO_MCP` turns it off), served through
 plexus-transport-mcp's bridge mounted behind the same login. Its tools are
 every method of every service registered — `tickets`, `members`, `orgs`,
-`ui`, `media`, `docs`, `quota`, `auth`, `session` — as the caller may see
+`ui`, `media`, `notes`, `quota`, `auth`, `session` — as the caller may see
 them. Every `tools/call` goes through the gate as the caller the request's
 Bearer names — an agent's session, or a token an `--auth-provider` admits,
 exactly what the WebSocket takes — and `tools/list` is that caller's view; a
@@ -262,10 +311,26 @@ where it has one (a list in it is `;`-separated).
 
 | group | flags |
 |---|---|
-| run | `--open`, `-p/--port` (4455), `--shell-port` (4456), `--data-dir`, `--db-path`, `--ui-db-path`, `--ui-signer`, `--ui-compiler`, `--ui-allow-rhx` (SV-6: rhx/1 taken again — without it every `ui.push` and `ui.author` carrying an rhx component is refused `rhx_disabled`, naming it; `MENGER_UI_ALLOW_RHX`), `--ui-author-key`, `--media-db-path` (`media.db` beside the database), `--media-store` (`disk`), `--media-blob-dir`, `--media-max-bytes`, `--quota-db-path` (`quota.db` beside the database), `--quota-plan` (the defaults a new quota file starts from; the built-in `free-1k`), `--ui-channel` (UI-15: the live pointer this environment serves in its ui file; default from `--env`: `test`, `prod`, else `default`), `--bind`, `--app-dist` (other files under `/app/`, from a directory), `--env` (`test` titles the tab `menger.test` and allows the dev sign-in), `--no-shell`, `--no-mcp` (V2-43: no `/mcp`), `--child NAME=stdio:CMD` or `NAME=ws://…` (POLYGLOT-5: an activation in another process mounted under NAME behind the gate; repeatable; `--child-timeout`, `--child-max-calls`, `--child-env`, `--child-key`: plexus-core's `ChildArgs`; one that does not answer stops the start, exit 2; NAME a service of menger's own is refused) |
+| run | `--open`, `-p/--port` (4455), `--shell-port` (4456), `--data-dir`, `--db-path`, `--ui-db-path` (`ui.db` beside the database — named after it beside one not named `tickets.db` or `local.db`, `menger-dev.ui.db`; so every file below, SCRATCH-NAMES), `--ui-signer`, `--ui-compiler`, `--ui-svelte-compiler` (NOTES-2: plexus-ui's Svelte compiler module, `dist/svelte-compiler.wasm` — what `ui.author` compiles `svelte/1` in; without it a `svelte/1` source is refused `no_compiler`; a push is never compiled in it; `MENGER_UI_SVELTE_COMPILER`), `--ui-allow-rhx` (SV-6: rhx/1 taken again — without it every `ui.push` and `ui.author` carrying an rhx component is refused `rhx_disabled`, naming it; `MENGER_UI_ALLOW_RHX`), `--ui-author-key`, `--media-db-path` (`media.db` beside the database), `--media-store` (`disk`), `--media-blob-dir` (`media/blobs` beside `media.db`; `<stem>.media.blobs` beside a `<stem>.media.db`), `--media-max-bytes`, `--notes-db-path` (`notes.db` beside the database; NOTES-3: a `docs.db` there and no `notes.db` is moved to it at start, a link left at the old name), `--quota-db-path` (`quota.db` beside the database), `--quota-plan` (the defaults a new quota file starts from; the built-in `free-1k`), `--code-db-path` (CODE-2: `code.db` beside the database; `MENGER_CODE_DB_PATH`), `--code-blob-dir` (`code/blobs` beside `code.db`; `<stem>.code.blobs` beside a `<stem>.code.db`; `MENGER_CODE_BLOB_DIR`), `--code-max-bytes` (what the code service keeps at most, 5 GiB; past it the commit read longest ago goes; `MENGER_CODE_MAX_BYTES`), `--logs-db-path` (LOGS-2: `logs.db` beside the database; `MENGER_LOGS_DB_PATH`), `--ui-channel` (UI-15: the live pointer this environment serves in its ui file; default from `--env`: `test`, `prod`, else `default`), `--bind`, `--app-dist` (other files under `/app/`, from a directory), `--env` (`test` titles the tab `menger.test` and allows the dev sign-in), `--no-shell`, `--no-mcp` (V2-43: no `/mcp`), `--child NAME=stdio:CMD` or `NAME=ws://…` (POLYGLOT-5: an activation in another process mounted under NAME behind the gate; repeatable; `--child-timeout`, `--child-max-calls`, `--child-env`, `--child-key`: plexus-core's `ChildArgs`; one that does not answer stops the start, exit 2; NAME a service of menger's own is refused) |
 | sign-in | `--auth-provider`, `--admin`, `--public-url`, `--login-button`, `--login-email`, `--login-password`, `--login-forgot`, `--identity`, `--workos-api-key-file`, `--allowed-origin`, `--frame-ancestor` (an origin that may frame the shell's pages; none by default), `--live-origin` (an origin the shell's pages may frame), `--allowed-host`, `--trusted-proxy`, `--return-origin`, `--session-hours` (12), `--session-idle-minutes` (120), `--mcp-authorization-server` (V2-43: `/mcp` a protected resource naming it) |
 | maintenance and testing | `--dev-login`, `--dev-password`, `--dev-idp-ws`, `--dev-user` (all `--env test` only), `--verify-derived`, `--seed-synthetic`, `--seed-value`, `--seed-shape` (`flat`, `nested`), `--seed-into-existing` |
 | limits | `--max-body-bytes` (8 MiB), `--max-message-bytes` (32 MiB; V2-54: one socket message — a UI bundle is pushed in one), `--max-calls-per-connection` (256), `--idle-timeout-secs` (900), `--max-connections` (1,024), `--max-connections-per-ip` (256), `--max-connections-per-principal` (4; V2-31: a person's), `--max-connections-per-agent` (64; V2-31: a `key:` principal's), `--max-writes-per-second` (20; V2-31), `--max-anonymous-connections` (128), `--max-anonymous-connections-per-ip` (32) |
+
+`--ui-svelte-compiler` (NOTES-2) names the module plexus-ui compiles
+`svelte/1` in (`dist/svelte-compiler.wasm`, made by the framework's
+`scripts/svelte-compiler-wasm.sh`; a release carries it and `run-menger`
+passes it). With it `ui.author` takes a `svelte/1` source: compiled in the
+service, kept in the live bundle or in a named one (`bundle`), and refused
+`compile_failed` — naming the component and its line — when it does not
+compile. A file that is not the module stops the start, naming the flag and
+the file. The module is handed over for authors alone
+(`UiActivation::svelte_authoring`, plexus-ui 0.2.6): a pushed bundle's
+`svelte/1` is never compiled in it, so a deploy's push is taken exactly as
+it was before the flag. `ui.author` compiles what it is given together with
+every `svelte/1` source of the bundle it builds on, each within one fixed
+fuel, and menger's own bundle holds a component past it (`spec-outline`):
+authored over the live bundle a source is refused `compile_failed` ("ran
+out of fuel"), so what is authored goes into a named bundle of its own.
 
 `--ui-author-key` names the file of the key the ui service signs an
 editor's authored version with (made at first start, 0600; one open to its
@@ -326,8 +391,20 @@ ctrl/⌘+s inside it) reads the body (`tickets.get`), finds its `n`th
 `tweet-writer`, and only while that is still the source it was drawn from
 replaces it and writes the body (`tickets.amend`), every other byte kept;
 else it refuses, saying so. Words are written escaped (`&`, `<`). In the
-editor, in a document, or with no ticket known it is drawn only, and says
-so. `tests/pages/writer.mjs`.
+editor — `…/edit`, a document (EDITOR-24: one component, editor-body,
+wherever a body is written; EDITOR-29: a ticket's page draws its body, so
+there the writer saves itself, as above) — the body is the editor's to
+save: the writer says `body.tag` on the bus and the editor replaces that
+tag alone in its text and saves the body its own way (a ticket's amend, a
+document's CRDT), refusing the same way. With no ticket or document known
+it is drawn only, and says so. `tests/pages/writer.mjs`.
+
+**A repository in a body** (CODE-3). `<code-ide repo="owner/name" ref="main"
+dir="src" open="src/a.rs#L5-L10, src/b.rs">` is a bundle tag like any:
+the code service's repository at that ref, those directories open and those
+tabs, read-only, at `height` (70vh); the same view fills the page at
+`#/code/<owner>/<name>/<ref>/<view>`. "`code`" › "The view" has its
+attributes and its address. `tests/pages/code-ide.mjs`.
 
 **v1's definitions** (COMPS-5). A fence with no `html` holding v1's custom
 element — a `<template>`, or a script reading `this.root`, `this.menger` or
@@ -351,7 +428,9 @@ nothing. `tests/backfill.rs`. The theme carries v1's `--text-scale`,
 `--mono` and `--err-fg`, which v1's components paint with.
 
 `menger login [--agent]` prints a one-time link (or the agent's `_login`
-line) for the server running on `--data-dir`.
+line) for the server running on `--data-dir`. `menger start` is the server
+itself (DIST-21: every flag is taken before or after the word), and
+`menger mcp [--print]` the bridge an agent runs ("Run").
 
 ### Synthetic seeding (PERF-2)
 
@@ -436,9 +515,11 @@ behind plexus-core's gate; menger's own are declared on the frame
 | `session` | who a connection is, agents' sessions | `tickets-api/src/session_activation.rs` |
 | `auth` | the AUTH protocol's door and roles | plexus-login, over `src/login_access.rs` |
 | `ui` | the UI's versions, live pointer, previews; child `slots` | the framework's: `../plexus-ui/service` (`plexus-ui-service`, FRAME-5) |
-| `media` | any file a body shows, by sha256 — its rows in a file of its own (`media.db`), its bytes in a `BlobStore` (the disk); links read into cards; the ticket's (or, V2-29, the doc's) permit asked through the seam | `media/` (`menger-media`, V2-24, EDITOR-10) |
-| `docs` | documents — writing, not work: a title and a markdown body kept as a Yjs CRDT, written live by many hands, every change kept, in a file of its own (`docs.db`); who may is the gate's word on the document's organization | `docs/` (`menger-docs`, V2-29) |
+| `media` | any file a body shows, by sha256 — its rows in a file of its own (`media.db`), its bytes in a `BlobStore` (the disk); links read into cards; the ticket's (or, V2-29, the note's) permit asked through the seam | `media/` (`menger-media`, V2-24, EDITOR-10) |
+| `notes` | notes — writing, not work: a title and a markdown body kept as a Yjs CRDT, written live by many hands, every change kept, in a file of its own (`notes.db`); who may is the gate's word on the note's organization | `notes/` (`menger-notes`, V2-29; NOTES-3: the docs service renamed) |
 | `quota` | every principal's allowance per source, its usage counted, tabulated and enforced — its ledger in a file of its own (`quota.db`); every storing write reserved through the seam before it lands | `quota/` (`menger-quota`, V2-31) |
+| `code` | public GitHub repositories: a branch or tag resolved to a commit by git's own listing, the commit's whole tree fetched once and kept — its files by sha256 on disk, its tree in a file of its own (`code.db`) — and the tree and any file answered from what is kept; every new byte reserved through the seam | `code/` (`menger-code`, CODE-2) |
+| `logs` | logs: a typed table per log made from a JSON Schema, tied to a ticket by its uid and taking that ticket's reach — every log's table in a file of its own (`logs.db`); entries appended by name, each checked against the schema and kept with an envelope the server writes; every kept entry reserved through the seam | `logs/` (`menger-logs`, LOGS-2) |
 
 **Service to service.** The ui service reaches the tickets service as a
 client, never through its store: its seam (`../plexus-ui/service/src/seam.rs`)
@@ -456,6 +537,10 @@ and a `media.get` asks `tickets.may { id, role: viewer }` for a ticket the
 image was put for. Its seam is `media/src/seam.rs`; it never opens the
 tickets file either. The shell's `GET /media/<hash>` is a client of the
 media service in turn (`menger_media::fetch`, as the request's session).
+The logs service (LOGS-2) asks the same way, as the caller: `tickets.get`
+for the ticket a log is defined on (its uid, which the log keeps) and
+`tickets.may { id: <uid>, role }` before every call on a log — its seam is
+`logs/src/seam.rs`.
 
 **Pages in a body** (EDITOR-14) draw in frames, as v1 drew them: an
 `<m-mockup widths title description>…a page…</m-mockup>`, a ```` ```mockup ````
@@ -479,24 +564,26 @@ component drawing the ticket holds; anything else, a write above all, is
 refused in words. A ```` ```mermaid ```` fence in a raw body is drawn before the
 body is handed over, so it draws inside the frame as outside.
 
-The docs service (V2-29) asks two things through its seam (`docs/src/seam.rs`),
+The notes service (V2-29) asks two things through its seam (`notes/src/seam.rs`),
 never another's file: the gate, whether the caller holds a method's grant
-(`docs.save`) on the document's organization (`acme:`) — `DynamicHub::gate()`
+(`notes.save`) on the note's organization (`acme:`) — `DynamicHub::gate()`
 asked with the scope as target — and the tickets service, which organizations
 the caller is in (`orgs.list`, as the caller). The media service asks it in
-turn: a `media.put { doc }` asks `docs.may { id, role: editor }` as the
-caller, a `media.get` of a doc's image `docs.may { id, role: viewer }`.
+turn: a `media.put { note }` asks `notes.may { id, role: editor }` as the
+caller, a `media.get` of a note's image `notes.may { id, role: viewer }`.
 
 The quota service (V2-31) is reached the other way round: a service that
 stores or fetches for a principal asks `quota.reserve { principal, source,
 amount }` before it writes, then `commit` (what it kept) or `release`,
 through `HubTransport::as_(service, system)` as the server's own caller
 (`menger_quota::QuotaSeam`, the `Meter` a service holds — the tickets
-service in its `Access`, the media service as its `Allowance`). The quota
+service in its `Access`, the media service as its `Allowance`, the code
+service as its own, `menger_code::Allowance`, the logs service as
+`menger_logs::Allowance`). The quota
 service asks back the same way: `members.teams.show` for a team's members,
 `members.list` for an organization's, and each store's own count for a
 recount (`tickets.revisions.usage`, `media.usage { everyone }`,
-`docs.usage`). It never opens another file.
+`notes.usage`). It never opens another file.
 
 A throwaway's `synapse -P 4460 menger` lists them; `synapse -P 4460 menger
 tickets` lists a service's methods and children; `<method> --help` prints
@@ -539,19 +626,19 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `health` | | version, unix time, ticket count |
 | `get` | `--id [--frame]` | one ticket by id or path address; `--frame` reads as that ticket's body's frame (`frame_reach`) |
 | `list` | `[--epic] [--status] [--parent] [--filter] [--keep] [--after] [--at] [--limit] [--summary] [--fields] [--tz] [--frame]` | tickets in store order, paged: `rows`, then `page` |
-| `find` | `--query [--filter] [--after] [--limit] [--fields] [--tz]` | id or title contains the query (the jump) |
-| `search` | `--query [--filter] [--offset] [--limit] [--tz] [--frame]` | inside titles and bodies, best first, each hit with its passage |
+| `find` | `--query [--filter] [--after] [--limit] [--fields] [--tz] [--order]` | id or title contains the query (the jump), in the store's order (`--order id`, the default); `--order recent` (SHELL.176-6): the ticket the query names as an id (`ui 20` too) first, then, for digits, the tickets of that number, then the rest, each group newest first — no cursor, so `--after` with it is refused |
+| `search` | `--query [--filter] [--offset] [--limit] [--tz] [--frame] [--order]` | inside titles and bodies, best first (`--order best`, the default; `--order recent`, SHELL.176-6: the most recently changed first; either way the words as typed before the corrected), each hit with its passage |
 | `create` | `--epic --title [--kind] [--parent] [--blocked-by] [--severity] [--body] [--org] [--path]` | the next `EPIC-N`; born `Draft` |
 | `amend` | `--id [--title] [--body]` | replace a title and/or body, whole |
 | `update` | `--id [--title] [--body] [--kind] [--status] [--parent] [--severity] [--block] [--unblock] [--hidden] [--message] [--source]` | any part of a ticket in one write, all or none |
 | `update_many` | `[--ids] [--filter] [--max] [--kind] [--status] [--parent] [--severity] [--block] [--unblock] [--label] [--unlabel] [--message] [--source] [--tz]` | `update`'s change to many, all or none |
 | `set_status` | `--id --status [--message] [--source] [--restore-children]` | a status; `Canceled` cancels open descendants |
 | `set_kind` | `--id --kind [--status] [--message] [--source]` | a kind, and everything kept by kind |
-| `set_parent` | `--id --parent` | adopt or move a ticket |
+| `set_parent` | `--id --parent` | adopt or move a ticket; `--parent none` makes a shortcode's root a root of its organization |
 | `label` | `[--id] [--ids] [--add] [--remove]` | labels (`needs-you`, …) |
 | `rename` | `--id --to [--message] [--dry-run]` | into a subtask id under its own parent |
 | `reshortcode` | `--ids --to [--parent] [--new-scope] [--with-children] [--message] [--dry-run]` | move tickets into another shortcode, renumbered |
-| `archive` | `[--ids] [--filter] [--max] [--message] [--dry-run] [--tz]` | out of every view with the subtree |
+| `archive` | `[--ids] [--filter] [--max] [--tags] [--message] [--dry-run] [--tz]` | out of every view with the subtree |
 | `restore` | `[--ids] [--filter] [--max] [--with-children] [--message] [--dry-run] [--tz]` | back, with archived ancestors |
 | `delete` | `[--ids] [--filter] [--max] [--children] [--unblock] [--message] [--tz]` | gone for good, a tombstone kept (admin) |
 | `undelete` | `--ids` | back within 30 days (admin) |
@@ -569,7 +656,7 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `request_changes` | `--id --body [--source]` | handed back: the words on the queue's log, the entry out |
 | `queued` | `[--id] [--snoozed] [--limit] [--after]` | a page of the queue, most urgent first, then oldest |
 | `await_reply` | `--id [--since] [--input] [--timeout-minutes]` | an agent waits for the first response |
-| `watch` | `[--epic] [--filter] [--membership] [--revisions] [--tz]` | every change, open-ended |
+| `watch` | `[--epic] [--filter] [--membership] [--revisions] [--tz] [--actor]` | every change, open-ended; with `--actor PRINCIPAL` (TICKETS-39) only the writes that principal made — decided by the server from who each write was verified as, within your reach alone — each sent `wrote { actor, name, event }`, `event` the event a watch without `--actor` sends; nothing of another's write (its rows, `entered` / `left`, roll-ups), nothing no write made, and `lagged`, `watch_closed`, `error` as themselves |
 | `commits link` | `--commits [--id] [--ids]` | the commits that finished a ticket |
 | `commits unlink` | `--id --commits` | take them off |
 | `filters save` · `list` · `get` · `rename` · `delete` · `check` | `--name --filter` · — · `--name` · `--name --to` · `--name` · `--filter` | saved filters (FILTER-46) |
@@ -620,12 +707,13 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 
 | method | flags | what it does |
 |---|---|---|
-| `put` | `--data [--name] [--ticket] [--doc] [--mime]` | keep any file in one message (at most 7 MiB, `data` standard base64) for a ticket you may edit, or (V2-29) a doc you may write (`docs.may`) — or, with neither, as yours: `stored { hash, mime, kind, name, bytes, width, height, duplicate }` |
+| `put` | `--data [--name] [--ticket] [--note] [--mime]` | keep any file in one message (at most 7 MiB, `data` standard base64) for a ticket you may edit, or (V2-29) a note you may write (`notes.may`) — or, with neither, as yours: `stored { hash, mime, kind, name, bytes, width, height, duplicate }` |
 | `begin` | `--size [--name] [--ticket] [--doc]` · `--upload` | start an upload of any size, or resume one of yours: `upload { upload, size, received, chunk }` |
 | `chunk` | `--upload --offset --data` | the next bytes (at most `chunk`, 4 MiB) at `offset` (what the upload has): `chunked { upload, received, size, duplicate }`; a gap `refused { reason: out_of_order }` |
 | `finish` | `--upload` | the upload hashed and kept: `stored { … }`, or `refused { reason: incomplete }` |
 | `get` | `--hash` | a file's bytes up to 7 MiB: `media { …, data }` (data base64); larger, `refused { reason: too_large }` — read it at `/media/<hash>` |
 | `info` | `--hash` | what a file is, without its bytes: `info { hash, mime, kind, name, bytes, width, height }` |
+| `list` | `[--kind] [--limit] [--after]` | EDITOR-32: every file kept for a ticket or a note you read, newest first: `listed { hash, mime, kind, name, bytes, width, height, at, tickets, notes }` each — its tickets (by their ids now) and notes among those you read, asked of `tickets.may` and `notes.may` as you; a file with none of them is not listed — then `page { next }` (`--after <next>`: the next page; none: no more). `--kind` image, video, audio, pdf or file; `--limit` 60, at most 500. Viewer. The app draws it at `#/media` (`page-media`) |
 | `usage` | `[--principal] [--everyone true]` | what you have put, each file once: `usage { principal, files, bytes }`; V2-31: an admin of `*` names anyone, or every keeper — V2-69: each file against each principal who put or fetched it, then `unattributed { files, bytes }`, what no one is charged for (what `quota.recount` reads); V2-70: `--daily true` with everyone, `usage_day { principal, day, files, bytes }` by the day each was first kept |
 | `unfurl` | `--url` | a public link read into a card: `unfurled { url, kind, title, description, site, image, provider, embed }` |
 | `fetch` | `--url [--ticket] [--doc] [--name]` | a remote image or file kept as yours (never hot-linked): `stored { … }` |
@@ -655,7 +743,8 @@ sha256; a range; stat; delete; orphans; and `presign`). The metadata —
 hash, type, name, size, owners, uploads — stays in `media.db`. One
 implementation ships: the disk, `<root>/<sha256>` (`--media-store disk`,
 the default; `--media-blob-dir` / `MENGER_MEDIA_BLOB_DIR`, by default
-`media/blobs` beside `media.db` — another disk or a network mount works
+`media/blobs` beside `media.db`, `<stem>.media.blobs` beside a
+`<stem>.media.db` (SCRATCH-NAMES, "Run") — another disk or a network mount works
 unchanged). A store that signs addresses (an object store) makes
 `/media/<hash>` redirect to one after the permit and egress checks; the
 disk signs none and the shell streams. `--media-store s3` is refused until
@@ -698,50 +787,62 @@ synapse -P 4460 menger tickets amend --id KILN-4 --body @body.md                
 synapse -P 4460 -j menger media get --hash <hash> | jq -r 'select(.content.data) | .content.data' | base64 -d > back.png
 ```
 
-### `docs` (V2-29)
+### `notes` (V2-29, NOTES-3)
 
 The owner, 2026-11-02: *"I would like us to move the docs onto a new docs
 api. same fe though."* — and, on V2-29's `pairing`: *"live co editting. we
 should see that they have a connection open on that document too. we should
 keep all changes over time too, so we could replay how it got built. with
-the ability to squash, permission gated"*. A **document** is an id (8
+the ability to squash, permission gated"*. NOTES-3 (the owner, 2026-11-15:
+*"we need documents renamed to notes"*): the service is `notes`, every
+method `notes.<name>`, and what it keeps is a **note**. A **note** is an id (8
 characters of Crockford's base32 — TICKETS-35's form, `7k3mq2xa`; the app
-opens it at `#/doc/<id>`), the organization it is in, a title, and a body:
+opens it at `#/note/<id>`, and `#/doc/<id>`, its link before, opens the same), the organization it is in, a title, and a body:
 a **Yjs CRDT** (yrs on the service, yjs in the browser, the same v1 updates)
 whose markdown is derived on every change for `get`, `list`, the search,
 agents and image references.
 
 | method | flags | what it does |
 |---|---|---|
-| `create` | `--title [--body] [--org]` | a document in an organization you write in (else the first): `created { doc }` |
-| `get` | `--id` | `doc { doc }` — `{ id, org, title, body, bytes, revision, created_at, created_by, at, by }`; `not_found` for one you do not read |
-| `list` | `[--query] [--limit] [--after]` | the documents you read, newest made first, without bodies; `query` keeps titles holding every word: `rows { items: [doc] }`, `page { next, remaining }` |
+| `create` | `--title [--body] [--org]` | a note in an organization you write in (else the first): `created { note }` |
+| `get` | `--id` | `note { note }` — `{ id, org, title, body, bytes, revision, created_at, created_by, at, by }`; `not_found` for one you do not read |
+| `list` | `[--query] [--limit] [--after]` | the notes you read, newest made first, without bodies; `query` keeps titles holding every word: `rows { items: [note] }`, `page { next, remaining }` |
 | `update` | `--id --update [--session]` | a Yjs v1 update (base64) of the body — the editor's live typing — merged and kept: `applied { id, revision }` |
 | `save` | `--id --body [--base]` | a whole body (an agent's, a script's): diffed from the text it read (`base`, the revision read) and made into the CRDT's own edits, so it **merges** with live typing instead of overwriting it: `saved { id, revision, at, by, stale? }` |
 | `state` | `--id [--vector]` | what a copy whose state vector is `vector` lacks: `state { id, update, vector, revision }` |
 | `rename` | `--id --title` | `renamed { id, title, revision, at, by }` |
 | `history` | `--id [--limit] [--before]` | every change, newest first, kept with who and when (`at` in ms): `change { change: { seq, kind, at, by, principal, bytes, title?, authors? } }` — `create`, `update`, `save`, `rename`, `delete`, `snapshot` |
-| `replay` | `--id [--seq] [--at]` | the document as it stood after change `seq` (or at the moment `at`, ms): `doc { doc }`; squashed away: `not_found { revision }` |
+| `replay` | `--id [--seq] [--at]` | the note as it stood after change `seq` (or at the moment `at`, ms): `note { note }`; squashed away: `not_found { revision }` |
 | `restore` | `--id --seq` | the body put back as it stood after `seq`, merged as a save: `saved { … }` |
-| `squash` | `--id --until` | the changes up to `until` collapsed into one `snapshot`, its `authors` keeping who wrote what (changes, bytes, first, last): `squashed { id, until, removed, at, by }`, said on `watch`. Its own grant, `docs.squash` — admin's by default, grantable to a role by the role table |
+| `squash` | `--id --until` | the changes up to `until` collapsed into one `snapshot`, its `authors` keeping who wrote what (changes, bytes, first, last): `squashed { id, until, removed, at, by }`, said on `watch`. Its own grant, `notes.squash` — admin's by default, grantable to a role by the role table |
 | `present` | `--id` | who is on it: `present { present: { session, principal, name, agent, colour, client?, awareness?, at } }` |
 | `here` | `--id --session [--client] [--awareness]` | your caret (a Yjs awareness update, base64), said to everyone on it |
 | `delete` | `--id` | admin's: `deleted { id, at, by }`; its changes stay in the file |
 | `may` | `--id --role` | `may { id, role, held }` — the question the media service asks |
-| `usage` | `--everyone true` | admin of `*` (V2-31): one `usage { principal, count, bytes }` per writer — the documents they made and the bytes their changes keep (a squash's snapshot is nobody's); what `quota.recount` reads; V2-70: `--daily true`, `usage_day { principal, day, count, bytes }` by the day each change was kept |
+| `usage` | `--everyone true` | admin of `*` (V2-31): one `usage { principal, count, bytes }` per writer — the notes they made and the bytes their changes keep (a squash's snapshot is nobody's); what `quota.recount` reads; V2-70: `--daily true`, `usage_day { principal, day, count, bytes }` by the day each change was kept |
 | `ask` | `--id --from --to --text [--to-whom]` | V2-30: a question on characters `from..to` of the text, anchored in the CRDT so it follows the words through every edit: `asked { thread }` — `{ thread, id, anchor { from, to }, from, to, detached, quote, question, to_whom?, by, at, resolved?, replies }` |
 | `reply` | `--id --thread --body` | an answer (markdown: links, images): `replied { thread }` |
 | `resolve` | `--id --thread [--open]` | the thread folded (or opened again): `resolved { thread }` |
 | `threads` | `--id` | `thread { thread }` each, by where its range stands, the detached (text deleted whole) last |
-| `waiting` | `[--to]` | the open questions asked of someone (`agent`, or a name) in the documents you read, oldest first — an agent's queue |
-| `watch` | `[--id] [--session]` | `watching`, then `created`, `updated { id, seq, update, by, session? }`, `renamed`, `deleted`, `squashed`, and on one document `present` and `left { session, client? }`, and (V2-30) `asked`, `replied`, `resolved` with the thread whole; with `session` the watch is your presence while open, and your own updates are not said back; held to you by the gate as `ui.watch` is (`watch_closed { reason }`) |
+| `waiting` | `[--to]` | the open questions asked of someone (`agent`, or a name) in the notes you read, oldest first — an agent's queue |
+| `slot` | `--id` | NOTES-4: the note's slot whole — `slot { slot: { id, fill?, props, fills, building? } }`: what fills it now (`fill { n, component, version, say?, by, principal, at }`), its props (a JSON object), every fill newest first, the build under way (`building { component, step?, say?, failed, by, principal, started, at }`) |
+| `fill` | `--id --component --version [--props] [--say]` | editor's: the slot filled with a component of a version the ui service keeps (`version` its hash, or 6 hex digits of it or more, kept whole) — the ui service asked whether the version holds the component: `refused { unknown_version \| unknown_component }` naming both, nothing written; `props` replaces the slot's (none: they stay); the build under way ends: `filled { slot }` |
+| `empty` | `--id` | editor's: nothing drawn, the props cleared, the fills kept, the build ended: `emptied { slot }` |
+| `building` | `--id --component [--step] [--say] [--failed]` | editor's: the slot is being built — `step` the last reached, `heard \| written \| compiled`; `say` one line; `failed true` with `say` the refusal (the compiler's line). Kept in memory: a fill or an empty ends it, so do ten minutes without a word and a restart: `building { slot }` |
+| `props` | `--id --patch` | editor's: a patch (a JSON object) merged into the slot's props, a key set to `null` taken away, held to 64 KiB (`refused { too_large }`): `props { slot }` |
+| `mark` | `--id --from --to [--link] [--label] [--component --version] [--props]`, or `--id --mark [--link] [--label] [--component --version] [--props]` | NOTES-5: a mark on characters `from..to` of the text, anchored as a question's range is, so it follows its words: `marked { mark }` — `{ mark, id, anchor { from, to }, from?, to?, detached, words, quote, link?, label?, by, principal, at, changed_at?, changed_by?, component?, version?, props? }`; with `--mark` instead, that mark's `link` and `label` changed (an empty one taken off; its range is not moved). `link` is a ticket (`KILN-12`), an address of the app (`#/…`) or an `https` address, anything else refused; `label` one line, at most 200 characters. `component` and `version` (a kept version's hash, or 6 or more of its first hex digits, kept whole) place a component under the passage, asked of the ui service through the seam a slot's fill uses: `refused { unknown_version \| unknown_component }` naming both, nothing written; `props` its props, a JSON object (at most 64 KiB; on a change, replacing them). The note's text and revision are never changed |
+| `mark_props` | `--id --mark --patch` | NOTES-5: a patch merged into the props of the component a mark places (a `null` takes its key away; 64 KiB written, past it `refused { too_large }`; a mark placing none `refused { no_component }`): `marked { mark }`, said on `watch` as `mark_changed` |
+| `unmark` | `--id --mark` | NOTES-5: the mark taken off: `unmarked { id, mark }` |
+| `marks` | `--id` | NOTES-5: `mark { mark }` each, by where its range stands, with the `words` it holds now; the detached (every character deleted) last. A viewer's |
+| `watch` | `[--id] [--session] [--text]` | `watching`, then `created`, `updated { id, seq, update, by, session? }`, `renamed`, `deleted`, `squashed`, and on one note `present` and `left { session, client? }`, and (V2-30) `asked`, `replied`, `resolved` with the thread whole, and (NOTES-5) `mark_changed { id, mark }` (made or changed, whole) and `mark_removed { id, mark }`, and (NOTES-4) `slot_changed { id, slot }`, `building_changed { id, building?, slot }`, `props_changed { id, props, by, slot }` with the slot whole; with `--text true` (and `--id`) the note's markdown as words, `text { id, revision, body, by, at }` — once as the watch opens, then a second after the first change not yet said, holding every change since (at most one a second, the last always said); with `session` the watch is your presence while open, and your own updates are not said back; held to you by the gate as `ui.watch` is (`watch_closed { reason }`) |
 
 **Who may**: a viewer reads, follows and is present (`get`, `list`,
-`state`, `history`, `replay`, `present`, `here`, `watch`, `may`), an editor
-writes (`create`, `update`, `save`, `rename`, `restore`), an admin deletes
-and squashes — each grant held on the document's organization (`acme:`) or
+`state`, `history`, `replay`, `present`, `here`, `watch`, `may`, `slot`, `marks`), an editor
+writes (`create`, `update`, `save`, `rename`, `restore`, `fill`, `empty`,
+`building`, `props`) and marks (`mark`, `unmark`), an admin deletes
+and squashes — each grant held on the note's organization (`acme:`) or
 on `*`. The gate admits a call whose grant is held somewhere; the method
-asks it again on the organization: a document you do not read is
+asks it again on the organization: a note you do not read is
 `not_found`, one you read and may not write `refused { forbidden }`.
 
 **Questions on a range** (V2-30; the owner: *"I want to have the ability to
@@ -754,32 +855,146 @@ resolved). The anchor is two Yjs relative positions in the CRDT — the page
 resolves them in its own copy, the service in its — so it follows the text
 through every hand's edit; its text deleted whole, the thread is detached
 and listed last. A question asked of an agent waits in `waiting` and is said
-on every watch of the organization's documents; the agent answers with
-`reply`, or edits the document itself. Kept in `docs.db`'s `doc_threads` and
+on every watch of the organization's notes; the agent answers with
+`reply`, or edits the note itself. Kept in `notes.db`'s `doc_threads` and
 `doc_replies`.
+
+**A note's slot** (NOTES-4; the owner, 2026-11-15: *"every note associated
+with a plexus-ui slot on it's right"*, and *"we instead want to show that
+the agent is building components as it builds"*). `#/note/<id>` (and `#/`
+when the last thing opened here was a note) draws the note on the left and
+its slot on the right, each scrolling on its own; under 760 px the two are
+tabs, the note first; the list of notes is a drawer at every width on that
+page; a ticket on the surface (`#/edit/<id>`) has no slot. The slot is
+`ui/src/note-slot.svelte` (svelte/1), placed by `editor-screen`: it draws
+the fill by a **bound mark pinned to its version** — `<div data-slot="fill"
+data-component data-version data-note data-props>` (plexus-ui's
+`CONTRACT.md` "A bound mark"): the component is given `note`, the note's
+id, and `props`, the slot's props **as JSON text** — a mark's props are
+`data-` attributes, strings, so the component reads `JSON.parse(props)`;
+new props reach the mounted component in place (`update(props)`), never a
+second mount; a new fill or version takes the old one out and mounts the
+new. Above it the component's name, which fill it is, who built it and
+when; while a build is under way its steps (heard, written, compiled,
+drawn) and the agent's line, the component that was there still drawn and
+usable; after a failure the refusal under it. Under it every fill, newest
+first: a click (or ‹ ›) draws that version on that page alone, nothing kept
+moves. A component that keeps state calls `notes.props` itself, so its
+`uses` names it. Kept in `notes.db`: `note_slots` (a row a note: the fill
+drawn, the props) and `note_fills` (a row a fill), added by the store's own
+migration — a file from before opens with every slot empty; a delete of the
+note leaves them. A fill asks the ui service whether the version holds the
+component through the seam (`notes/src/seam.rs` `Components`, which the
+builder answers from the ui service's own store, `src/notes_bundle.rs`:
+plexus-ui 0.2.6 has no wire method that says what a version holds).
+
+**The bundle `notes`** (NOTES-4): where a component written for a note is
+authored — `ui.author { bundle: "notes", sources: [{ name, profile:
+"svelte/1", source }] }` (README "The ui service"; AGENTS.md "Or at run
+time") — kept apart from the app's bundle. Every start of a menger that
+can author one in `svelte/1` (`--ui-author-key` and `--ui-svelte-compiler` both; NOTES-8:
+a menger that lacks either can write nothing into the bundle, keeps none,
+and its `ui versions` lists what was pushed and nothing else) keeps one
+where the pointer `bundle:notes` names none (`src/notes_bundle.rs`: a tar of
+its manifest alone, the same bytes on every menger, kept `--no-live`), so
+the first author has a version to build on; it is never live, and a deploy —
+the app's bundle pushed under its own name — never moves its pointer, so
+every version authored into it, and every slot pinned to one, stands. On
+the box the ui store is one file test and prod share (UI-15): the first
+start of a release carrying it keeps the seed for both, and a component
+authored on test is kept where prod could draw it, while each
+environment's slots are its own `notes.db`'s.
+
+```sh
+synapse -P 4460 menger notes slot --id 7k3mq2xa
+synapse -P 4460 menger notes building --id 7k3mq2xa --component graph-nodes --step written --say "drag a node"
+synapse -P 4460 menger notes fill --id 7k3mq2xa --component graph-nodes --version 3f9a1c0b7d2e --say "drag a node"
+synapse -P 4460 menger notes props --id 7k3mq2xa --patch '{"lines": [["tickets", "ui"]]}'
+```
+
+**What an agent leaves on a note** (NOTES-5; the owner, 2026-11-15: *"I
+want to make sure that agents can listen in on notes, and underline
+sections, add links"*). An agent never answers in the note's own words, so
+what it leaves sits on the text, not in it. It **follows the note as
+text**: `watch --id X --text true` says the markdown, made in the service
+from the CRDT whoever wrote, so an agent needs no CRDT of its own. It
+**marks a range**: `mark` keeps an underline on characters of the markdown
+(the offsets `get`'s body counts), anchored as a question is, carrying a
+link, one line of state, or both; `marks` says where each stands now and
+the words it holds; a mark whose every character was deleted is kept,
+detached, listed last and drawn nowhere. The page underlines a marked
+range (in the accent when it is linked, and a click on it, or enter, opens
+the link: a ticket's page, the app's address, an `https` address in a new
+tab), draws its line of state in the mono face under the block that holds
+it as `¶n · who · label`, and a dot in that block's margin — in a drawn
+block in its drawing, in the caret's block by the surface's own
+decorations, beside the questions' (`ui/src/note-margin.svelte`, real Svelte: `svelte/1`). It
+**places a component under a passage** (*"and write components into the
+docuemtn itself"*): a mark with `component` and `version` — one the ui
+service keeps, asked through NOTES-4's seam, as a slot's fill is — is drawn
+under the block that holds the end of its range, never in the text, in a
+hairline card whose head names the component, its version and who placed
+it. The card holds a bound mark pinned to the version (`data-component`,
+`data-version`), handed the note (`data-note`), the mark (`data-mark`, so a
+component that keeps state patches its own props by `mark_props`) and its
+props as JSON text (`data-props`), as the slot's is; new props reach the
+mounted component in place (`update(props)`), and the card is moved, never
+made again, when the surface draws its passage anew — so typing in the
+passage above it moves no caret and mounts nothing again. A detached
+mark's component is drawn nowhere. Kept in
+`notes.db`'s `note_marks` (its `component`, `version`, `props` columns, there
+since the first pass), made by the store's open on a file from before
+(which opens with no marks).
+
+```sh
+synapse -P 4460 menger notes watch --id 7k3mq2xa --text true                       # open-ended: text { body } as it is written
+synapse -P 4460 menger notes mark --id 7k3mq2xa --from 0 --to 40 --link KILN-12 --label "filed KILN-12"
+synapse -P 4460 menger notes mark --id 7k3mq2xa --mark m4k9q2xa --label "built graph-nodes v2"
+synapse -P 4460 menger notes marks --id 7k3mq2xa
+synapse -P 4460 menger notes mark --id 7k3mq2xa --from 82 --to 120 --component node-legend --version 3f9a1c0b7d2e --props '{"hollow": true}'
+synapse -P 4460 menger notes mark_props --id 7k3mq2xa --mark m4k9q2xa --patch '{"hollow": null}'
+synapse -P 4460 menger notes unmark --id 7k3mq2xa --mark m4k9q2xa
+```
 
 **Presence**: a page's `watch { id, session }` is its presence for as long
 as it is open (gone, `left`, when the connection closes); a writer with no
 watch — an agent's `save` — is present while it writes and idles out 30 s
 after; a held one idles out after 10 minutes of silence.
 
-Kept in the service's own file, `docs.db` (`--docs-db-path`,
-`MENGER_DOCS_DB_PATH`; default beside the tickets file, never the tickets,
-ui or media file): `docs` (each document now, its derived text, and a
+Kept in the service's own file, `notes.db` (`--notes-db-path`,
+`MENGER_NOTES_DB_PATH`; default beside the tickets file, never the tickets,
+ui or media file). Its tables kept the names they had before NOTES-3, so
+the release before reads the same file: `docs` (each note now, its derived text, and a
 snapshot of its CRDT every 64 changes so a load applies only what came
 after) and `doc_log` (every change, with who and when). Every byte written
-is reserved against a meter first (`docs/src/quota.rs`, answered by the
-quota service, V2-31: `docs.bytes` per change, `docs.count` per document;
+is reserved against a meter first (`notes/src/quota.rs`, answered by the
+quota service, V2-31: `notes.bytes` per change, `notes.count` per note;
 over the cap `refused { reason: quota }` with the numbers).
+
+**What was kept as documents is kept as notes** (NOTES-3). At the first
+start of the release that carries the rename (`src/notes_move.rs`): where
+`--notes-db-path` names none and the default `notes.db` (`<stem>.notes.db`)
+is absent while its twin `docs.db` is there, the twin is renamed to it —
+its `-wal` and `-shm` with it — before anything opens it, a relative link
+left at the old name so the release before opens the same notes, said once
+in the log; the quota ledger's rows keyed `docs.bytes` and `docs.count`
+(usage, holds, caps, history) are rekeyed `notes.*` in one transaction
+(`quota/src/ledger/renamed.rs`), and a plan naming the old sources is read
+as the new; and a stored role (`auth.role_set`) that grants `docs.<method>`
+gains `notes.<method>` beside it — the store keeps a grant no method answers
+to, so the old one stays for the release before. A second start moves and
+writes nothing. Nothing answers to the old names: `docs.list` is refused as
+a method the service does not have. `deploy/README.md` "Notes, once
+documents" has the deploy's window and a rollback.
 
 The tracker's older documents — tickets of kind `doc` — stay tickets
 (V2-29's `existing`, queued to the owner; built as *leave*).
 
 ```sh
-synapse -P 4460 menger docs create --title "The kiln" --body @kiln.md           # → created { doc: { id: "7k3mq2xa", … } }
-synapse -P 4460 menger docs save --id 7k3mq2xa --body @kiln.md --base 3          # merged with whoever is typing
-synapse -P 4460 menger docs history --id 7k3mq2xa --limit 20
-synapse -P 4460 menger docs replay --id 7k3mq2xa --seq 10
+synapse -P 4460 menger notes create --title "The kiln" --body @kiln.md           # → created { note: { id: "7k3mq2xa", … } }
+synapse -P 4460 menger notes save --id 7k3mq2xa --body @kiln.md --base 3          # merged with whoever is typing
+synapse -P 4460 menger notes history --id 7k3mq2xa --limit 20
+synapse -P 4460 menger notes replay --id 7k3mq2xa --seq 10
 ```
 
 ### `quota` (V2-31)
@@ -794,7 +1009,7 @@ use that to measure and prevent them from exceeding their cap."
 | `table` | `[--org] [--sort bytes\|principal\|<source>]` | admin of `*` | the tabulation: `box { used_percent, warn_percent, full_percent, state }`, one `usage` per principal (with `org`, everyone granted a role in it), sorted, then `total { principals, bytes, sources }` |
 | `set` | `--principal \| --team \| --default true`, `--source --cap` | admin of `*` | an allowance: `unlimited`, a number, `2 GB` (powers of 1000; `GiB` of 1024), or `clear`: `allowance { holder, source, cap, cleared }`. A cap below what is used blocks new writes and deletes nothing |
 | `history` | `[--principal] [--source] [--days] [--everyone true]` | anyone signed in (their own); an admin of `*` names anyone, or everyone | V2-70: consumption over time — one `point { day, source, used, estimate }` per source (or `--source`) per UTC day of the last `--days` (90; 1 to 730) to today, oldest first: a total at the day's end (today's: now), carried over days nothing moved; a day's counter its day's total; `everyone` the system's sum per day. Then `end { principal, everyone, from, to, days }` |
-| `recount` | `[--principal]` | admin of `*` | usage rebuilt from the stores, each through its own read: `drift { principal, source, was, counted }` per total that moved, then `recounted { principals, drifted, sources, not_counted, backfilled }`; the server runs one nightly and logs the drift. V2-70: and the history backfilled — each store asked by day (`daily: true` on `tickets.revisions.usage`, `media.usage { everyone }`, `docs.usage`) |
+| `recount` | `[--principal]` | admin of `*` | usage rebuilt from the stores, each through its own read: `drift { principal, source, was, counted }` per total that moved, then `recounted { principals, drifted, sources, not_counted, backfilled }`; the server runs one nightly and logs the drift. V2-70: and the history backfilled — each store asked by day (`daily: true` on `tickets.revisions.usage`, `media.usage { everyone }`, `notes.usage`) |
 | `reserve` | `--principal --source --amount` | the server's own caller (admin of `*`) | the seam's first step: `reserved { ticket, remaining, expires }`, or `over_allowance { source, used, cap, asked }`, `too_many_at_once { source, open, max }`, `box_full { used_percent, full_percent }` — nothing held |
 | `commit` | `--ticket [--amount]` | the server's | the write landed: `amount` (what was kept, at most what was held; none: all) counts — `committed { …, used }` |
 | `release` | `--ticket` | the server's | the write did not land: nothing counts |
@@ -809,11 +1024,11 @@ name is refused, so a new input registers one):
 | `media.fetch.bytes` | bytes | day | the server reads a file for you (`media.fetch`) |
 | `media.fetch.calls` | calls | day | the server reads a link for you (`media.unfurl`, `media.fetch`) |
 | `media.egress.bytes` | bytes | day | `/media/<hash>` serves bytes to you |
-| `docs.bytes` | bytes | total | **the update log as stored**: each change's bytes (`docs.create`, `update`, `save`, `restore`, `rename`) its writer's; a squash's snapshot shared among its authors by what each wrote, so a squash shrinks it and credits each author back |
-| `docs.count` | count | total | a document is made (`docs.create`) |
+| `notes.bytes` | bytes | total | **the update log as stored**: each change's bytes (`notes.create`, `update`, `save`, `restore`, `rename`) its writer's; a squash's snapshot shared among its authors by what each wrote, so a squash shrinks it and credits each author back |
+| `notes.count` | count | total | a note is made (`notes.create`) |
 | `tickets.bytes` | bytes | total | **what the store keeps**, not every write: each body's content the first time it is kept as a revision (a copy of one kept already costs nothing) is its first writer's, and each ticket's current body its last writer's. A write reserves the delta — the new content's bytes, plus the new body less the old when the old was the writer's own (else the old body's writer is credited it back); a write that leaves the body as it was counts nothing; a write that replaces its author's latest revision (V2-37, below) lets go of the body that revision alone held, and its keeper is credited it back. The store keeps a body twice — the ticket's own row and its revision's copy in `revision_bodies` — so a new ticket with a 4,321-byte body counts 8,642 B (8.6 KB) |
 | `tickets.count` | count | total | a ticket is created |
-| `questions.count` | count | total | a question is asked on a document (`docs.ask`, V2-39): one held for the asker before it is kept, committed after, released when the ask is refused; past the cap `refused { over_allowance }`. Not recounted: no store counts it yet |
+| `questions.count` | count | total | a question is asked on a note (`notes.ask`, V2-39): one held for the asker before it is kept, committed after, released when the ask is refused; past the cap `refused { over_allowance }`. Not recounted: no store counts it yet |
 
 **The effective cap** of a principal on a source: their own allowance, else
 the largest of their teams' (unlimited the largest), else the default for
@@ -865,7 +1080,7 @@ past the day's egress is a 429.
 ```sh
 synapse -P 4460 menger quota usage
 synapse -P 4460 menger quota table --sort bytes
-synapse -P 4460 menger quota set --default true --source docs.bytes --cap "200 MB"
+synapse -P 4460 menger quota set --default true --source notes.bytes --cap "200 MB"
 synapse -P 4460 menger quota recount
 synapse -P 4460 menger quota history --days 30
 synapse -P 4460 menger quota history --everyone true --source media.bytes --days 365
@@ -878,6 +1093,259 @@ view of the same points; for an admin the whole system's too;
 `#/usage/:principal` an admin's look at another) and `#/quota` (an admin's
 table of everyone — sortable by stored or a source's use, the cap edited in
 place).
+
+### `code` (CODE-2)
+
+The owner, 2026-11-15: "a component that loads in a nice fast, ideally rust
+based, ide into menger that we can point at gh and navigate the codebase
+from." The page's policy keeps the browser off GitHub and no environment
+holds a checkout, so a public repository reaches a ticket only through this
+service (CODE-1); its view is CODE-3's.
+
+| method | flags | who | what it does |
+|---|---|---|---|
+| `open` | `--repo [--refname] [--commit]` | viewer | the commit a branch or tag (`--refname`; none: the default branch) or a hash names: `opened { repo, commit, ref, tip, committed_unix, kept, files, bytes }` — `ref` the branch or tag resolved, `tip` true for a branch, `kept` whether its tree is held (the last three null when not). A hash that is kept asks GitHub nothing (a short one: the kept commit it begins); one not kept is answered as given, or as the tip it begins |
+| `refs` | `--repo` | viewer | `refs { repo, default_branch, branches, tags }`, each `{ name, commit }` (an annotated tag: the commit it points at) |
+| `fetch` | `--repo --commit` | editor | the commit's whole tree read in one request and kept: `fetched { repo, commit, files, bytes, new_bytes }` — `new_bytes` what was new to the store, each file once, and what counts against the caller (`code.bytes`); kept already: `new_bytes: 0`, nothing asked |
+| `tree` | `--repo --commit [--under]` | viewer | every entry under the directory `--under` (the whole tree when none), by path: `tree { repo, commit, path, entries: [{ path, kind, bytes, target? }], truncated }` — `kind` `file`, `dir`, `link` (its target as text, never followed) or `module` (a submodule `.gitmodules` names); at most 20,000 |
+| `read` | `--repo --commit --file` | viewer | the file `--file` (a path from the tree's root): `file { path, bytes, lines, text }` for text up to 2 MiB; in band `binary { path, bytes }` (a NUL in its first 8 KiB, or not UTF-8), `too_large { path, bytes, max }`, `link { path, target }`, `not_found { path }`, `not_kept { repo, commit }` |
+| `kept` | | viewer | `kept { repo, commit, files, bytes, committed_unix, fetched_by, fetched_unix, read_unix }` per commit, the one read longest ago first, then `store { commits, bytes, max_bytes }` |
+| `forget` | `--repo --commit` | admin | a kept commit dropped, its files' bytes credited to whom they were reserved for: `forgotten { repo, commit, freed }` |
+
+A path in the tree is `--under` and `--file`, never `--path`, which
+synapse makes absolute on the caller's machine. **A repository** is GitHub's `owner/name` and nothing else (lower-cased):
+another host, a path or `..` is refused by its type (`bad_repo`,
+`invalid_params`) before any request. **Reading GitHub** is two addresses
+alone, over https, through the media service's `Remote` and its rules
+(public addresses, the connection pinned, redirects held to the same host,
+a time limit, a byte cap), with no credential, no cookie and a `User-Agent`
+naming the product (`menger-code/1`), never a caller, a ticket or the
+tracker: git's listing,
+`https://github.com/<owner>/<name>.git/info/refs?service=git-upload-pack`
+(protocol v0 pkt-lines; the default branch its `symref=HEAD:refs/heads/…`),
+reused for a minute per repository; and the archive,
+`https://codeload.github.com/<owner>/<name>/tar.gz/<commit>` (its pax
+global header carries the full hash; its entries under one top directory,
+dropped; their time the commit's). GitHub answers a listing of a
+repository that is not there, or private, **401** (never 404), and an
+archive of either 404, as of a commit not there — `not_public` and
+`no_such_commit`, told apart by the listing. In band, nothing kept:
+`not_public`, `no_such_ref`, `no_such_commit`, `rate_limited {
+retry_after_secs }`, `too_large { max }` (100 MiB compressed, 400 MiB
+unpacked, 50,000 entries), `bad_path` (an entry absolute, holding `..` or
+outside the top directory), `bad_archive`, `unreachable`, `full`, and the
+quota service's refusals (`over_allowance`, …).
+
+**What is kept.** A commit never changes, so what is kept for it is right
+for good: `code.db` (`--code-db-path`) holds `commits`, `entries` (path,
+kind, size, blob, a link's target) and `blobs` (a file's sha256, size and
+whom its bytes were reserved for); the bytes are `<root>/<aa>/<sha256>`
+(`--code-blob-dir`; a fetch stages under `<root>/tmp/`, cleared at start).
+Two fetches of one commit at once make one request. The whole store stays
+under `--code-max-bytes` (5 GiB): a fetch that would pass it drops the
+commits read longest ago — never one read in the last hour, a file going
+only when no kept commit names it, its bytes credited — or is refused
+`full`, nothing dropped. Each `tree` and `read` marks its commit read.
+
+```sh
+synapse -P 4460 menger code kept
+```
+
+A test points the service at a local stand-in for both hosts with the
+hidden `--code-github-at IP:PORT` (`CodeSetup::github_at`): read over http,
+let through although not public (`tests/wire_code.rs`, `code/tests/code.rs`), and the browser's stand-in, `tests/code-github.mjs`, which
+`node tests/code-github.mjs [PORT]` runs alone for a server started by hand).
+
+**The view** (CODE-3) is `code-ide` (`ui/src/code-ide.svelte`, real Svelte,
+svelte/1, with `code-ide-tree`, `code-ide-tabs` and `code-ide-view` bundled
+in), drawn by its tag in any body and filling the page at `#/code/<owner>/<name>`,
+`#/code/<owner>/<name>/<ref>` and `#/code/<owner>/<name>/<ref>/<view>`
+(`page-code`): a head (the repository, a branch, tag or commit, the commit
+and when it was made, refresh and pin on a branch, GitHub at the shown
+file's marked lines, fill the window), the tree with a finder (ctrl/⌘+p;
+a subsequence of the path, best first, Enter opens the first), tabs, and
+the lines — one CodeMirror view, read-only, its state swapped per tab,
+painted by the language code-card's `langOf` names from the path through
+the same painters (each a module of its own, fetched the first time a file
+in it is shown), a 20,000-line file drawn as a few dozen line elements. A
+line number marks its line, a shift-click a range. The tree is one `tree`
+and a file one `read` for a commit while the page is open; a tab shown
+again asks nothing; a file under the pointer 150 ms is read ahead. A commit
+not kept is fetched when the reader holds `code.fetch` (asked of
+`auth.requires` and `auth.whoami`, once a page); for one who does not, the
+view says someone who may must open it once, and calls nothing it would be
+refused. The tag:
+
+```html
+<code-ide repo="hypermemetic-ai/kiln" ref="main" dir="src" open="src/cones.rs#L5-L10, src/log.rs"></code-ide>
+```
+
+`repo` is `owner/name` or a github.com address (of the repository, a
+`/tree/<ref>/<dir>` or a `/blob/<ref>/<path>#L<a>-L<b>`, filling what the
+tag leaves out, the ref matched against `refs` longest first); `ref` a
+branch or tag, resolved on every mount; `commit` a hash, pinned, winning
+over `ref`; `dir` directories, comma-separated, each open, the first
+scrolled to; `open` paths, comma-separated, each a tab, the first shown,
+each with `#L<a>` or `#L<a>-L<b>`; `height` a CSS length (70vh, at least
+320 px). "copy this view as a tag" writes the tag that reopens what is on
+screen (`ref` on a branch, `commit` once pinned, the open directories, the
+tabs in order with their marks); "copy link" the address, whose last
+segment is the same `dir=…;open=…`, one segment percent-encoded (the
+router decodes it); "copy permanent link" the same at the commit. On the
+page the address follows the view in place (`history.replaceState`), so
+the address at any moment reopens what is on screen. What cannot be shown
+is said where it would be: a refusal in words with what to do, a path the
+tree lacks in its tab or the tree's crumb, a binary or too large file by
+its size with a link to GitHub. `tests/pages/code-ide.mjs` is the page
+group.
+
+**Follow** (CODE-6): an agent opens files in the reader's view. The head's
+"follow" and the agent's name (`code-ide-follow`, bundled in) — `builder` unless another is written: a name
+it signs in as, or its principal — are the reader's, off until ticked, kept
+in this browser and shared by every `code-ide` it draws. On, the page opens
+the ui service's watch as a session (`ui.watch { session, follows }`, an id
+`s-` and 12 hex made once a page, one for every view on it), says where it
+is (`ui.here`, the page's `/app/#/…`, again whenever the address moves),
+and says `ui.follow` at once when the name changes or follow goes off (and
+then holds no session). A `shown` whose `to` is a code address, read as the
+route reads it, is applied in place — no navigation, no reload, no history
+entry: each file of its `open` a tab beside the reader's (the reader's tabs
+and marks kept), the first shown with its lines marked and scrolled to, its
+`dir` and the file's directory opened, another ref or commit taken as the
+ref control takes one, another repository opened in its stead (the old
+one's tabs closed). With several views on a page the one showing that
+repository takes it, else the first. Its `say` is a note above the lines
+(who sent it, its markdown through the host's sanitized `markdown()`, a
+dismiss); a second show replaces it; `point`, a selector inside the view,
+is ringed until the note goes. A `to` that is no code address is the note
+alone, with `to` as a link. A show is applied once (`seq`). A show that
+reached nobody is kept for the reader by the ui service an hour (FRAME-48's
+knock) and arrives once, when a session of theirs next follows that agent.
+The agent, an editor on `*`:
+
+```sh
+synapse --url wss://app-test.menger.sh/ws --as builder menger ui sessions
+synapse --url wss://app-test.menger.sh/ws --as builder menger ui show --to '/app/#/code/hypermemetic-ai/menger/v2/open=src%2Fshell.rs%23L183-L187' --say 'the page policy'
+```
+
+The address is `/app/#/code/<owner>/<name>/<ref>/<view>`, `<view>` as
+"copy link" writes it — `dir=a,b;open=path#L<a>-L<b>,path` with each `/`
+as `%2F` and each `#` as `%23` (a `/` left as it is is read too).
+
+### `logs` (LOGS-2)
+
+The owner, 2026-11-16: "we give it a json schema and it builds a table for
+it? then we can reference those logs dynamically and submit to them."
+LOGS-1 is the spec. A log is a table of its own (owner: "table per
+schema"), tied to one ticket by its uid (owner: "log tied to a ticket
+uuid"), so it follows the ticket through every move and takes its reach.
+
+| method | flags | who, on the log's ticket | what it does |
+|---|---|---|---|
+| `define` | `--name --on --schema` | admin | a log made from a JSON Schema of an object: `defined { log, ticket, uid, columns }` — `ticket` its id now, `uid` what the log keeps |
+| `append` | `--log (--entry \| --entries) [--tags] [--ticket]` | editor | entries checked and kept, all or none: `appended { log, seq, last, count, bytes }` — `seq` to `last` their numbers, `bytes` what counts against the caller (`logs.bytes`) |
+| `describe` | `--log` | viewer | `described { log, ticket, uid, schema, columns, entries, created_by, created_unix_ms, deprecated? }` |
+| `list` | | viewer | `log { log, ticket, uid, fields, entries, deprecated?, deprecated_fields? }` per log whose ticket the caller sees |
+| `extend` | `--log --schema` | admin | the schema grown by optional fields: `extended { log, added, columns }` |
+| `deprecate` | `--log [--field] --message` | admin | the log, or one field, closed to new entries: `deprecated { log, field?, message }` |
+| `read` | `[--log] [--filter] [--tag] [--since] [--until] [--by] [--ticket] [--limit] [--after]` | viewer | LOGS-3: `entry { log, seq, at, by, tags, ticket?, entry }` per entry, newest first, then `page { count, next? }` — one log's, or with no `--log` every log's the caller sees |
+| `watch` | `[--log] [--tag]` | viewer | LOGS-3: `watching { log?, tag? }`, then `entry { … }` as each is appended (open-ended); `lagged { missed }` past 1,024 behind |
+
+**Who may.** At the gate `describe`, `list`, `read` and `watch` are a viewer's, `append` an
+editor's, `define`, `extend` and `deprecate` the admin's — each held
+anywhere; then the log's ticket decides, asked of the tickets service as
+the caller (`tickets.may` by the uid): the same role on that ticket, else
+`refused { reason: forbidden }`. A log on a ticket the caller cannot see is
+`not_found { log }`, as one that is none, and `list` does not name it.
+
+**The schema.** Taken: a root `{"type": "object"}` with `properties`,
+`required`, `additionalProperties: false`, `title`, `description` and
+`$schema`; each property a `type` of `string` (a TEXT column), `integer`
+(INTEGER), `number` (REAL), `boolean` (INTEGER 0/1, answered as a
+boolean), `array` or `object` (TEXT holding the JSON, checked only to be
+that type), with `title`, `description` and — on a string — `enum`. A
+field's name is a lower-case letter, then lower-case letters, digits and
+`_`, at most 63 (SQLite reads a name without regard to case); `seq`, `at`,
+`by`, `tags`, `ticket`, `log`, `entry`, `rowid` and `oid` are the envelope's
+or the store's. Anything else — `oneOf`, `anyOf`, `allOf`, `not`, `$ref`,
+`pattern`, bounds, `items`, a nested `properties`, a type list — is refused
+`bad_schema`, its `place` a JSON pointer into the schema
+(`/properties/value/minimum`), and nothing is made. At most 200 fields and
+64 KiB of schema. A log's name is a field's rule too (`perf`,
+`deploy_sizes`), and is its own: a second `define` of it is `name_taken`.
+
+**An entry** is a JSON object: `--entry @result.json` (one, at most 64 KiB)
+or `--entries @results.jsonl` (JSON lines, or a JSON array; at most 10,000
+and 8 MiB in all). Each is checked — a field's type (an integer is a
+number; a number is no integer), `required`, `enum`, no field the schema
+does not name, no deprecated field (a null is as absent) — and one that
+does not fit refuses the call `bad_entry { index, field }`, `index` from 0;
+nothing of the call is kept. The server writes the envelope: `seq` (from 1
+in each log), `at` (unix milliseconds), `by` (the caller), `tags` (`--tags`,
+at most 32, each 1 to 64 of letters, digits, `. _ - : /`) and `ticket`
+(`--ticket`, any name of a ticket the caller sees, kept by its uid). An
+entry is never edited or deleted.
+
+**Growing and closing.** `extend` takes a schema that names every field the
+log has, each of its type, none newly required and no `enum` narrowed, and
+adds each new field as an optional column (an entry before it reads it as
+null); a field dropped, renamed, retyped or newly required is refused
+`not_grown`, naming it. `deprecate` closes a log (every append refused
+`deprecated`, saying so and why) or one field (an entry carrying it refused,
+naming it; one without it kept); what was written stays, and `describe` and
+`list` mark both. Nothing reopens either.
+
+**What is kept.** `logs.db` (`--logs-db-path`) holds `logs` (each log, its
+ticket's uid, its schema, its fields, its count and whether it is
+deprecated), a table a log, `log_<name>` (`seq` its key, `at`, `by`, `tags`,
+`ticket`, then a column a field), and `entry_tags` (`log`, `tag`, `seq`), so
+a tag is found in every log at once. A name enters SQL only once its rule
+holds, and quoted; every value is bound. Every append is reserved for its
+writer through the quota service before anything is kept (`logs.bytes`:
+each entry's JSON and its tags), then committed or released.
+
+**Reading** (LOGS-3). `read --log perf` answers the log's entries newest
+first (by `seq`), a page of `--limit` (100; at most 1,000), `next` given
+back as `--after` for the page after; with no `--log`, every log whose
+ticket the caller sees, newest first by `at` (then the log's name, then
+`seq`), each entry with its log's name — the `next` then `at.seq.log`.
+`--tag` (one tag), `--since` and `--until` (an age, `7d`, `12h`, `30m`,
+`45s`, `2w`; a date, `2026-11-16`, its first moment UTC; or unix ms),
+`--by` (a principal) and `--ticket` (any name of a ticket, matched by its
+uid) narrow either. `--filter` is the log's own language — LOGS-1 wrote
+`--where`, a word Rust keeps (plexus-macros 0.8 names a parameter
+`r#where` on the wire as written):
+
+| words | |
+|---|---|
+| a field | the log's, or the envelope's `seq`, `at`, `by`, `ticket` (`tags` is `--tag`; an `array` or `object` field is not filtered on) |
+| `=` `!=` `<` `<=` `>` `>=` | a string field with a quoted string (`"…"` or `'…'`, `\"` `\'` `\\` escaped), an integer or number field with a number, a boolean field with `true` / `false` (`=`, `!=` alone) |
+| `in ( v, … )` | one of at most 100 values |
+| `= null`, `!= null` | carries no value, carries one |
+| `and`, `or`, `not`, `( … )` | `not` binds tightest, then `and`, then `or`; any case |
+
+Two-valued: a comparison with a field an entry does not carry is false
+(`!=` true), so `not` is its opposite. Checked against the log's columns
+before anything is read — a field it has not is refused `bad_filter`,
+naming those it has; across logs, the envelope's alone — and compiled to
+SQL with every value bound; at most 4 KiB, 32 deep.
+
+```sh
+synapse -P 4460 menger logs read --log perf --filter 'app = "plexus" and scenario = "stream.10k.64B" and transport = "websocket"' --limit 20
+synapse -P 4460 menger logs read --tag plexus --since 7d
+```
+
+**Watching.** `watch [--log] [--tag]` says `watching`, then each entry as it
+is appended (a log the caller cannot see is `not_found`, and the watch
+ends). With no `--log` it hears every log, and is told an entry only while
+the caller sees its log's ticket — asked of the tickets service again at
+most every 5 seconds a log. Past 1,024 appends behind it says `lagged {
+missed }` and goes on; `read` has what went by.
+
+```sh
+synapse -P 4460 menger logs list
+synapse -P 4460 menger logs watch --log perf     # open-ended
+```
 
 ## Tickets
 
@@ -907,7 +1375,18 @@ otherwise; a shortcode's root never becomes a kind that roots nothing.
 aspect by its own write's rules (`amend`, `set_kind`, `set_status`,
 `set_parent`, `create`'s for blockers), all asked before anything is
 written, a refusal naming every reason. `--severity none` clears the
-severity; `--block` / `--unblock` add and remove blockers. **`update_many`**
+severity; `--block` / `--unblock` add and remove blockers.
+
+**A root made a root** (TICKETS-40): `set_parent --parent none` (and
+`update --parent none`) removes the parent of a shortcode's root — admin on
+the host it leaves and on its organization, as a root's move takes. Its
+shortcode moves to the organization's top namespace: every ticket in it and
+every shortcode hosted under it takes its new address
+(`hypermemetic:PLEXUS/KAYOKEN-1` → `hypermemetic:KAYOKEN-1`), and a code
+already there is refused, naming the one there. Any other ticket is
+refused, naming its shortcode's root: inside a shortcode every ticket hangs
+in its root's tree (MNG-14). `none` names no ticket; `update_many --parent`
+takes a ticket only. **`update_many`**
 (ACT-2) is the same to many tickets (`--ids`, or a `--filter` at most
 `--max`, default 500), all or none; `label` and `commits link` take `--ids`
 too.
@@ -934,7 +1413,9 @@ with `--restore-children true` puts back what that cancel canceled.
 
 **Revisions** (TICKETS-7). Every write that changes a ticket's own fields
 keeps a revision in its transaction; `revisions list | get | diff |
-restore`; a restore is an `update` and itself a revision. `watch
+restore`; a restore is an `update` and itself a revision. Each row of
+`revisions list` carries the ticket's `title` as it stood at that revision
+(SURFACE-24), and so does `revised`. `watch
 --revisions true` adds `revised`. A new write path goes through the store's
 `upsert` / `update_row` / `set_body` inside a write runner, or it keeps no
 revision (`tickets-api/src/store/revisions.rs`). **Coalesced** (V2-37): a
@@ -952,7 +1433,18 @@ held is let go.
 or a filter and archives each with its whole subtree; `restore` brings a
 ticket back with its archived ancestors (`--with-children`: the subtree
 archived with it). An archived ticket is in no view unless the filter names
-`archived`; `get` still answers it. `--dry-run true` writes nothing.
+`archived`; `get` still answers it. A filter that names it admits the archived to whatever else it says, so
+`archived or not archived` is every ticket, archived or not: `tickets search --query kiln --filter
+'archived or not archived'` (and `find` the same) looks through the archive too, which is what the
+search page's "include archived" switch asks (ARCHIVE-8: `#/search/:q/include/archived`). `--dry-run true` writes nothing.
+An archive may be tagged (ARCHIVE-6): `--tags season-1,kiln` — any number,
+each a label (lower case; a bad one refuses the write) — kept on the mark
+of every ticket it archives, which `get`, the `archived` answer and
+`watch`'s `archived` carry. An archive with no tag is as it was: the mark
+has no `tags`. `archived tag <name>` (and `archived tag in (a, b)`) finds
+what carries one, from the cells, and names the archive, so `restore
+--filter 'archived tag season-1'` brings back what was archived with it. A
+ticket already archived keeps the tags of the write that archived it.
 
 **Search** (SEARCH-2) is SQLite FTS5 in the same file: every word required,
 prefixes and near typos too, best first, each `hit` with its passage; a
@@ -971,7 +1463,8 @@ answered from the kept cells, never by testing a ticket:
 - **Predicates**: `status <name>`, `category <open|ready|active|review|done|dropped|static>`,
   `kind <name>`, `severity <…>`, `blocked`, `ready`, `has commits`,
   `menger doc`, `label <name>`, `in <SHORTCODE>`, `under <ID or SHORTCODE>`,
-  `epic <name>` (`epic any`), `archived`, `frozen`, `hidden`, `ticket <ID>`,
+  `epic <name>` (`epic any`), `archived`, `archived tag <name>` (ARCHIVE-6:
+  a tag its archive mark holds), `frozen`, `hidden`, `ticket <ID>`,
   `saved "Name"` and `text "…"` (on rows; alone, as a top-level `and`
   group).
 - **History** (MENGER-13, FILTER-52): `entered <status> [window] [by who]`,
@@ -982,7 +1475,9 @@ answered from the kept cells, never by testing a ticket:
   `before`, `between`; UTC unless `--tz Europe/Berlin`.
 - **Groups**: `in (A, B)`, `not …`, `(a or (b and c))` to any depth
   (FILTER-36); a display part after `·` (`tree`, `flat`, `columns a, b`,
-  `order code`).
+  `order code`; SHELL.176-3: `order changed`, a filtered `list` newest last
+  touch first — the board's default view, Recent, is `changed within 7d ·
+  order changed`, and its All view `· order code`).
 - **Saved filters** (FILTER-46): `tickets filters save --name N --filter F`,
   read back as `saved "N"`, expanded by the server.
 
@@ -1674,11 +2169,19 @@ count, search, the links, the palette's button), `bar`
 board's keymap (`keys-help`), `main`, `bulk` the bulk bar (`bulk-bar`,
 hearing the rows' `board.selected`) and `palette`. The board's keys are `board-rows-sv`'s (FRAME-36's
 `bus.keys`: `j`/`k`, `enter`, `x`, `shift+x`, `c`, `/` the filter line,
-`g b`, `g r`, `g w`, `escape`; `ctrl+k` the palette's own; `?` the host's
+`g b`, `g r`, `g w`, `escape`; `?` the host's
 overlay), its selection
 `[data-selected]` and `[data-checked]`, said on the bus as `board.selected
 { ids }` and `board.focus { id }`. A right-click on a section puts another
 component there (`ui slots set`), and `ui slots clear` takes it back.
+**The global keys are one component's**, `keys-global`,
+placed by `app-top`'s bound mark and so on every page with the top bar: its
+`GLOBAL` lists every page-wide chord and the action it emits on the bus —
+`ctrl+k` `palette.open`, `ctrl+m` (and `ctrl+alt+n`) `note.open`, `ctrl+s`
+`page.save`, `ctrl+e` `page.edit` — and what carries an action out hears it
+there (`b.on`), as it hears the top's buttons. A new global key is a line of
+`GLOBAL`; no other component binds a page-wide chord. A chord is matched by
+the letter it types, so one with option held does nothing on a Mac.
 FRAME-25: the board rides FRAME-19's bus — the
 palette's `live` held by `when` and its typing coalesced by `debounce_ms: 80`,
 the window's by `debounce_ms: 20`, in the host's registry (no timer of
@@ -1770,6 +2273,8 @@ media/               menger-media: the media service — images by sha256 in med
                      ticket's permit asked of tickets through the seam (V2-24)
 quota/               menger-quota: the quota service — allowances per principal and source
                      in quota.db, every storing write reserved through the seam (V2-31)
+code/                menger-code: the code service — public GitHub commits fetched once, their
+                     files by sha256 and trees in code.db, answered from what is kept (CODE-2)
 ui/                  the UI's source bundle (compiled and drawn by ../plexus-ui's
                      plexus-ui-compiler and plexus-ui-engine, FRAME-3; stored and
                      served by its plexus-ui-service, FRAME-5)
@@ -1790,7 +2295,8 @@ and `media.get`, by sha256 in `media.db`, the ticket's permit asked of the
 tickets service through the seam (`tickets.may`), `/media/<hash>` on the
 shell — the first service beside `tickets` to write something of a
 ticket's. V2-29 (2026-11-02) gave documents a service of their own —
-`docs`, in `docs.db`, the same editor surface writing to it (`#/doc/:id`;
+`docs`, in `docs.db` (NOTES-3, 2026-11-15: renamed `notes`, in `notes.db`,
+at `#/note/:id`), the same editor surface writing to it (`#/doc/:id`;
 `+ new` makes a doc, not a ticket) — and, on the owner's word, made a
 document a Yjs CRDT written live by many hands, who is on it shown, every
 change kept to replay and squash. V2-30 (2026-11-02) let a selection in a

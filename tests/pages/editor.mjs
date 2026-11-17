@@ -5,9 +5,9 @@
 // one amend 600 ms after the last key; a refusal on the line under the canvas;
 // an outside amend landing without moving the caret; a dirty draft merged with
 // an outside write at the pause; house marks drawn as cards, kept byte for
-// byte; the documents beside it with + new. V2-29: the documents are the
-// docs service's — + new makes a doc, typing reaches it as Yjs updates
-// (`docs.update`), `#/doc/:id` reloads it, two pages on one doc type together
+// byte; the notes beside it with + new. V2-29, NOTES-3: the notes are the
+// notes service's — + new makes a note, typing reaches it as Yjs updates
+// (`notes.update`), `#/note/:id` reloads it, two pages on one note type together
 // and see each other here, and a ticket still edits at `#/edit/:id`. Run alone by
 // `node tests/pages_browser.mjs --group editor`.
 //
@@ -16,8 +16,8 @@
 // holding the editor; `.editorView` its view), `.cm-content[data-field=body-source]`,
 // `.blk[data-block]` (a drawn block), `[data-field=write-state][data-state=idle|saving|saved|
 // refused|merged|outside]`, `[data-refused]`, `[data-hand=NAME]`, `[data-action=revisions]`,
-// `[data-loading]`, `[data-empty]`; the screen's `[data-field=documents]`, `[data-doc=ID]`,
-// `[data-action=new]`, `[data-field=find]`, `[data-action=docs]`.
+// `[data-loading]`, `[data-empty]`; the screen's `[data-field=notes]`, `[data-note=ID]`,
+// `[data-action=new]`, `[data-field=find]`, `[data-action=notes]`.
 import { spawn } from "node:child_process";
 import { makeKey, writeSession } from "../../scripts/throwaway-login.mjs";
 import { sentCalls, synapse } from "../../scripts/ui-throwaway.mjs";
@@ -129,6 +129,35 @@ graph TD
 
 </m-status>
 `;
+
+  // EDITOR-24: the editor draws the whole document, not CodeMirror's window and 1,000 px around it — the
+  // pin on CodeMirror's own `viewState.printing` (editor-body's drawWhole). Red when an upgrade moves the field.
+  await test("the_editor_draws_the_whole_document", async () => {
+    const N = 400;
+    const LONG = Array.from({ length: N }, (_, i) => `Paragraph ${i + 1} of the long body, far from the top.`).join("\n\n") + "\n";
+    const id = make("a long body", LONG);
+    for (const route of [`#/edit/${id}`]) { // EDITOR-29: a ticket's page draws its body, no editor there
+      const { context, page } = await openPage(route);
+      const ed = page.locator("[data-surface=editor-body]");
+      try {
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await eventually(`the editor at ${route}`, async () => (await ed.locator(".cm-content[data-field=body-source]").count()) === 1, 10_000);
+        assert((await page.locator(BODY).getAttribute("data-draws")) === "whole", `${route}: the pin is held (data-draws=whole) — CodeMirror's viewState.printing`);
+        await eventually(`${route}: every block is in the page, the last one 400 paragraphs down`, async () => (await ed.locator(".blk").count()) === N, 15_000);
+        const tall = await ed.locator(".cm-content").evaluate((e) => e.getBoundingClientRect().height);
+        assert(tall > 5 * 800, `${route}: the body is far taller than the window (${tall}px), so the window alone would not hold it`);
+        assert((await ed.locator(".blk").last().textContent()).includes(`Paragraph ${N} of the long body`), `${route}: the last block is drawn with its text`);
+        assert((await ed.locator(".cm-gap").count()) === 0, `${route}: nothing stands in for undrawn text`);
+        // Still whole after a scroll and a measure.
+        await page.mouse.wheel(0, 3000);
+        await sleep(300);
+        assert((await ed.locator(".blk").count()) === N, `${route}: still every block after a scroll`);
+        assert(get(id).body === LONG, `${route}: looking writes nothing`);
+      } finally {
+        await context.close();
+      }
+    }
+  });
 
   await test("the_surface_draws_every_block_as_the_view_does", async () => {
     const id = make("the same drawing", HOUSE);
@@ -348,7 +377,7 @@ graph TD
   // ── the screen: one surface, the documents beside it ─────────────────────
   const hash = (page) => page.evaluate(() => location.hash);
 
-  await test("one_surface_and_the_documents_beside_it", async () => {
+  await test("one_surface_and_the_notes_beside_it", async () => {
     const id = make("the first screen", "# One surface\n\nwritten where it is read\n");
     const { context, page } = await openPage(`#/edit/${id}`);
     try {
@@ -357,38 +386,55 @@ graph TD
       assert((await screen.locator("[data-surface=ticket-body], [data-surface=ticket-head], [data-half]").count()) === 0, "nothing drawn twice: no second pane");
       assert((await screen.locator("[data-surface=ticket-questions]").count()) === 1, "the questions under it");
       assert((await page.locator("[data-layout=page-editor][data-slot=top] [data-surface=app-top]").count()) === 1, "the app's top on the page");
-      await eventually("the document in the list, recent", async () => (await screen.locator(`[data-field=documents] [data-doc=${id}][data-recent][data-current]`).count()) === 1, 5_000);
-      await page.evaluate(() => (location.hash = "#/"));
-      await eventually("#/ opens the last document", async () => (await screen.getAttribute("data-ticket")) === id, 5_000);
+      // NOTES-9 (the owner, 2026-11-17: "I want the notes viewer not to render tickets. I want it to
+      // show only docs"): a ticket on the surface is not in the list, and is not what `#/` opens.
+      await eventually("the list is up", async () => (await screen.locator("[data-field=notes] [data-action=new]").count()) === 1, 5_000);
+      await sleep(600);
+      assert((await screen.locator(`[data-field=notes] [data-note="${id}"]`).count()) === 0, "the ticket is not listed among the notes");
+      assert((await page.evaluate(() => JSON.parse(localStorage.getItem("menger.editor.recent") || "[]").length)) === 0, "and not kept among the recent");
       await shoot(page, "editor-screen");
+      // The ticket's own page does not make it what `#/` opens (EDITOR-4 did, before NOTES-9).
+      await page.evaluate((h) => (location.hash = h), `#/ticket/${id}`);
+      await eventually("the ticket's page", async () => (await page.locator("[data-surface=ticket-body], [data-surface=ticket-view]").count()) >= 1, 8_000);
+      await sleep(400);
+      assert((await page.evaluate(() => localStorage.getItem("menger.editor.last"))) == null, "a ticket's page names no last for the editor");
+      await page.evaluate(() => (location.hash = "#/"));
+      await eventually("back on the screen", async () => (await page.locator("[data-surface=editor-screen]").count()) === 1, 8_000);
+      // A ticket a browser kept among the recent before NOTES-9 is not listed either.
+      await page.evaluate((id) => { localStorage.setItem("menger.editor.recent", JSON.stringify([{ id, title: "kept before", kind: "ticket" }])); localStorage.setItem("menger.editor.last", id); }, id);
+      await page.evaluate(() => (location.hash = "#/"));
+      await eventually("#/ opens no ticket", async () => (await screen.getAttribute("data-ticket")) == null && (await screen.locator("[data-welcome]").count()) === 1, 5_000);
+      await page.reload();
+      await eventually("the screen again", async () => (await page.locator("[data-surface=editor-screen] [data-welcome]").count()) === 1, 8_000);
+      assert((await page.locator(`[data-surface=editor-screen] [data-field=notes] [data-recent]`).count()) === 0, "a ticket kept among the recent before is not listed");
     } finally {
       await context.close();
     }
   });
 
-  // ── V2-29: documents of the docs service, on the same surface ─────────────
-  const docOf = (id) => sy("docs", "get", "--id", id).find((e) => e.type === "doc")?.doc;
-  const docUpdates = async (page) => (await sentCalls(page)).filter((c) => c.method === "docs.update");
+  // ── V2-29, NOTES-3: notes of the notes service, on the same surface ──────
+  const docOf = (id) => sy("notes", "get", "--id", id).find((e) => e.type === "note")?.note;
+  const docUpdates = async (page) => (await sentCalls(page)).filter((c) => c.method === "notes.update");
   const openDoc = async (id, page0) => {
-    const { context, page } = page0 ?? (await openPage(`#/doc/${id}`));
-    const ed = page.locator(`[data-surface=editor-body][data-kind=doc][data-ticket="${id}"]`);
+    const { context, page } = page0 ?? (await openPage(`#/note/${id}`));
+    const ed = page.locator(`[data-surface=editor-body][data-kind=note][data-ticket="${id}"]`);
     await eventually("the doc is drawn", async () => (await ed.locator(".cm-content[data-field=body-source]").count()) === 1, 8_000);
     return { context, page, ed };
   };
 
-  await test("new_makes_a_doc_and_typing_reaches_the_docs_service", async () => {
+  await test("new_makes_a_note_and_typing_reaches_the_notes_service", async () => {
     const first = make("switch from here", "start\n");
     const { context, page } = await open(first);
     try {
       const screen = page.locator("[data-surface=editor-screen]");
-      await eventually("new is ready", async () => !(await screen.locator("[data-field=documents] [data-action=new]").isDisabled()), 5_000);
-      await screen.locator("[data-field=documents] [data-action=new]").click();
-      await eventually("the new doc opens at #/doc/<id>", async () => /^#\/doc\/[0-9a-z]{8}$/.test(await hash(page)), 5_000);
-      const made = (await hash(page)).replace("#/doc/", "");
+      await eventually("new is ready", async () => !(await screen.locator("[data-field=notes] [data-action=new]").isDisabled()), 5_000);
+      await screen.locator("[data-field=notes] [data-action=new]").click();
+      await eventually("the new doc opens at #/note/<id>", async () => /^#\/note\/[0-9a-z]{8}$/.test(await hash(page)), 5_000);
+      const made = (await hash(page)).replace("#/note/", "");
       const d = docOf(made);
       assert(d && d.title === "Untitled" && d.revision === 1, `a doc called Untitled: ${JSON.stringify(d)}`);
       assert(!sy("tickets", "list", "--filter", "kind doc", "--summary", "true").some((e) => e.summary?.title === "Untitled" && e.summary?.created_unix > Date.now() / 1000 - 60), "no ticket was made");
-      await eventually("in the documents", async () => (await screen.locator(`[data-field=documents] [data-doc="${made}"]`).count()) >= 1, 5_000);
+      await eventually("in the documents", async () => (await screen.locator(`[data-field=notes] [data-note="${made}"]`).count()) >= 1, 5_000);
       const { ed } = await openDoc(made, { context, page });
       assert((await screen.locator("[data-surface=ticket-questions]").count()) === 0, "a doc has no questions");
       await caretAt(page, 0);
@@ -401,23 +447,28 @@ graph TD
       // Straight to the ticket, inside a batch: what was typed lands on its own doc.
       await caretAt(page, "a new page".length);
       await page.keyboard.type(" more");
-      await screen.locator(`[data-field=documents] [data-doc=${first}]`).first().click();
-      // V2-42: by its uid, `#/t/<uid>/<ID>-<slug>/edit` (the recent row carries the uid), else by its id.
+      // NOTES-4: on a note the list is a drawer at every width — opened by the bar's `notes`.
+      // NOTES-9: it lists notes alone — the ticket this page began on is not in it; back to it by its address.
+      await screen.locator("[data-action=notes]").click();
+      assert((await screen.locator(`[data-field=notes] [data-note="${first}"]`).count()) === 0, "the ticket is not among the notes");
+      assert((await screen.locator(`[data-field=notes] [data-note="${made}"][data-recent]`).count()) === 1, "the note is, recent");
+      await page.evaluate((h) => (location.hash = h), `#/edit/${first}`);
+      // V2-42: `#/edit/<id>` becomes `#/t/<uid>/<ID>-<slug>/edit` in place.
       await eventually("the ticket again, in the editor", async () => { const h = await hash(page); return h === `#/edit/${first}` || new RegExp(`^#/t/[0-9a-z]{8}/${first}(-[a-z0-9-]*)?/edit$`).test(h); }, 5_000);
       await eventually("the doc kept what was typed", async () => docOf(made).body === "a new page more", 5_000);
       assert(get(first).body === "start\n", "and the ticket is untouched");
       // The search finds docs by title.
-      sy("docs", "rename", "--id", made, "--title", "The kiln, weekly");
+      sy("notes", "rename", "--id", made, "--title", "The kiln, weekly");
       await screen.locator("[data-field=find]").fill("kiln week");
-      await eventually("found", async () => (await screen.locator(`[data-field=documents] [data-doc="${made}"]`).count()) === 1, 5_000);
-      await shoot(page, "editor-docs");
+      await eventually("found", async () => (await screen.locator(`[data-field=notes] [data-note="${made}"]`).count()) === 1, 5_000);
+      await shoot(page, "editor-notes");
     } finally {
       await context.close();
     }
   });
 
-  await test("a_doc_reloads_at_its_route", async () => {
-    const id = sy("docs", "create", "--title", "Reloaded", "--body", bodyFile("reloaded", "# Kept\n\nas written\n")).find((e) => e.type === "created").doc.id;
+  await test("a_note_reloads_at_its_route", async () => {
+    const id = sy("notes", "create", "--title", "Reloaded", "--body", bodyFile("reloaded", "# Kept\n\nas written\n")).find((e) => e.type === "created").note.id;
     const { context, page, ed } = await openDoc(id);
     try {
       await eventually("drawn as the view draws it", async () => (await ed.locator(".blk h1").count()) === 1, 5_000);
@@ -428,7 +479,7 @@ graph TD
       await openDoc(id, { context, page });
       await eventually("the same after a reload", async () => (await src(page)) === "# Kept\n\nas written\nmore", 5_000);
       // An agent's whole-body save over synapse arrives on the open page, merged.
-      sy("docs", "save", "--id", id, "--body", bodyFile("reloaded-2", "# Kept\n\nas written by an agent\nmore"));
+      sy("notes", "save", "--id", id, "--body", bodyFile("reloaded-2", "# Kept\n\nas written by an agent\nmore"));
       await eventually("the agent's words arrive live", async () => (await src(page)).includes("by an agent"), 5_000);
       // The history scrubber replays it at its first change.
       await ed.locator("[data-action=history]").click();
@@ -441,8 +492,8 @@ graph TD
     }
   });
 
-  await test("two_pages_on_one_doc_type_together_and_see_each_other", async () => {
-    const id = sy("docs", "create", "--title", "Paired", "--body", bodyFile("paired", "left right\n")).find((e) => e.type === "created").doc.id;
+  await test("two_pages_on_one_note_type_together_and_see_each_other", async () => {
+    const id = sy("notes", "create", "--title", "Paired", "--body", bodyFile("paired", "left right\n")).find((e) => e.type === "created").note.id;
     const one = await openDoc(id);
     const two = await openDoc(id);
     try {
@@ -464,7 +515,7 @@ graph TD
     }
   });
 
-  await test("a_phone_has_the_documents_in_a_drawer", async () => {
+  await test("a_phone_has_the_notes_in_a_drawer", async () => {
     const id = make("on a phone", "# Phone\n\none surface\n");
     const { context, page } = await openPage(`#/edit/${id}`);
     try {
@@ -473,9 +524,9 @@ graph TD
       await eventually("the surface", async () => await screen.locator("[data-surface=editor-body] .cm-content").isVisible());
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       assert(overflow <= 0, `no page scroll sideways: ${overflow}`);
-      assert(!(await screen.locator("[data-field=documents]").isVisible()) || (await screen.locator("[data-field=documents]").boundingBox()).x < -100, "the list is away");
-      await screen.locator("[data-action=docs]").click();
-      await eventually("the drawer", async () => (await screen.getAttribute("data-drawer")) === "open" && (await screen.locator("[data-field=documents]").boundingBox()).x >= 0, 3_000);
+      assert(!(await screen.locator("[data-field=notes]").isVisible()) || (await screen.locator("[data-field=notes]").boundingBox()).x < -100, "the list is away");
+      await screen.locator("[data-action=notes]").click();
+      await eventually("the drawer", async () => (await screen.getAttribute("data-drawer")) === "open" && (await screen.locator("[data-field=notes]").boundingBox()).x >= 0, 3_000);
       if (shots) await page.screenshot({ path: path.join(shots, "editor-screen-390-drawer.png") });
     } finally {
       await context.close();
@@ -542,8 +593,8 @@ graph TD
     }
   });
 
-  await test("a_selection_on_a_doc_is_asked_in_the_margin_and_answered_live", async () => {
-    const id = sy("docs", "create", "--title", "Asked", "--body", bodyFile("asked", "The kiln fires twice a week.\n\nAnother paragraph.\n")).find((e) => e.type === "created").doc.id;
+  await test("a_selection_on_a_note_is_asked_in_the_margin_and_answered_live", async () => {
+    const id = sy("notes", "create", "--title", "Asked", "--body", bodyFile("asked", "The kiln fires twice a week.\n\nAnother paragraph.\n")).find((e) => e.type === "created").note.id;
     const { context, page, ed } = await openDoc(id);
     try {
       // Select "twice a week" and ask an agent about it.
@@ -555,7 +606,7 @@ graph TD
       const card = ed.locator("[data-field=margin] [data-thread]");
       await eventually("a card in the margin", async () => (await card.count()) === 1 && (await card.innerText()).includes("twice a week"), 5_000);
       const thread = await card.getAttribute("data-thread");
-      const waiting = sy("docs", "waiting", "--to", "agent").filter((e) => e.type === "thread");
+      const waiting = sy("notes", "waiting", "--to", "agent").filter((e) => e.type === "thread");
       assert(waiting.some((e) => e.thread.thread === thread && e.thread.quote === "twice a week"), "in the agents' queue");
       // The card stands beside its range.
       const [cardTop, rangeTop] = await page.evaluate(({ s, t }) => {
@@ -564,13 +615,13 @@ graph TD
       }, { s: BODY, t: thread });
       assert(Math.abs(cardTop - rangeTop) < 40, `beside its text: card ${cardTop}, range ${rangeTop}`);
       // An agent answers over synapse: it arrives live.
-      sy("docs", "reply", "--id", id, "--thread", thread, "--body", "Yes, until the spring.");
+      sy("notes", "reply", "--id", id, "--thread", thread, "--body", "Yes, until the spring.");
       await eventually("the answer, live", async () => (await card.innerText()).includes("until the spring"), 5_000);
       // Someone types before the range: the range follows the words.
       await caretAt(page, 0);
       await page.keyboard.type("Note: ");
       await eventually("the range moved with the text", async () => {
-        const t = sy("docs", "threads", "--id", id).find((e) => e.type === "thread")?.thread;
+        const t = sy("notes", "threads", "--id", id).find((e) => e.type === "thread")?.thread;
         return t && t.from === 21 && t.to === 33;
       }, 5_000);
       await caretAt(page, 25);
@@ -579,7 +630,7 @@ graph TD
       await card.locator("[data-field=reply]").fill("Thanks.");
       await card.locator("[data-action=reply]").click();
       await eventually("two answers", async () => (await card.locator("[data-reply]").count()) === 2, 5_000);
-      await shoot(page, "editor-doc-margin");
+      await shoot(page, "editor-note-margin");
       await card.locator("[data-action=resolve]").click();
       await eventually("folded and counted", async () => (await ed.locator("[data-field=margin] [data-thread]").count()) === 0 && (await ed.locator("[data-field=resolved-count]").innerText()).includes("1 resolved"), 5_000);
     } finally {
@@ -587,17 +638,90 @@ graph TD
     }
   });
 
-  await test("a_pasted_image_in_a_doc_is_the_docs", async () => {
-    const id = sy("docs", "create", "--title", "With a picture", "--body", bodyFile("picture", "above\n")).find((e) => e.type === "created").doc.id;
+  await test("a_pasted_image_in_a_note_is_the_notes", async () => {
+    const id = sy("notes", "create", "--title", "With a picture", "--body", bodyFile("picture", "above\n")).find((e) => e.type === "created").note.id;
     const { context, page, ed } = await openDoc(id);
     try {
       await caretAt(page, "above".length);
       await pasteFile(page, PNG_2X1, "image/png", "the curve.png");
       await eventually("the doc names the image", async () => /!\[the curve\]\(media:[0-9a-f]{64}\)/.test(docOf(id).body), 8_000);
       const put = (await sentCalls(page)).find((c) => c.method === "media.put");
-      assert(put.params.doc === id && put.params.ticket === undefined, `put for the doc: ${JSON.stringify(Object.keys(put.params))}`);
+      assert(put.params.note === id && put.params.ticket === undefined, `put for the doc: ${JSON.stringify(Object.keys(put.params))}`);
       await caretAt(page, 0);
       await eventually("drawn from the shell", async () => (await ed.locator(".blk img").count()) === 1, 5_000);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // NOTES-11: the owner, writing a note: "I would also like to see the image as I talk"; "border the images,
+  // shrink them down and make them clickable to enlarge"; "make it so no text can be inline with an image".
+  await test("a_pasted_picture_stays_drawn_on_the_caret_line_with_the_words_under_it", async () => {
+    const id = sy("notes", "create", "--title", "Talking over a picture", "--body", bodyFile("talking", "above\n")).find((e) => e.type === "created").note.id;
+    const { context, page, ed } = await openDoc(id);
+    try {
+      // A tall picture (40 × 3000), so its cap shows.
+      const tall = await page.evaluate(() => { const c = document.createElement("canvas"); c.width = 40; c.height = 3000; const g = c.getContext("2d"); g.fillStyle = "#5a8"; g.fillRect(0, 0, 40, 3000); return c.toDataURL("image/png").split(",")[1]; });
+      await caretAt(page, "above".length);
+      await pasteFile(page, tall, "image/png", "the tower.png");
+      await eventually("the note names the picture", async () => /!\[the tower\]\(media:[0-9a-f]{64}\)/.test(docOf(id).body), 8_000);
+      const hash = /media:([0-9a-f]{64})/.exec(docOf(id).body)[1];
+      // The caret on the picture's line, after it; words typed there.
+      const end = (await src(page)).indexOf(`media:${hash})`) + `media:${hash})`.length;
+      await caretAt(page, end);
+      await page.keyboard.type(" words under it");
+      await eventually("typed on the picture's line", async () => (await src(page)).includes(`media:${hash}) words under it`), 3_000);
+      const pic = ed.locator("[data-field=pictures] img");
+      await eventually("the picture drawn with the caret on its line", async () => (await pic.count()) === 1 && (await pic.evaluate((i) => i.complete && i.naturalHeight === 3000)), 5_000);
+      assert((await pic.getAttribute("src")).endsWith(`/media/${hash}`), "from the shell");
+      const look = async (img) => img.evaluate((i, s) => {
+        const v = document.querySelector(s).editorView;
+        const at = v.state.doc.toString().indexOf("words under it");
+        const r = i.getBoundingClientRect(), col = document.querySelector("[data-col=note]").clientHeight, cs = getComputedStyle(i);
+        return { top: r.top, bottom: r.bottom, h: r.height, col, border: parseFloat(cs.borderTopWidth), words: v.coordsAtPos(at)?.top ?? null, head: v.state.selection.main.head, focus: v.hasFocus };
+      }, BODY);
+      const a = await look(pic);
+      assert(a.border >= 1, `bordered: ${a.border}`);
+      assert(a.h > 20 && a.h <= a.col / 3 + 1, `no taller than a third of the column (${a.col}): ${a.h}`);
+      assert(a.words != null && a.words >= a.bottom - 1, `the words under it: picture ${a.top}–${a.bottom}, words at ${a.words}`);
+      // A click opens it large; Escape closes it; the caret was where it was.
+      const ZOOM = "dialog[data-surface=image-zoom]";
+      await pic.click();
+      await eventually("open large", async () => page.evaluate((z) => document.querySelector(z)?.open === true, ZOOM), 3_000);
+      assert((await page.evaluate((z) => document.querySelector(z).querySelector("[data-field=image]").getAttribute("src"), ZOOM)).endsWith(`/media/${hash}`), "the same picture, large");
+      await page.keyboard.press("Escape");
+      await eventually("Escape closes it", async () => page.evaluate((z) => document.querySelector(z)?.open === false, ZOOM), 3_000);
+      assert((await look(pic)).head === a.head, "the caret stayed where it was");
+      // Away from the caret, drawn: the same — bordered, capped, alone on its line, the words under it, and it zooms.
+      await page.evaluate((s) => document.querySelector(s).editorView.contentDOM.blur(), BODY);
+      const drawn = ed.locator(`.blk img[src$="/media/${hash}"]`);
+      await eventually("drawn as its block", async () => (await drawn.count()) === 1 && (await ed.locator("[data-field=pictures]").count()) === 0, 5_000);
+      const d = await drawn.evaluate((i) => {
+        const r = i.getBoundingClientRect(), cs = getComputedStyle(i);
+        const p = i.closest(".blk");
+        const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+        let words = null;
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) { const k = n.data.indexOf("words under it"); if (k >= 0) { const g = document.createRange(); g.setStart(n, k); g.setEnd(n, k + 5); words = g.getBoundingClientRect().top; } }
+        return { bottom: r.bottom, h: r.height, border: parseFloat(cs.borderTopWidth), words, col: document.querySelector("[data-col=note]").clientHeight };
+      });
+      assert(d.border >= 1 && d.h > 20 && d.h <= d.col / 3 + 1 && d.words != null && d.words >= d.bottom - 1, `drawn: bordered, capped, the words under it: ${JSON.stringify(d)}`);
+      await drawn.click();
+      await eventually("drawn, it opens large too", async () => page.evaluate((z) => document.querySelector(z)?.open === true, ZOOM), 3_000);
+      await page.keyboard.press("Escape");
+      await eventually("and Escape closes it", async () => page.evaluate((z) => document.querySelector(z)?.open === false, ZOOM), 3_000);
+      // Words written before a picture on its line are drawn under it as well; the note's text is as written.
+      const body = docOf(id).body;
+      await caretAt(page, body.indexOf(`![the tower]`));
+      await page.keyboard.type("before ");
+      await eventually("typed before it", async () => docOf(id).body.includes(`before ![the tower](media:${hash}) words under it`), 5_000);
+      await page.evaluate((s) => document.querySelector(s).editorView.contentDOM.blur(), BODY);
+      await eventually("words before it drawn under it", async () => drawn.evaluate((i) => {
+        const p = i.closest(".blk");
+        const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) { const k = n.data.indexOf("before"); if (k >= 0) { const g = document.createRange(); g.setStart(n, k); g.setEnd(n, k + 6); return g.getBoundingClientRect().top >= i.getBoundingClientRect().bottom - 1; } }
+        return false;
+      }).catch(() => false), 5_000);
+      await shoot(page, "note-picture");
     } finally {
       await context.close();
     }
@@ -657,6 +781,11 @@ graph TD
       await away(page);
       const video = ed.locator(`.blk [data-media=video] video[src$="/media/${hash}"]`);
       await eventually("drawn as a player", async () => (await video.count()) === 1, 5_000);
+      // EDITOR-28, the owner's case: the caption's `download` under the video, pressed in the editor, downloads.
+      const vdl = ed.locator(".blk [data-media=video] .mx-cap a[download]");
+      const [vgot] = await Promise.all([page.waitForEvent("download", { timeout: 10_000 }), vdl.click()]);
+      assert(vgot.suggestedFilename() === "walk through.mp4", `the video downloads under its name: ${vgot.suggestedFilename()}`);
+      assert((await video.count()) === 1, "and the player is still drawn, the block not entered");
       const meta = await video.evaluate((v) => new Promise((r) => { if (v.readyState >= 1) r(v.readyState); v.onloadedmetadata = () => r(v.readyState); v.onerror = () => r(`error ${v.error?.code}`); setTimeout(() => r(`state ${v.readyState}`), 4000); }));
       // A synthetic MP4 has no moov: the browser asks for it by range and says so; a real one plays. Either way it asked.
       assert(meta !== undefined, "the player read it");
@@ -673,6 +802,10 @@ graph TD
         await again.click();
         await eventually("the offer goes once pressed", async () => !(await again.isVisible()), 3_000);
         assert((await player.evaluate((v) => v.currentTime)) === 0, "back at the start");
+        // EDITOR-28: and on the ticket's page, where the owner pressed it.
+        const rdl = ro.page.locator("[data-surface=ticket-body] [data-media=video] .mx-cap a[download]");
+        const [rgot] = await Promise.all([ro.page.waitForEvent("download", { timeout: 10_000 }), rdl.click()]);
+        assert(rgot.suggestedFilename() === "walk through.mp4", `downloads from the ticket's page: ${rgot.suggestedFilename()}`);
         if (shots) await ro.page.screenshot({ path: path.join(shots, "media-video-ticket.png") });
       } finally {
         await ro.context.close();
@@ -683,10 +816,11 @@ graph TD
   });
 
   await test("a_pdf_and_any_file_pasted_together_draw_as_a_viewer_and_a_card", async () => {
-    const id = make("files", "files:\n");
+    const lead = "see [elsewhere](https://example.invalid/) first\n\nfiles:";
+    const id = make("files", `${lead}\n`);
     const { context, page, ed } = await open(id);
     try {
-      await caretAt(page, "files:".length);
+      await caretAt(page, lead.length);
       await pasteAll(page, [{ b64: btoa("%PDF-1.4\n%fake pdf\n"), type: "application/pdf", name: "deck.pdf" }, { b64: btoa("PK\u0003\u0004 not much of a zip"), type: "application/zip", name: "notes.zip" }]);
       await eventually("both in the source", async () => /\[deck\.pdf\]\(media:[0-9a-f]{64}\)/.test(get(id).body) && /\[notes\.zip\]\(media:[0-9a-f]{64}\)/.test(get(id).body), 10_000);
       const pdf = /\[deck\.pdf\]\(media:([0-9a-f]{64})\)/.exec(get(id).body)[1];
@@ -699,6 +833,15 @@ graph TD
       assert((await dl.getAttribute("download")) === "notes.zip", "a download");
       const r = await page.request.get(await dl.getAttribute("href"));
       assert(r.status() === 200 && r.headers()["content-type"] === "application/octet-stream" && /^attachment;/.test(r.headers()["content-disposition"]), `served as an attachment: ${JSON.stringify(r.headers())}`);
+      // EDITOR-28: pressed, it downloads — the block's click handler leaves a file's own link to the browser.
+      const [got] = await Promise.all([page.waitForEvent("download", { timeout: 5_000 }), dl.click()]);
+      assert(got.suggestedFilename() === "notes.zip", `the download, under its name: ${got.suggestedFilename()}`);
+      assert((await ed.locator(".blk [data-media=file]").count()) === 1, "and the block is still drawn, not entered");
+      // Any other link in a block is as it was: not followed, the click enters its block.
+      const here = await page.evaluate(() => location.href);
+      await ed.locator(".blk a[href^='https://example.invalid']").click();
+      await eventually("the link's block is its source", async () => (await ed.locator(".cm-line").evaluateAll((ls) => ls.some((l) => l.innerText.includes("[elsewhere]")))), 5_000);
+      assert((await page.evaluate(() => location.href)) === here && page.context().pages().length === 1, "an ordinary link is not followed");
       if (shots) await page.screenshot({ path: path.join(shots, "media-pdf-file.png"), fullPage: true });
     } finally {
       await context.close();
@@ -1168,5 +1311,190 @@ graph TD
     } finally {
       await context.close();
     }
+  });
+
+  // EDITOR-25: the owner, 2026-11-13: "long text in code blocks can overflow." A fence of one 400-character
+  // line (and a long inline token) on a desktop: drawn, and with the caret in the fence (its source shown),
+  // nothing of the body stands past the body's column, and the page never scrolls sideways. The drawn card
+  // keeps its own sideways scroll inside its box (`.scroll`); the source wraps, as on a phone.
+  const LINE400 = "let fired = [" + Array.from({ length: 60 }, (_, i) => `c${i}`).join(",") + "];";
+  const LONGCODE = `# Long code\n\nA token: \`${"x".repeat(300)}\` inline.\n\n\`\`\`rust\n${(LINE400 + " // " + "y".repeat(400)).slice(0, 400)}\n\`\`\`\n\n\`\`\`\n${"z".repeat(400)}\n\`\`\`\n\nafter\n`;
+  /** What stands past the column the editor sits in (its parent's box), anything inside a box that clips or
+   *  scrolls sideways aside; and the document's own sideways scroll. */
+  const pastColumn = (page) => page.evaluate(() => {
+    const ed = document.querySelector("[data-surface=editor-body]");
+    const col = ed.parentElement.getBoundingClientRect();
+    const name = (e) => `${e.localName}${typeof e.className === "string" && e.className.trim() ? "." + e.className.trim().split(/\s+/).join(".") : ""}`;
+    const clipped = (e) => { for (let a = e.parentElement; a && a !== ed; a = a.parentElement) if (getComputedStyle(a).overflowX !== "visible") return true; return false; };
+    const past = [];
+    for (const e of [ed, ...ed.querySelectorAll("*")]) {
+      if (e instanceof SVGElement && !(e instanceof SVGSVGElement)) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.right > col.right + 1 && !clipped(e)) past.push(`${name(e)} ${Math.round(r.right)}>${Math.round(col.right)}`);
+    }
+    const s = document.scrollingElement;
+    return { past, sw: s.scrollWidth, cw: s.clientWidth, col: Math.round(col.width) };
+  });
+  await test("a_long_code_line_stays_inside_the_body", async () => {
+    const tid = make("a long code line", LONGCODE);
+    const did = sy("notes", "create", "--title", "A long code line", "--body", bodyFile("long-code-doc", LONGCODE)).find((e) => e.type === "created").note.id;
+    // EDITOR-29: a ticket's page draws its body (no editor): both cards drawn, the page never wider than its window.
+    {
+      const { context, page } = await openPage(`#/ticket/${tid}`);
+      try {
+        await page.setViewportSize({ width: 1280, height: 2000 });
+        await eventually("the ticket's page: both cards drawn", async () => (await page.locator("[data-surface=ticket-body] [data-surface=code-card]").count()) === 2, 10_000);
+        await sleep(300);
+        assert((await page.locator("[data-surface=ticket-page] [data-surface=editor-body], [data-surface=ticket-page] .cm-editor").count()) === 0, "the ticket's page holds no editor");
+        const w = await page.evaluate(() => { const s = document.scrollingElement; const b = document.querySelector("[data-surface=ticket-body]"); const col = b.parentElement.getBoundingClientRect(); return { sw: s.scrollWidth, cw: s.clientWidth, right: Math.round(b.getBoundingClientRect().right), col: Math.round(col.right) }; });
+        assert(w.sw <= w.cw && w.right <= w.col + 1, `the ticket's page, drawn: the body inside its column and the page no wider than its window: ${JSON.stringify(w)}`);
+      } finally {
+        await context.close();
+      }
+    }
+    for (const route of [`#/edit/${tid}`, `#/note/${did}`]) {
+      const { context, page } = await openPage(route);
+      try {
+        await page.setViewportSize({ width: 1280, height: 2000 });
+        const ed = page.locator("[data-surface=editor-body]");
+        await eventually(`${route}: the editor`, async () => (await ed.locator(".cm-content[data-field=body-source]").count()) === 1, 10_000);
+        await eventually(`${route}: both cards drawn`, async () => (await ed.locator(".blk [data-surface=code-card]").count()) === 2, 10_000);
+        await sleep(300);
+        const drawn = await pastColumn(page);
+        assert(drawn.past.length === 0, `${route}, drawn: nothing past the body's column (${drawn.col}px) — ${drawn.past.slice(0, 8).join(", ")}`);
+        assert(drawn.sw <= drawn.cw, `${route}, drawn: the page is ${drawn.sw} wide at ${drawn.cw}`);
+        const text = await src(page);
+        for (const [what, needle] of [["the painted fence", "let fired"], ["the plain fence", "zzzz"], ["the inline token", "xxxx"]]) {
+          await caretAt(page, text.indexOf(needle) + 200);
+          await eventually(`${route}: ${what}'s source shown`, async () => (await ed.locator(".cm-line").count()) > 0, 5_000);
+          await sleep(200);
+          const open = await pastColumn(page);
+          assert(open.past.length === 0, `${route}, the caret in ${what}: nothing past the body's column (${open.col}px; the page ${open.sw} wide at ${open.cw}) — ${open.past.length} past, the farthest ${open.past.at(-1)}`);
+          assert(open.sw <= open.cw, `${route}, the caret in ${what}: the page is ${open.sw} wide at ${open.cw}`);
+          if (what.endsWith("fence")) {
+            const ws = await ed.locator(".cm-line.eb-fence").first().evaluate((e) => getComputedStyle(e).whiteSpace);
+            assert(ws === "pre-wrap", `${route}: ${what}'s source wraps on a desktop: ${ws}`);
+          }
+        }
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  // EDITOR-26 (the owner, 2026-11-13: "I need cmd z on document edits"): undo and redo are the engine's
+  // keys, so they reach the body whatever has focus on its page — after Escape, on a button, on the page —
+  // on Linux's keys (ctrl) and on a Mac's (meta, Chromium told `navigator.platform` is MacIntel before the
+  // page loads, as CodeMirror reads it). With the caret in the text one press is one step; with the focus in
+  // another field (a doc's title, the top's search) the key is that field's own undo, the body untouched.
+  await test("undo_and_redo_reach_the_body_in_every_focus", async () => {
+    const BODY0 = "first line\n\nsecond line\n";
+    const MAC = () => { Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }); };
+    const at = (s, n) => s.slice(0, 10) + n + s.slice(10);
+    const reds = [];
+    const check = (ok, what) => { if (!ok) reds.push(what); };
+    const settle = () => sleep(800); // past CodeMirror's and Yjs's 500 ms grouping: the next key is a step of its own
+    for (const [os, mod] of [["linux", "Control"], ["mac", "Meta"]]) {
+      for (const kind of ["doc", "ticket"]) {
+        const where = `${os} ${kind}`;
+        // A body of its own each time: what one run leaves is not the next's start.
+        const ticketId = kind === "ticket" ? make(`undo everywhere ${os}`, BODY0) : null;
+        const docId = kind === "doc" ? sy("notes", "create", "--title", "Undone", "--body", bodyFile(`undone-${os}`, BODY0)).find((e) => e.type === "created").note.id : null;
+        const route = kind === "doc" ? `#/note/${docId}` : `#/edit/${ticketId}`; // EDITOR-29: a ticket is written at …/edit, its page draws it
+        const { context, page } = await openPage(route);
+        try {
+          // The browser's own undo, said as a `historyUndo` / `historyRedo` beforeinput: none, when the press is the engine's.
+          await context.addInitScript(() => { window.__native = []; addEventListener("beforeinput", (e) => { if (/^history/.test(e.inputType)) window.__native.push(e.inputType); }, true); });
+          if (os === "mac") await context.addInitScript(MAC);
+          await page.reload();
+          await eventually(`${where}: the editor`, async () => (await page.locator(".cm-content[data-field=body-source]").count()) === 1, 8_000);
+          check(await page.evaluate(() => navigator.platform) === (os === "mac" ? "MacIntel" : navigator.platform), `${where}: the platform`);
+          const start = await src(page);
+          check(start === BODY0, `${where}: the body as made (${JSON.stringify(start)})`);
+          // First, on a fresh page, a change no key typed — bold, the engine's command — then Escape and undo:
+          // the browser's own undo stack holds nothing of the editor's yet, so only the engine's key can undo it.
+          await page.evaluate((s) => { const v = document.querySelector(s).editorView; v.focus(); v.dispatch({ selection: { anchor: 12, head: 18 } }); }, BODY);
+          await page.keyboard.press(`${mod}+b`);
+          await settle();
+          await page.keyboard.press("Escape");
+          await page.keyboard.press(`${mod}+z`);
+          await sleep(150);
+          check(await src(page) === BODY0, `${where}: ${mod}+z after Escape undoes a bold on a fresh page (${JSON.stringify(await src(page))})`);
+          await page.evaluate(() => window.__native.splice(0));
+          // Type, Escape (the editor's own key: it blurs), then undo and redo with the focus on the page.
+          await caretAt(page, 10);
+          await page.keyboard.type(" typed");
+          await settle();
+          await page.keyboard.press("Escape");
+          const focus = await page.evaluate(() => document.activeElement?.tagName);
+          check(focus === "BODY", `${where}: Escape leaves the focus on the page (${focus})`);
+          const y0 = await page.evaluate(() => scrollY);
+          await page.keyboard.press(`${mod}+z`);
+          await sleep(150);
+          check(await src(page) === BODY0, `${where}: ${mod}+z after Escape undoes (${JSON.stringify(await src(page))})`);
+          check(await page.evaluate(() => document.activeElement?.tagName) === "BODY", `${where}: undo leaves the focus where it was`);
+          check(await page.evaluate(() => scrollY) === y0, `${where}: undo leaves the page where it was`);
+          await page.keyboard.press(`${mod}+Shift+z`);
+          await sleep(150);
+          check(await src(page) === at(BODY0, " typed"), `${where}: ${mod}+shift+z redoes (${JSON.stringify(await src(page))})`);
+          await page.keyboard.press(`${mod}+z`);
+          await sleep(150);
+          // The undo is saved as any edit is.
+          if (kind === "ticket") await eventually(`${where}: the undo saved`, async () => get(ticketId).body === BODY0, 5_000).catch(() => check(false, `${where}: the undo saved (${JSON.stringify(get(ticketId).body)})`));
+          else await eventually(`${where}: the undo saved`, async () => docOf(docId).body === BODY0, 5_000).catch(() => check(false, `${where}: the undo saved (${JSON.stringify(docOf(docId).body)})`));
+          const native = await page.evaluate(() => window.__native.splice(0));
+          check(native.length === 0, `${where}: the browser's own undo never ran (${native.join(", ")})`);
+          // With the caret in the text: one press, one step.
+          await caretAt(page, 10);
+          await page.keyboard.type(" one");
+          await settle();
+          await page.keyboard.type(" two");
+          await settle();
+          await page.keyboard.press(`${mod}+z`);
+          await sleep(150);
+          check(await src(page) === at(BODY0, " one"), `${where}: one ${mod}+z in the text undoes one step (${JSON.stringify(await src(page))})`);
+          await page.keyboard.press(`${mod}+z`);
+          await sleep(150);
+          check(await src(page) === BODY0, `${where}: a second ${mod}+z the step before (${JSON.stringify(await src(page))})`);
+          // Undo, the focus on a control of the editor's (its image button): the body's.
+          await caretAt(page, 10);
+          await page.keyboard.type(" btn");
+          await settle();
+          await page.locator("[data-surface=editor-body] [data-action=image]").focus();
+          await page.keyboard.press(`${mod}+z`);
+          await sleep(150);
+          check(await src(page) === BODY0, `${where}: ${mod}+z on the editor's button undoes the body (${JSON.stringify(await src(page))})`);
+          // A change no key typed (bold, the engine's command on a selection), then Escape: undone the same.
+          await page.evaluate((s) => { const v = document.querySelector(s).editorView; v.focus(); v.dispatch({ selection: { anchor: 0, head: 5 } }); }, BODY);
+          await page.keyboard.press(`${mod}+b`);
+          await sleep(150);
+          check(await src(page) === "**first** line\n\nsecond line\n", `${where}: ${mod}+b bolds (${JSON.stringify(await src(page))})`);
+          await settle();
+          await page.keyboard.press("Escape");
+          await page.keyboard.press(`${mod}+z`);
+          await sleep(150);
+          check(await src(page) === BODY0, `${where}: ${mod}+z after bold and Escape undoes the bold (${JSON.stringify(await src(page))})`);
+          // Another field's own undo: a doc's title, the top's search on a ticket's page.
+          await caretAt(page, 10);
+          await page.keyboard.type(" kept");
+          await settle();
+          const field = kind === "doc" ? page.locator("[data-surface=editor-body] [data-field=title]") : page.locator("[data-surface=app-top] [data-form=search] input");
+          const value = (f) => f.evaluate((el) => ("value" in el ? el.value : el.textContent));
+          await field.click();
+          await page.keyboard.press("End");
+          const was = await value(field);
+          await page.keyboard.type("XYZ");
+          check((await value(field)) === was + "XYZ", `${where}: typed into the field (${JSON.stringify(await value(field))})`);
+          await page.keyboard.press(`${mod}+z`);
+          await sleep(150);
+          check((await value(field)) === was, `${where}: ${mod}+z in the field undoes the field (${JSON.stringify(await value(field))}, was ${JSON.stringify(was)})`);
+          check(await src(page) === at(BODY0, " kept"), `${where}: ${mod}+z in the field leaves the body (${JSON.stringify(await src(page))})`);
+          if (kind === "doc") { await page.keyboard.press("Enter"); await sleep(PAUSE + 300); }
+        } finally {
+          await context.close();
+        }
+      }
+    }
+    assert(reds.length === 0, `${reds.length} wrong:\n  ${reds.join("\n  ")}`);
   });
 };

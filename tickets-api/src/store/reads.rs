@@ -17,6 +17,7 @@
 
 use super::seen::{Seen, Sees};
 use super::*;
+use crate::vocab::SearchOrder;
 use std::collections::BTreeSet;
 
 impl Store {
@@ -578,6 +579,12 @@ impl Store {
     /// ([`Store::search_unscoped`]) — of the tickets `who` sees: `lens`
     /// within its reach (its reach alone without one), the hits redacted.
     pub async fn search(&self, who: &(impl Reader + ?Sized), query: &str, lens: Option<Lens>, limit: Option<u32>, offset: Option<u32>) -> Result<SearchPage, StoreError> {
+        self.search_ordered(who, query, lens, limit, offset, SearchOrder::Best).await
+    }
+
+    /// SHELL.176-6: [`Store::search`] in `order` — `best`, its own, or
+    /// `recent`: the same matches, the most recently changed first.
+    pub async fn search_ordered(&self, who: &(impl Reader + ?Sized), query: &str, lens: Option<Lens>, limit: Option<u32>, offset: Option<u32>, order: SearchOrder) -> Result<SearchPage, StoreError> {
         let seen = Seen::of(who)?.viewing(&self.tickets.read().expect("store lock poisoned"));
         // ARCHIVE-2: without a filter, the live tickets in reach.
         let lens = match (lens, seen.lens()) {
@@ -588,7 +595,7 @@ impl Store {
         };
         // TICKETS-27: a search reaches the hidden.
         let lens = lens.map(|l| l.showing_hidden());
-        let mut page = self.search_unscoped(query, lens, limit, offset).await?;
+        let mut page = self.search_unscoped(query, lens, limit, offset, order).await?;
         if !seen.all() {
             let cache = self.tickets.read().expect("store lock poisoned");
             let sees = seen.sees(&cache);

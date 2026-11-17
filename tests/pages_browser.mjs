@@ -51,7 +51,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { browserSession, makeKey, readToken, writeSession } from "../scripts/throwaway-login.mjs";
-import { INIT, TARGET, Throwaway, build, bundle, compilerModule, playwright, push, sentCalls, sleep, synapse, workDir } from "../scripts/ui-throwaway.mjs";
+import { INIT, TARGET, Throwaway, build, bundle, compilerModule, playwright, push, sentCalls, sleep, svelteCompilerModule, synapse, workDir } from "../scripts/ui-throwaway.mjs";
+import { githubStandIn } from "./code-github.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
@@ -86,7 +87,10 @@ const ROW_PITCH = 28; // board-rows-sv's `data-row-height`: the board scrolls at
 // fetches for the board's rows from another version.
 const BOARDS = {
   sv: {
-    name: "sv", tag: "_sv", route: "#/board", filterRoute: "#/f/", ticketRoute: "#/ticket/",
+    // SHELL.176-3: `#/board` opens on Recent (`changed within 7d · order changed`); `all` is the
+    // unfiltered board — every ticket in the store's order, `#/f/· order code` — which the tests of
+    // the board's own mechanics (extents, scroll, live rows, the nav) open.
+    name: "sv", tag: "_sv", route: "#/board", all: `#/f/${encodeURIComponent("· order code")}`, filterRoute: "#/f/", ticketRoute: "#/ticket/",
     layout: "board-frame", top: "board-layout-sv", nav: "nav-tree-sv", main: "board-rows-sv", palette: "jump-palette-sv", page: "page-ticket",
     sections: [["top", "app-top"], ["bar", "board-layout-sv"], ["nav", "nav-tree-sv"], ["facets", "nav-facets"], ["saved", "filters-saved"], ["keys", "keys-help"], ["main", "board-rows-sv"], ["bulk", "bulk-bar"], ["palette", "jump-palette-sv"]],
     module: "board-rows-sv.js", epics: ["AAAC", "AAAD"],
@@ -260,6 +264,10 @@ async function main() {
   // service's hidden --media-fetch-allow (tests/pages/editor.mjs's cards).
   const fake = await fakeInternet();
   server.fetchAllow = [`127.0.0.1:${fake.port}`];
+  // CODE-3: GitHub, on loopback — the code service's listing and archives of synthetic repositories
+  // (tests/code-github.mjs), read through the hidden --code-github-at (tests/pages/code-ide.mjs).
+  const github = await githubStandIn();
+  server.codeGithubAt = github.at;
   // COMPS-4: ui.author runs — the compiler module and an author key (made at start), so a ticket's
   // ```component definitions save (tests/pages/components.mjs).
   server.uiCompiler = compilerModule(work);
@@ -268,6 +276,9 @@ async function main() {
   // components.mjs tests that feature, so this run allows rhx (--ui-allow-rhx); the bundle is
   // svelte/1 alone and pushes clean either way.
   server.allowRhx = true;
+  // NOTES-4: ui.author compiles svelte/1 — a note's slot is filled with a component authored into the
+  // bundle `notes` (tests/pages/slot.mjs).
+  server.svelteCompiler = svelteCompilerModule();
   const session = path.join(work, "session");
   let browser;
   // FRAME-14: from the start on, a failure anywhere stops the server.
@@ -387,7 +398,7 @@ async function main() {
       // adopted (no <link> but the theme's), the rows drawn by their own
       // rules, light and dark both from theme.css — each screenshotted.
       await onBoard(B, "the_board_wears_its_sheets_on_the_theme", async () => {
-        const { page, seen } = await openPage(B.route);
+        const { page, seen } = await openPage(B.all);
         await boardUp(page, B);
         const asPath = await versionPaths(page);
         const paths = seen.requests.map((u) => new URL(u).pathname).map((p) => asPath[p] ?? p);
@@ -431,7 +442,7 @@ async function main() {
       await onBoard(B, "the_board_asks_extents_then_one_page", async () => {
         const { total } = rowsOf(extentsNow());
         const expected = summaries("--limit", String(PAGE));
-        const { page } = await openPage(B.route);
+        const { page } = await openPage(B.all);
         await boardUp(page, B);
         await sleep(1_500); // what else the page asks, it asks now
         const calls = await sentCalls(page);
@@ -477,7 +488,7 @@ async function main() {
         const next = summaries("--after", before, "--limit", "1")[0]?.id;
         assert(next === target, `row ${SCROLL_ROW} by arithmetic is the one after row ${SCROLL_ROW - 1} (${target} vs list's ${next})`);
 
-        const { page } = await openPage(B.route);
+        const { page } = await openPage(B.all);
         await boardUp(page, B);
         const origin = await marked(page);
         await sleep(500);
@@ -509,7 +520,7 @@ async function main() {
         const [root] = sy("tickets", "create", "--epic", B.epics[0], "--kind", "scope", "--title", "the board's first shortcode");
         assert(root?.type === "created", `the scope was made: ${JSON.stringify(root)}`);
         const total = rowsOf(extentsNow()).total;
-        const { page, seen } = await openPage(B.route);
+        const { page, seen } = await openPage(B.all);
         await eventually("the board shows the new shortcode's root", async () => (await main(page, B).locator(`.board-row[data-id="${root.ticket.id}"]`).count()) === 1);
         assert((await count(page, B)) === total, `the count before is ${total}`);
         const origin = await marked(page);
@@ -530,7 +541,7 @@ async function main() {
       });
 
       await onBoard(B, "a_status_change_patches_the_row_in_place", async () => {
-        const { page } = await openPage(B.route);
+        const { page } = await openPage(B.all);
         await boardUp(page, B);
         const origin = await marked(page);
         const row = main(page, B).locator(".board-row[data-id]").nth(3);
@@ -552,7 +563,7 @@ async function main() {
 
       await onBoard(B, "a_new_shortcode_appears_on_the_open_board", async () => {
         const total = rowsOf(extentsNow()).total;
-        const { page } = await openPage(B.route);
+        const { page } = await openPage(B.all);
         await boardUp(page, B);
         assert((await count(page, B)) === total, `the count before is ${total}`);
         const origin = await marked(page);
@@ -608,7 +619,7 @@ async function main() {
 
       await onBoard(B, "the_nav_switches_tree_and_flat", async () => {
         const expected = summaries("--limit", String(PAGE)).map((t) => t.id);
-        const { page } = await openPage(B.route);
+        const { page } = await openPage(B.all);
         await eventually("Tree is drawn", async () => (await nav(page, B).locator("[data-nav-group]").count()) > 0);
         const asked = (await sentCalls(page)).length;
         await nav(page, B).locator("[data-nav-mode=flat]").click({ timeout: 2000 });
@@ -767,15 +778,15 @@ async function main() {
         const [made] = sy("tickets", "create", "--epic", groups.at(-1).epic, "--parent", groups.at(-1).root, "--title", "the map-12 lantern");
         assert(made?.ticket?.id, `the lantern was made: ${JSON.stringify(made)}`);
         const query = "map-12";
-        const found = sy("tickets", "find", "--query", query).filter((e) => e.type === "summary").map((e) => e.summary.id);
-        const hits = sy("tickets", "search", "--query", query).filter((e) => e.type === "hit").map((e) => e.summary.id);
+        const found = sy("tickets", "find", "--query", query, "--order", "recent").filter((e) => e.type === "summary").map((e) => e.summary.id);
+        const hits = sy("tickets", "search", "--query", query, "--order", "recent").filter((e) => e.type === "hit").map((e) => e.summary.id);
         assert(found.length > 0 && hits.length > 0, `find and search answer ${query} (${found.length}, ${hits.length})`);
         // For newest-only, a query never asked before (a live already held
         // for `map-12` is answered from the engine's cache, no frame): `zap`
         // finds both of these, `zap-34` one.
         for (const title of ["the zap-34 kettle", "the zap-56 kettle"]) sy("tickets", "create", "--epic", groups.at(-1).epic, "--parent", groups.at(-1).root, "--title", title);
-        const zap = sy("tickets", "find", "--query", "zap").filter((e) => e.type === "summary").map((e) => e.summary.id);
-        const zap34 = sy("tickets", "find", "--query", "zap-34").filter((e) => e.type === "summary").map((e) => e.summary.id);
+        const zap = sy("tickets", "find", "--query", "zap", "--order", "recent").filter((e) => e.type === "summary").map((e) => e.summary.id);
+        const zap34 = sy("tickets", "find", "--query", "zap-34", "--order", "recent").filter((e) => e.type === "summary").map((e) => e.summary.id);
         assert(zap34.length > 0 && JSON.stringify(zap) !== JSON.stringify(zap34), `zap and zap-34 find different tickets (${zap.length}, ${zap34.length})`);
 
         const { page } = await openPage(B.route);
@@ -921,7 +932,7 @@ async function main() {
       });
 
       await onBoard(B, "a_section_of_the_board_is_swapped_by_right_click", async () => {
-        const { page, seen } = await openPage(B.route);
+        const { page, seen } = await openPage(B.all);
         await eventually("v2's board draws", async () => (await main(page, B).locator(".board-newer").count()) === 1);
         await boardUp(page, B);
         // FRAME-30: a sheet is its version's — v2's count in --accent, v1's in --ink.
@@ -933,7 +944,8 @@ async function main() {
         await page.evaluate((s) => (document.querySelector(s).__kept = true), navSel);
         const asked = (await sentCalls(page)).length;
 
-        await main(page, B).locator(".board-row[data-id]").first().click({ button: "right" });
+        // SHELL.176-8: a plain right click is menger's own menu (ticket-menu); the engine's is on Alt.
+        await main(page, B).locator(".board-row[data-id]").first().click({ button: "right", modifiers: ["Alt"] });
         const menu = page.locator("[data-engine-menu]");
         await eventually("the engine's menu opens on the board", async () => menu.isVisible());
         await eventually("the menu offers the older board", async () => (await menu.locator(`[data-version="${v1.version}"]`).count()) === 1, 3_000);
@@ -967,7 +979,7 @@ async function main() {
     const wanted = GROUP && GROUP !== "all" ? groupFiles.filter((f) => f === `${GROUP}.mjs`) : groupFiles;
     if (GROUP && GROUP !== "all" && !wanted.length) throw new Error(`--group ${GROUP}: no tests/pages/${GROUP}.mjs (have: ${groupFiles.join(", ") || "none"})`);
     inGroup = true;
-    const ctx = { fake, test, assert, eventually, sleep, typeBursts, openPage, marked, sameDocument, sy, summaries, extentsNow, groupsNow,
+    const ctx = { fake, github, browser, test, assert, eventually, sleep, typeBursts, openPage, marked, sameDocument, sy, summaries, extentsNow, groupsNow,
       section, main, nav, palette, rowIds, attrs, boardUp, BOARDS, server, token, session, v1, v2, pages, fs, path, ticketAt };
     for (const f of wanted) {
       console.log(`group ${f.replace(/\.mjs$/, "")}`);

@@ -24,6 +24,10 @@
 #                                           checkout (../menger-suite); marks the release
 #                                           `suite running`, then `passed` or `failed` (its SUITE)
 #   deploy/pipeline suite --status RELEASE  `suite: passed|failed|running|none` — what remote prod reads
+#   deploy/pipeline perf RELEASE            perf, apart from the suite (the owner, 2026-11-12): plexus-bench's
+#                                           counts and bench against their goldens, the release's own
+#                                           bin/menger measured; marks the release's PERF `passed` or
+#                                           `failed`. The suite runs none of it and remote prod never reads it
 #   deploy/pipeline image [RELEASE]         RUN-10: a release (default: the newest) as an image —
 #                                           IMAGE_STORE=local (default): menger:<release> in this
 #                                           machine's Docker; ghcr: ghcr.io/hypermemetic-ai/menger:<release>
@@ -35,10 +39,18 @@
 #                                           (DEPLOY-52: test is app-test); passing marks it TESTED
 #   deploy/pipeline ui [--watch]            UI-17: ui/ of this checkout live on test, no image, no cargo
 #   deploy/pipeline ui promote              UI-17: what test has live onto prod (a pointer move; the owner's)
+#   deploy/pipeline ui prod [--watch]       ui/ of this checkout live on PROD, pushed on prod's own socket and
+#                                           checked against prod's server; test takes no part (owner, 2026-11-16:
+#                                           "we want to iterate directly in prod")
+#   deploy/pipeline ui draft [prod]         STUDIO-37: ui/ of this checkout KEPT on test's (or prod's) server and live
+#                                           for nobody: a draft. It prints the version; name it with `ui tag`
+#                                           (an editor's), and an admin tries it with `ui preview`
 #   deploy/pipeline remote prod             app.menger.sh through infra's promote.yml: what test runs, then
 #                                           `ui promote --to prod --from test` (UI-15: one store, prod's pointer
 #                                           onto test's live version, no second push), then the smoke —
-#                                           refused unless that release's suite passed (DEPLOY-52)
+#                                           refused unless that release's suite passed (DEPLOY-52) — or
+#                                           `--ahead-of-suite WHY`: the owner's, 2026-11-15, prod takes it now
+#                                           and the suite is repaired behind it
 #   deploy/pipeline smoke test|prod         the smoke against app-test / app.menger.sh, on its own
 #   deploy/pipeline local --image IMAGE     RUN-25: IMAGE here as the container menger-app-local
 #                                           (127.0.0.1:4470 WebSocket, :4471 shell, volume
@@ -56,6 +68,9 @@
 #   deploy/pipeline releases                every release: its suite, tested?, where it runs
 #   deploy/pipeline backfill                deployments.log → menger's deployments
 #                                           (idempotent: a record kept is not kept twice)
+#   deploy/pipeline outbox                  what waits in the outbox, and whether the tracker keeps
+#                                           records at all; one with no deployments.record (v2):
+#                                           what waits is set aside in outbox/undeliverable/
 #   deploy/pipeline landing [REV] [--check] DEPLOY-17: landing/ at REV (default main) → gate →
 #                                           infra's pin moved, the edge applied, the live page
 #                                           verified, the pin committed; recorded as env `edge`
@@ -73,7 +88,12 @@
 # deployment record (deploy/record → deployments.record): `started` before it
 # begins, then `succeeded` or `failed`. Every record goes through the outbox,
 # oldest first; one the tracker does not take waits there for the next run. A
-# record never fails a deploy, nor holds one up longer than a bounded send. Where:
+# record never fails a deploy, nor holds one up longer than a bounded send.
+# DEPLOY-62: a tracker with no deployments.record (menger v2 cut the deployments
+# service) is asked once a run (deploy/record --probe, exit 4): nothing is sent,
+# nothing queued, it is said once — the deploy is in deployments.log — and what
+# waited in the outbox is set aside in outbox/undeliverable/ (its README says why
+# and when), kept, never retried. Where:
 #   MENGER_DEPLOY_TRACKER_URL (wss://app.menger.sh/ws) — DEPLOY-28: the tracker since RUN-13,
 #   reached as the pipeline's key; `local`: a tracker on this machine —
 #   MENGER_DEPLOY_TRACKER_PORT (4455) · MENGER_DEPLOY_TRACKER_HOST · MENGER_DEPLOY_TRACKER_TOKEN
@@ -233,6 +253,7 @@ git_repo() { if git -C "$BUILD" rev-parse --git-dir >/dev/null 2>&1; then echo "
 # never holds the run up past a bounded send (MENGER_DEPLOY_RECORD_TIMEOUT).
 tell() {
   if [[ $2 == started ]]; then PENDING=("$1" "$3" "${4:-}"); else PENDING=(); fi
+  tracker_keeps || return 0 # DEPLOY-62: v2 keeps no records — nothing sent, nothing queued
   ( set +e; tell_ "$@" ) || true
 }
 # DEPLOY-21: the environment ENV promotes from — test and the landing page's
@@ -261,6 +282,57 @@ tell_() {
   enqueue "$rec" && flush_outbox
 }
 
+# tracker_route — how a record reaches the tracker: TR_VIA (synapse|key), TR_ARGS
+# (deploy/record's flags) and TR_ENV (the key's file, named to deploy/record).
+tracker_route() {
+  TR_VIA=synapse TR_ARGS=(--send --port "$TRACKER_PORT") TR_ENV=()
+  [[ -n $TRACKER_HOST ]] && TR_ARGS+=(--host "$TRACKER_HOST")
+  [[ -n $TRACKER_TOKEN ]] && TR_ARGS+=(--token "$TRACKER_TOKEN")
+  # ACCESS-47: with the pipeline's key (and no token given), over the socket
+  # signed in as it; the seed stays in its file, read by menger-call.
+  # DEPLOY-28: app.menger.sh (MENGER_DEPLOY_TRACKER_URL) is under login: always the key.
+  if [[ -n $TRACKER_URL ]]; then
+    TR_VIA=key TR_ARGS=(--send --url "$TRACKER_URL" --agent pipeline)
+    TR_ENV=(env -u MENGER_DEPLOY_KEY MENGER_DEPLOY_KEY_FILE="$DEPLOY_KEY_FILE")
+  elif [[ -n $DEPLOY_KEY_FILE && -z $TRACKER_TOKEN ]]; then
+    TR_VIA=key TR_ARGS=(--send --url "ws://${TRACKER_HOST:-127.0.0.1}:$TRACKER_PORT" --agent pipeline)
+    TR_ENV=(env -u MENGER_DEPLOY_KEY MENGER_DEPLOY_KEY_FILE="$DEPLOY_KEY_FILE")
+  fi
+}
+
+# DEPLOY-62: does the tracker keep deployment records? Asked once a run
+# (deploy/record --probe: auth.requires deployments.record), bounded by a send's
+# time. `no` only when it says it has no deployments.record; no answer, or no key
+# to ask with, is `yes` — the records go to the outbox as before.
+TRACKER_KEEPS=""
+tracker_keeps() {
+  if [[ -z $TRACKER_KEEPS ]]; then
+    TRACKER_KEEPS=yes
+    tracker_route
+    if [[ $TR_VIA == synapse || -n $DEPLOY_KEY_FILE ]]; then
+      local rc=0 pargs=("${TR_ARGS[@]:1}")
+      "${TR_ENV[@]}" timeout -k 2 "$SEND_TIMEOUT" "$RECORD" --probe "${pargs[@]}" >/dev/null 2>&1 || rc=$?
+      if [[ $rc == 4 ]]; then
+        TRACKER_KEEPS=no
+        say "record: the tracker ($TRACKER_NAME, v2) keeps no deployment records; this deploy is in deployments.log"
+        set_aside
+      fi
+    fi
+  fi
+  [[ $TRACKER_KEEPS == yes ]]
+}
+# set_aside — every record waiting in the outbox into outbox/undeliverable/ (moved, never
+# deleted), and a line in its README saying why and when. The drain never reads it.
+set_aside() {
+  local q n=0 u=$OUTBOX/undeliverable
+  [[ -d $OUTBOX ]] || return 0
+  for q in $(queued); do mkdir -p "$u" && mv "$OUTBOX/$q" "$u/" && n=$((n + 1)); done
+  [[ $n -gt 0 ]] || return 0
+  printf '%s  %s record(s) set aside: the tracker %s has no deployments.record (menger v2 cut the deployments service), so they can never be delivered. Kept, never retried; each deploy is in deployments.log (deploy/pipeline status, releases). DEPLOY-62.\n' \
+    "$(date -u +%FT%TZ)" "$n" "$TRACKER_NAME" >>"$u/README"
+  say "record: $n waiting record(s) set aside in $u"
+}
+
 QSEQ=0
 enqueue() { # RECORD → the outbox, named to sort in the order queued
   mkdir -p "$OUTBOX" || return 1
@@ -280,19 +352,8 @@ flush_outbox() {
   local lock f out rc sent=0 dup=0 refused=0 left
   exec {lock}>>"$OUTBOX/.lock"
   flock -n "$lock" || { say "record: another run is sending the outbox"; return 0; }
-  local sargs=(--send --port "$TRACKER_PORT") via=synapse kenv=()
-  [[ -n $TRACKER_HOST ]] && sargs+=(--host "$TRACKER_HOST")
-  [[ -n $TRACKER_TOKEN ]] && sargs+=(--token "$TRACKER_TOKEN")
-  # ACCESS-47: with the pipeline's key (and no token given), over the socket
-  # signed in as it; the seed stays in its file, read by menger-call.
-  # DEPLOY-28: app.menger.sh (MENGER_DEPLOY_TRACKER_URL) is under login: always the key.
-  if [[ -n $TRACKER_URL ]]; then
-    via=key sargs=(--send --url "$TRACKER_URL" --agent pipeline)
-    kenv=(env -u MENGER_DEPLOY_KEY MENGER_DEPLOY_KEY_FILE="$DEPLOY_KEY_FILE")
-  elif [[ -n $DEPLOY_KEY_FILE && -z $TRACKER_TOKEN ]]; then
-    via=key sargs=(--send --url "ws://${TRACKER_HOST:-127.0.0.1}:$TRACKER_PORT" --agent pipeline)
-    kenv=(env -u MENGER_DEPLOY_KEY MENGER_DEPLOY_KEY_FILE="$DEPLOY_KEY_FILE")
-  fi
+  tracker_route
+  local sargs=("${TR_ARGS[@]}") via=$TR_VIA kenv=("${TR_ENV[@]}")
   [[ $via == key && -z $DEPLOY_KEY_FILE ]] && { say "record: no key for $TRACKER_NAME (MENGER_DEPLOY_KEY_FILE: $HOME/.plexus/keys/pipeline.key) — the records wait in $OUTBOX"; exec {lock}>&-; return 0; }
   # A run's flush stops after a few sends' worth of time; backfill's does not.
   local until=$((SECONDS + 3 * SEND_TIMEOUT))
@@ -314,7 +375,12 @@ flush_outbox() {
              elif .type == "error" then "type: error", "message: \(.message)" else (.line // empty) end' <<<"$out")
       [[ $rc == 3 ]] && grep -q '^type: error' <<<"$out" && rc=0
     fi
-    if [[ $rc == 0 ]] && grep -q '^type: deployed' <<<"$out"; then
+    if [[ $rc == 4 ]]; then
+      # DEPLOY-62: the tracker has no deployments.record (deploy/record said so): this and
+      # everything waiting is set aside, said once; never a grant to give
+      say "record: the tracker ($TRACKER_NAME, v2) keeps no deployment records; this deploy is in deployments.log"
+      TRACKER_KEEPS=no; set_aside; break
+    elif [[ $rc == 0 ]] && grep -q '^type: deployed' <<<"$out"; then
       local env how=sent; env=$(jq -r .environment "$OUTBOX/$f")
       if grep -q '^duplicate: true' <<<"$out"; then dup=$((dup + 1)); how="already kept"; else sent=$((sent + 1)); fi
       [[ ${QUIET:-} == 1 ]] || say "record: $(what "$OUTBOX/$f") → menger $TRACKER_NAME ($how)"
@@ -328,7 +394,8 @@ flush_outbox() {
     else
       # a gate's refusal (the key not signed in, or not granted) is the
       # tracker's setup, not the record's: it waits, and is said once
-      grep -q '^gate: ' <<<"$out" && say "record: menger $TRACKER_NAME refused the pipeline's key ($(sed -n 's/^gate: //p' <<<"$out" | head -n 1)) — grant it deployer on MENGER (deploy/README.md \"Recording deployments\")"
+      # (DEPLOY-62: a tracker with no deployments.record is exit 4 above, never this)
+      grep -q '^gate: ' <<<"$out" && say "record: menger $TRACKER_NAME refused the pipeline's key ($(sed -n 's/^gate: //p' <<<"$out" | head -n 1)): the method is there and the key lacks its grant — give it a role that holds it, deployer on MENGER (deploy/README.md \"Recording deployments\")"
       break
     fi
   done
@@ -659,6 +726,18 @@ build_v2() { # V2-7, FRAME-8: every step on this machine — the release, the to
   (cd "$BUILD" && bash "$wasm_sh" "$BUILD/dist/ui-compiler.wasm") >"$lr" 2>&1 || { red_run; die "ui-compiler-wasm failed — $lr"; }
   [[ -s $BUILD/dist/ui-compiler.wasm ]] || { red_run; die "ui-compiler-wasm: no $BUILD/dist/ui-compiler.wasm after $PUI/scripts/ui-compiler-wasm.sh — $lr"; }
   V2_STEPS+=", ui-compiler-wasm"
+  # NOTES-2: the Svelte compiler module is the framework's script's too — $PUI/scripts/svelte-compiler-wasm.sh
+  # OUT: Svelte's compiler in QuickJS, made by Node from the checkout's node_modules and javy (which
+  # the script fetches once and holds to its sha256) — what --ui-svelte-compiler takes, so ui.author
+  # takes svelte/1. A release of v2 always carries it: no script, a failed one, or no module after it
+  # fails the build, named.
+  step "svelte-compiler-wasm (the framework's scripts/svelte-compiler-wasm.sh, on this machine)"
+  lr=$(log_path build-svelte-compiler); say "log: $lr"
+  local svelte_sh=$PUI/scripts/svelte-compiler-wasm.sh
+  [[ -f $svelte_sh ]] || { red_run; die "svelte-compiler-wasm: no scripts/svelte-compiler-wasm.sh in $PUI (NOTES-2: the framework's, since plexus-ui 0.2.2) — no release without the Svelte compiler module"; }
+  (cd "$BUILD" && bash "$svelte_sh" "$BUILD/dist/svelte-compiler.wasm") >"$lr" 2>&1 || { red_run; die "svelte-compiler-wasm failed — $lr"; }
+  [[ -s $BUILD/dist/svelte-compiler.wasm ]] || { red_run; die "svelte-compiler-wasm: no $BUILD/dist/svelte-compiler.wasm after $PUI/scripts/svelte-compiler-wasm.sh — $lr"; }
+  V2_STEPS+=", svelte-compiler-wasm"
   id=$(date -u +%Y%m%dT%H%M%SZ)-$short
   stage=$RELEASES/$id.tmp
   mkdir -p "$stage/bin" "$stage/dist"
@@ -668,6 +747,7 @@ build_v2() { # V2-7, FRAME-8: every step on this machine — the release, the to
   chmod 0755 "$stage/bin/"*
   cp "$BUILD/dist/ui.tar" "$stage/dist/"
   cp "$BUILD/dist/ui-compiler.wasm" "$stage/dist/"
+  cp "$BUILD/dist/svelte-compiler.wasm" "$stage/dist/"
   return 0
 }
 cmd_build() {
@@ -764,6 +844,7 @@ prune() { # keep what test and prod run (and ran last before it), and the newest
 # own log line makes the record that run sent.
 cmd_backfill() {
   [[ -f $LOG ]] || die "no $LOG"
+  tracker_keeps || { say "backfill: nothing sent — deployments.log is the record"; return 0; }
   local recs r filled n=0 repo; repo=$(git_repo)
   recs=$("$RECORD" --from pipeline-log "$LOG" -c) || die "deploy/record could not read $LOG"
   while IFS= read -r r; do
@@ -886,11 +967,11 @@ ui_push() { # WS REL → 0 and UI_PUSHED (the version) and UI_MATCHES (contract_
   commit=$(sed -n 's/^commit: *//p' "$r/RELEASE" | head -n 1)
   ui_push_tar "$ws" "$r/dist/ui.tar" "$tool" "$commit"
 }
-ui_push_tar() { # WS TAR TOOL [COMMIT] — ui_push's answer, for any tar (UI-17: a working tree's)
-  local ws=$1 tar=$2 tool=$3 commit=${4:-} out
+ui_push_tar() { # WS TAR TOOL [COMMIT] [keep] — ui_push's answer, for any tar (UI-17: a working tree's); keep: --no-live (STUDIO-37)
+  local ws=$1 tar=$2 tool=$3 commit=${4:-} keep=${5:-} out
   UI_PUSHED="" UI_WHY="" UI_MATCHES=""
   out=$(env -u MENGER_DEPLOY_KEY timeout 70 "$tool" push --url "$ws" --service menger --key-file "$DEPLOY_KEY_FILE" --as pipeline \
-          --timeout 50 --json ${commit:+--commit "$commit"} "$tar" 2>&1) || true
+          --timeout 50 --json ${commit:+--commit "$commit"} ${keep:+--no-live} "$tar" 2>&1) || true
   UI_PUSHED=$(jq -rR 'fromjson? | select(.type == "pushed") | .version' <<<"$out" 2>/dev/null | head -n 1)
   # UI-11/UI-12: whether the running tickets service is the one the bundle was built against
   UI_MATCHES=$(jq -rR 'fromjson? | select(.type == "pushed") | .contract_matches | tostring' <<<"$out" 2>/dev/null | head -n 1)
@@ -1088,7 +1169,18 @@ cmd_remote() {
     test|prod) local url host; url=$(app_url "$env")/; host=${url#https://}; host=${host%%/*} ;;
     *) die "usage: deploy/pipeline remote test --image IMAGE | remote prod" ;;
   esac
-  local img; img=$(image_arg "$@")
+  # The owner, 2026-11-15: "prod should take the plexus ui feature instantly. if anything is noticed then the
+  # release is rolled back. if the tests fail they are repaired behind the scenes" — `remote prod --ahead-of-suite
+  # WHY` takes test's release whatever its suite says (running, red, none), the words kept in the log.
+  local ahead="" args=()
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      --ahead-of-suite) [[ $# -ge 2 && -n $2 ]] || die "--ahead-of-suite needs the words why"; ahead=$2; shift ;;
+      *) args+=("$1") ;;
+    esac; shift
+  done
+  [[ -z $ahead || $env == prod ]] || die "--ahead-of-suite is remote prod's"
+  local img; img=$(image_arg "${args[@]}")
   if [[ ! -f $APP_YML ]]; then
     die "$host is not declared yet (RUN-11): menger has no deploy/app.yml for hypermemetic-infra to deploy — nothing was changed"
   fi
@@ -1148,6 +1240,10 @@ cmd_remote() {
     # CI-9: a fast build is test's alone — prod takes the perf build, the one the bench holds
     [[ $(release_profile "$rel") == fast ]] && die "$rel is a fast build (CI-9: test's quick build, never a prod candidate) — prod takes the perf build: deploy/pipeline build --branch B (no --fast), image, remote test, suite, then remote prod"
     s=$(suite_of "$rel")
+    if [[ -n $ahead && $s != passed ]]; then
+      say "remote prod ahead of the suite ($s): $ahead — test's release goes now; a red suite is repaired behind it, and anything noticed is a rollback"
+      s=passed
+    fi
     case $s in
       passed) ;;
       failed) die "$rel's suite FAILED ($(suite_line "$rel")) — a release whose suite is red never reaches prod; fix forward, then remote test the fix" ;;
@@ -1297,7 +1393,7 @@ cmd_smoke() {
 
 # ── the suite, after the deploy (DEPLOY-52) ─────────────────────────────────
 # `suite RELEASE`: cargo test --workspace and the frontend's tests at the
-# release's commit, then plexus-bench's two checks (PERF-6, PERF.115-29, run_bench) — its own tree, in ../menger-suite (MENGER_SUITE_CHECKOUT),
+# release's commit — its own tree, in ../menger-suite (MENGER_SUITE_CHECKOUT),
 # never against a deployment — one suite at a time (a lock). The release's
 # SUITE says `running`, then `passed` or `failed` with the counts and the log;
 # a line in deployments.log (`suite test RELEASE passed|failed`, no deployment).
@@ -1394,10 +1490,40 @@ cmd_suite() {
   git -C "$REPO" cat-file -e "$sha^{commit}" 2>/dev/null || die "$rel's commit $short is not in $REPO"
   checkout "$SUITE_CHECKOUT" "$sha"
   run_gate "$SUITE_CHECKOUT" "$short"
-  run_bench "$rel" "$short"
-  mark_release "$rel" SUITE "passed $(date -u +%FT%TZ) — workspace $GATE_WS${GATE_FE:+; frontend $GATE_FE}; bench $GATE_BENCH"
+  mark_release "$rel" SUITE "passed $(date -u +%FT%TZ) — workspace $GATE_WS${GATE_FE:+; frontend $GATE_FE}"
   record suite test "$rel" "passed"
-  say "suite $rel: passed — workspace $GATE_WS${GATE_FE:+; frontend $GATE_FE}; bench $GATE_BENCH"
+  say "suite $rel: passed — workspace $GATE_WS${GATE_FE:+; frontend $GATE_FE} (perf is apart: deploy/pipeline perf $rel)"
+}
+
+# `perf RELEASE` — plexus-bench's counts and bench (run_bench), apart from the suite (the owner,
+# 2026-11-12: "we want a perf but not in the standard tests. they should be run separately").
+# The release's PERF says `running`, then `passed` or `failed` with the verdict and the log; a
+# line in deployments.log (`perf test RELEASE passed|failed`). It shares the suite's lock, so a
+# measurement never runs beside a suite. Nothing reads PERF to decide a deploy.
+perf_red() { # LABEL LOGFILE — gate_red's hook
+  mark_release "$SUITE_REL" PERF "failed $(date -u +%FT%TZ) — $1 red; log $2"
+  record perf test "$SUITE_REL" "failed $1"
+}
+cmd_perf() {
+  [[ -n ${1:-} ]] || die "usage: deploy/pipeline perf RELEASE"
+  need cargo
+  local rel sha short lock
+  rel=$(resolve_release "$1")
+  sha=$(sed -n 's/^commit: *//p' "$RELEASES/$rel/RELEASE" | head -n 1)
+  [[ -n $sha ]] || die "$rel names no commit"
+  short=${sha:0:7} LOG_SHA=${sha:0:7}
+  mkdir -p "$HOME_DIR"
+  exec {lock}>>"$HOME_DIR/.suite.lock"
+  flock -n "$lock" || { say "perf: a suite or another perf is running — waiting for it"; flock "$lock"; }
+  SUITE_LOCK_FD=$lock
+  step "perf $rel — $(sed -n 's/^subject: *//p' "$RELEASES/$rel/RELEASE" | cut -c1-70)"
+  mark_release "$rel" PERF "running $(date -u +%FT%TZ) — deploy/pipeline perf (pid $$)"
+  SUITE_REL=$rel GATE_ON_RED=perf_red
+  trap 'rc=$?; grep -q "^running" "$RELEASES/$SUITE_REL/PERF" 2>/dev/null && mark_release "$SUITE_REL" PERF "failed $(date -u +%FT%TZ) — perf did not finish (exit $rc)"; (exit $rc); on_exit' EXIT
+  run_bench "$rel" "$short"
+  mark_release "$rel" PERF "passed $(date -u +%FT%TZ) — bench $GATE_BENCH"
+  record perf test "$rel" "passed"
+  say "perf $rel: passed — bench $GATE_BENCH"
 }
 
 # `remote-secret test|prod` (IDENTITY-45) — the WorkOS environment's API key
@@ -1642,7 +1768,19 @@ record_status() { # ENV → its last deployment record sent (DEPLOY-12), and wha
   [[ $n -gt 0 ]] && printf '  outbox    %s record(s) waiting for menger on %s\n' "$n" "$TRACKER_NAME"
   n=$(ls -1 "$OUTBOX/refused" 2>/dev/null | grep -c '\.json$' || true)
   [[ $n -gt 0 ]] && printf '  refused   %s record(s) menger refused, in %s/refused\n' "$n" "$OUTBOX"
+  n=$(ls -1 "$OUTBOX/undeliverable" 2>/dev/null | grep -c '\.json$' || true)
+  [[ $n -gt 0 ]] && printf '  set aside %s record(s) no tracker can take (DEPLOY-62), in %s/undeliverable\n' "$n" "$OUTBOX"
   return 0
+}
+# DEPLOY-62: what waits in the outbox, and whether the tracker keeps records at all; a
+# tracker with no deployments.record has what waits set aside (tracker_keeps).
+cmd_outbox() {
+  [[ $# -eq 0 ]] || die "usage: deploy/pipeline outbox"
+  if tracker_keeps; then
+    say "outbox: the tracker ($TRACKER_NAME) keeps deployment records (or did not say); $(queued | wc -l) record(s) wait in $OUTBOX for the next run"
+  else
+    say "outbox: $(queued | wc -l) waiting; $(ls -1 "$OUTBOX/undeliverable" 2>/dev/null | grep -c '\.json$' || true) set aside in $OUTBOX/undeliverable"
+  fi
 }
 cmd_releases() {
   local t p
@@ -1666,8 +1804,8 @@ ui_engine() { # REL → a directory holding REL's engine
   [[ -f $d/engine.wasm ]] && { echo "$d"; return 0; }
   mkdir -p "$d" && tar -xf "$RELEASES/$1/dist/ui.tar" -C "$d" engine.js engine.wasm host.js && echo "$d"
 }
-ui_once() { # WS TOOL ENGINE TAR — one build and push; says what happened; 1 when nothing moved
-  local ws=$1 tool=$2 engine=$3 tar=$4 commit t0 ms out
+ui_once() { # WS TOOL ENGINE TAR [ENV] [keep] — one build and push to ENV (test; or prod); says what happened; 1 when nothing moved
+  local ws=$1 tool=$2 engine=$3 tar=$4 env=${5:-test} keep=${6:-} commit t0 ms out
   t0=$(date +%s%3N)
   commit=menger@$(git -C "$REPO" rev-parse --short HEAD)
   [[ -n $(git -C "$REPO" status --porcelain -- ui) ]] && commit+=-dirty
@@ -1675,42 +1813,68 @@ ui_once() { # WS TOOL ENGINE TAR — one build and push; says what happened; 1 w
         --node-modules "$PUI/node_modules" --contract-from "$ws" --service menger \
         --key-file "$DEPLOY_KEY_FILE" --as pipeline --commit "$commit" -o "$tar" 2>&1); then
     say "red  $commit: the build refused it — nothing moved"; say "$out"
-    grep -q unknown_method <<<"$out" && say "     a method test's server does not have: this change needs a release (deploy/pipeline build)"
+    grep -q unknown_method <<<"$out" && say "     a method $env's server does not have: this change needs a release (deploy/pipeline build)"
     return 1
   fi
-  if ! ui_push_tar "$ws" "$tar" "$2"; then say "red  $commit: the push refused it — $UI_WHY"; return 1; fi
+  if ! ui_push_tar "$ws" "$tar" "$2" "" "$keep"; then
+    say "red  $commit: the push refused it — $UI_WHY"
+    [[ $env == prod && $UI_WHY == *no_signer* ]] && say "     prod's release is from before prod took a push: promote one that carries MENGER_UI_SIGNERS in deploy/env/app-prod.env (deploy/pipeline remote prod)"
+    return 1
+  fi
   ms=$(( $(date +%s%3N) - t0 ))
-  say "ok   $commit live on test: ${UI_PUSHED:0:12} in ${ms} ms, contract_matches: ${UI_MATCHES:-null}"
+  if [[ -n $keep ]]; then
+    # STUDIO-37: a draft. Kept, and live for nobody: the pointer has not moved and no page swapped.
+    say "ok   $commit kept on $env, live for nobody: $UI_PUSHED in ${ms} ms, contract_matches: ${UI_MATCHES:-null}"
+    say "     name it:  synapse --url $ws --as builder menger ui tag --version ${UI_PUSHED:0:12} --label '…' --tags variant,…"
+    say "     try it:   an admin's \`ui preview --version ${UI_PUSHED:0:12}\` (their own sessions alone), or the row's button on #/releases"
+  else
+    say "ok   $commit live on $env: ${UI_PUSHED:0:12} in ${ms} ms, contract_matches: ${UI_MATCHES:-null}"
+  fi
   [[ $UI_MATCHES != false ]]
 }
 ui_stamp() { find "$REPO/ui" -type f -printf '%T@ %s %p\n' | sort | sha256sum; }
+ui_prod_ws() { local p; p=$(app_url prod); p=wss://${p#https://}; echo "${p%/}/ws"; }
+# The owner, 2026-11-16: "we do not wait for a deployment. we need to get that down from taking any time at
+# all to being practically instant. we want to iterate directly in prod" — and, shown that prod could only
+# take what test's server had accepted: "take the first" (let prod take pushes itself). So `ui prod` is
+# ui_once on prod's own socket: built against prod's server (--contract-from it), pushed there as the
+# pipeline key, live on the channel prod. Test is not asked and its pointer does not move. A release still
+# reaches prod by the promote (UI-15), which puts prod's pointer back onto what test has live.
 cmd_ui() {
-  local watch=0
+  local watch=0 env=test keep="" usage="usage: deploy/pipeline ui [--watch] | ui prod [--watch] | ui draft [prod] | ui promote"
   case ${1:-} in
     promote)
-      local p; p=$(app_url prod); p=wss://${p#https://}; p=${p%/}/ws
-      ui_promote "$p" test prod || die "the promote was refused, nothing moved: $UI_WHY"
+      ui_promote "$(ui_prod_ws)" test prod || die "the promote was refused, nothing moved: $UI_WHY"
       say "ok   prod has ${UI_PROMOTED:0:12} live$([[ $UI_MOVED == true ]] || echo ' already')"
       return 0 ;;
+    prod) env=prod; shift ;;
+    # STUDIO-37: a draft is a push that makes nothing live (owner, 2026-11-17: "update the component in
+    # place in a draft"). Built and checked as `ui` and `ui prod` are; never watched: each run keeps a version.
+    draft) keep=keep; shift; [[ ${1:-} == prod ]] && { env=prod; shift; }; [[ $# -eq 0 ]] || die "$usage" ;;
+  esac
+  case ${1:-} in
     --watch) watch=1 ;;
     "") ;;
-    *) die "usage: deploy/pipeline ui [--watch] | ui promote" ;;
+    *) die "$usage" ;;
   esac
+  [[ $# -le 1 ]] || die "$usage"
   [[ -n $DEPLOY_KEY_FILE ]] || die "no pipeline key (MENGER_DEPLOY_KEY_FILE) to push as"
   [[ -d $REPO/ui/src ]] || die "$REPO has no ui/src: UI-only pushes are v2's"
   local rel tool engine ws tar stamp now
-  rel=$(last_good test); [[ -n $rel ]] && release_bundle "$rel" || die "test runs no release with a bundle (${rel:-none}): deploy one first"
+  # the tool and the engine are the release's that the environment pushed to runs
+  if [[ $env == prod ]]; then rel=$(last_good app-prod); else rel=$(last_good test); fi
+  [[ -n $rel ]] && release_bundle "$rel" || die "$env runs no release with a bundle (${rel:-none}): deploy one first"
   tool=$(ui_tool "$rel"); [[ -n $tool ]] || die "no plexus-ui (the release carries none; MENGER_PLEXUS_UI, or PATH)"
   engine=$(ui_engine "$rel") || die "no engine in $rel's bundle"
   local uilog; uilog=$(mktemp); plexus_ui_src "$REPO" "$uilog" keep   # V2-47: svelte/1's node_modules, of the plexus-ui this tree takes
-  ws=$(app_url test); ws=wss://${ws#https://}; ws=${ws%/}/ws
+  ws=$(app_url "$env"); ws=wss://${ws#https://}; ws=${ws%/}/ws
   tar=$(mktemp --suffix=.tar); trap "rm -f '$tar' '$uilog'" EXIT
-  if [[ $watch == 0 ]]; then ui_once "$ws" "$tool" "$engine" "$tar"; return; fi
+  if [[ $watch == 0 ]]; then ui_once "$ws" "$tool" "$engine" "$tar" "$env" "$keep"; return; fi
   say "watching $REPO/ui → $ws (release $rel); Ctrl-C ends it"
-  stamp=$(ui_stamp); ui_once "$ws" "$tool" "$engine" "$tar" || true
+  stamp=$(ui_stamp); ui_once "$ws" "$tool" "$engine" "$tar" "$env" || true
   while sleep "${MENGER_UI_WATCH_SECS:-0.3}"; do
     now=$(ui_stamp); [[ $now == "$stamp" ]] && continue
-    stamp=$now; ui_once "$ws" "$tool" "$engine" "$tar" || true
+    stamp=$now; ui_once "$ws" "$tool" "$engine" "$tar" "$env" || true
   done
 }
 
@@ -1738,10 +1902,12 @@ case $cmd in
     exit 2 ;;
   build)    cmd_build "$@" ;;
   suite)    cmd_suite "$@" ;;
+  perf)     cmd_perf "$@" ;;
   smoke)    cmd_smoke "$@" ;;
   status)   cmd_status ;;
   releases) cmd_releases ;;
   backfill) cmd_backfill ;;
+  outbox)   cmd_outbox "$@" ;;
   landing)  cmd_landing "$@" ;;
   image)    cmd_image "$@" ;;
   local)    cmd_local "$@" ;;

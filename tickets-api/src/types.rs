@@ -524,6 +524,10 @@ fn is_zero64(n: &u64) -> bool {
 /// `message`), and which write set it (the id of that write's first
 /// transition: every ticket one archive took shares it, so a restore
 /// `with_children` brings back exactly what went with its ticket).
+/// ARCHIVE-6: and the tags that write gave it (`archive --tags`), each a
+/// label ([`Label`]: lower case), in the order given, each once — none for
+/// an archive with no tag, omitted on the wire, and none for a mark stored
+/// before tags were (the field's default: no row is rewritten).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Archived {
     pub at_unix: i64,
@@ -531,6 +535,8 @@ pub struct Archived {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     pub write: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<Label>,
 }
 
 /// ARCHIVE-2: a ticket an archive took that was still live work (not in
@@ -1802,6 +1808,18 @@ pub enum TicketsEvent {
     /// grants moved or its sign-in ended, was refused (`reason`, and why in
     /// words). The last event of the stream.
     WatchClosed { reason: WatchEnd, message: String },
+    /// TICKETS-39: on a `watch { actor }`, each event of a write that actor
+    /// made — `actor` the principal the server verified for the call that
+    /// wrote, `name` its display name when it has one, `event` the event as
+    /// a watch without `actor` sends it (its `type` and fields). Nothing of
+    /// another actor's write is sent; `lagged`, `watch_closed` and `error`
+    /// go out as themselves.
+    Wrote {
+        actor: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        event: serde_json::Value,
+    },
     /// MNG-10: one shortcode's roll-up (yielded per shortcode by `groups`,
     /// in shortcode order).
     Group { group: Group },
@@ -2098,8 +2116,15 @@ pub enum TicketsEvent {
     /// `null` with nothing written).
     RevisionRestored { ticket: Ticket, from_rev: u32, changed: Vec<String>, rev: Option<u32> },
     /// TICKETS-7: on `watch`, after a write's other events — a revision the
-    /// write kept: its ticket, its number, and the fields it changed.
-    Revised { ticket: TicketId, rev: u32, fields: Vec<String> },
+    /// write kept: its ticket, its number, and the fields it changed; and
+    /// (SURFACE-24) the ticket's title as that revision keeps it.
+    Revised {
+        ticket: TicketId,
+        rev: u32,
+        fields: Vec<String>,
+        #[serde(default)]
+        title: String,
+    },
 }
 
 #[cfg(test)]

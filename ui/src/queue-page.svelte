@@ -107,7 +107,7 @@
         {#if i === 0 || rows[i - 1].entry.urgency !== r.entry.urgency}
           <h2 class="q-band" data-band={r.entry.urgency}>{r.entry.urgency}</h2>
         {/if}
-        <div class="q-row" data-id={r.id} data-now={now} data-urgency={r.entry.urgency} data-selected={i === at ? "true" : "false"}
+        <div class="q-row" data-id={r.id} data-menu-ticket={r.id} data-now={now} data-urgency={r.entry.urgency} data-selected={i === at ? "true" : "false"}
              data-snoozed={(r.entry.snoozed_until_unix ?? 0) > now ? "true" : "false"}>
           <i class="q-mark" aria-hidden="true"></i>
           <a class="q-id" href={ticketHref(r.ticket ?? r, base)}>{r.id}</a>

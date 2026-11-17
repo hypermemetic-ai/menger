@@ -72,7 +72,7 @@ export default async (ctx) => {
     const { page, context } = await openAs(s, "#/usage");
     const root = page.locator("[data-surface=quota-usage]");
     try {
-      await eventually("a row per source", async () => (await root.locator("[data-id]").count()) === 9);
+      await eventually("a row per source", async () => (await root.locator("[data-id]").count()) === 11);
       const tickets = root.locator('[data-id="tickets.bytes"]');
       // V2-40: one 4,321-byte ticket is kept twice — its current body (the
       // tickets row) and its first revision's copy (revision_bodies) — 8.6 KB.
@@ -213,7 +213,7 @@ export default async (ctx) => {
       assert(above, "above the person's own");
       // An admin looking at another person: the section too.
       await page.goto(`${server.origin}/app/#/usage/${encodeURIComponent(editor)}`);
-      await eventually("the editor's usage", async () => (await page.locator("[data-surface=quota-usage] [data-id]").count()) === 9, 5_000);
+      await eventually("the editor's usage", async () => (await page.locator("[data-surface=quota-usage] [data-id]").count()) === 11, 5_000);
       await eventually("and the system's", async () => (await root.locator("[data-total]").count()) === 1, 5_000);
       await shoot(page, "usage-admin");
     } finally {
@@ -224,7 +224,7 @@ export default async (ctx) => {
   await test("usage_page_shows_no_one_else_the_whole_system", async () => {
     const { page, context } = await openAs(s, "#/usage");
     try {
-      await eventually("their own usage", async () => (await page.locator("[data-surface=quota-usage] [data-id]").count()) === 9, 5_000);
+      await eventually("their own usage", async () => (await page.locator("[data-surface=quota-usage] [data-id]").count()) === 11, 5_000);
       await eventually("the roles asked", async () => (await sentCalls(page)).some((c) => c.method === "auth.requires" && c.params.method === "quota.table"), 5_000);
       await eventually("who they are asked", async () => (await sentCalls(page)).some((c) => c.method === "auth.whoami"), 5_000);
       await page.waitForTimeout(500);
@@ -247,7 +247,7 @@ export default async (ctx) => {
       const line = (chart, source) => root.locator(`[data-chart=${chart}] [data-series="${source}"]`);
       await eventually("the stored chart", async () => (await line("stored", "tickets.bytes").count()) === 1, 10_000);
       const h = sy("quota", "history", "--days", "90", "--principal", devPrincipal("owner")); // the page's owner (KEEL-48)
-      for (const [chart, source] of [["stored", "media.bytes"], ["stored", "tickets.bytes"], ["stored", "docs.bytes"], ["day", "media.fetch.bytes"], ["day", "media.egress.bytes"]]) {
+      for (const [chart, source] of [["stored", "media.bytes"], ["stored", "tickets.bytes"], ["stored", "notes.bytes"], ["day", "media.fetch.bytes"], ["day", "media.egress.bytes"]]) {
         const l = line(chart, source);
         assert(Number(await l.getAttribute("data-points")) === 90, `${source}: a point a day`);
         assert(Number(await l.getAttribute("data-last")) === last(h, source).used, `${source}: its last is quota.history's (${last(h, source).used})`);
@@ -299,7 +299,7 @@ export default async (ctx) => {
       const r = await history(asked);
       assert(r.some((e) => e.type === "error") && !r.some((e) => e.type === "point"), `${JSON.stringify(asked)}: refused, nothing answered: ${JSON.stringify(r).slice(0, 200)}`);
     }
-    assert((await history({ days: 7 })).filter((e) => e.type === "point").length === 7 * 9, "their own: every source, every day");
+    assert((await history({ days: 7 })).filter((e) => e.type === "point").length === 7 * 11, "their own: every source, every day");
     const { page, context } = await openAs(s, `#/usage/${encodeURIComponent(owner)}`);
     try {
       await eventually("refused on the page", async () => (await page.locator("[data-surface=quota-history] [data-refused]").count()) === 1, 5_000);

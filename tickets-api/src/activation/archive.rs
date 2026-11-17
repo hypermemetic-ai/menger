@@ -57,8 +57,18 @@ pub(super) fn marking(store: &Store, caller: &VerifiedUser, ids: &[String], what
 }
 
 /// ARCHIVE-2: `archive` — the selection, the permits, the write.
-pub(super) fn archive_stream(store: Arc<Store>, caller: VerifiedUser, picked: Picked, act: Result<Act, String>, dry_run: bool) -> impl Stream<Item = TicketsEvent> + Send + 'static {
-    stream! {
+/// ARCHIVE-6: `tags` go on every mark it sets.
+pub(super) fn archive_stream(
+    store: Arc<Store>,
+    caller: VerifiedUser,
+    picked: Picked,
+    tags: Vec<Label>,
+    act: Result<Act, String>,
+    dry_run: bool,
+) -> impl Stream<Item = TicketsEvent> + Send + 'static {
+    // TICKETS-39: its writes run as its caller, as `answered!`'s do.
+    let running_as = caller_act(&caller);
+    crate::store::acting_stream(running_as, stream! {
         let (select, act) = match selection(&store, &caller, picked, false).and_then(|s| Ok((s, act?))) {
             Ok(c) => c,
             Err(message) => {
@@ -69,11 +79,12 @@ pub(super) fn archive_stream(store: Arc<Store>, caller: VerifiedUser, picked: Pi
         let caller = Arc::new(caller);
         let (gate, at) = (Arc::clone(&caller), store.clone());
         let may = move |ids: &[String]| marking(&at, &gate, ids, "archive");
-        match store.archive_by(select, act, dry_run, may).await {
+        let tags = tags.into_iter().map(String::from).collect();
+        match store.archive_tagged_by(select, tags, act, dry_run, may).await {
             Ok(ArchiveAnswer { ids, live, unqueued, mark, dry_run }) => yield TicketsEvent::Archived { ids, live, unqueued, mark, dry_run },
             Err(e) => yield said(&store, &caller, e),
         }
-    }
+    })
 }
 
 /// ARCHIVE-2: `restore` — the selection (of archived tickets), the permits,
@@ -86,7 +97,9 @@ pub(super) fn restore_stream(
     act: Result<Act, String>,
     dry_run: bool,
 ) -> impl Stream<Item = TicketsEvent> + Send + 'static {
-    stream! {
+    // TICKETS-39: its writes run as its caller, as `answered!`'s do.
+    let running_as = caller_act(&caller);
+    crate::store::acting_stream(running_as, stream! {
         let (select, act) = match selection(&store, &caller, picked, true).and_then(|s| Ok((s, act?))) {
             Ok(c) => c,
             Err(message) => {
@@ -101,7 +114,7 @@ pub(super) fn restore_stream(
             Ok(r) => yield restored(r),
             Err(e) => yield said(&store, &caller, e),
         }
-    }
+    })
 }
 
 /// A restore's answer as its event.

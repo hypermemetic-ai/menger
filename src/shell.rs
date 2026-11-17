@@ -111,6 +111,9 @@ pub struct Studio {
     pub may: Arc<dyn Fn(&plexus_rpc::core::plexus::AuthContext) -> bool + Send + Sync>,
     /// `--ui-compiler`'s bytes, served at `/studio/ui-compiler.wasm`.
     pub compiler: Option<Vec<u8>>,
+    /// NOTES-2: `--ui-svelte-compiler`'s bytes, served at
+    /// `/studio/svelte-compiler.wasm` (none: 404 there).
+    pub svelte_compiler: Option<Vec<u8>>,
 }
 
 /// UI-3: a version's files never change under its hash — kept a year
@@ -351,8 +354,14 @@ async fn router(cfg: ShellConfig, at: std::net::SocketAddr, hosts: &plexus_webap
             Some(s) => {
                 let may = s.may.clone();
                 let routes = routes.studio(move |ctx| may(ctx));
-                match s.compiler {
+                let routes = match s.compiler {
                     Some(bytes) => routes.compiler_module(bytes),
+                    None => routes,
+                };
+                // NOTES-2: and the Svelte compiler module, which the studio
+                // compiles a svelte/1 source in before it authors.
+                match s.svelte_compiler {
+                    Some(bytes) => routes.svelte_compiler_module(bytes),
                     None => routes,
                 }
             }
@@ -364,6 +373,13 @@ async fn router(cfg: ShellConfig, at: std::net::SocketAddr, hosts: &plexus_webap
     // inside the session check below, like the ui routes.
     if let Some(serve) = cfg.media.clone() {
         app = app.merge(Router::new().route(MEDIA_ROUTE, get(crate::media_route::get)).with_state((serve, cfg.login.clone())));
+    }
+    // One address for the app (owner, 2026-11-13: "remove the non-app
+    // binding"): `/` goes to `/app/`. Inside the session check below, so a
+    // visit without a session still goes to the login page. Only where the
+    // app is served (the ui store): with none, `/` is the placeholder.
+    if cfg.ui.is_some() {
+        app = app.layer(axum::middleware::from_fn(root_is_the_app));
     }
     if let Some(login) = cfg.login.as_ref().filter(|l| l.require) {
         app = app.route_layer(axum::middleware::from_fn_with_state(login.clone(), require_session));
@@ -416,6 +432,15 @@ async fn router(cfg: ShellConfig, at: std::net::SocketAddr, hosts: &plexus_webap
     } else {
         app
     }
+}
+
+/// `/` is not a second address of the app: it answers with a redirect to
+/// `/app/` (a browser carries the `#/…` over). Any other path passes.
+async fn root_is_the_app(req: Request, next: axum::middleware::Next) -> Response {
+    if req.uri().path() == "/" && matches!(*req.method(), axum::http::Method::GET | axum::http::Method::HEAD) {
+        return (StatusCode::FOUND, [(header::LOCATION, "/app/")]).into_response();
+    }
+    next.run(req).await
 }
 
 /// ACCESS-30: [`HSTS`] on the answer.

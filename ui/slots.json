@@ -11,11 +11,14 @@
     "keys": "keys-help",
     "main": "board-rows-sv",
     "bulk": "bulk-bar",
-    "palette": "jump-palette-sv"
+    "palette": "jump-palette-sv",
+    "tile": "menger-tile"
   },
   "page-ticket": {
     "top": "app-top",
-    "palette": "jump-palette-sv"
+    "nav": "nav-tree-sv",
+    "palette": "jump-palette-sv",
+    "tile": "menger-tile"
   },
   "page-named": {
     "top": "app-top",
@@ -59,7 +62,8 @@
   },
   "page-editor": {
     "top": "app-top",
-    "palette": "jump-palette-sv"
+    "palette": "jump-palette-sv",
+    "tile": "menger-tile"
   },
   "page-usage": {
     "top": "app-top",

@@ -39,8 +39,10 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     return made.ticket.id;
   };
   const findIds = (q, ...f) => sy("tickets", "find", "--query", q, "--limit", "12", ...f).filter((e) => e.type === "summary").map((e) => e.summary.id);
+  // SHELL.176-6: the palette's find, and both lists' search, ask `order: recent`.
+  const palFind = (q, ...f) => findIds(q, ...f, "--order", "recent");
   const searchOf = (q, ...f) => {
-    const out = sy("tickets", "search", "--query", q, "--limit", "8", ...f);
+    const out = sy("tickets", "search", "--query", q, "--limit", "8", "--order", "recent", ...f);
     return { ids: out.filter((e) => e.type === "hit").map((e) => e.summary.id), hits: out.filter((e) => e.type === "hit"), searched: out.find((e) => e.type === "searched") };
   };
   const sp = (page) => page.locator("[data-surface=search-page]");
@@ -89,6 +91,31 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     // A row opens its ticket.
     await sp(page).locator(`[data-result=find][data-id="${titled}"]`).click();
     await eventually(`${titled}'s page`, async () => ticketAt(await hash(page), titled), 3_000);
+  });
+
+  // SHELL.176-6: search is newest first, and above its hits the tickets a
+  // number or an id names, newest first — `[data-named] [data-result=named]`.
+  await test("the_search_page_names_the_tickets_of_a_number_or_an_id_newest_first", async () => {
+    const older = make("a zentrix shelf, first", "zentrix once");
+    await sleep(1_100);
+    const newer = make("a zentrix shelf, second", "zentrix again");
+    const { ids } = searchOf("zentrix");
+    assert(JSON.stringify(ids.slice(0, 2)) === JSON.stringify([newer, older]), `search recent answers the newer first: ${ids}`);
+    const { page } = await openPage("#/search/zentrix");
+    await eventually("search's rows, newest first", async () => JSON.stringify(await resultIds(page, "search")) === JSON.stringify(ids), 5_000);
+    assert((await sp(page).locator("[data-named]").count()) === 0, "words name no ticket: no group");
+    const calls = (await sentCalls(page)).filter((c) => c.method === "tickets.search");
+    assert(calls.length > 0 && calls.every((c) => c.params.order === "recent"), `search asks order recent: ${JSON.stringify(calls.map((c) => c.params))}`);
+    // A number: the tickets of it, in find's ranked order, numbered all.
+    const num = newer.slice(newer.lastIndexOf("-") + 1);
+    const ofNumber = palFind(num).filter((id) => id.slice(id.lastIndexOf("-") + 1) === num).slice(0, 5);
+    assert(ofNumber[0] === newer, `the newest of ${num} is ${newer}: ${ofNumber}`);
+    await page.evaluate((n) => (location.hash = "#/search/" + n), num);
+    await eventually(`the tickets numbered ${num}, newest first`, async () => JSON.stringify(await resultIds(page, "named")) === JSON.stringify(ofNumber), 5_000);
+    // An id with a space for its dash: that ticket.
+    const spaced = newer.replace(/-(?=[^-]*$)/, " ").toLowerCase();
+    await page.evaluate((q) => (location.hash = "#/search/" + encodeURIComponent(q)), spaced);
+    await eventually(`${spaced} names ${newer}`, async () => JSON.stringify(await resultIds(page, "named")) === JSON.stringify([newer]), 5_000);
   });
 
   await test("search_pages_through_results", async () => {
@@ -156,7 +183,7 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     await eventually("ctrl+k focuses the palette's field", async () => palInput(page).evaluate((e) => e === document.activeElement), 2_000);
     // ctrl+k in the field is still the host's (a ctrl chord).
     taken(await pressed(page, "Control+k"), "ctrl+k in the field");
-    const found = findIds("qorvex");
+    const found = palFind("qorvex");
     const { ids } = searchOf("qorvex");
     await palInput(page).fill("qorvex");
     await eventually("the find hits are drawn", async () => JSON.stringify(await attrs(pal(page).locator("[data-palette-hit]"), "data-palette-hit")) === JSON.stringify(found), 3_000);
@@ -261,7 +288,8 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     };
     await blank();
     const closed = await chords();
-    assert(JSON.stringify(closed) === JSON.stringify(["ctrl+k"]), `closed, the palette holds ctrl+k alone: ${JSON.stringify(closed)}`);
+    // ctrl+k is the global keys' (keys-global emits palette.open): closed, the palette holds no key.
+    assert(JSON.stringify(closed) === JSON.stringify([]), `closed, the palette holds no key: ${JSON.stringify(closed)}`);
     // Ten opens and closes: nothing left behind.
     for (let i = 0; i < 10; i++) {
       taken(await pressed(page, "Control+k"), `ctrl+k (${i + 1})`);
@@ -279,7 +307,8 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     await eventually("open", async () => (await palInput(page).count()) === 1, 2_000);
     await pal(page).locator(".palette-foot").click();
     const open = await chords();
-    assert(JSON.stringify(open) === JSON.stringify(["arrowdown", "arrowup", "ctrl+k", "enter", "escape"]), `open, its five keys once each: ${JSON.stringify(open)}`);
+    // ARCHIVE-9: and ctrl+i, the archive switch.
+    assert(JSON.stringify(open) === JSON.stringify(["arrowdown", "arrowup", "ctrl+i", "enter", "escape"]), `open, its five keys once each: ${JSON.stringify(open)}`);
   });
 
   await test("a_corrected_query_says_so", async () => {
@@ -319,5 +348,145 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     await palInput(page).fill("qorvex");
     await eventually("the hit is drawn", async () => (await pal(page).locator(`[data-palette-hit="${id}"]`).count()) === 1, 3_000);
     assert((await pal(page).locator("img").count()) === 0 && !(await page.evaluate(() => window.__xss)), "the palette draws no element from a title");
+  });
+
+  // ARCHIVE-8 (the owner, 2026-11-13: "we need search to optionally search through archived"): the page's
+  // archive switch, `[data-action=archived]`, off by default. Off, nothing archived is found, as ever; on
+  // (#/search/:q/include/archived, and …/f/:filter after it), both lists ask under `(archived or not
+  // archived)` and an archived row says so (`[data-archived]`, `[data-field=archived]`). The choice is the
+  // address's: a reload keeps it. An agent says the same with the filter.
+  await test("the_archive_switch_finds_archived_tickets_and_says_so", async () => {
+    const EITHER = "archived or not archived";
+    const live = make("the zembla shelf", "a shelf that is still in use");
+    const goneTitle = make("the zembla kiln", "a kiln that was sold");
+    const goneBody = make("an old firing note", "the zembla slip crazed on every pot, so the batch was thrown out");
+    const archived = sy("tickets", "archive", "--ids", `${goneTitle},${goneBody}`, "--message", "the first season");
+    assert(!archived.some((e) => e.type === "refused" || e.type === "error"), `archived: ${JSON.stringify(archived)}`);
+    // The service: off by default, on by the filter (find and search alike).
+    assert(JSON.stringify(findIds("zembla")) === JSON.stringify([live]), `find alone answers the live one: ${findIds("zembla")}`);
+    assert(searchOf("zembla").ids.every((id) => id !== goneBody && id !== goneTitle), `search alone answers nothing archived: ${searchOf("zembla").ids}`);
+    const found = findIds("zembla", "--filter", EITHER), searched = searchOf("zembla", "--filter", EITHER).ids;
+    assert(found.includes(live) && found.includes(goneTitle), `find under the filter answers both titles: ${found}`);
+    assert(searched.includes(goneBody), `search under the filter answers the archived body: ${searched}`);
+
+    const { page } = await openPage("#/search/zembla");
+    const box = sp(page).locator("input[data-action=archived]");
+    await eventually("off: the live one alone", async () => JSON.stringify(await resultIds(page, "find")) === JSON.stringify([live]));
+    assert(!(await box.isChecked()), "the switch is off by default");
+    assert((await sp(page).locator("[data-archived]").count()) === 0 && !(await resultIds(page, "search")).includes(goneBody), "nothing archived is drawn");
+    assert((await sp(page).locator("label[data-field=include]").innerText()).trim() === "include archived", "the switch is named");
+
+    // On: the address says so, both lists find the archived, each archived row is marked.
+    await box.focus();
+    await page.keyboard.press(" ");
+    await eventually("the address holds the choice", async () => (await hash(page)) === "#/search/zembla/include/archived", 3_000);
+    await eventually("find's rows, the archived too", async () => JSON.stringify(await resultIds(page, "find")) === JSON.stringify(found), 5_000);
+    await eventually("search's rows, the archived too", async () => JSON.stringify(await resultIds(page, "search")) === JSON.stringify(searched), 5_000);
+    assert(await box.isChecked(), "the switch is on");
+    for (const [kind, id] of [["find", goneTitle], ["search", goneBody]]) {
+      const row = sp(page).locator(`[data-result=${kind}][data-id="${id}"]`);
+      assert((await row.getAttribute("data-archived")) === "" && trimmed(await row.locator("[data-field=archived]").textContent()) === "archived", `${kind}: ${id}'s row says it is archived`);
+    }
+    assert((await sp(page).locator(`[data-result=find][data-id="${live}"][data-archived]`).count()) === 0 && (await sp(page).locator(`[data-result=find][data-id="${live}"] [data-field=archived]`).count()) === 0, "a live row carries no mark");
+    assert(await page.evaluate(() => document.scrollingElement.scrollWidth <= document.scrollingElement.clientWidth), "the page does not scroll sideways");
+
+    // A reload keeps it; under a filter too; off again is as before.
+    await page.reload();
+    await eventually("after a reload, still on", async () => (await box.isChecked()) && (await resultIds(page, "find")).includes(goneTitle), 10_000);
+    await page.evaluate(() => (location.hash = "#/search/zembla/include/archived/f/" + encodeURIComponent("status Draft")));
+    await eventually("under the route's filter, the archived too", async () => (await resultIds(page, "find")).includes(goneTitle) && trimmed(await sp(page).locator("[data-field=filter] code").textContent()) === "status Draft", 5_000);
+    await box.click();
+    await eventually("off keeps the filter", async () => (await hash(page)) === "#/search/zembla/f/" + encodeURIComponent("status Draft"), 3_000);
+    await eventually("off: the live one alone again", async () => JSON.stringify(await resultIds(page, "find")) === JSON.stringify([live]), 5_000);
+    sy("tickets", "restore", "--ids", `${goneTitle},${goneBody}`);
+  });
+
+  // ARCHIVE-9 (the owner, 2026-11-13: "we need it on the quick search too"): the palette's archive switch,
+  // `input[data-action=archived]` beside its field, off at every load. Off, nothing archived is found; on
+  // (ctrl+i, the caret staying in the field; or Tab to the box and space), both lists ask under `archived
+  // or not archived` and an archived row says so (`[data-archived]`, `[data-field=archived]`), as the
+  // search page's; enter opens it. `>search words` with it on routes to …/include/archived.
+  await test("the_palettes_archive_switch_finds_archived_tickets_and_says_so", async () => {
+    const EITHER = "archived or not archived";
+    const live = make("the vexlor shelf", "a shelf that is still in use");
+    const goneTitle = make("the vexlor kiln", "a kiln that was sold");
+    const goneBody = make("an old glaze note", "the vexlor slip crazed on every pot, so the batch was thrown out");
+    const archived = sy("tickets", "archive", "--ids", `${goneTitle},${goneBody}`, "--message", "the first season");
+    assert(!archived.some((e) => e.type === "refused" || e.type === "error"), `archived: ${JSON.stringify(archived)}`);
+    try {
+      const found = palFind("vexlor", "--filter", EITHER), searched = searchOf("vexlor", "--filter", EITHER).ids;
+      assert(found.includes(goneTitle) && searched.includes(goneBody), `the service answers the archived under the filter: ${found} / ${searched}`);
+      const palHits = () => attrs(pal(page).locator("[data-palette-hit]"), "data-palette-hit");
+      const palBest = () => attrs(pal(page).locator("[data-search-hit]"), "data-search-hit");
+      const box = () => pal(page).locator("input[data-action=archived]");
+      const inField = () => palInput(page).evaluate((e) => e === document.activeElement);
+
+      const { page } = await probed(SV.route);
+      await eventually("the board's palette is mounted", async () => (await pal(page).count()) === 1);
+      await page.locator("body").click({ position: { x: 5, y: 5 } }).catch(() => {});
+      await page.keyboard.press("Control+k");
+      await eventually("ctrl+k opens the palette, its field focused", inField, 2_000);
+      assert(!(await box().isChecked()), "the switch is off at load");
+      assert(trimmed(await pal(page).locator("label[data-field=include]").innerText()) === "include archived", "the switch is named");
+      await page.keyboard.type("vexlor");
+      await eventually("off: the live one alone", async () => JSON.stringify(await palHits()) === JSON.stringify([live]), 3_000);
+      await sleep(300);
+      assert(!(await palBest()).includes(goneBody) && (await pal(page).locator("[data-archived]").count()) === 0, "off: nothing archived is drawn");
+
+      // On by the key, the caret in the field: both lists hold the archived, each row marked.
+      taken(await pressed(page, "Control+i"), "ctrl+i");
+      await eventually("the switch is on", async () => box().isChecked(), 2_000);
+      assert(await inField(), "the caret stays in the field");
+      assert((await palInput(page).inputValue()) === "vexlor", "nothing typed into the field");
+      await eventually("find's hits, the archived too", async () => JSON.stringify(await palHits()) === JSON.stringify(found), 5_000);
+      await eventually("search's hits, the archived too", async () => JSON.stringify(await palBest()) === JSON.stringify(searched), 5_000);
+      for (const [mark, id] of [["data-palette-hit", goneTitle], ["data-search-hit", goneBody]]) {
+        const row = pal(page).locator(`[${mark}="${id}"]`);
+        assert((await row.getAttribute("data-archived")) === "" && trimmed(await row.locator("[data-field=archived]").textContent()) === "archived", `${mark}: ${id}'s row says it is archived`);
+      }
+      assert((await pal(page).locator(`[data-palette-hit="${live}"][data-archived], [data-palette-hit="${live}"] [data-field=archived]`).count()) === 0, "a live row carries no mark");
+      assert(await page.evaluate(() => document.scrollingElement.scrollWidth <= document.scrollingElement.clientWidth), "the page does not scroll sideways");
+      // Typing goes on in the field; the arrows move to the archived title; enter opens it.
+      await page.keyboard.type(" ");
+      await page.keyboard.press("Backspace");
+      const order = [...found, ...searched];
+      for (let i = 0; i < order.indexOf(goneTitle); i++) taken(await pressed(page, "ArrowDown"), "arrowdown");
+      await eventually("the archived title is selected", async () => (await pal(page).locator("[data-selected]").getAttribute("data-palette-hit", { timeout: 500 })) === goneTitle, 2_000);
+      taken(await pressed(page, "Enter"), "enter");
+      await eventually(`enter opens ${goneTitle}`, async () => ticketAt(await hash(page), goneTitle), 3_000);
+
+      // Kept while the page stays loaded; off again by Tab to the box and space, then nothing archived.
+      await page.evaluate((r) => (location.hash = r), SV.route);
+      await eventually("the board's palette", async () => (await pal(page).count()) === 1);
+      await page.locator("body").click({ position: { x: 5, y: 5 } }).catch(() => {});
+      await page.keyboard.press("Control+k");
+      await eventually("open again", inField, 2_000);
+      assert(await box().isChecked(), "still on while the page stays loaded");
+      await page.keyboard.type("vexlor");
+      await eventually("the archived body found again", async () => (await palBest()).includes(goneBody), 5_000);
+      await page.keyboard.press("Tab");
+      assert(await box().evaluate((e) => e === document.activeElement), "Tab from the field reaches the switch");
+      await page.keyboard.press(" ");
+      await eventually("off by space", async () => !(await box().isChecked()), 2_000);
+      await eventually("the caret back in the field", inField, 2_000);
+      await eventually("off: the live one alone again", async () => JSON.stringify(await palHits()) === JSON.stringify([live]) && !(await palBest()).includes(goneBody), 5_000);
+
+      // `>search` carries the switch to the search page.
+      await page.keyboard.press("Control+i");
+      await eventually("on again", async () => box().isChecked(), 2_000);
+      await palInput(page).fill(">search vexlor");
+      await eventually("search is the selected command", async () => (await pal(page).locator("[data-command][data-selected]").getAttribute("data-command", { timeout: 500 })) === "search", 2_000);
+      await page.keyboard.press("Enter");
+      await eventually(">search keeps the archive", async () => (await hash(page)) === "#/search/vexlor/include/archived", 3_000);
+
+      // A reload: off again.
+      await page.reload();
+      await eventually("the search page draws", async () => (await sp(page).count()) === 1);
+      await page.locator('[data-surface=app-top] [data-action="palette.open"]').click();
+      await eventually("open after a reload", async () => (await palInput(page).count()) === 1, 2_000);
+      assert(!(await box().isChecked()), "a reload turns it off");
+    } finally {
+      sy("tickets", "restore", "--ids", `${goneTitle},${goneBody}`);
+    }
   });
 };

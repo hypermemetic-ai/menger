@@ -14,17 +14,31 @@
      filter (`#/board` none, `#/f/:filter` the text); every section gets it
      as `data-filter`. FRAME-50: the facets and the saved filters wait for
      `board.drawn` (`after`): a section cannot assume the board beside it is
-     mounted yet. -->
+     mounted yet. SHELL.176-3: the route with no filter is the Recent view —
+     `changed within 7d · order changed`, the board's default (owner,
+     2026-11-13: "give me a recent tickets page, or filter on the board. make
+     that the default board view") — and every section gets that text, so it
+     is shown, changed and cleared as any filter is. The All view,
+     `#/f/· order code` (every ticket in the store's order), is the board with
+     no filter, as `#/board` was: its sections get none. The top (its search
+     carries the board's filter) gets only a filter the route names, so a
+     search from the default board is not cut to the last seven days.
+     UI-20: `tile`, over the board's body, the loading tile (menger-tile by
+     ui/slots.json) until the rows say `board.drawn` and the nav `nav.drawn`
+     (both sticky; on a phone the body is the nav). -->
 <script module>
   export const uses = [];
+  /** SHELL.176-3: the board's filter when the route names none (filter-chips' RECENT). */
+  const RECENT = "changed within 7d · order changed";
 </script>
 
 <script>
-  let { filter = null } = $props();
+  let { filter: routed = null } = $props();
+  const filter = $derived(routed == null ? RECENT : /^\s*·\s*order code\s*$/i.test(routed) ? null : routed);
 </script>
 
 <div class="board-layout" data-board-layout data-filter={filter}>
-  <div data-slot="top" data-filter={filter} data-here="board"></div>
+  <div data-slot="top" data-filter={routed == null ? null : filter} data-here="board"></div>
   <div data-slot="bar" data-filter={filter}></div>
   <div class="board-body">
     <div class="board-side">
@@ -37,13 +51,16 @@
       <div class="main" data-slot="main" data-filter={filter}></div>
       <div data-slot="bulk"></div>
     </div>
+    <div class="tile" data-slot="tile" data-until="board.drawn nav.drawn"></div>
   </div>
   <div data-slot="palette"></div>
 </div>
 
 <style>
   .board-layout { display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: var(--bg); color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
-  .board-body { flex: 1; min-height: 0; display: flex; }
+  .board-body { position: relative; flex: 1; min-height: 0; display: flex; }
+  /* UI-20: the loading tile over the board's body until the rows and the nav are drawn. */
+  .tile { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
   .board-side { width: 320px; flex: none; display: flex; flex-direction: column; border-right: var(--border) solid var(--line); overflow: auto; background: var(--panel); }
   .nav { flex: 1 0 auto; }
   .board-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }

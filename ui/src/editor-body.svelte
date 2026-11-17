@@ -24,32 +24,44 @@
      another tab), and a drawn block's lone file or URL is drawn by
      media-draw (a player, a PDF viewer, a file card, a link card). EDITOR-6: a selection and one line become a
      queued request. Keys: mod+b / mod+i bold and italic, mod+k a link,
-     mod+z / mod+shift+z undo and redo, mod+s saves now, mod+enter asks an
+     mod+z / mod+shift+z (and ctrl+y) undo and redo in every focus on the page (EDITOR-26), mod+s saves now, mod+enter asks an
      agent. CodeMirror comes from ../plexus-ui/package.json (the node_modules
      the svelte/1 build reads), bundled into this module by the tool.
-     V2-29: the same surface writes a document of the docs service (`kind:
-     "doc"`, `#/doc/:id`) — one component, the store behind a small adapter
-     (`isDoc` below), never a fork. A doc's body is a Yjs CRDT (the owner's
+     V2-29, NOTES-3: the same surface writes a note of the notes service (`kind:
+     "note"`, `#/note/:note`) — one component, the store behind a small adapter
+     (`isNote` below), never a fork. A note's body is a Yjs CRDT (the owner's
      `pairing`: live co-editing): the page holds a `Y.Doc` synced by
-     `docs.state`, the editor bound to its text by y-codemirror.next's
+     `notes.state`, the editor bound to its text by y-codemirror.next's
      `yCollab` (its own undo), every local change sent as it happens (batched
-     every 50 ms, `docs.update` with this page's session) and every other
-     hand's arriving on `docs.watch { id, session }` (a gap in the `seq`s asks
-     `docs.state` with this copy's state vector). Carets by Yjs awareness
-     (`docs.here`), and who is here drawn above the canvas
-     (`[data-field=present]`). The title saves by `docs.rename`, an image by
-     `media.put { doc }`; a `history` scrubber replays the doc at any change
-     (`docs.history`, `docs.replay`). The write-in (EDITOR-6) is a ticket's.
-     V2-30: on a doc, a selection and `ask` (mod+enter, or the button) keep a
-     question on that range (`docs.ask`, to anyone or to an agent); the
-     margin beside the text (doc-margin, a sibling) holds each thread at its
+     every 50 ms, `notes.update` with this page's session) and every other
+     hand's arriving on `notes.watch { id, session }` (a gap in the `seq`s asks
+     `notes.state` with this copy's state vector). Carets by Yjs awareness
+     (`notes.here`), and who is here drawn above the canvas
+     (`[data-field=present]`). The title saves by `notes.rename`, an image by
+     `media.put { note }`; a `history` scrubber replays the note at any change
+     (`notes.history`, `notes.replay`). The write-in (EDITOR-6) is a ticket's.
+     V2-30: on a note, a selection and `ask` (mod+enter, or the button) keep a
+     question on that range (`notes.ask`, to anyone or to an agent); the
+     margin beside the text (note-margin, a sibling) holds each thread at its
      range's height, the range underlined in the caret's block, and follows
-     the text as it changes (`marginTick`). -->
+     the text as it changes (`marginTick`).
+     EDITOR-24: the ticket's page placed this too until EDITOR-29 (page-ticket, `head={false}`: the page's head has the
+     title, so none is drawn here) — one component wherever a body is written, so what it gains a
+     ticket's page, `…/edit` and a note gain together. A tag that keeps its own state (tweet-writer)
+     saves through it: it says `body.tag { kind, id, name, n, was, next, token }` on the bus; the editor
+     of that body replaces its `n`th tag of that name alone — only while it is still `was` — and saves
+     the body its own way (a ticket's amend, a note's CRDT), answering `body.tag.done { token, ok,
+     message }`. The block is not drawn again (`Drawn.updateDOM`: the tag wrote this text, COMPS-23).
+     NOTES-11: on a note, a picture is drawn while the caret is in its block too (above its line, its
+     source hidden until the caret touches it), bordered and no taller than a third of the note's column,
+     alone on its line (the line's words under it, drawn or not), and a click opens it large (image-zoom);
+     a mark's line of state stands under the line its range ends on; a click on an underline is said on
+     the bus, `note.mark.clicked { note, mark }` (note-margin's `markPressed`). -->
 <script module>
   export const uses = ["tickets.get", "tickets.watch", "tickets.amend", "tickets.revisions.list", "tickets.inputs.ask", "tickets.queue", "tickets.inputs.close",
-                       "docs.get", "docs.watch", "docs.state", "docs.update", "docs.rename", "docs.present", "docs.here", "docs.history", "docs.replay", "docs.ask"];
+                       "notes.get", "notes.watch", "notes.state", "notes.update", "notes.rename", "notes.present", "notes.here", "notes.history", "notes.replay", "notes.ask"];
 
-  /** V2-29: bytes ↔ standard base64, as the docs service carries a Yjs update. */
+  /** V2-29: bytes ↔ standard base64, as the notes service carries a Yjs update. */
   export const toB64 = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
   export const fromB64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
@@ -130,20 +142,55 @@
     }
     return i;
   }
+
+  /** A drawn file's own controls — a player, a viewer, a download, a card's source — used where they are:
+   *  the caret stays out and the browser keeps the click (EDITOR-10, EDITOR-28). */
+  const FILE_OWN = "[data-media-live] :is(video, audio, iframe, a[download]), [data-media-live] a.mx-src";
+
+  // EDITOR-26: undo and redo, whatever has focus. Every editor on the page registers here (a sheet may hold
+  // more than one); each binds the keys with `only`, so one press runs one of these functions, which picks:
+  // the editor whose text has the caret; else, with the focus in another field of the page (a title, an
+  // input, a textarea, a select), that field's own undo — the engine took the press, so it is asked of the
+  // browser (`execCommand`); else the editor last focused or written, without taking the focus.
+  const editors = [];
+  let lastEditor = null;
+  /** The editable field the focus is in, outside any editor's text, or none. */
+  function fieldOf(el) {
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    if (!el || el === document.body || el === document.documentElement) return null;
+    if (el.tagName === "IFRAME") return el; // a framed page hears its own keys; nothing of the body's
+    return el.matches?.("input, textarea, select") || el.isContentEditable ? el : null;
+  }
+  export function undoKey(redo) {
+    const mine = editors.find((e) => e.view()?.hasFocus);
+    if (mine) return void mine.step(redo);
+    const field = fieldOf(document.activeElement);
+    if (field) { if (field.tagName !== "IFRAME") document.execCommand(redo ? "redo" : "undo"); return; }
+    const e = lastEditor && editors.includes(lastEditor) ? lastEditor : editors[editors.length - 1];
+    e?.step(redo);
+  }
+  export function editorHere(e) {
+    editors.push(e);
+    return {
+      used() { lastEditor = e; },
+      gone() { const i = editors.indexOf(e); if (i >= 0) editors.splice(i, 1); if (lastEditor === e) lastEditor = null; },
+    };
+  }
 </script>
 
 <script>
   import { getAllContexts, mount, setContext, tick, unmount, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import { ticketHref } from "./ticket-links.svelte";
-  import TicketView, { blocks, pieceClass, refDefs } from "./ticket-view.svelte";
-  import Margin, { threadMarks } from "./doc-margin.svelte";
+  import TicketView, { blocks, pageTag, pieceClass, refDefs } from "./ticket-view.svelte";
+  import Margin, { threadMarks, noteMarks, setNoteMarks, marksIn, drawMarks, stateLine, followMark, placedCard, markPressed } from "./note-margin.svelte";
   import PillTable, { providePills } from "./ticket-pills.svelte";
   import { ingest } from "./media-ingest.svelte";
   import { drawAll } from "./media-draw.svelte";
+  import { zoomable } from "./image-zoom.svelte";
   import { Annotation, EditorSelection, EditorState, StateEffect, StateField, Transaction } from "@codemirror/state";
   import { Decoration, EditorView, WidgetType, keymap, placeholder } from "@codemirror/view";
-  import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+  import { defaultKeymap, history, historyKeymap, indentWithTab, undo as cmUndo, redo as cmRedo } from "@codemirror/commands";
   import { markdown as markdownSupport, markdownKeymap, markdownLanguage } from "@codemirror/lang-markdown";
   import { syntaxTree } from "@codemirror/language";
   import * as Y from "yjs";
@@ -151,25 +198,28 @@
   import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
   import { langOf } from "./code-card.svelte";
   import { authorChanged } from "./tag-components.svelte";
+  import { tagSpans, wroteOwn, isOwn } from "./tag-source.svelte";
 
-  let { id, sheet = null, kind = "ticket" } = $props();
+  let { id, sheet = null, kind = "ticket", head = true } = $props();
+  // EDITOR-24: on a page whose head has the title (page-ticket), the body alone.
+  const bare = $derived(head === false || head === "false");
   // The document this instance edits: fixed at mount (editor-screen keys the editor by it), so a
   // write still in hand when the screen moves to another document lands on its own ticket.
   const doc_id = untrack(() => id);
-  // V2-29: the adapter — a ticket (`tickets.*`, a whole body after a pause) or a doc (`docs.*`, a
+  // V2-29: the adapter — a ticket (`tickets.*`, a whole body after a pause) or a note (`notes.*`, a
   // Yjs CRDT, live). Fixed at mount, as the document is.
-  const isDoc = untrack(() => kind === "doc");
+  const isNote = untrack(() => kind === "note");
   const b = bus();
   // COMPS-2: the blocks it mounts draw their pages through the bus (page-frame), so they get its context.
   // EDITOR-20: every block drawn here gives its ticket ids as pills (ticket-pills), the blocks it mounts too.
   providePills();
-  // COMPS-16: the drawn blocks' tags are told what they sit in — this ticket or doc, in the editor (a
+  // COMPS-16: the drawn blocks' tags are told what they sit in — this ticket or note, in the editor (a
   // tweet-writer here is drawn only: the caret's block is its source, and this editor saves the body).
-  setContext("menger:body-of", () => ({ kind: isDoc ? "doc" : "ticket", id: doc_id, editor: true }));
+  setContext("menger:body-of", () => ({ kind: isNote ? "note" : "ticket", id: doc_id, editor: true }));
   const contexts = getAllContexts();
   const PAUSE = 600;
 
-  const ticket = live({ snapshot: "tickets.get", params: () => ({ id: doc_id }), changes: "tickets.watch", key: "id", when: () => !isDoc,
+  const ticket = live({ snapshot: "tickets.get", params: () => ({ id: doc_id }), changes: "tickets.watch", key: "id", when: () => !isNote,
                         on: { amended: "upsert:ticket", status_changed: "upsert:ticket", kind_changed: "upsert:ticket", updated: "upsert:ticket",
                               labels_changed: "upsert:ticket", severity_changed: "upsert:ticket", frozen_changed: "upsert:ticket", hidden_changed: "upsert:ticket",
                               blockers_changed: "upsert:ticket", unlocks_changed: "upsert:ticket", unlocks_removed: "upsert:ticket", parent_changed: "upsert:ticket",
@@ -177,26 +227,31 @@
   // ticket-head's spec word for word: the page holds one `get` and one `watch` of the ticket, shared.
   const tk = $derived(ticket.rows.find((r) => r.title != null && !ticket.rows.some((x) => Array.isArray(x.tombstones))));
 
-  // ── V2-29: a doc — its title and who wrote it (`docs.get`, renames and the delete on its watch),
-  // its CRDT's sync (`docs.state`, then each other hand's update), and who is here ──────────────
+  // ── V2-29: a note — its title and who wrote it (`notes.get`, renames and the delete on its watch),
+  // its CRDT's sync (`notes.state`, then each other hand's update), and who is here ──────────────
   const SESSION = "s-" + Math.random().toString(36).slice(2, 10);
-  const meta = live({ snapshot: "docs.get", params: () => ({ id: doc_id }), changes: "docs.watch", changes_params: () => ({ id: doc_id }), key: "id", when: () => isDoc,
-                      on: { renamed: "upsert:doc", deleted: "upsert:." } });
-  const sync = live({ snapshot: "docs.state", params: () => ({ id: doc_id }), changes: "docs.watch", changes_params: () => ({ id: doc_id, session: SESSION }), key: "id", when: () => isDoc,
+  const meta = live({ snapshot: "notes.get", params: () => ({ id: doc_id }), changes: "notes.watch", changes_params: () => ({ id: doc_id }), key: "id", when: () => isNote,
+                      on: { renamed: "upsert:note", deleted: "upsert:." } });
+  const sync = live({ snapshot: "notes.state", params: () => ({ id: doc_id }), changes: "notes.watch", changes_params: () => ({ id: doc_id, session: SESSION }), key: "id", when: () => isNote,
                       on: { updated: "upsert:.", squashed: "upsert:." } });
-  const here = live({ snapshot: "docs.present", params: () => ({ id: doc_id }), changes: "docs.watch", changes_params: () => ({ id: doc_id }), key: "session", when: () => isDoc,
+  const here = live({ snapshot: "notes.present", params: () => ({ id: doc_id }), changes: "notes.watch", changes_params: () => ({ id: doc_id }), key: "session", when: () => isNote,
                       on: { present: "upsert:present", left: "remove:session" } });
   const dk = $derived(meta.rows.find((r) => r.id === doc_id && r.title != null));
-  // The document as the surface reads it, whichever store: its title, status and body (a doc's body is its CRDT's).
-  const t = $derived(isDoc ? (dk ? { id: dk.id, title: dk.title, status: null, body: null, kind: "doc", by: dk.by } : undefined) : tk);
-  const present = $derived(isDoc ? here.rows.filter((p) => p.session && p.name) : []);
+  // The document as the surface reads it, whichever store: its title, status and body (a note's body is its CRDT's).
+  const t = $derived(isNote ? (dk ? { id: dk.id, title: dk.title, status: null, body: null, kind: "note", by: dk.by } : undefined) : tk);
+  const present = $derived(isNote ? here.rows.filter((p) => p.session && p.name) : []);
 
   // The CRDT, the awareness of carets on it, and what this page has sent and heard.
-  const ydoc = isDoc ? new Y.Doc() : null;
+  const ydoc = isNote ? new Y.Doc() : null;
   const ytext = ydoc?.getText("body") ?? null;
   const aware = ydoc ? new Awareness(ydoc) : null;
   const REMOTE = "remote";
   let synced = $state(false);
+  // UI-20: past its skeleton (drawn, not found, or refused), it says `editor.drawn { id }` once —
+  // sticky (FRAME-53), for the notes page's loading tile (editor-screen hears it).
+  const skeleton = $derived(sheet === "loading" || (!t && (isNote ? meta.status === "pending" : ticket.status === "pending")) || (isNote && t && !synced));
+  let drawnSaid = false;
+  $effect(() => { if (!skeleton && !drawnSaid) { drawnSaid = true; untrack(() => b.emit("editor.drawn", { id: doc_id }, { sticky: true })); } });
   let known = new Set(); // the seqs this copy holds: answered to its own updates, or heard
   let outbox = [], sendTimer = null, sending = false;
   function took(r) {
@@ -218,7 +273,7 @@
     }
   }
   async function resync() {
-    const r = await b.call("docs.state", { id: doc_id, vector: toB64(Y.encodeStateVector(ydoc)) });
+    const r = await b.call("notes.state", { id: doc_id, vector: toB64(Y.encodeStateVector(ydoc)) });
     const st = r.events?.find((e) => e.type === "state");
     if (st) took(st);
   }
@@ -230,14 +285,14 @@
     outbox = [];
     sending = true;
     state = { kind: "saving", text: "saving…" };
-    const r = await b.call("docs.update", { id: doc_id, update: toB64(update), session: SESSION });
+    const r = await b.call("notes.update", { id: doc_id, update: toB64(update), session: SESSION });
     sending = false;
     const ok = r.events?.find((e) => e.type === "applied");
     if (r.ok && ok) { known.add(ok.revision); state = { kind: "saved", text: `saved ${hhmm()}` }; docSaved(); }
     else { outbox.unshift(update); state = { kind: "refused", text: said(r.ok ? { message: r.events?.[0]?.message ?? r.events?.[0]?.type } : r) }; }
     if (outbox.length) sendSoon();
   }
-  // COMPS-4: a doc's save is continuous, so its definitions are authored at a pause after it (PAUSE),
+  // COMPS-4: a note's save is continuous, so its definitions are authored at a pause after it (PAUSE),
   // each against the text last authored (the doc as it was first synced).
   let docAuthored = null, docTimer = null;
   function docSaved() {
@@ -251,9 +306,9 @@
   }
   $effect(() => { if (synced && docAuthored === null) untrack(() => { docAuthored = ytext?.toString() ?? ""; }); });
   if (ydoc) ydoc.on("update", (u, origin) => { if (origin !== REMOTE && synced) { outbox.push(u); sendSoon(); } });
-  // Carets: this page's awareness said by `docs.here`; everyone else's applied from their presence.
+  // Carets: this page's awareness said by `notes.here`; everyone else's applied from their presence.
   let hereTimer = null;
-  const sayHere = () => { hereTimer = null; if (aware) b.call("docs.here", { id: doc_id, session: SESSION, client: ydoc.clientID, awareness: toB64(encodeAwarenessUpdate(aware, [ydoc.clientID])) }); };
+  const sayHere = () => { hereTimer = null; if (aware) b.call("notes.here", { id: doc_id, session: SESSION, client: ydoc.clientID, awareness: toB64(encodeAwarenessUpdate(aware, [ydoc.clientID])) }); };
   if (aware) aware.on("update", (_c, origin) => { if (origin !== REMOTE && !hereTimer) hereTimer = setTimeout(sayHere, 100); });
   let clients = new Map(); // session → its Yjs client id, to take its caret off when it leaves
   $effect(() => {
@@ -271,16 +326,16 @@
     });
   });
   $effect(() => {
-    if (!isDoc) return;
+    if (!isNote) return;
     const r = sync.rows.find((x) => x.id === doc_id);
     if (r) untrack(() => took(r));
   });
 
-  // The scrubber: the doc as it stood at any change kept.
+  // The scrubber: the note as it stood at any change kept.
   let replaying = $state(null); // { seqs, at, doc, said } while open
   async function openHistory() {
     if (replaying) { replaying = null; return; }
-    const r = await b.call("docs.history", { id: doc_id, limit: 1000 });
+    const r = await b.call("notes.history", { id: doc_id, limit: 1000 });
     const seqs = (r.events ?? []).filter((e) => e.type === "change" && e.change.kind !== "delete").map((e) => e.change).reverse();
     replaying = { seqs, at: seqs.length - 1, doc: null, said: "" };
     await scrub(seqs.length - 1);
@@ -290,8 +345,8 @@
     const c = replaying.seqs[i];
     replaying.at = i;
     if (!c) return;
-    const r = await b.call("docs.replay", { id: doc_id, seq: c.seq });
-    const d = r.events?.find((e) => e.type === "doc")?.doc;
+    const r = await b.call("notes.replay", { id: doc_id, seq: c.seq });
+    const d = r.events?.find((e) => e.type === "note")?.note;
     if (replaying && replaying.at === i) { replaying.doc = d ?? null; replaying.said = d ? "" : said(r); }
   }
 
@@ -316,7 +371,7 @@
   // ── the write model ──────────────────────────────────────────────────────
   function edited() {
     view.dispatch({ effects: media.fade() }); // a refused upload goes with the next key
-    if (isDoc) return; // a doc's changes go as the CRDT makes them
+    if (isNote) return; // a note's changes go as the CRDT makes them
     dirty = doc() !== acked;
     if (timer) clearTimeout(timer);
     if (dirty || pending !== null) timer = setTimeout(flush, PAUSE);
@@ -404,7 +459,7 @@
     if (!titleDirty) return;
     const title = titleDraft.trim();
     if (!title) return;
-    const r = isDoc ? await b.call("docs.rename", { id: doc_id, title }) : await b.call("tickets.amend", { id: doc_id, title });
+    const r = isNote ? await b.call("notes.rename", { id: doc_id, title }) : await b.call("tickets.amend", { id: doc_id, title });
     if (r.ok) { titleDirty = false; state = { kind: "saved", text: `saved ${hhmm()}` }; }
     else state = { kind: "refused", text: said(r) };
   }
@@ -431,33 +486,63 @@
 
   /** A block away from the caret: ticket-view's drawing of it. A click enters it at the clicked place. */
   class Drawn extends WidgetType {
-    constructor(piece, defs, hand) { super(); this.piece = piece; this.text = piece.text; this.defs = defs; this.hand = hand; }
-    eq(o) { return o.text === this.text && o.defs === this.defs && o.hand === this.hand && pieceClass(o.piece) === pieceClass(this.piece) && o.piece.wrap?.open === this.piece.wrap?.open && o.piece.wrap?.close === this.piece.wrap?.close && o.piece.src?.n === this.piece.src?.n; }
+    constructor(piece, defs, hand, marks = [], n = 0) { super(); this.piece = piece; this.text = piece.text; this.defs = defs; this.hand = hand; this.marks = marks; this.n = n; this.marked = marks.length ? JSON.stringify([n, marks.map((m) => [m.mark, m.link, m.label, m.by, m.a, m.z])]) : ""; }
+    eq(o) { return o.text === this.text && o.defs === this.defs && o.hand === this.hand && o.marked === this.marked && pieceClass(o.piece) === pieceClass(this.piece) && o.piece.wrap?.open === this.piece.wrap?.open && o.piece.wrap?.close === this.piece.wrap?.close && o.piece.src?.n === this.piece.src?.n; }
     toDOM(v) {
       const d = document.createElement("div");
+      d.widget = this; // the widget this element draws now (updateDOM moves it)
       d.className = pieceClass(this.piece);
       d.setAttribute("data-block", "");
       if (this.piece.wrap) d.setAttribute("data-tag", this.piece.wrap.tag);
       if (this.hand) { d.classList.add("eb-hand"); d.setAttribute("data-hand", this.hand); }
       // ticket-view itself, drawing this piece alone: the drawing #/ticket/:id makes of it.
-      d.view = mount(TicketView, { target: d, props: { body: this.text, piece: this.piece, defs: this.defs, block: true }, context: contexts });
+      // EDITOR-24: the props are kept (`shown`), so a framed piece is handed its new text where it is (updateDOM).
+      let shown = $state.raw({ body: this.text, piece: this.piece, defs: this.defs });
+      d.redraw = (w) => { shown = { body: w.text, piece: w.piece, defs: w.defs }; };
+      d.view = mount(TicketView, { target: d, props: { get body() { return shown.body; }, get piece() { return shown.piece; }, get defs() { return shown.defs; }, block: true }, context: contexts });
       // EDITOR-10: a lone file or URL drawn as its kind — a player, a viewer, a card.
       drawAll(d, b);
+      // NOTES-11: a note's picture alone on its line, the line's words under it.
+      if (isNote) picturesFirst(d);
+      // NOTES-5: the marks it holds, underlined in the drawing (again once its pills and cards are drawn).
+      if (this.marks.length) {
+        const mark = () => { if (d.widget === this) drawMarks(d, this.text, this.marks, this.n, (link) => followMark(b, link)); };
+        mark();
+        requestAnimationFrame(mark);
+      }
       d.addEventListener("mousedown", (ev) => {
         if (ev.button !== 0) return;
+        if (ev.target?.closest?.("[data-mark-link]")) return; // NOTES-5: a linked mark is followed (its own click), the caret stays out
         // A player, a viewer, a card's download: used where it is, the caret stays out.
-        if (ev.target?.closest?.("[data-media-live] :is(video, audio, iframe, a[download]), [data-media-live] a.mx-src")) return;
+        if (ev.target?.closest?.(FILE_OWN)) return;
+        if (zoomable(ev.target)) return; // EDITOR-31: an image opens large (image-zoom hears the click), the caret stays out
         if (ev.target?.closest?.("button, input, select, textarea, summary")) return; // a control drawn in the block is its own (a code card's copy)
         const a = ev.target?.closest?.("a[href]");
         if (a && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); window.open(a.href, "_blank", "noopener"); return; }
         if (a?.classList.contains("tpill")) return; // EDITOR-23: a ticket pill is followed (the click below), the caret stays out
-        if (this.hand) { accept(); }
+        if (d.widget.hand) { accept(); }
         ev.preventDefault();
-        enter(v, d, this.text, ev);
+        enter(v, d, d.widget.text, ev);
       });
-      // A link in a block is not followed (the click enters the block) — but a ticket pill, plainly clicked, is (EDITOR-23).
-      d.addEventListener("click", (ev) => { const a = ev.target?.closest?.("a[href]"); if (a && !(a.classList.contains("tpill") && !ev.metaKey && !ev.ctrlKey)) ev.preventDefault(); });
+      // A link in a block is not followed (the click enters the block) — but a ticket pill, plainly clicked, is (EDITOR-23),
+      // and a file's own link is the browser's: its download downloads, a card's source opens (EDITOR-28).
+      d.addEventListener("click", (ev) => { if (ev.target?.closest?.(FILE_OWN)) return; const a = ev.target?.closest?.("a[href]"); if (a && !(a.classList.contains("tpill") && !ev.metaKey && !ev.ctrlKey)) ev.preventDefault(); });
       return d;
+    }
+    /** EDITOR-24: a tag's own save (`body.tag`) wrote this text — what is drawn made it, and stays as it
+     *  is, the focus and the caret in it too (COMPS-23's rule, here). Anything else is drawn again. */
+    updateDOM(dom) {
+      const was = dom.widget;
+      // A frame (a mockup, a live page, a body framed whole) whose text changed from outside keeps its
+      // component, which loads the new page behind the one on screen, as the read page does: never no frame.
+      if (was && dom.redraw && this.piece.page && was.piece.page && pageTag(this.piece) === pageTag(was.piece) && this.hand === was.hand && pieceClass(this.piece) === pieceClass(was.piece)) {
+        dom.widget = this;
+        dom.redraw(this);
+        return true;
+      }
+      if (!was || !this.piece.src || !isOwn(this.text) || this.hand !== was.hand || this.marked !== was.marked || this.defs !== was.defs || pieceClass(this.piece) !== pieceClass(was.piece) || this.piece.src.n !== was.piece.src?.n) return false;
+      dom.widget = this;
+      return true;
     }
     destroy(dom) { if (dom.view) { unmount(dom.view); dom.view = null; } }
     ignoreEvent() { return true; }
@@ -600,6 +685,79 @@
   /** `blocks()` of a document, kept per document (a document is immutable). */
   const blocksOf = (d) => { let b = BLOCKS.get(d); if (!b) { b = blocks(d.toString()); BLOCKS.set(d, b); } return b; };
 
+  /** NOTES-5: under the block that holds a mark's range, the component it places — its card moved, never made
+   *  again (note-margin's `placedCard`), so the component is mounted once whichever way the block is drawn;
+   *  new props are written on its bound mark in place. Its events are its own: the caret stays out. */
+  /** A block that is a list's item: its first line begins with a marker (ticket-view's `LIST`). */
+  const ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
+  class Placed extends WidgetType {
+    constructor(m, item = false) { super(); this.m = m; this.item = item; this.key = JSON.stringify([m.mark, m.component, m.version, m.props, m.by, item]); }
+    eq(o) { return o.key === this.key; }
+    // NOTES-15: under a list's item the card starts where the item's words do (`item`), not at the column's edge.
+    toDOM() { const d = document.createElement("div"); d.className = this.item ? "nm-under item" : "nm-under"; d.append(placedCard(this.m, doc_id)); return d; }
+    updateDOM(dom) { if (dom.firstChild?.dataset?.placed !== this.m.mark) return false; dom.className = this.item ? "nm-under item" : "nm-under"; placedCard(this.m, doc_id); return true; }
+    ignoreEvent() { return true; }
+    get estimatedHeight() { return 160; }
+  }
+
+  /** NOTES-5: under the caret's block, the lines of state of the marks it holds. NOTES-11: under the line each
+   *  mark's range ends on (one of these per such line), so a line typed after it is drawn below them all. */
+  class MarkStates extends WidgetType {
+    constructor(marks, n) { super(); this.marks = marks.filter((m) => m.label); this.n = n; this.key = JSON.stringify([n, this.marks.map((m) => [m.mark, m.by, m.label])]); }
+    eq(o) { return o.key === this.key; }
+    toDOM() { const d = document.createElement("div"); d.className = "nm-states"; for (const m of this.marks) d.append(stateLine(m, this.n)); return d; }
+    ignoreEvent() { return true; }
+  }
+
+  /** NOTES-11: where a note's picture is drawn from — `media:<hash>` the shell's `/media/<hash>`, an http(s) address itself. */
+  const pictureSrc = (url) => {
+    const m = /^\s*media:([0-9a-fA-F]{64})\s*$/.exec(url ?? "");
+    if (m) return `${location.origin}/media/${m[1].toLowerCase()}`;
+    return /^https?:\/\//i.test((url ?? "").trim()) ? url.trim() : null;
+  };
+  /** NOTES-11 (the owner: "I would also like to see the image as I talk"): the pictures written on a line of the
+   *  caret's block, drawn above that line, so the line's words are under them. A click opens one large
+   *  (image-zoom hears it: the widget is `data-zoomable`); the caret stays where it was. */
+  class Pictures extends WidgetType {
+    constructor(pics) { super(); this.pics = pics; this.key = JSON.stringify(pics); }
+    eq(o) { return o.key === this.key; }
+    toDOM(v) {
+      const d = document.createElement("div");
+      d.className = "eb-pics";
+      d.dataset.field = "pictures";
+      d.setAttribute("data-zoomable", "");
+      for (const p of this.pics) {
+        const img = document.createElement("img");
+        img.className = "eb-pic";
+        img.alt = p.alt;
+        img.src = p.src;
+        img.addEventListener("load", () => v.requestMeasure());
+        d.append(img);
+      }
+      d.addEventListener("mousedown", (ev) => { if (ev.button === 0) ev.preventDefault(); });
+      return d;
+    }
+    ignoreEvent() { return true; }
+    get estimatedHeight() { return 160; }
+  }
+  /** NOTES-11: in a drawn paragraph of a note, a picture written after words on its line is moved (in the drawing,
+   *  never the text) to that line's start: its line's words are all drawn under it. */
+  function picturesFirst(el) {
+    for (const img of el.querySelectorAll(".blk-in :is(p, li) > img")) {
+      let before = null, words = false;
+      for (let at = img.previousSibling; at; at = at.previousSibling) {
+        if (at.nodeType === 3) {
+          const nl = at.data.lastIndexOf("\n");
+          if (nl >= 0) { if (at.data.slice(nl + 1).trim()) { words = true; before = at.splitText(nl + 1); } break; }
+          if (at.data.trim()) words = true;
+        } else if (at.nodeName === "BR" || at.nodeName === "IMG") break;
+        else if (at.textContent.trim()) words = true;
+        before = at;
+      }
+      if (words && before) img.parentNode.insertBefore(img, before);
+    }
+  }
+
   class Bullet extends WidgetType {
     toDOM() { const s = document.createElement("span"); s.className = "eb-bullet"; s.textContent = "•"; return s; }
     eq() { return true; }
@@ -618,13 +776,24 @@
     for (let k = 0; k < all.length; k++) {
       const blk = all[k];
       const end = k + 1 < all.length ? all[k + 1].from - 1 : state.doc.length;
+      // NOTES-5: the marks the block holds — drawn in its drawing, or (the caret's) its dot and lines of state.
+      const marks = isNote ? marksIn(state, blk.from, end) : [];
+      // NOTES-5: a component a mark places, under the block its range ends in — never in the text.
+      for (const m of marks) if (m.component && m.version && m.ends) out.push(Decoration.widget({ widget: new Placed(m, ITEM.test(blk.text)), block: true, side: 2 }).range(end));
       if (focus && ranges.some((r) => r.from <= end && r.to >= blk.from)) {
         shown.push([blk.from, end]);
+        if (marks.length) {
+          out.push(Decoration.line({ class: "nm-dot" }).range(state.doc.lineAt(blk.from).from));
+          // NOTES-11: each mark's line of state under the line its range ends on; one that ends past the block, in the block it ends in.
+          const byLine = new Map();
+          for (const m of marks) if (m.label && m.ends) { const at = state.doc.lineAt(blk.from + Math.max(m.a, m.z - 1)).to; byLine.set(at, [...(byLine.get(at) ?? []), m]); }
+          for (const [at, ms] of byLine) out.push(Decoration.widget({ widget: new MarkStates(ms, k + 1), block: true, side: 1 }).range(at));
+        }
         continue;
       }
       let hand = null;
       hands.between(blk.from, end, (_f, _t, d) => { hand = d.spec.attributes?.["data-hand"] ?? hand; });
-      out.push(Decoration.replace({ widget: new Drawn(blk, defs, hand), block: true }).range(blk.from, end));
+      out.push(Decoration.replace({ widget: new Drawn(blk, defs, hand, marks, k + 1), block: true }).range(blk.from, end));
     }
     if (shown.length) out.push(...formed(state, shown));
     return Decoration.set(out, true);
@@ -640,6 +809,7 @@
     const lineOf = (pos) => state.doc.lineAt(pos);
     const hide = (from, to) => { if (to > from) out.push(Decoration.replace({}).range(from, to)); };
     const mark = (from, to, cls, attrs) => { if (to > from) out.push(Decoration.mark({ class: cls, ...(attrs ? { attributes: attrs } : {}) }).range(from, to)); };
+    const pics = new Map(); // NOTES-11: a line's start → the pictures written on it
     const lines = (from, to, cls) => { for (let l = lineOf(from); ; l = lineOf(l.to + 1)) { out.push(Decoration.line({ class: cls }).range(l.from)); if (l.to >= to || l.to + 1 > state.doc.length) break; } };
     for (const [a, z] of shown) syntaxTree(state).iterate({
       from: a, to: z,
@@ -667,6 +837,14 @@
             const href = url ? state.doc.sliceString(url.from, url.to) : "";
             const marks = node.getChildren("LinkMark");
             const text = marks.length >= 2 ? [marks[0].to, marks[1].from] : null;
+            // NOTES-11: a note's picture drawn above its line while the caret is in the block; its source hidden
+            // until the caret touches it, so the line's words stand alone under it.
+            const pic = name === "Image" && isNote ? pictureSrc(href) : null;
+            if (pic) {
+              const at = lineOf(ref.from).from;
+              pics.set(at, [...(pics.get(at) ?? []), { src: pic, alt: text ? state.doc.sliceString(text[0], text[1]) : "" }]);
+              if (!touches(ref.from, ref.to)) { hide(ref.from, ref.to); return false; }
+            }
             if (text) mark(text[0], text[1], name === "Link" ? "eb-link" : "eb-alt", href ? { title: href } : null);
             if (!touches(ref.from, ref.to)) {
               for (const m of marks) hide(m.from, m.to);
@@ -713,12 +891,13 @@
         }
       },
     });
+    for (const [at, list] of pics) out.push(Decoration.widget({ widget: new Pictures(list), block: true, side: -1 }).range(at));
     return out;
   }
 
   const drawn = StateField.define({
     create: surface,
-    update(deco, tr) { return tr.docChanged || tr.selection || tr.effects.some((e) => e.is(focusFx) || e.is(handAdd) || e.is(handClear) || e.is(repaint)) ? surface(tr.state) : deco; },
+    update(deco, tr) { return tr.docChanged || tr.selection || tr.effects.some((e) => e.is(focusFx) || e.is(handAdd) || e.is(handClear) || e.is(repaint) || e.is(setNoteMarks)) ? surface(tr.state) : deco; },
     provide: (f) => EditorView.decorations.from(f),
   });
   const look = EditorView.theme({
@@ -768,13 +947,22 @@
     commands[`${mod}+i`] = { to: inEditor(wrapWith("*")), label: "italic" };
     commands[`${mod}+k`] = { to: link, label: "a link (in the text; elsewhere, jump to a ticket)", only: true };
     commands[`${mod}+enter`] = { to: inEditor(() => openAsk()), label: "ask an agent about the selection" };
+    // EDITOR-26: undo and redo in every focus (`undoKey`, above): in the text, after Escape, on a button.
+    // The engine takes the press before CodeMirror, so its own Mod-z never runs too: one press, one step.
+    commands[`${mod}+z`] = { to: () => undoKey(false), label: "undo", only: true };
+    commands[`${mod}+shift+z`] = { to: () => undoKey(true), label: "redo", only: true };
   }
+  commands["ctrl+y"] = { to: () => undoKey(true), label: "redo", only: true };
   b.keys(commands);
+  // A note's undo is its CRDT's (Yjs's UndoManager, y-codemirror.next's commands); a ticket's CodeMirror's history.
+  const yUndo = yUndoManagerKeymap.find((k) => k.key === "Mod-z").run, yRedo = yUndoManagerKeymap.find((k) => k.key === "Mod-Shift-z").run;
+  const undoHere = editorHere({ view: () => view, step: (redo) => { if (view) (isNote ? (redo ? yRedo : yUndo) : (redo ? cmRedo : cmUndo))(view); } });
+  $effect(() => () => undoHere.gone());
 
   // ── EDITOR-5, EDITOR-10: anything from outside ───────────────────────────
   // A file of any kind and size, a URL alone, pasted HTML, an image from another tab: media-ingest's,
   // kept for the doc (V2-29) or the ticket this surface writes.
-  const media = ingest({ bus: b, owner: isDoc ? { doc: doc_id } : { ticket: doc_id } });
+  const media = ingest({ bus: b, owner: isNote ? { note: doc_id } : { ticket: doc_id } });
 
   // ── EDITOR-6: write in at the owner's request ────────────────────────────
   // A selection and one line become a question on the ticket, queued now. An outside amend while a
@@ -784,7 +972,7 @@
   let hand = $state(null);
   let hasSelection = $state(false);
   let asking = $state(null); // { a, b, text, top } while the line is open
-  let askTo = $state(""); // V2-30: a doc's question to anyone (""), or to an agent ("agent")
+  let askTo = $state(""); // V2-30: a note's question to anyone (""), or to an agent ("agent")
   let marginTick = $state(0); // V2-30: bumped when the text or its layout moved, for the margin
   let marginFrame = null;
   const moved = () => { if (!marginFrame) marginFrame = requestAnimationFrame(() => { marginFrame = null; marginTick++; }); };
@@ -828,10 +1016,10 @@
     const { a, b: z, text } = asking;
     const quoted = text.replace(/\s+/g, " ").trim();
     const where = a === z ? `line ${a}` : `lines ${a}–${z}`;
-    if (isDoc) {
-      // V2-30: kept on the doc's range, in characters of its text.
+    if (isNote) {
+      // V2-30: kept on the note's range, in characters of its text.
       const chars = (pos) => [...view.state.sliceDoc(0, pos)].length;
-      const r = await b.call("docs.ask", { id: doc_id, from: chars(asking.from), to: chars(asking.to), text: what, to_whom: askTo || undefined });
+      const r = await b.call("notes.ask", { id: doc_id, from: chars(asking.from), to: chars(asking.to), text: what, to_whom: askTo || undefined });
       if (r.ok && r.events?.some((e) => e.type === "asked")) { asking = null; view?.focus(); }
       else askRefused = said(r.ok ? { message: r.events?.[0]?.message ?? r.events?.[0]?.type } : r);
       return;
@@ -868,23 +1056,54 @@
     ev.currentTarget.value = "";
   }
 
+  // ── EDITOR-24: a tag's own state, saved through this editor ──────────────
+  b.on("body.tag", async (d) => {
+    if (!d || d.kind !== (isNote ? "note" : "ticket") || String(d.id) !== String(doc_id) || !view) return;
+    const done = (ok, message = "") => b.emit("body.tag.done", { token: d.token, ok, message });
+    const s = tagSpans(doc()).filter((x) => x.name === d.name)[Number(d.n)];
+    if (!s) return done(false, `the body no longer holds this <${d.name}>: nothing saved`);
+    if (s.text !== d.was) return done(false, "this was changed since it was drawn (someone else's edit): nothing saved");
+    wroteOwn(d.next);
+    undoHere.used(); // EDITOR-26: an undo off the text takes this save back
+    view.dispatch({ changes: { from: s.from, to: s.to, insert: d.next }, scrollIntoView: false });
+    if (isNote) return done(true); // the CRDT has it
+    await flush();
+    if (state.kind === "refused") done(false, state.text); else done(true);
+  });
+
+  /** EDITOR-24 (the owner, 2026-11-11: "pin the flag at run time and a test"): the editor draws the whole
+   *  document, as the read page does — find-in-page reaches every block and a frame scrolled away keeps its
+   *  state. CodeMirror draws its window and 1,000 px around it and has no setting for more; what it does
+   *  have is `viewState.printing`, its own switch for "no viewport limiting" while the browser prints, which
+   *  it sets and clears itself. Held true here. The field is CodeMirror's own, not its interface: when an
+   *  upgrade moves it, nothing is pinned, the surface says `data-draws="window"` and
+   *  tests/pages/editor.mjs's the_editor_draws_the_whole_document goes red. */
+  function drawWhole(v) {
+    const vs = v.viewState;
+    if (!vs || typeof vs.printing !== "boolean") { host.dataset.draws = "window"; console.error("editor-body: CodeMirror's viewState.printing is gone — the editor draws its window only (EDITOR-24)"); return; }
+    Object.defineProperty(vs, "printing", { get: () => true, set() {}, configurable: true });
+    host.dataset.draws = "whole";
+    v.requestMeasure();
+  }
+
   function init(tk) {
-    acked = isDoc ? null : tk.body;
+    acked = isNote ? null : tk.body;
     view = new EditorView({
       parent: host,
       dispatchTransactions: dispatched,
       state: EditorState.create({
-        doc: isDoc ? ytext.toString() : tk.body,
+        doc: isNote ? ytext.toString() : tk.body,
         extensions: [
-          isDoc ? yCollab(ytext, aware, { undoManager: new Y.UndoManager(ytext) }) : history(),
-          isDoc ? keymap.of(yUndoManagerKeymap) : [],
-          isDoc ? threadMarks : [],
+          isNote ? yCollab(ytext, aware, { undoManager: new Y.UndoManager(ytext) }) : history(),
+          isNote ? keymap.of(yUndoManagerKeymap) : [],
+          isNote ? threadMarks : [],
+          isNote ? noteMarks : [],
           keymap.of([
             // EDITOR-13: no modified key here — save, bold, italic, a link and ask are the engine's (`commands`).
             { key: "ArrowDown", run: (v) => vertical(v, true) },
             { key: "ArrowUp", run: (v) => vertical(v, false) },
             { key: "Escape", run: (v) => { v.contentDOM.blur(); return true; } },
-            ...markdownKeymap, indentWithTab, ...defaultKeymap, ...(isDoc ? [] : historyKeymap),
+            ...markdownKeymap, indentWithTab, ...defaultKeymap, ...(isNote ? [] : historyKeymap),
           ]),
           markdownSupport({ base: markdownLanguage }),
           EditorView.lineWrapping,
@@ -897,8 +1116,9 @@
           EditorView.updateListener.of((u) => {
             if (u.selectionSet) hasSelection = !u.state.selection.main.empty;
             if (u.focusChanged && u.view.hasFocus !== u.state.field(focused)) queueMicrotask(() => view?.dispatch({ effects: focusFx.of(view.hasFocus) }));
+            if (u.focusChanged && u.view.hasFocus) undoHere.used(); // EDITOR-26: the editor an undo off the text is for
             if (u.docChanged && !u.transactions.some((tr) => tr.annotation(Outside))) edited();
-            if (isDoc && (u.docChanged || u.geometryChanged || u.viewportChanged)) moved();
+            if (isNote && (u.docChanged || u.geometryChanged || u.viewportChanged)) moved();
           }),
           EditorView.domEventHandlers({
             blur: () => { if (dirty || pending !== null) flush(); return false; },
@@ -909,10 +1129,11 @@
       }),
     });
     host.editorView = view; // the page tests read the document and the caret through it
-    if (isDoc) moved();
+    drawWhole(view);
+    if (isNote) moved();
   }
-  /** Whether the surface can be drawn: the document read — and, for a doc, its CRDT synced. */
-  const ready = () => t && (!isDoc || synced);
+  /** Whether the surface can be drawn: the document read — and, for a note, its CRDT synced. */
+  const ready = () => t && (!isNote || synced);
   // EDITOR-9: a fence's source painted as its drawn card paints it: the language's module (code-paint)
   // keeps its painting on globalThis.mengerCodeLanguages; when one arrives, the surface is drawn again.
   const repaint = StateEffect.define();
@@ -939,7 +1160,7 @@
   }
 
   $effect(() => {
-    if (!t || (isDoc && !synced) || view || !host) return;
+    if (!t || (isNote && !synced) || view || !host) return;
     untrack(() => init(t));
   });
   $effect(() => {
@@ -954,49 +1175,49 @@
   });
   $effect(() => () => {
     if (timer) clearTimeout(timer);
-    if (titleTimer) { clearTimeout(titleTimer); if (titleDirty && titleDraft.trim()) { if (isDoc) b.call("docs.rename", { id: doc_id, title: titleDraft.trim() }); else b.call("tickets.amend", { id: doc_id, title: titleDraft.trim() }); } }
-    if (isDoc) {
-      // What this page typed and has not sent goes now, to its own doc; its caret goes with it.
+    if (titleTimer) { clearTimeout(titleTimer); if (titleDirty && titleDraft.trim()) { if (isNote) b.call("notes.rename", { id: doc_id, title: titleDraft.trim() }); else b.call("tickets.amend", { id: doc_id, title: titleDraft.trim() }); } }
+    if (isNote) {
+      // What this page typed and has not sent goes now, to its own note; its caret goes with it.
       if (sendTimer) clearTimeout(sendTimer);
-      if (outbox.length) b.call("docs.update", { id: doc_id, update: toB64(Y.mergeUpdates(outbox)), session: SESSION });
+      if (outbox.length) b.call("notes.update", { id: doc_id, update: toB64(Y.mergeUpdates(outbox)), session: SESSION });
       if (hereTimer) clearTimeout(hereTimer);
       aware?.destroy();
       if (marginFrame) cancelAnimationFrame(marginFrame);
     }
-    if (view) { if (!isDoc && dirty && pending === null) { const text = doc(); if (text !== acked) b.call("tickets.amend", { id: doc_id, body: text }); } view.destroy(); view = null; }
+    if (view) { if (!isNote && dirty && pending === null) { const text = doc(); if (text !== acked) b.call("tickets.amend", { id: doc_id, body: text }); } view.destroy(); view = null; }
     ydoc?.destroy();
   });
 </script>
 
-<PillTable/><section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isDoc ? "doc" : "ticket"} bind:this={wrap}>
-  {#if isDoc && present.length}
+<PillTable/><section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isNote ? "note" : "ticket"} bind:this={wrap} onmousedowncapture={isNote ? (ev) => markPressed(b, doc_id, ev) : undefined}>
+  {#if isNote && present.length}
     <p class="here" data-field="present" aria-label="who is here">
       {#each present as p (p.session)}<span class="who" data-present={p.session} data-me={p.session === SESSION ? "" : undefined} data-agent={p.agent ? "" : undefined}><i class="dot" style={`background-color: ${p.colour}`} aria-hidden="true"></i>{p.name}{p.session === SESSION ? " (you)" : ""}</span>{/each}
     </p>
   {/if}
   {#if replaying}
     <div class="replay" data-field="replay">
-      <input class="scrub" type="range" min="0" max={Math.max(0, replaying.seqs.length - 1)} value={replaying.at} aria-label="the document's changes" data-field="scrubber" oninput={(ev) => scrub(Number(ev.currentTarget.value))}/>
+      <input class="scrub" type="range" min="0" max={Math.max(0, replaying.seqs.length - 1)} value={replaying.at} aria-label="the note's changes" data-field="scrubber" oninput={(ev) => scrub(Number(ev.currentTarget.value))}/>
       <span class="when" data-field="replay-at">{#if replaying.seqs[replaying.at]}change {replaying.seqs[replaying.at].seq} of {replaying.seqs[replaying.seqs.length - 1].seq} · {replaying.seqs[replaying.at].kind} · {replaying.seqs[replaying.at].by} · {new Date(replaying.seqs[replaying.at].at).toLocaleString()}{/if}</span>
       <button type="button" class="pick" data-action="live" onclick={() => (replaying = null)}>back to live</button>
       {#if replaying.said}<span class="no" data-refused>{replaying.said}</span>{/if}
       {#if replaying.doc}<div class="then" data-field="replayed"><TicketView body={replaying.doc.body} title={replaying.doc.title}/></div>{/if}
     </div>
   {/if}
-  {#if sheet === "loading" || (!t && (isDoc ? meta.status === "pending" : ticket.status === "pending")) || (isDoc && t && !synced)}
+  {#if skeleton}
     <div class="skel" data-loading aria-busy="true"><i class="bone title"></i><i class="bone"></i><i class="bone half"></i></div>
   {:else if !t}
-    <p class="empty" data-empty data-not-found>No {isDoc ? "document" : "ticket"} {doc_id} here{(isDoc ? meta.message : ticket.message) ? ` — ${isDoc ? meta.message : ticket.message}` : ""}.</p>
+    <p class="empty" data-empty data-not-found>No {isNote ? "note" : "ticket"} {doc_id} here{(isNote ? meta.message : ticket.message) ? ` — ${isNote ? meta.message : ticket.message}` : ""}.</p>
   {:else}
-    <TicketView status={t.status} edit={bodyMount} titleEdit={titleMount}/>
+    {#if bare}<TicketView edit={bodyMount}/>{:else}<TicketView status={t.status} edit={bodyMount} titleEdit={titleMount}/>{/if}
   {/if}
-  {#if isDoc && t && synced}<Margin id={doc_id} {ydoc} view={() => view} tick={marginTick}/>{/if}
+  {#if isNote && t && synced}<Margin id={doc_id} {ydoc} view={() => view} tick={marginTick}/>{/if}
   {#if asking}
     <form class="ask" data-ask data-state="open" style={`top: ${asking.top}px`} onsubmit={(ev) => { ev.preventDefault(); sendAsk(); }}>
       <span class="where">{asking.a === asking.b ? `line ${asking.a}` : `lines ${asking.a}–${asking.b}`}</span>
-      <input class="say" data-field="instruction" aria-label={isDoc ? "your question" : "what an agent should do"} placeholder={isDoc ? "ask a question about it…" : "what should an agent do with it?"} autocomplete="off" bind:this={askBox} bind:value={instruction}/>
-      {#if isDoc}<select class="pick" data-field="to-whom" aria-label="asked of" bind:value={askTo}><option value="">anyone</option><option value="agent">an agent</option></select>{/if}
-      <button class="pick" data-action="ask" disabled={!instruction.trim()}>{isDoc ? "ask" : "ask an agent"}</button>
+      <input class="say" data-field="instruction" aria-label={isNote ? "your question" : "what an agent should do"} placeholder={isNote ? "ask a question about it…" : "what should an agent do with it?"} autocomplete="off" bind:this={askBox} bind:value={instruction}/>
+      {#if isNote}<select class="pick" data-field="to-whom" aria-label="asked of" bind:value={askTo}><option value="">anyone</option><option value="agent">an agent</option></select>{/if}
+      <button class="pick" data-action="ask" disabled={!instruction.trim()}>{isNote ? "ask" : "ask an agent"}</button>
       {#if askRefused}<span class="no" data-refused>{askRefused}</span>{/if}
     </form>
   {/if}
@@ -1011,16 +1232,17 @@
   {#if t}
     <p class="state" data-field="write-state" data-state={state.kind} data-refused={state.kind === "refused" ? "" : undefined} data-hand={state.who ?? undefined}>
       {#if state.kind === "idle"}<span class="muted">saves as you type</span>{:else}{state.text}{/if}
-      <button type="button" class="pick" data-action="ask-open" disabled={!hasSelection} onmousedown={(ev) => ev.preventDefault()} onclick={openAsk}>{isDoc ? "ask" : "ask an agent"} <kbd>ctrl</kbd><kbd>enter</kbd></button>
+      <button type="button" class="pick" data-action="ask-open" disabled={!hasSelection} onmousedown={(ev) => ev.preventDefault()} onclick={openAsk}>{isNote ? "ask" : "ask an agent"} <kbd>ctrl</kbd><kbd>enter</kbd></button>
       <button type="button" class="pick image" data-action="image" onmousedown={(ev) => ev.preventDefault()} onclick={() => picker?.click()}>image</button>
       <input class="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple aria-label="an image" bind:this={picker} onchange={picked}/>
-      {#if isDoc}<button type="button" class="pick" data-action="history" aria-pressed={!!replaying} onmousedown={(ev) => ev.preventDefault()} onclick={openHistory}>history</button>
+      {#if isNote}<button type="button" class="pick" data-action="history" aria-pressed={!!replaying} onmousedown={(ev) => ev.preventDefault()} onclick={openHistory}>history</button>
       {:else}<a class="revs" href={ticketHref({ id: doc_id })} data-action="revisions">revisions</a>{/if}
     </p>
   {/if}
 </section>
 
 <style>
+  .editor-body :global(.blk-in img:not(a img, button img, label img, [role=radio] img, [data-no-zoom] img)) { cursor: zoom-in; } /* EDITOR-31 */
   .editor-body { position: relative; display: block; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
   .state { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0 0; padding-top: 8px; font-size: 11px; color: var(--muted); border-top: var(--border) solid var(--line); }
   .state[data-state=saved]::before { content: "\2713"; color: var(--live); }
@@ -1086,7 +1308,10 @@
   .editor-body :global(.eb-bullet) { display: inline-block; width: 1em; color: var(--muted); }
   .editor-body :global(.eb-li) { padding-left: 4px; }
   .editor-body :global(.eb-quote) { padding-left: 14px; color: var(--muted); border-left: 2px solid var(--line); }
-  .editor-body :global(.eb-fence) { padding: 0 12px; font-family: var(--font-text); font-size: 12.5px; white-space: pre; background: var(--panel); }
+  /* EDITOR-25 (the owner: "long text in code blocks can overflow"): the caret's fence wraps at every width,
+     its rows hung past each line's own indent (EDITOR-12's phone rule, code-card's): the surface's scroller is
+     `overflow: visible`, so a line kept whole would run out of the body's column and widen the page. */
+  .editor-body :global(.eb-fence) { padding: 0 12px; padding-left: calc(12px + (var(--ind, 0) + 2) * 1ch); text-indent: calc((var(--ind, 0) + 2) * -1ch); font-family: var(--font-text); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; background: var(--panel); }
   .editor-body :global(.eb-fence .tok-keyword), .editor-body :global(.eb-fence .tok-atom), .editor-body :global(.eb-fence .tok-bool) { color: var(--code-keyword); }
   .editor-body :global(.eb-fence .tok-string), .editor-body :global(.eb-fence .tok-string2), .editor-body :global(.eb-fence .tok-literal) { color: var(--code-string); }
   .editor-body :global(.eb-fence .tok-number) { color: var(--code-number); }
@@ -1101,13 +1326,41 @@
   .editor-body :global(.eb-html), .editor-body :global(.eb-table), .editor-body :global(.eb-tag) { font-family: var(--font-text); font-size: 12px; color: var(--muted); }
   .editor-body :global(.eb-upload) { display: block; margin: 4px 0; padding: 6px 10px; font-family: var(--font-text); font-size: 11px; color: var(--muted); background: var(--card); border: var(--border) dashed var(--line); border-radius: var(--radius-lg); }
   .editor-body :global(.eb-upload[data-state=refused]) { color: var(--warn); border-color: var(--warn); }
+  /* NOTES-5: an agent's mark on the surface (note-margin's `noteMarks`, `drawMarks`) — its underline 1.5 px in the ink,
+     in the accent when linked; its block's dot in the margin; its line of state in the mono face under the block. */
+  .editor-body :global(.nm-u) { text-decoration: underline; text-decoration-color: var(--ink); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+  .editor-body :global(.nm-u.nm-linked) { color: var(--accent); text-decoration-color: var(--accent); cursor: pointer; }
+  .editor-body :global(.nm-u.nm-linked:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
+  .editor-body :global([data-marked]), .editor-body :global(.cm-line.nm-dot) { position: relative; }
+  .editor-body :global([data-marked] > .nm-mdot), .editor-body :global(.cm-line.nm-dot::before) { content: ""; position: absolute; left: -16px; top: .8em; width: 8px; height: 8px; background: var(--ink); border-radius: 50%; transform: translateY(-50%); }
+  /* NOTES-11: a note's picture — bordered, no taller than a third of the note's column (editor-screen's size
+     container `note-col`), alone on its line; drawn (ticket-view's) or above the caret's line (`.eb-pic`). */
+  .editor-body[data-kind=note] :global(.blk-in :is(p, li) > img), .editor-body :global(.eb-pic) { display: block; box-sizing: border-box; max-width: 100%; max-height: calc(100cqh / 3); width: auto; height: auto; margin: 6px 0; object-fit: contain; border: var(--border) solid var(--line); border-radius: var(--radius); cursor: zoom-in; }
+  .editor-body :global(.eb-pics) { padding: 2px 0; }
+  .editor-body :global(.nm-states) { display: flow-root; }
+  .editor-body :global(.nm-state) { margin: 2px 0 10px; font-family: var(--mono); font-size: 11.5px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+  /* (NOTES-15: `white-space` — the editor's `pre-wrap` stops at the card: a line break in a component's own markup is not a line.) */
+  .editor-body :global(.nm-placed) { margin: 4px 0 10px; overflow: hidden; white-space: normal; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); }
+  .editor-body :global(.nm-cap) { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 5px 10px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); border-bottom: var(--border) solid var(--line); }
+  .editor-body :global(.nm-cap b) { font-weight: var(--weight-strong); color: var(--ink); }
+  /* NOTES-15: the block the editor makes for a placed card keeps the card's margins inside itself — the editor
+     counts a block's box, and a margin that fell out of it put every line below 14 px lower than it believed. */
+  .editor-body :global(.nm-under) { display: flow-root; }
+  .editor-body :global(.nm-under.item) { padding-left: 20px; }
+  .editor-body :global(.nm-fill) { min-height: 24px; }
+  /* NOTES-14: a placed component whose root says `data-placement="bare"` is drawn without the card — no box,
+     its head out of sight and kept for a reader that does not see. The component says so; the page draws it. */
+  .editor-body :global(.nm-placed:has(> .nm-fill > [data-placement="bare"], > .nm-fill > * > [data-placement="bare"])) { overflow: visible; background: none; border: 0; border-radius: 0; }
+  .editor-body :global(.nm-placed:has(> .nm-fill > [data-placement="bare"], > .nm-fill > * > [data-placement="bare"]) > .nm-cap) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); border: 0; }
+  @media (max-width: 640px) {
+    .editor-body :global([data-marked] > .nm-mdot), .editor-body :global(.cm-line.nm-dot::before) { left: -10px; width: 6px; height: 6px; }
+  }
   .editor-body :global(.eb-hand) { cursor: pointer; background: var(--sel); box-shadow: inset 2px 0 0 var(--accent); }
   .editor-body :global(.eb-hand::after) { content: attr(data-hand); float: right; padding-left: 8px; font-family: var(--font-text); font-size: 10px; color: var(--muted); }
-  /* EDITOR-12: on a phone (under 641 px) the surface never scrolls sideways: the caret's fence wraps, its rows
-     hung past each line's own indent (code-card's rule); every line breaks a long word; who is here wraps. */
+  /* EDITOR-12: on a phone (under 641 px) the surface never scrolls sideways: every line breaks a long word (the
+     caret's fence wraps at every width, EDITOR-25); who is here wraps. */
   @media (max-width: 640px) {
     .editor-body :global(.cm-content) { overflow-wrap: anywhere; word-break: normal; }
-    .editor-body :global(.eb-fence) { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; padding-left: calc(12px + (var(--ind, 0) + 2) * 1ch); text-indent: calc((var(--ind, 0) + 2) * -1ch); }
     .who, .when, .asked, .state { overflow-wrap: anywhere; min-width: 0; }
     .say { min-width: 0; flex-basis: 100%; }
     .pick[data-action=ask-open] { margin-left: 0; }

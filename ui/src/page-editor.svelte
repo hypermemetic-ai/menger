@@ -1,31 +1,46 @@
 <!-- EDITOR-4: the first screen — a page like every route's (STUDIO-12),
-     placing editor-screen by its bound mark: `#/` for the ticket last opened
-     (or a new one), `#/edit/:id` for a given ticket; the app's top in its
+     placing editor-screen by its bound mark: `#/` for the note last opened
+     (NOTES-9: never a ticket), `#/edit/:id` for a given ticket; the app's top in its
      `top` section and the palette in its `palette` section (app-top and
      jump-palette-sv by ui/slots.json). A full-height column: the two halves
      scroll in their own boxes under the bar (EDITOR-8: one surface and the
-     documents beside it). The board is at `#/board`. V2-29: `#/doc/:doc`
-     opens a document of the docs service on the same surface. V2-42:
+     notes beside it). The board is at `#/board`. V2-29, NOTES-3:
+     `#/note/:note` opens a note of the notes service on the same surface,
+     and `#/doc/:doc` — the link a note had before — opens the same note. V2-42:
      `#/t/:uid/:tail/edit` — a ticket by its uid; editor-screen resolves it.
-     SV-4: real Svelte (svelte/1), page-editor.rhx's port (ui/retired-rhx/). -->
+     SV-4: real Svelte (svelte/1), page-editor.rhx's port (ui/retired-rhx/).
+     UI-20: the `tile` section (menger-tile by ui/slots.json) covers the
+     surface until editor-screen says what it opened is drawn. -->
 <script module>
   export const uses = [];
 </script>
 
 <script>
+  import { bus } from "plexus-ui/host";
   import EditorScreen from "plexus-ui:editor-screen";
-  let { id = null, doc = null, uid = null } = $props();
+  let { id = null, note = null, doc = null, uid = null } = $props();
+  const b = bus();
+  // UI-20: ready once editor-screen says what it opened is drawn (`editor.ready { id }`, sticky) for the
+  // note or ticket the route names (any, at `#/` and by a uid); until then the loading tile covers it.
+  let said = $state(null);
+  b.on("editor.ready", (d) => (said = d ?? {}), { last: true });
+  const want = $derived(note ?? doc ?? id ?? null);
+  const ready = $derived(said != null && (want == null || said.id === want));
+  let topH = $state(0);
 </script>
 
 <section class="page page-editor">
-  <div data-slot="top" data-here="editor"></div>
-  <EditorScreen {id} {doc} {uid}/>
+  <div data-slot="top" data-here="editor" bind:clientHeight={topH}></div>
+  <EditorScreen {id} note={note ?? doc} {uid}/>
+  <div class="pe-tile" data-slot="tile" data-ready={ready ? "true" : "false"} style:top={`${topH}px`}></div>
   <div data-slot="palette"></div>
 </section>
 
 <style>
-  .page-editor { display: flex; flex-direction: column; height: 100vh; height: 100dvh; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
+  .page-editor { position: relative; display: flex; flex-direction: column; height: 100vh; height: 100dvh; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
   .page-editor > [data-slot=top] { flex: none; }
   .page-editor > :global([data-slot=editor-screen]) { flex: 1; min-height: 0; min-width: 0; display: flex; }
   .page-editor > :global([data-slot=editor-screen]) > :global(*) { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  /* UI-20: the loading tile over the surface (below the top) until what it opens is drawn. */
+  .pe-tile { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; pointer-events: none; }
 </style>

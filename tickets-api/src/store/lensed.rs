@@ -115,7 +115,7 @@ const DENSE: u64 = 4;
 /// shortcode ([`DENSE`]), its run read in order, each row kept when the
 /// bitmap holds it. A shortcode the filter admits nothing of is never read,
 /// and no row is read twice.
-fn candidates<'c>(cache: &'c Cache, view: &View<'c>, after: Option<&OrderKey>, mut visit: impl FnMut(&'c Row)) {
+pub(super) fn candidates<'c>(cache: &'c Cache, view: &View<'c>, after: Option<&OrderKey>, mut visit: impl FnMut(&'c Row)) {
     let mut key = OrderKey {
         shortcode: ShortcodeId::default(),
         seq: 0,

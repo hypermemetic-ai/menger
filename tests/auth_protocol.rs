@@ -322,32 +322,34 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     // EDITOR-10: what a file is, your usage and a link's card are reads;
     // an upload in chunks and a remote file kept are an editor's.
     ("media.info", Today::Viewer, None),
+    // EDITOR-32: every kept file the caller may see — a read.
+    ("media.list", Today::Viewer, None),
     ("media.usage", Today::Viewer, None),
     ("media.unfurl", Today::Viewer, None),
     ("media.begin", Today::Editor, None),
     ("media.chunk", Today::Editor, None),
     ("media.finish", Today::Editor, None),
     ("media.fetch", Today::Editor, None),
-    // V2-29: the docs service — a viewer reads, follows and is present, an
+    // V2-29: the notes service — a viewer reads, follows and is present, an
     // editor writes (live updates and whole bodies), an admin deletes and
-    // squashes (`docs.squash`, grantable to a role by the role table); no
-    // target: the method asks the gate again on the document's organization.
-    ("docs.get", Today::Viewer, None),
-    ("docs.list", Today::Viewer, None),
-    ("docs.state", Today::Viewer, None),
-    ("docs.history", Today::Viewer, None),
-    ("docs.replay", Today::Viewer, None),
-    ("docs.present", Today::Viewer, None),
-    ("docs.here", Today::Viewer, None),
-    ("docs.watch", Today::Viewer, None),
-    ("docs.may", Today::Viewer, None),
-    ("docs.create", Today::Editor, None),
-    ("docs.update", Today::Editor, None),
-    ("docs.save", Today::Editor, None),
-    ("docs.rename", Today::Editor, None),
-    ("docs.restore", Today::Editor, None),
-    ("docs.delete", Today::Admin, None),
-    ("docs.squash", Today::Admin, None),
+    // squashes (`notes.squash`, grantable to a role by the role table); no
+    // target: the method asks the gate again on the note's organization.
+    ("notes.get", Today::Viewer, None),
+    ("notes.list", Today::Viewer, None),
+    ("notes.state", Today::Viewer, None),
+    ("notes.history", Today::Viewer, None),
+    ("notes.replay", Today::Viewer, None),
+    ("notes.present", Today::Viewer, None),
+    ("notes.here", Today::Viewer, None),
+    ("notes.watch", Today::Viewer, None),
+    ("notes.may", Today::Viewer, None),
+    ("notes.create", Today::Editor, None),
+    ("notes.update", Today::Editor, None),
+    ("notes.save", Today::Editor, None),
+    ("notes.rename", Today::Editor, None),
+    ("notes.restore", Today::Editor, None),
+    ("notes.delete", Today::Admin, None),
+    ("notes.squash", Today::Admin, None),
     // V2-31: the quota service — the seam's four are the server's own (an
     // admin's of `*`: no role holds them); a person's own usage anyone
     // signed in reads; the tabulation, the allowances and the recount an
@@ -362,15 +364,50 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     ("quota.set", Today::Admin, None),
     ("quota.recount", Today::Admin, None),
     ("tickets.revisions.usage", Today::Admin, None),
-    // V2-31: and the docs store's own count, which the recount reads.
-    ("docs.usage", Today::Admin, None),
+    // CODE-2: the code service — a viewer opens, lists and reads what is
+    // kept, an editor fetches, the admin forgets; each held anywhere.
+    ("code.open", Today::Viewer, None),
+    ("code.refs", Today::Viewer, None),
+    ("code.tree", Today::Viewer, None),
+    ("code.read", Today::Viewer, None),
+    ("code.kept", Today::Viewer, None),
+    ("code.fetch", Today::Editor, None),
+    ("code.forget", Today::Admin, None),
+    // LOGS-2: the logs service — at the gate a viewer describes and lists,
+    // an editor appends, the admin defines, extends and deprecates; each
+    // held anywhere, then the log's ticket decides (asked of `tickets`).
+    ("logs.describe", Today::Viewer, None),
+    ("logs.list", Today::Viewer, None),
+    // LOGS-3: and a viewer reads and watches.
+    ("logs.read", Today::Viewer, None),
+    ("logs.watch", Today::Viewer, None),
+    ("logs.append", Today::Editor, None),
+    ("logs.define", Today::Admin, None),
+    ("logs.extend", Today::Admin, None),
+    ("logs.deprecate", Today::Admin, None),
+    // V2-31: and the notes store's own count, which the recount reads.
+    ("notes.usage", Today::Admin, None),
     // V2-30: questions on a range — a viewer reads them and an agent's
     // queue, an editor asks, answers and resolves.
-    ("docs.threads", Today::Viewer, None),
-    ("docs.waiting", Today::Viewer, None),
-    ("docs.ask", Today::Editor, None),
-    ("docs.reply", Today::Editor, None),
-    ("docs.resolve", Today::Editor, None),
+    ("notes.threads", Today::Viewer, None),
+    ("notes.waiting", Today::Viewer, None),
+    ("notes.ask", Today::Editor, None),
+    ("notes.reply", Today::Editor, None),
+    ("notes.resolve", Today::Editor, None),
+    // NOTES-4: a note's slot — a viewer reads it, an editor fills, empties,
+    // says a build and patches its props.
+    ("notes.slot", Today::Viewer, None),
+    ("notes.fill", Today::Editor, None),
+    ("notes.empty", Today::Editor, None),
+    ("notes.building", Today::Editor, None),
+    ("notes.props", Today::Editor, None),
+    // NOTES-5: marks on a range — a viewer reads them, an editor marks and
+    // takes one off (never writing the text).
+    ("notes.marks", Today::Viewer, None),
+    ("notes.mark", Today::Editor, None),
+    ("notes.unmark", Today::Editor, None),
+    // NOTES-5: and a mark's component's props, patched — an editor's.
+    ("notes.mark_props", Today::Editor, None),
 ];
 
 /// AUTH-7's one deliberate narrowing of the table: what an anonymous or
@@ -411,7 +448,7 @@ async fn the_roles_are_what_identity_21_asked_method_by_method() {
         .map(|(path, s)| (format!("tickets.{path}"), s));
     let top = service.list_plugin_schemas().into_iter().map(|s| (s.namespace.clone(), s));
     for (path, schema) in top.chain(children) {
-        if !["tickets", "members", "session", "media", "docs", "quota"].contains(&schema.namespace.as_str()) && !path.starts_with("tickets.") {
+        if !["tickets", "members", "session", "media", "notes", "quota", "code", "logs"].contains(&schema.namespace.as_str()) && !path.starts_with("tickets.") {
             continue;
         }
         for m in &schema.methods {

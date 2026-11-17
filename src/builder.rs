@@ -7,11 +7,17 @@ use plexus_ui_service::{Compiler, Signers, UiActivation, UiStore, DEFAULT_CHANNE
 // V2-24: the media service — a service of v2's own, its file its own, the
 // ticket's permit asked of `tickets` through the seam.
 use menger_media::{MediaActivation, MediaStore, MEDIA_DB_FILE};
-// V2-29: the docs service — documents on their own API and file.
-use menger_docs::{DocsActivation, DocsStore, DOCS_DB_FILE};
+// V2-29, NOTES-3: the notes service — notes on their own API and file.
+use menger_notes::{NotesActivation, NotesStore, NOTES_DB_FILE};
 // V2-31: the quota service — allowances per principal and source, its
 // ledger its own file; every write reserved against the cap through the seam.
 use menger_quota::{DiskUsage, Ledger, Plan, QuotaActivation, QuotaSeam, Statvfs, QUOTA_DB_FILE};
+// CODE-2: the code service — a GitHub repository's commits fetched once and
+// kept, its file and its blobs its own.
+use menger_code::{CodeActivation, CodeService, CodeStore, CODE_DB_FILE};
+// LOGS-2: the logs service — a typed table per log made from a JSON Schema,
+// its file its own; a log's reach its ticket's, asked of `tickets` through the seam.
+use menger_logs::{LogsActivation, LogsService, LogsStore, LOGS_DB_FILE};
 use menger_tickets_api::store::{OpenPurge, SeedShape, SeedSpec, Store, StoreError, System, PURGE_EVERY};
 use plexus_rpc::auth_core::grants::GrantsGeneration;
 use plexus_rpc::core::plexus::{Activation, AuthBackend, AuthSetup, ChildRouter, DynamicHub, Provider as AuthProvider, ProviderKind as AuthKind};
@@ -38,15 +44,38 @@ pub fn default_db_path() -> PathBuf {
     crate::first_run::default_data_dir().join(crate::first_run::DB_FILE)
 }
 
-/// UI-3: the ui service's file when `--ui-db-path` names none — `ui.db`
-/// beside the tickets file `db_path`, never the same file.
+/// SCRATCH-NAMES: the names menger gives a tickets file itself — `tickets.db`
+/// (prod's, test's and the image's) and `local.db` (the data directory's,
+/// DIST-14). Beside a tickets file of one of these names the other services'
+/// files keep their plain names (`ui.db`, `media.db`, `notes.db`, `quota.db`,
+/// `code.db`, `logs.db`).
+pub const DATA_DIR_DB_FILES: [&str; 2] = ["tickets.db", crate::first_run::DB_FILE];
+
+/// SCRATCH-NAMES: where a service's file `plain` (`media.db`) goes when its
+/// flag names none. The rule: beside the tickets file `db_path`; under the
+/// plain name when the tickets file's name is a data directory's
+/// ([`DATA_DIR_DB_FILES`]: `tickets.db`, `local.db`), else under the tickets
+/// file's stem — `/tmp/menger-X.db` → `/tmp/menger-X.media.db`. So servers
+/// whose databases share a directory share no other file, and every file of
+/// a dev server carries its name (`scripts/cleanup-gate.sh X` takes them
+/// all), as its sessions do ([`sessions_file`]). Never the tickets file: a
+/// plain name sits beside `tickets.db` or `local.db`, a stemmed one is the
+/// tickets file's stem and more. A flag that names a file always wins.
+pub fn sibling_db_path(db_path: &Path, plain: &str) -> PathBuf {
+    let data_dirs = db_path.file_name().and_then(|n| n.to_str()).is_some_and(|n| DATA_DIR_DB_FILES.contains(&n));
+    let name = if data_dirs {
+        plain.to_string()
+    } else {
+        let stem = db_path.file_stem().map_or_else(|| "menger".into(), |s| s.to_string_lossy().into_owned());
+        format!("{stem}.{plain}")
+    };
+    db_path.parent().map_or_else(|| PathBuf::from(&name), |d| d.join(&name))
+}
+
+/// UI-3: the ui service's file when `--ui-db-path` names none — beside the
+/// tickets file, never it ([`sibling_db_path`]: `ui.db`, or `<stem>.ui.db`).
 pub fn default_ui_db_path(db_path: &Path) -> PathBuf {
-    let beside = |name: &str| db_path.parent().map_or_else(|| PathBuf::from(name), |d| d.join(name));
-    match beside(UI_DB_FILE) {
-        // A tickets file that is itself named ui.db: the ui file goes beside it under another name.
-        same if same == db_path => beside("ui-service.db"),
-        ui => ui,
-    }
+    sibling_db_path(db_path, UI_DB_FILE)
 }
 
 /// UI-15: the ui service's channel when `--ui-channel` names none — the
@@ -62,36 +91,53 @@ pub fn default_ui_channel(env: Option<&str>) -> &'static str {
 }
 
 /// V2-24: the media service's file when `--media-db-path` names none —
-/// `media.db` beside the tickets file `db_path`, never the same file (and
-/// never the ui file).
+/// beside the tickets file, never it nor the ui file ([`sibling_db_path`]:
+/// `media.db`, or `<stem>.media.db`).
 pub fn default_media_db_path(db_path: &Path) -> PathBuf {
-    let beside = |name: &str| db_path.parent().map_or_else(|| PathBuf::from(name), |d| d.join(name));
-    match beside(MEDIA_DB_FILE) {
-        // A tickets file that is itself named media.db: the media file goes beside it under another name.
-        same if same == db_path => beside("media-service.db"),
-        media => media,
-    }
+    sibling_db_path(db_path, MEDIA_DB_FILE)
 }
 
-/// V2-29: the docs service's file when `--docs-db-path` names none —
-/// `docs.db` beside the tickets file `db_path`, never the same file (nor
-/// the ui or media file).
-pub fn default_docs_db_path(db_path: &Path) -> PathBuf {
-    let beside = |name: &str| db_path.parent().map_or_else(|| PathBuf::from(name), |d| d.join(name));
-    match beside(DOCS_DB_FILE) {
-        // A tickets file that is itself named docs.db: the docs file goes beside it under another name.
-        same if same == db_path => beside("docs-service.db"),
-        docs => docs,
-    }
+/// V2-29, NOTES-3: the notes service's file when `--notes-db-path` names none — beside
+/// the tickets file, never it nor the ui or media file ([`sibling_db_path`]:
+/// `notes.db`, or `<stem>.notes.db`).
+pub fn default_notes_db_path(db_path: &Path) -> PathBuf {
+    sibling_db_path(db_path, NOTES_DB_FILE)
 }
 
 /// V2-31: the quota service's file when `--quota-db-path` names none —
-/// `quota.db` beside the tickets file `db_path`, never the same file.
+/// beside the tickets file, never it ([`sibling_db_path`]: `quota.db`, or
+/// `<stem>.quota.db`).
 pub fn default_quota_db_path(db_path: &Path) -> PathBuf {
-    let beside = |name: &str| db_path.parent().map_or_else(|| PathBuf::from(name), |d| d.join(name));
-    match beside(QUOTA_DB_FILE) {
-        same if same == db_path => beside("quota-service.db"),
-        quota => quota,
+    sibling_db_path(db_path, QUOTA_DB_FILE)
+}
+
+/// CODE-2: the code service's file when `--code-db-path` names none — beside
+/// the tickets file, never it ([`sibling_db_path`]: `code.db`, or
+/// `<stem>.code.db`).
+pub fn default_code_db_path(db_path: &Path) -> PathBuf {
+    sibling_db_path(db_path, CODE_DB_FILE)
+}
+
+/// LOGS-2: the logs service's file when `--logs-db-path` names none — beside
+/// the tickets file, never it ([`sibling_db_path`]: `logs.db`, or
+/// `<stem>.logs.db`).
+pub fn default_logs_db_path(db_path: &Path) -> PathBuf {
+    sibling_db_path(db_path, LOGS_DB_FILE)
+}
+
+/// CODE-2: where the code service keeps its files' bytes when
+/// `--code-blob-dir` names none — `<stem>.code.blobs/` beside a code file
+/// named after its tickets file (`/tmp/menger-X.code.db` →
+/// `/tmp/menger-X.code.blobs`), as media's are; beside any other code file,
+/// `code/blobs` (`menger_code::default_blob_dir`).
+pub fn default_code_blob_dir(code_db: &Path) -> PathBuf {
+    let suffix = format!(".{CODE_DB_FILE}");
+    match code_db.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(&suffix)) {
+        Some(stem) if !stem.is_empty() => {
+            let name = format!("{stem}.code.blobs");
+            code_db.parent().map_or_else(|| PathBuf::from(&name), |d| d.join(&name))
+        }
+        _ => menger_code::default_blob_dir(code_db),
     }
 }
 
@@ -119,6 +165,11 @@ pub struct UiSetup {
     /// UI-7: the compiler module (`--ui-compiler`) every push compiles its
     /// sources in; none: the trees are stored as given (`compiled: false`).
     pub compiler: Option<Compiler>,
+    /// NOTES-2: the Svelte compiler module (`--ui-svelte-compiler`) the
+    /// service compiles `svelte/1` in — what `ui.author` takes, and each
+    /// source of a push; none: an authored `svelte/1` source is refused
+    /// `no_compiler`, a pushed module taken as given.
+    pub svelte: Option<plexus_ui_service::SvelteCompiler>,
     /// STUDIO-3: the key `ui.author` signs an editor's version with
     /// (`--ui-author-key`); none: every author refused `no_signer`.
     pub author: Option<plexus_ui_service::AuthorKey>,
@@ -145,7 +196,7 @@ impl UiSetup {
         }
         let store = UiStore::open_channel(path, channel).map_err(|e| anyhow::anyhow!("{} (--ui-channel {channel}): {e}", path.display()))?;
         tracing::info!("ui:        {} (channel {channel})", path.display());
-        Ok(Self { store: Arc::new(store), signers, compiler: None, author: None, allow_rhx: false })
+        Ok(Self { store: Arc::new(store), signers, compiler: None, svelte: None, author: None, allow_rhx: false })
     }
 
     /// UI-15: the channel the store is on.
@@ -156,6 +207,12 @@ impl UiSetup {
     /// UI-7: pushes compile in `compiler` (`--ui-compiler`).
     pub fn compiling(mut self, compiler: Option<Compiler>) -> Self {
         self.compiler = compiler;
+        self
+    }
+
+    /// NOTES-2: `svelte/1` compiled in `svelte` (`--ui-svelte-compiler`).
+    pub fn svelte_compiling(mut self, svelte: Option<plexus_ui_service::SvelteCompiler>) -> Self {
+        self.svelte = svelte;
         self
     }
 
@@ -192,13 +249,30 @@ pub struct MediaSetup {
     pub allowance: Arc<dyn menger_media::Allowance>,
 }
 
+/// SCRATCH-NAMES: where the disk store keeps the bytes when
+/// `--media-blob-dir` names none — `<stem>.media.blobs/` beside a media file
+/// named after its tickets file (`/tmp/menger-X.media.db` →
+/// `/tmp/menger-X.media.blobs`, [`sibling_db_path`]), so it is that
+/// server's too; beside any other media file, `media/blobs` as before
+/// (`menger_media::default_blob_dir`).
+pub fn default_media_blob_dir(media_db: &Path) -> PathBuf {
+    let suffix = format!(".{MEDIA_DB_FILE}");
+    match media_db.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(&suffix)) {
+        Some(stem) if !stem.is_empty() => {
+            let name = format!("{stem}.media.blobs");
+            media_db.parent().map_or_else(|| PathBuf::from(&name), |d| d.join(&name))
+        }
+        _ => menger_media::default_blob_dir(media_db),
+    }
+}
+
 /// EDITOR-10: the blob store `--media-store` names — `disk` (at
-/// `--media-blob-dir`, or `media/blobs` beside the media file); `s3` is
-/// refused until it is built.
+/// `--media-blob-dir`, or [`default_media_blob_dir`]); `s3` is refused
+/// until it is built.
 pub fn media_blobs(kind: &str, dir: Option<&Path>, media_db: &Path) -> anyhow::Result<Arc<dyn menger_media::BlobStore>> {
     match kind.trim().to_ascii_lowercase().as_str() {
         "disk" => {
-            let root = dir.map(Path::to_path_buf).unwrap_or_else(|| menger_media::default_blob_dir(media_db));
+            let root = dir.map(Path::to_path_buf).unwrap_or_else(|| default_media_blob_dir(media_db));
             let disk = menger_media::DiskStore::open(&root).map_err(|e| anyhow::anyhow!("--media-blob-dir {}: {e}", root.display()))?;
             Ok(Arc::new(disk))
         }
@@ -250,24 +324,25 @@ impl MediaSetup {
     }
 }
 
-/// V2-29: what the `docs` activation is built over — the store on its own
+/// V2-29: what the `notes` activation is built over — the store on its own
 /// file.
 #[derive(Clone)]
-pub struct DocsSetup {
-    pub store: Arc<DocsStore>,
+pub struct NotesSetup {
+    pub store: Arc<NotesStore>,
 }
 
-impl DocsSetup {
-    /// The store at `path` (`--docs-db-path`); the directory made if missing.
+impl NotesSetup {
+    /// The store at `path` (`--notes-db-path`); the directory made if missing.
     pub fn open(path: &Path) -> anyhow::Result<Self> {
-        let store = DocsStore::open(path).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
-        tracing::info!("docs:      {} ({} documents)", path.display(), store.count());
+        let store = NotesStore::open(path).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+        tracing::info!("notes:     {} ({} notes)", path.display(), store.count());
         Ok(Self { store: Arc::new(store) })
     }
 
-    /// The store beside the tickets file ([`default_docs_db_path`]).
+    /// The store beside the tickets file ([`default_notes_db_path`]) — NOTES-3:
+    /// its `docs` twin moved to it first ([`crate::notes_move::beside`]).
     pub fn beside(db_path: &Path) -> anyhow::Result<Self> {
-        Self::open(&default_docs_db_path(db_path))
+        Self::open(&crate::notes_move::beside(db_path)?)
     }
 }
 
@@ -298,6 +373,89 @@ impl QuotaSetup {
     /// The box guard reads `disk` instead (a test's fake).
     pub fn guarding(mut self, disk: Arc<dyn DiskUsage>) -> Self {
         self.disk = disk;
+        self
+    }
+}
+
+/// CODE-2: what the `code` activation is built over — the store on its own
+/// file and blob directory, the kept bytes' cap, where GitHub is read (a
+/// test's stand-in through `--code-github-at`), and the allowance every new
+/// byte is asked of.
+#[derive(Clone)]
+pub struct CodeSetup {
+    pub store: Arc<CodeStore>,
+    pub max_bytes: u64,
+    pub github: menger_code::GitHub,
+    /// The allowance every new byte is asked of — the quota service's
+    /// meter ([`CodeSetup::metered`]; the builder meters it always).
+    pub allowance: Arc<dyn menger_code::Allowance>,
+}
+
+impl CodeSetup {
+    /// The store at `path` (`--code-db-path`), its blobs under `blobs`
+    /// (`--code-blob-dir`, else [`default_code_blob_dir`]); each made if missing.
+    pub fn open(path: &Path, blobs: Option<&Path>) -> anyhow::Result<Self> {
+        let root = blobs.map(Path::to_path_buf).unwrap_or_else(|| default_code_blob_dir(path));
+        let store = CodeStore::open(path, &root).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+        let commits = store.kept().map(|k| k.len()).unwrap_or(0);
+        tracing::info!("code:      {} ({commits} commits kept; bytes in {})", path.display(), root.display());
+        Ok(Self { store: Arc::new(store), max_bytes: menger_code::DEFAULT_MAX_BYTES, github: menger_code::GitHub::new(), allowance: Arc::new(menger_code::Unlimited) })
+    }
+
+    /// The store beside the tickets file ([`default_code_db_path`]).
+    pub fn beside(db_path: &Path) -> anyhow::Result<Self> {
+        Self::open(&default_code_db_path(db_path), None)
+    }
+
+    /// The kept bytes held under `max` (`--code-max-bytes`); none: 5 GiB.
+    pub fn max_bytes(mut self, max: Option<u64>) -> Self {
+        self.max_bytes = max.unwrap_or(menger_code::DEFAULT_MAX_BYTES);
+        self
+    }
+
+    /// Every new byte asked of the quota service, through `meter`.
+    pub fn metered(mut self, meter: &menger_quota::MeterSlot) -> Self {
+        self.allowance = Arc::new(crate::quota_allowance::CodeMetered(meter.clone()));
+        self
+    }
+
+    /// For tests alone: GitHub's two addresses read from a local server at
+    /// `at`, let through although it is not public.
+    pub fn github_at(mut self, at: Option<std::net::SocketAddr>) -> Self {
+        if let Some(at) = at {
+            tracing::warn!("code:      reading GitHub from http://{at} — a stand-in (--code-github-at: a test's)");
+            self.github = menger_code::GitHub::at(at);
+        }
+        self
+    }
+}
+
+/// LOGS-2: what the `logs` activation is built over — the store on its own
+/// file, and the allowance every kept entry is asked of.
+#[derive(Clone)]
+pub struct LogsSetup {
+    pub store: Arc<LogsStore>,
+    /// The allowance every kept byte is asked of — the quota service's
+    /// meter ([`LogsSetup::metered`]; the builder meters it always).
+    pub allowance: Arc<dyn menger_logs::Allowance>,
+}
+
+impl LogsSetup {
+    /// The store at `path` (`--logs-db-path`), made if missing.
+    pub fn open(path: &Path) -> anyhow::Result<Self> {
+        let store = LogsStore::open(path).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+        tracing::info!("logs:      {} ({} logs)", path.display(), store.count());
+        Ok(Self { store: Arc::new(store), allowance: Arc::new(menger_logs::Unlimited) })
+    }
+
+    /// The store beside the tickets file ([`default_logs_db_path`]).
+    pub fn beside(db_path: &Path) -> anyhow::Result<Self> {
+        Self::open(&default_logs_db_path(db_path))
+    }
+
+    /// Every kept byte asked of the quota service, through `meter`.
+    pub fn metered(mut self, meter: &menger_quota::MeterSlot) -> Self {
+        self.allowance = Arc::new(crate::quota_allowance::LogsMetered(meter.clone()));
         self
     }
 }
@@ -449,9 +607,11 @@ where
     F: FnOnce(Arc<Store>, Access) -> T,
 {
     let media = MediaSetup::beside(db_path)?;
-    let docs = DocsSetup::beside(db_path)?;
+    let notes = NotesSetup::beside(db_path)?;
     let quota = QuotaSetup::beside(db_path)?;
-    build_rpc_services(db_path, seed, shape, offers, access, backend, resource_metadata, body_max, ui, media, docs, quota, Vec::new(), tickets).await
+    let code = CodeSetup::beside(db_path)?;
+    let logs = LogsSetup::beside(db_path)?;
+    build_rpc_services(db_path, seed, shape, offers, access, backend, resource_metadata, body_max, ui, media, notes, quota, code, logs, Vec::new(), tickets).await
 }
 
 /// V2-24: [`build_rpc_ui_over`] with the media service over `media` (main's
@@ -459,11 +619,16 @@ where
 /// `--quota-db-path`, `--quota-plan`) — registered beside `tickets` and `ui` — every service
 /// of v2's, in one process (V2-1): the media service's seam is attached to
 /// the service built here, so a put asks `tickets.may` through it as the caller.
-/// V2-29: and the docs service over `docs` (`--docs-db-path`), its seam
-/// attached the same way (the gate on a document's organization,
+/// V2-29: and the notes service over `notes` (`--notes-db-path`), its seam
+/// attached the same way (the gate on a note's organization,
 /// `orgs.list` as the caller). POLYGLOT-5 (V2-44): each of `children` — a
 /// `--child`, an activation in another process — mounted beside them, behind
 /// the same gate; one named like a service of menger's own is refused.
+/// CODE-2: and the code service over `code` (`--code-db-path`,
+/// `--code-blob-dir`, `--code-max-bytes`), every new byte reserved through
+/// the quota service's meter. LOGS-2: and the logs service over `logs`
+/// (`--logs-db-path`), its seam attached as media's is (`tickets.get` and
+/// `tickets.may` as the caller), every kept entry reserved through the meter.
 #[allow(clippy::too_many_arguments)]
 pub async fn build_rpc_services<T, F>(
     db_path: &Path,
@@ -476,8 +641,10 @@ pub async fn build_rpc_services<T, F>(
     body_max: usize,
     ui: UiSetup,
     media: MediaSetup,
-    docs: DocsSetup,
+    notes: NotesSetup,
     quota: QuotaSetup,
+    code: CodeSetup,
+    logs: LogsSetup,
     children: Vec<plexus_rpc::core::plexus::RemoteChild>,
     tickets: F,
 ) -> anyhow::Result<Arc<DynamicHub>>
@@ -551,6 +718,8 @@ where
     // COMPS-5: every definition the bodies hold registered in plexus-ui before anything is served —
     // idempotent, so only the first start of a release that carries it writes.
     crate::backfill::backfill(&store, &system, &ui.store, ui.author.as_ref()).await?;
+    // NOTES-3: a stored role that grants `docs.<method>` grants `notes.<method>` too — once.
+    crate::notes_move::roles(&store, &system).await?;
     // IDENTITY-21: the members that decide, from the same store.
     access.attach_with(Arc::clone(&store), system);
     // UI-7: the activation registered as `tickets` is the caller's to make
@@ -564,7 +733,24 @@ where
     // FRAME-5: the framework's, its caller the gate's (no access layer of
     // menger's in it).
     // SV-6: rhx refused unless --ui-allow-rhx.
-    let ui = UiActivation::new(ui.store, ui.signers).compiling(ui.compiler).allowing_rhx(ui.allow_rhx).authoring(ui.author);
+    // NOTES-2: and what `ui.author` is given, when it is `svelte/1`, in
+    // `--ui-svelte-compiler`'s — the authors' alone (`svelte_authoring`): a
+    // deploy's push is taken as it always was, its modules as given. menger's
+    // own bundle holds components past one compile's fuel, so compiled at
+    // every push (`svelte_compiling`) no deploy would be taken.
+    // NOTES-4: the bundle `notes` kept where none is, before anything is
+    // served; the notes service asks the ui store what a version holds.
+    // NOTES-8: only on a menger that can author a `svelte/1` component (an
+    // author key and the Svelte module) — nothing else is ever written into
+    // it, and a menger that cannot author keeps no version nobody pushed.
+    if ui.author.is_some() && ui.svelte.is_some() {
+        match crate::notes_bundle::seed(&ui.store) {
+            Ok(seeded) => tracing::info!("ui:        {seeded}"),
+            Err(e) => tracing::error!("the bundle {} was not kept: {e}", crate::notes_bundle::BUNDLE),
+        }
+    }
+    let notes_components = Arc::new(crate::notes_bundle::UiComponents(Arc::clone(&ui.store)));
+    let ui = UiActivation::new(ui.store, ui.signers).compiling(ui.compiler).svelte_authoring(ui.svelte).allowing_rhx(ui.allow_rhx).authoring(ui.author);
     // FRAME-5: the gate's grants generation moves with the store's count, so
     // a watch held by the gate (`ui.watch`) hears `members.*` too.
     let generation = grants_generation(&store);
@@ -575,24 +761,39 @@ where
     let media = media.metered(access.meter());
     let media = MediaActivation::new(media.store).with_max_upload(media.max_upload).with_remote(media.remote).with_allowance(media.allowance);
     let media_seam = media.seam().clone();
-    // V2-29: `docs` beside them — documents, over their own file; who may is
-    // the gate's word on a document's organization, asked through its seam.
-    // V2-31: every change a document takes is reserved against its writer's allowance.
-    docs.store.set_quota(Arc::new(crate::quota_allowance::DocsMetered(access.meter().clone())));
-    let docs = DocsActivation::new(docs.store);
-    let docs_seam = docs.seam().clone();
+    // V2-29: `notes` beside them — notes, over their own file; who may is
+    // the gate's word on a note's organization, asked through its seam.
+    // V2-31: every change a note takes is reserved against its writer's allowance.
+    notes.store.set_quota(Arc::new(crate::quota_allowance::NotesMetered(access.meter().clone())));
+    let notes = NotesActivation::new(notes.store);
+    let notes_seam = notes.seam().clone();
+    notes_seam.attach_components(notes_components);
     // V2-31: `quota` beside them — every principal's usage per source, over
     // its own file; what it knows of teams and stores it asks through its
     // seam, and the tickets service reserves through the meter it is given.
     let quota = QuotaActivation::new(quota.ledger, quota.disk);
     let (quota_seam, meter) = (quota.seam().clone(), QuotaSeam::default());
     menger_quota::upkeep(quota.clone());
+    // CODE-2: `code` beside them — a public GitHub repository's commits,
+    // fetched once and kept in its own file; every new byte reserved for
+    // the fetcher through the quota service, credited when it goes.
+    let code = code.metered(access.meter());
+    let code = CodeService::new(code.store).with_github(code.github).with_max_bytes(code.max_bytes).with_allowance(code.allowance);
+    let code = CodeActivation::new(Arc::new(code));
+    // LOGS-2: `logs` beside them — a typed table per log, over its own file;
+    // a log's reach is its ticket's, asked of `tickets` through its seam as
+    // the caller; every kept entry reserved for its writer through the quota service.
+    let logs = logs.metered(access.meter());
+    let logs_seam = menger_logs::Seam::default();
+    let logs = LogsActivation::new(Arc::new(LogsService::new(logs.store, Arc::new(logs_seam.clone())).with_allowance(logs.allowance)));
     let mut service = DynamicHub::new("menger")
         .register(tickets)
         .register(ui)
         .register(media)
-        .register(docs)
+        .register(notes)
         .register(quota)
+        .register(code)
+        .register(logs)
         // ORG-4: `orgs` beside `members` — the organizations, and their making.
         .register(OrgsActivation::with_access(Arc::clone(&store), access.clone()))
         .register(MembersActivation::new(store, access.clone()))
@@ -627,8 +828,11 @@ where
     // V2-24: the media service asks `tickets.may` through this service, as
     // the caller it serves (its permit is the tickets service's word).
     media_seam.attach(&service);
-    // V2-29: the docs service asks the gate and `orgs.list` through it.
-    docs_seam.attach(&service);
+    // V2-29: the notes service asks the gate and `orgs.list` through it.
+    notes_seam.attach(&service);
+    // LOGS-2: the logs service asks `tickets.get` and `tickets.may` through
+    // it, as the caller it serves (a log's reach is its ticket's).
+    logs_seam.attach(&service);
     // V2-31: the quota service asks `members` and the stores through this
     // service as the server's own caller; the tickets service's writes
     // reserve through the meter, asking `quota.*` the same way.
@@ -702,7 +906,7 @@ mod tests {
     /// V2-24: the media file is beside the tickets file, never the same file.
     #[test]
     fn the_media_db_is_beside_the_tickets_file_never_it() {
-        for tickets in ["/var/lib/menger/tickets.db", "/tmp/x/local.db", "/tmp/x/media.db.d/t.db"] {
+        for tickets in ["/var/lib/menger/tickets.db", "/tmp/x/local.db", "/tmp/x/media.db.d/tickets.db"] {
             let tickets = Path::new(tickets);
             let media = default_media_db_path(tickets);
             assert_eq!(media, tickets.parent().unwrap().join("media.db"), "{}", tickets.display());
@@ -715,19 +919,19 @@ mod tests {
         assert_eq!(media.parent(), tickets.parent(), "still beside it");
     }
 
-    /// V2-29: the docs file is beside the tickets file, never it, nor the ui or media file.
+    /// V2-29: the notes file is beside the tickets file, never it, nor the ui or media file.
     #[test]
-    fn the_docs_db_is_beside_the_tickets_file_never_it() {
-        for tickets in ["/var/lib/menger/tickets.db", "/tmp/x/local.db", "/tmp/x/docs.db.d/t.db"] {
+    fn the_notes_db_is_beside_the_tickets_file_never_it() {
+        for tickets in ["/var/lib/menger/tickets.db", "/tmp/x/local.db", "/tmp/x/notes.db.d/tickets.db"] {
             let tickets = Path::new(tickets);
-            let docs = default_docs_db_path(tickets);
-            assert_eq!(docs, tickets.parent().unwrap().join("docs.db"), "{}", tickets.display());
-            assert!(docs != tickets && docs != default_ui_db_path(tickets) && docs != default_media_db_path(tickets));
+            let notes = default_notes_db_path(tickets);
+            assert_eq!(notes, tickets.parent().unwrap().join("notes.db"), "{}", tickets.display());
+            assert!(notes != tickets && notes != default_ui_db_path(tickets) && notes != default_media_db_path(tickets));
         }
-        let tickets = Path::new("/tmp/x/docs.db");
-        let docs = default_docs_db_path(tickets);
-        assert_ne!(docs, tickets);
-        assert_eq!(docs.parent(), tickets.parent(), "still beside it");
+        let tickets = Path::new("/tmp/x/notes.db");
+        let notes = default_notes_db_path(tickets);
+        assert_ne!(notes, tickets);
+        assert_eq!(notes.parent(), tickets.parent(), "still beside it");
     }
 
     /// V2-31: the quota file is beside the tickets file, never the same file.
@@ -747,7 +951,7 @@ mod tests {
     /// UI-3: the ui file is beside the tickets file, never the same file.
     #[test]
     fn the_ui_db_is_beside_the_tickets_file_never_it() {
-        for tickets in ["/var/lib/menger/tickets.db", "/tmp/x/local.db", "/tmp/x/ui.db.d/t.db"] {
+        for tickets in ["/var/lib/menger/tickets.db", "/tmp/x/local.db", "/tmp/x/ui.db.d/tickets.db"] {
             let tickets = Path::new(tickets);
             let ui = default_ui_db_path(tickets);
             assert_eq!(ui, tickets.parent().unwrap().join("ui.db"), "{}", tickets.display());
@@ -758,6 +962,43 @@ mod tests {
         let ui = default_ui_db_path(tickets);
         assert_ne!(ui, tickets);
         assert_eq!(ui.parent(), tickets.parent(), "still beside it");
+    }
+
+    /// SCRATCH-NAMES: beside a tickets file a data directory's name does not
+    /// name (`/tmp/menger-X.db`), every other file is named after it, never
+    /// shared with a server whose database sits in the same directory, never
+    /// one another nor the tickets file; its media's blobs too. Beside
+    /// `tickets.db` and `local.db` (prod, test, the image, the local start)
+    /// the plain names, as before.
+    #[test]
+    fn a_scratch_database_names_its_siblings_after_its_stem() {
+        let names = |t: &Path| [default_ui_db_path(t), default_media_db_path(t), default_notes_db_path(t), default_quota_db_path(t), default_code_db_path(t), default_logs_db_path(t)];
+        let mine = Path::new("/tmp/menger-X.db");
+        assert_eq!(names(mine).map(|p| p.display().to_string()), ["/tmp/menger-X.ui.db", "/tmp/menger-X.media.db", "/tmp/menger-X.notes.db", "/tmp/menger-X.quota.db", "/tmp/menger-X.code.db", "/tmp/menger-X.logs.db"]);
+        assert_eq!(default_media_blob_dir(&default_media_db_path(mine)), Path::new("/tmp/menger-X.media.blobs"));
+        assert_eq!(default_code_blob_dir(&default_code_db_path(mine)), Path::new("/tmp/menger-X.code.blobs"), "CODE-2: and its code's");
+        assert_eq!(sessions_file(mine), Path::new("/tmp/menger-X.sessions.jsonl"), "as its sessions are");
+        let theirs = names(Path::new("/tmp/menger-Y.db"));
+        assert!(names(mine).iter().all(|p| !theirs.contains(p)), "two servers in /tmp share no file");
+        for t in ["/tmp/x/ui.db", "/tmp/x/media.db", "/tmp/x/notes.db", "/tmp/x/quota.db", "/tmp/x/code.db", "/tmp/x/logs.db", "/tmp/x/t", "rel.db", "/tmp/x/menger-X.media.db"] {
+            let t = Path::new(t);
+            let all = names(t);
+            assert!(all.iter().all(|p| p != t && p.parent() == t.parent()), "{}: beside it, never it", t.display());
+            assert!((1..6).all(|i| !all[..i].contains(&all[i])), "{}: never one another", t.display());
+        }
+        assert_eq!(default_media_db_path(Path::new("/tmp/x/t")), Path::new("/tmp/x/t.media.db"), "a file with no extension: its whole name");
+        // The data directory's names keep the plain layout, and its blobs.
+        for dir in ["/var/lib/menger", "/home/u/.local/share/menger"] {
+            for name in DATA_DIR_DB_FILES {
+                let t = Path::new(dir).join(name);
+                assert_eq!(names(&t).map(|p| p.file_name().unwrap().to_str().unwrap().to_string()), ["ui.db", "media.db", "notes.db", "quota.db", "code.db", "logs.db"]);
+                assert_eq!(default_media_blob_dir(&default_media_db_path(&t)), Path::new(dir).join("media/blobs"));
+                assert_eq!(default_code_blob_dir(&default_code_db_path(&t)), Path::new(dir).join("code/blobs"));
+            }
+        }
+        // A media file the flag names keeps the blobs where they were.
+        assert_eq!(default_media_blob_dir(Path::new("/srv/images/media.db")), Path::new("/srv/images/media/blobs"));
+        assert_eq!(default_media_blob_dir(Path::new("/srv/images/pictures.db")), Path::new("/srv/images/media/blobs"));
     }
 
     /// UI-15: the channel follows the environment's name for test and prod,

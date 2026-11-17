@@ -46,7 +46,8 @@ export default async (ctx) => {
   };
 
   /** The board, with the spy in before the page's scripts, focus on the board's head (no input). */
-  async function board(route = "#/board") {
+  // SHELL.176-3: the unfiltered board (`#/board` is Recent now, its filter in the line).
+  async function board(route = `#/f/${encodeURIComponent("· order code")}`) {
     const { context, page, seen } = await openPage(route);
     await context.addInitScript(SPY);
     await page.reload();
@@ -113,6 +114,19 @@ export default async (ctx) => {
     assert((await bg("dark")) === "rgb(28, 27, 25)", "dark: the top on --panel's dark");
     const help = page.locator("[data-surface=keys-help]");
     assert((await help.locator("[data-chord]").count()) >= 8, "keys-help lists the board's chords at the nav's foot");
+  });
+
+  // SHELL.176-9: the count is a link to the board (owner, 2026-11-17: "we need the ticket count to open the tickets").
+  await test("the_ticket_count_opens_the_board", async () => {
+    const { page } = await openPage("#/queue");
+    const health = page.locator("[data-surface=app-top] a[data-field=health]");
+    await eventually("the count is a link in the top", async () => (await health.count()) === 1, 5_000);
+    assert((await health.getAttribute("href")) === "#/board", "it names the board");
+    await health.click();
+    await eventually("the board opens", async () => (await hash(page)) === "#/board", 5_000);
+    // `#/board` is Recent (SHELL.176-3), which a throwaway's seed may leave empty: the board's frame is the proof.
+    await eventually("the board's frame is drawn", async () => (await main(page, B).count()) === 1, 5_000);
+    assert((await top(page).locator("[data-pages-here]").textContent()).trim() === "board", "the top says the board");
   });
 
   // STUDIO-30: every argument-free page in one dropdown, read live from the routes.
@@ -358,13 +372,13 @@ export default async (ctx) => {
     const want = "/studio/#/page/" + encodeURIComponent("#/f/ready");
     assert(((await pencil.getAttribute("href")) ?? "") === want, `the pencil goes to ${want}: ${await pencil.getAttribute("href")}`);
     assert(((await pencil.textContent()) ?? "").includes(want.replace("/studio/", "")) || ((await pencil.getAttribute("title")) ?? "").includes("#/f/ready"), "its tooltip names where it goes");
-    // The host's overlay lists it under app-top.
+    // The host's overlay lists it under the global keys.
     await calm(page);
     await page.keyboard.press("?");
     const overlay = page.locator("[data-engine-keys]");
     await eventually("? opens the overlay", async () => (await overlay.count()) === 1, 2_000);
-    const mine = await overlay.locator("[data-component=app-top] [data-chord]").evaluateAll((els) => els.map((e) => [e.getAttribute("data-chord"), e.querySelector("[data-label]")?.textContent ?? ""]));
-    assert(mine.some(([c, l]) => c === "ctrl+e" && l.includes("edit this page")), `the overlay lists ctrl+e · edit this page under app-top: ${JSON.stringify(mine)}`);
+    const mine = await overlay.locator("[data-component=keys-global] [data-chord]").evaluateAll((els) => els.map((e) => [e.getAttribute("data-chord"), e.querySelector("[data-label]")?.textContent ?? ""]));
+    assert(mine.some(([c, l]) => c === "ctrl+e" && l.includes("edit this page")), `the overlay lists ctrl+e · edit this page under keys-global: ${JSON.stringify(mine)}`);
     await page.keyboard.press("Escape");
     await calm(page);
     await page.keyboard.press("Control+e");

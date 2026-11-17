@@ -31,10 +31,15 @@
   import BoardRowsSv from "plexus-ui:board-rows-sv";
   import BulkBar from "plexus-ui:bulk-bar";
   import FilterLineSv from "plexus-ui:filter-line-sv";
+  import FilterChips from "plexus-ui:filter-chips";
   import FiltersSaved from "plexus-ui:filters-saved";
   import HelloList from "plexus-ui:hello-list";
   import JumpPaletteSv from "plexus-ui:jump-palette-sv";
+  import KeysGlobal from "plexus-ui:keys-global";
+  import ImageZoom from "plexus-ui:image-zoom";
+  import TicketMenu from "plexus-ui:ticket-menu";
   import KeysHelp from "plexus-ui:keys-help";
+  import NoteQuick from "plexus-ui:note-quick";
   import NavChildrenSv from "plexus-ui:nav-children-sv";
   import NavCounts from "plexus-ui:nav-counts";
   import NavFacets from "plexus-ui:nav-facets";
@@ -63,6 +68,8 @@
   import QuotaHistory from "plexus-ui:quota-history";
   import PageReady from "plexus-ui:page-ready";
   import PageReleases from "plexus-ui:page-releases";
+  // EDITOR-32: every kept file, and where it is used.
+  import PageMedia from "plexus-ui:page-media";
   import PageSearch from "plexus-ui:page-search";
   import PageShell from "plexus-ui:page-shell";
   import PageTicket from "plexus-ui:page-ticket";
@@ -90,6 +97,18 @@
   import CodeHtml from "plexus-ui:code-html";
   import CodeCss from "plexus-ui:code-css";
   import CodeLegacy from "plexus-ui:code-legacy";
+  // CODE-3: a repository in a body, its parts, and its page.
+  import CodeIde from "plexus-ui:code-ide";
+  import CodeIdeTree from "plexus-ui:code-ide-tree";
+  import CodeIdeTabs from "plexus-ui:code-ide-tabs";
+  import CodeIdeView from "plexus-ui:code-ide-view";
+  import CodeIdeFollow from "plexus-ui:code-ide-follow";
+  import PageCode from "plexus-ui:page-code";
+  // LAYERS-20: the kiln in a worker — its component, and its generated part (a module with no view).
+  import KilnLive from "plexus-ui:kiln-live";
+  import MengerTile from "plexus-ui:menger-tile";
+  import HeldKinds from "plexus-ui:held-kinds";
+  import KilnActivation from "plexus-ui:kiln-activation";
   import TicketChipSv from "plexus-ui:ticket-chip-sv";
   import TicketLinks from "plexus-ui:ticket-links";
   import PageT from "plexus-ui:page-t";
@@ -101,9 +120,13 @@
   import TicketCreate from "plexus-ui:ticket-create";
   import TicketEdit from "plexus-ui:ticket-edit";
   import TweetWriter from "plexus-ui:tweet-writer";
+  import ImagePick from "plexus-ui:image-pick";
+  import SpecOutline from "plexus-ui:spec-outline";
+  import SpecTasks from "plexus-ui:spec-tasks";
   import TagSource from "plexus-ui:tag-source";
   import EditorBody from "plexus-ui:editor-body";
-  import DocMargin from "plexus-ui:doc-margin";
+  import NoteMargin from "plexus-ui:note-margin";
+  import NoteSlot from "plexus-ui:note-slot";
   import MediaDraw from "plexus-ui:media-draw";
   import MediaIngest from "plexus-ui:media-ingest";
   import EditorScreen from "plexus-ui:editor-screen";
@@ -113,11 +136,13 @@
   import TicketPicker from "plexus-ui:ticket-picker";
   import TicketRelations from "plexus-ui:ticket-relations";
   import TicketRevisions from "plexus-ui:ticket-revisions";
+  import RevisionLabel from "plexus-ui:revision-label";
   import TicketQuestions from "plexus-ui:ticket-questions";
   import QueuePage from "plexus-ui:queue-page";
   import PageQueue from "plexus-ui:page-queue";
   import TicketSubtasks from "plexus-ui:ticket-subtasks";
   import UiVersions from "plexus-ui:ui-versions";
+  import UiVariants from "plexus-ui:ui-variants";
   import WorkBlocker from "plexus-ui:work-blocker";
   import WorkBlockers from "plexus-ui:work-blockers";
   import WorkReady from "plexus-ui:work-ready";
@@ -136,6 +161,12 @@
 
   // The held states, and what of a tile the sheet marks for each: the first
   // of every kind of row and control in it.
+  // CODE-3: code-ide-tree's tree, as code-ide makes it from code.tree.
+  const CODE_TREE = { truncated: false, kids: {
+    "": [{ path: "src", name: "src", kind: "dir", bytes: 0 }, { path: "ui", name: "ui", kind: "dir", bytes: 0 }, { path: "Cargo.toml", name: "Cargo.toml", kind: "file", bytes: 40 }, { path: "README.md", name: "README.md", kind: "file", bytes: 30 }],
+    src: [{ path: "src/cones.rs", name: "cones.rs", kind: "file", bytes: 400 }, { path: "src/lib.rs", name: "lib.rs", kind: "file", bytes: 40 }, { path: "src/log.rs", name: "log.rs", kind: "file", bytes: 120 }],
+    ui: [{ path: "ui/routes.json", name: "routes.json", kind: "file", bytes: 30 }],
+  } };
   const HOLD = {
     hover: ["[data-id]", "a[href]", "button:not([disabled])", "input", "select", "[role=option]", "[role=button]", "li", "summary", "label"],
     focus: ["[data-id]", "a[href]", "button:not([disabled])", "input", "select", "textarea", "[role=option]", "[tabindex]", "summary"],
@@ -186,11 +217,21 @@
       ["app-top", AppTop, (t) => ({ here: "board" }), ["hover", "focus"], {}],
       ["board-layout-sv", BoardLayoutSv, F, ["hover", "focus"], { refused: { filter: REFUSED } }],
       ["filter-line-sv", FilterLineSv, (t) => ({ filter: "status Ready" }), ["hover", "focus"], { refused: { filter: REFUSED } }],
+      ["filter-chips", FilterChips, (t) => ({ filter: "changed within 7d and status in (Ready, Coding) and (kind gap or label urgent) · order changed" }), ["hover", "focus", "checked"], {}],
       ["bulk-bar", BulkBar, (t) => ({ ids: t }), ["hover", "focus", "disabled"], { loading: { sheet: "loading" } }, false, { disabled: ["[data-action=dry-run]"] }],
       ["keys-help", KeysHelp, F, [], {}],
+      // The global keys, drawn as their list: every page-wide chord and the action it emits.
+      ["keys-global", KeysGlobal, (t) => ({ sheet: "list" }), [], {}],
+      // EDITOR-31: an image in a body, opened large — the modal as a click on one draws it.
+      ["image-zoom", ImageZoom, (t) => ({ sheet: "open" }), ["hover", "focus"], {}],
+      // SHELL.176-8: the right-click menu, open on a sample ticket with its status group and a section.
+      ["ticket-menu", TicketMenu, (t) => ({ sheet: "open" }), ["hover", "focus", "checked", "disabled"], {}, false, { hover: [".tm-item"], focus: [".tm-item"], checked: [".tm-opt"], disabled: [".tm-item"] }],
       ["ticket-chip-sv", TicketChipSv, ID, ["hover", "focus"], gone],
       // V2-42: a ticket's link, from the one helper (by name here: the sheet's id has no uid in hand).
       ["ticket-links", TicketLinks, ID, [], {}],
+      // UI-20: the loading tile at 128 px, never ready here — it draws after 200 ms and loops (the page's one
+      // WebGL context goes to the first; another is drawn flat).
+      ["menger-tile", MengerTile, () => ({ size: "128" }), [], {}],
     ]],
     ["the nav", [
       ["nav-tree-sv", NavTreeSv, F, ["hover", "focus", "checked"], fil, false, { checked: ["[data-nav-mode=flat]"] }],
@@ -205,6 +246,7 @@
     ]],
     ["the palette and the search", [
       ["jump-palette-sv", JumpPaletteSv, (t) => ({ sheet: code(t) }), ["hover", "focus", "selected"], { empty: { sheet: "zzqqxxjj" } }, false, HITS],
+      ["note-quick", NoteQuick, (t) => ({ sheet: "fire twice a week" }), ["focus", "disabled"], {}, false, { focus: [".note-body"], disabled: [".note-keep"] }],
       // STUDIO-12: its jump button is app-top's now — disabled is the pager's prev, on a query the bodies answer.
       ["search-page", SearchPage, (t) => ({ q: t }), ["hover", "focus", "disabled", "selected"], { disabled: { q: "ready" }, loading: { q: t0(), sheet: "loading" }, empty: { q: "zzqqxxjj" }, refused: { q: "ready", filter: REFUSED } }, true, { disabled: ["[data-action=prev]"] }],
     ]],
@@ -223,6 +265,8 @@
       ["m-mockup", MMockup, (t) => ({ source: "<m-mockup label=\"a page\" widths=\"390,1440\"><!doctype html><title>a page</title><p>a page in a frame</p></m-mockup>" }), [], {}],
       // APP-110, COMPS-3: the test app at a route — here with no --live-origin, so it says so.
       ["m-live", MLive, (t) => ({ source: "<m-live route=\"#/\" label=\"the board on test\"></m-live>" }), [], {}],
+      // STUDIO-37: a component's drafts — the live hello-list framed at two widths; no draft is tagged `sheet`, so it says none.
+      ["ui-variants", UiVariants, (t) => ({ of: "hello-list", tag: "sheet", ticket: t, input: "sheet-say", widths: "800 390" }), ["hover", "focus", "disabled"], {}],
       // EDITOR-14, COMPS-3: a body of raw HTML, framed whole — its markdown and its HTML in one frame.
       ["m-page", MPage, (t) => ({ source: "## A raw body\n\n<div class=\"note\" style=\"padding:8px;border:1px solid\">raw HTML, framed</div>\n\nAnd **markdown** around it." }), [], {}],
       // COMPS-4: a tag's table (no markup of its own), and a ```component definition's line under its block.
@@ -241,25 +285,49 @@
       ["code-html", CodeHtml, (t) => ({ code: "<p class=\"x\">hi</p>" }), [], {}],
       ["code-css", CodeCss, (t) => ({ code: ".x { color: red; }" }), [], {}],
       ["code-legacy", CodeLegacy, (t) => ({ code: "cargo test -p menger --test apart  # a selection", lang: "shell" }), [], {}],
+      // CODE-3: a repository in a body — the sheet's own, drawn with no call — and its parts alone.
+      ["code-ide", CodeIde, () => ({ sheet: "sample", repo: "hypermemetic-ai/kiln", ref: "main", dir: "src", open: "src/cones.rs#L5-L10, src/log.rs", height: "360px" }), ["hover", "focus"], { loading: { sheet: "loading" } }, false, { hover: [".row", ".ctl"], focus: [".row", "input[data-finder]"] }],
+      ["code-ide-tree", CodeIdeTree, () => ({ tree: CODE_TREE, open: ["src"], shown: "src/cones.rs", tabs: ["src/cones.rs", "src/log.rs"], crumb: "starts in src/" }), ["hover", "focus"], { loading: { sheet: "loading" }, empty: { query: "zzqq" } }, false, { hover: [".row"], focus: [".row"] }],
+      ["code-ide-tabs", CodeIdeTabs, () => ({ tabs: [{ path: "src/cones.rs", mark: [5, 10] }, { path: "src/log.rs", mark: null }], shown: "src/cones.rs", gone: [] }), ["hover", "focus", "selected"], {}, false, { hover: [".tab"], focus: [".tab"], selected: ["[role=tab][aria-selected=false]"] }],
+      ["code-ide-follow", CodeIdeFollow, () => ({ sheet: "sample" }), ["focus", "disabled"], {}, false, { focus: ["input[data-field=follow-who]"], disabled: ["input[data-action=follow]"] }],
+      // LAYERS-20: the kiln — the sheet's own firing, refusal and heat, no kiln started; its generated part draws nothing.
+      ["kiln-live", KilnLive, () => ({ sheet: "sample" }), ["hover", "focus", "disabled"], { loading: { sheet: "loading" } }, false, { hover: ["[data-action=fire]"], focus: ["[data-action=fire]"], disabled: ["[data-action=heat]"] }],
+      ["kiln-activation", KilnActivation, F, [], {}],
+      // LAYERS-31: the kinds of held child — the built one, and a sketch as `sketch`.
+      ["held-kinds", HeldKinds, () => ({}), ["hover", "selected"], { sketch: { kind: "keyed" } }, false, { hover: ["[data-kind-tab=interface]"], selected: ["[data-kind-tab=interface]"] }],
+      ["code-ide-view", CodeIdeView, () => ({ text: "fn main() {\n    let cone = \"6\";\n    println!(\"{}\", cone);\n}\n", key: "sheet:src/main.rs", path: "src/main.rs", mark: [2, 2] }), [], {}],
       ["ticket-relations", TicketRelations, ID, ["hover", "focus"], { loading: { sheet: "loading" } }],
       ["ticket-subtasks", TicketSubtasks, ID, ["hover", "focus"], { loading: { sheet: "loading" } }],
       ["ticket-commits", TicketCommits, ID, ["hover", "focus"], {}],
       ["ticket-history", TicketHistory, ID, ["hover"], { loading: { sheet: "loading" }, ...gone }],
       ["ticket-revisions", TicketRevisions, ID, ["hover", "focus", "selected"], { loading: { sheet: "loading" }, ...gone }],
+      // SURFACE-24: what a revision is, as both lists of them name it — its title as it stood, its message.
+      ["revision-label", RevisionLabel, (t) => ({ r: { ticket: t, rev: 9, title: `the ticket ${t}, iteration 5`, message: "restored title, body from revision 5" } }), [], { empty: { r: { rev: 1, title: "a revision with no message" } } }],
       ["ticket-edit", TicketEdit, ID, ["hover", "focus", "disabled", "checked"], { checked: { sheet: "open" }, loading: { sheet: "loading" } }, false, { checked: ["[role=radio][aria-checked=false]"] }],
       // COMPS-16: a thread as its own tag's content — two posts, one of two paragraphs and one over 280 — as the
       // sheet's ticket's first writer (a save there refuses: that body holds none); drawn only, with no ticket.
       ["tweet-writer", TweetWriter, (t) => ({ ticket: t, n: "0", source: `<tweet-writer>\n<tweet-post>The first post's words.\n\nA second paragraph.</tweet-post>\n<tweet-post>${"x".repeat(285)}</tweet-post>\n</tweet-writer>` }), ["hover", "focus"], { empty: { source: "<tweet-writer>\n</tweet-writer>" } }],
+      // EDITOR-30: a choice between images as a radio — three options, their images none here, drawn only (no ticket:
+      // nothing is saved, and it says so); checked held on an unpicked one.
+      ["image-pick", ImagePick, (t) => ({ source: "<image-pick>\n<m-decision id=\"study\">\n<m-question>Which study goes on to film?</m-question>\n<m-option name=\"A\">**Sunk.** A hairline and a shadow under the top edge.</m-option>\n<m-option name=\"B\">**Sunk all round.** A soft shadow inside all four edges.</m-option>\n<m-option name=\"C\">**Flat.** A hairline alone.</m-option>\n</m-decision>\n</image-pick>" }), ["hover", "focus", "checked"], { empty: { source: "<image-pick>\n</image-pick>" } }, false,
+        { hover: [".ip-opt[aria-checked=false]"], focus: [".ip-opt[aria-checked=false]"], checked: ["[role=radio][aria-checked=false]"] }],
+      // An OpenSpec change held by its tag and drawn: its counts, a question, its sections as tabs, and (the
+      // requirements chosen) one capability of two requirements, one with no scenario.
+      ["spec-outline", SpecOutline, (t) => ({ source: "<spec-outline>\n# The kiln\n\n## Requirements\n\n### firing\n\n#### Requirement: A firing can be paused\n\nThe kiln SHALL hold its temperature.\n\n##### Scenario: paused at the hold\n- **WHEN** a firing is paused\n- **THEN** it holds\n\n#### Requirement: A firing is logged\n\n## Design\n\n### Open Questions\n\n1. **Gas or electric.** Which first?\n\n## Tasks\n\n- [x] 1. Wire the kiln\n- [ ] 2. Fire it\n</spec-outline>" }), ["hover", "focus", "selected"], {}, false, { selected: ["[role=tab][aria-selected=false]"] }],
+      // A task list drawn as tasks: one done of two, the boxes shown only (nothing is told of a tick here).
+      ["spec-tasks", SpecTasks, (t) => ({ text: "- [x] 1. Wire the kiln\n- [ ] 2. Fire it" }), ["hover", "focus", "checked", "disabled"], {}, false, { hover: [".tasks-box"], focus: [".tasks-box"], checked: ["[role=checkbox][aria-checked=false]"] }],
       ["tag-source", TagSource, (t) => ({}), [], {}],
-      // V2-30: a doc's margin, alone — its threads as a list (a ticket's id: none).
-      ["doc-margin", DocMargin, ID, [], {}],
+      // V2-30: a note's margin, alone — its threads as a list (a ticket's id: none).
+      ["note-margin", NoteMargin, ID, [], {}],
+      // NOTES-4: a note's slot, alone — no note of that id here: empty, its ‹ › and its rows hovered when filled.
+      ["note-slot", NoteSlot, (t) => ({ note: "zzqqxxjj" }), ["hover", "focus"], {}],
       // EDITOR-8: the rendering as the editor; hover and focus held on its revisions link (EDITOR-9: a block has no highlight).
       ["editor-body", EditorBody, ID, ["hover", "focus"], { loading: { sheet: "loading" }, ...gone }, false, { hover: [".revs"], focus: [".revs"] }],
       // EDITOR-10: what a doc absorbed, drawn — a file that is none here stays its link; the ingest draws nothing of its own.
       ["media-draw", MediaDraw, () => ({ body: `[deck.pdf](media:${"0".repeat(64)})\n\nA doc absorbs anything from outside.` }), [], {}],
       ["media-ingest", MediaIngest, F, [], {}],
-      // EDITOR-8: the writing screen, small; selected held on a document of the list, disabled on *new*.
-      ["editor-screen", EditorScreen, ID, ["hover", "focus", "selected", "disabled"], { loading: { sheet: "loading" }, empty: { id: NONE } }, true, { hover: [".doc"], focus: [".id"], selected: [".doc"], disabled: ["[data-action=new]"] }],
+      // EDITOR-8: the writing screen, small; selected held on a note of the list, disabled on *new*.
+      ["editor-screen", EditorScreen, ID, ["hover", "focus", "selected", "disabled"], { loading: { sheet: "loading" }, empty: { id: NONE } }, true, { hover: [".note"], focus: [".id"], selected: [".note"], disabled: ["[data-action=new]"] }],
       ["ticket-actions", TicketActions, ID, ["hover", "focus", "disabled", "checked"], { loading: { sheet: "loading" } }],
       ["work-blockers", WorkBlockers, ID, [], { loading: { sheet: "loading" } }],
       ["work-blocker", WorkBlocker, (t) => ({ id: t, side: "blocker" }), ["hover", "focus"], { loading: { sheet: "loading" } }],
@@ -303,6 +371,8 @@
       ["page-usage", PageUsage, F, [], {}, true],
       ["page-quota", PageQuota, F, [], {}, true],
       ["page-releases", PageReleases, F, [], {}, true],
+      ["page-media", PageMedia, F, [], { loading: { sheet: "loading" } }, true],
+      ["page-code", PageCode, () => ({ owner: "hypermemetic-ai", name: "kiln", sheet: "sample" }), [], { loading: { sheet: "loading" } }, true],
       ["page-bulk", PageBulk, (t) => ({ ids: t }), [], {}, true],
       ["page-blockers", PageBlockers, ID, [], {}, true],
       ["page-edit", PageEdit, ID, [], {}, true],

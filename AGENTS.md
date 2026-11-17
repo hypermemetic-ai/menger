@@ -2,9 +2,9 @@
 
 A plan is a program whose leaves are prose. menger is a Plexus RPC
 ticketing service and the seed of a Plexus-native reactive web framework.
-This is **v2**: the tickets service, the ui service, the media service, the docs service and the quota service, nothing else.
+This is **v2**: the tickets service, the ui service, the media service, the notes service, the quota service, the code service and the logs service, nothing else.
 
-v1 is tag `v0.0.1`; v2 cut its chats, comments, deployments, themes, notes, assignees and components, the Leptos app (trunk) and the frames' SDK (sdk-codegen), mockups and the diagrams service — read v1 there, never here. Media came back as a service of its own (V2-24, `media/`), and a body's pages as sandboxed frames (EDITOR-14, COMPS-3: `ui/src/m-mockup.svelte`, `m-live.svelte` and `m-page.svelte`, real Svelte: `svelte/1`, on plexus-ui's frames, COMPS-2).
+v1 is tag `v0.0.1`; v2 cut its chats, comments, deployments, themes, v1's notes, assignees and components, the Leptos app (trunk) and the frames' SDK (sdk-codegen), mockups and the diagrams service — read v1 there, never here. Media came back as a service of its own (V2-24, `media/`), and a body's pages as sandboxed frames (EDITOR-14, COMPS-3: `ui/src/m-mockup.svelte`, `m-live.svelte` and `m-page.svelte`, real Svelte: `svelte/1`, on plexus-ui's frames, COMPS-2).
 
 README.md is the reference: the services and their methods ("Surface"),
 the flags ("Run" → Every flag), the rules each ticket set down. This file is
@@ -17,7 +17,7 @@ cargo test -p menger-tickets-api --test cut       # a selection: a crate and a f
 # a development server: its own ports and its own database, never prod's —
 # and a login provider: menger has no open mode (ACCESS-24)
 PLEXUS_NO_REGISTRY=1 cargo run -- --port 4460 --shell-port 4461 --db-path /tmp/menger-dev.db \
-  --ui-db-path /tmp/menger-dev-ui.db --auth-provider key --admin "$(synapse _key show builder)"
+  --auth-provider key --admin "$(synapse _key show builder)"   # its every file named after menger-dev (below)
 synapse -P 4460 _login menger --key builder --as builder   # once per server start
 synapse -P 4460 menger tickets health
 synapse -P 4460 menger ui versions
@@ -33,6 +33,16 @@ as `--admin` (above), on its own ports and database. The tests run the same
 way: `tests/support` starts every server under `key` with a fixture key as
 `--admin`; `tests/first_run.rs` runs the no-flags start on a temp HOME.
 
+**`menger start` is that start by name, and its banner says how an agent
+adds menger** (DIST-21, `src/start.rs`): `mcp:   claude mcp add --scope user
+menger -- menger mcp`. `menger mcp` is MCP on stdio — the bridge `/mcp` is —
+over the local menger's WebSocket as the local admin, a fresh key proof per
+connection signed with `local.key`; nothing is opened and no token is
+printed. On a terminal a `keys:` line follows the banner (`o` opens the
+app, `a` runs the line); stdin is never read anywhere else. Whether `/mcp`
+itself answers with no credential on loopback is the owner's open decision,
+DIST-23 — until it is taken, never build it.
+
 **A binary may carry the UI** (DIST-19): `build.rs` includes `embed/ui.tar`
 when `scripts/embed-ui` has put it there (or the file `MENGER_UI_BUNDLE`
 names), and at start `src/embedded_ui.rs` makes that bundle live where
@@ -43,12 +53,33 @@ crate ships it (run `scripts/embed-ui` before `cargo publish -p menger
 checkout, the tests and the pipeline's releases carry none, so their
 `/app/` is the placeholder until a push. `embed/ui.tar` is never committed.
 
+**The archive `cargo binstall menger` downloads** (DIST-22) is
+`scripts/package --container rust:1-bullseye --check --binstall`: one
+stripped binary carrying the UI, `dist/release/menger-<target>-v<version>.tar.gz`,
+named as `[package.metadata.binstall]` says (`scripts/tests/package` holds
+the names). It builds and packs and nothing else. **Publishing to
+crates.io, a `v<version>` tag, a GitHub release and its assets are the
+owner's, each on its own word** — `deploy/release/README.md` has the order;
+never run one because the archive is ready.
+**A release's archive comes from hyperforge's `menger-release` pipeline**
+(DIST-25; `.hyperforge/pipelines.toml`), never a GitHub workflow (owner,
+2026-11-12): `ci menger-release start` builds the tag `v<version>` from a
+throwaway worktree (`scripts/package --at`), and `trigger --run N --stage
+attach` — the owner's word — uploads it. It builds this machine's target
+alone.
+
 Bare `cargo run` takes prod's ports (4455–4456, or the next free ones) and
 the default data directory, `~/.local/share/menger` — prod's directory on
 this machine; it writes `local.key`, `local.json` and `once/` beside prod's
-file. Never run it that way here. Give a dev server its own `--ui-db-path`
-too: the default is `ui.db` beside the database, and throwaways in `/tmp`
-would share one.
+file. Never run it that way here. A dev server's `--db-path` names all its
+files (SCRATCH-NAMES): beside a database not named `tickets.db` or
+`local.db`, the ui, media, notes, quota, code and logs files carry its stem —
+`/tmp/menger-dev.db` → `/tmp/menger-dev.ui.db`, `.media.db`, `.notes.db`,
+`.quota.db`, `.code.db`, `.logs.db`, `/tmp/menger-dev.media.blobs/`,
+`/tmp/menger-dev.code.blobs/` — so throwaways in `/tmp` share
+none, and `scripts/cleanup-gate.sh dev` takes every one; a flag that names a
+file still wins. A file in `/tmp` named plainly (`/tmp/ui.db`,
+`/tmp/media.db`) is no gate's, and the gate refuses it.
 
 **`scripts/agents-commands.sh PORT`** (V2-8) runs every `synapse` command
 in this file — each line of a fenced `sh` block, and each inline
@@ -86,14 +117,37 @@ VERSION --ui DIR` — publish, tag, and menger's bump, one step.
 (children `commits`, `filters`, `inputs`, `nav`, `revisions`, `subtasks`, `work`),
 `members` (child `teams`), `orgs`, `session`, `auth`, `ui`
 (child `slots`), `media` (V2-24: `media/`, `menger-media` — images by
-sha256 in `media.db`, `--media-db-path`), `docs` (V2-29: `docs/`,
-`menger-docs` — documents as Yjs CRDTs in `docs.db`, `--docs-db-path`;
-who may is the gate's word on the document's organization, asked through
-its seam; the editor writes it at `#/doc/:id`), and `quota` (V2-31: `quota/`, `menger-quota` —
+sha256 in `media.db`, `--media-db-path`), `notes` (V2-29, NOTES-3: `notes/`,
+`menger-notes` — notes as Yjs CRDTs in `notes.db`, `--notes-db-path`;
+who may is the gate's word on the note's organization, asked through
+its seam; the editor writes it at `#/note/:id`, and `#/doc/:id` opens the
+same note; the docs service renamed, what it kept moved at the first start
+by `src/notes_move.rs`; NOTES-5: an agent follows a note as text, `notes
+watch --id X --text true`, and leaves marks on it without writing it —
+`notes mark`, `unmark`, `marks`, a range anchored as a question's is
+(`notes/src/marks.rs`), underlined on the page by `ui/src/note-margin.svelte` (real
+Svelte, `svelte/1`) beside the questions' ranges; a mark may place a
+component of a kept version under its passage (`component`, `version`,
+`props`, asked of the ui service through the seam a slot's fill uses), its
+props patched by `notes mark_props` — README "`notes`"), and `quota` (V2-31: `quota/`, `menger-quota` —
 every principal's allowance per source in `quota.db`, `--quota-db-path`;
 every storing write reserved through its seam; V2-70: a point a day per
 principal and source kept as history, `quota.history`, backfilled by the
-recount and charted on `#/usage` — README "`quota`"). A service reaches another as a
+recount and charted on `#/usage` — README "`quota`"), and `code` (CODE-2:
+`code/`, `menger-code` — a public GitHub repository's branch or tag resolved
+to a commit by git's own listing, the commit's whole tree fetched once from
+codeload and kept, its files by sha256 under `--code-blob-dir` and its tree
+in `code.db`, `--code-db-path`; `tree` and `read` answer from what is kept
+and ask GitHub nothing; every new byte reserved for the fetcher as
+`code.bytes`, the store held under `--code-max-bytes` — README "`code`";
+`code kept` lists what is kept: `synapse -P 4460 menger code kept`). A test
+points it at a local stand-in with the hidden `--code-github-at IP:PORT`. And `logs` (LOGS-2: `logs/`,
+`menger-logs` — a typed table per log made from a JSON Schema, a table a
+log in `logs.db`, `--logs-db-path`; a log tied to a ticket by its uid and
+taking its reach, asked of `tickets.get` and `tickets.may` through its seam
+as the caller; entries checked and kept with the envelope the server writes,
+each append reserved for its writer as `logs.bytes` — README "`logs`";
+`logs list` names the logs you can see: `synapse -P 4460 menger logs list`). A service reaches another as a
 client, through plexus-core's `HubTransport::as_(service, caller)` — the ui
 service's seam (`../plexus-ui/service/src/seam.rs`) asks each service a
 component's `uses` names (`tickets`) as the server's own caller; the media
@@ -105,7 +159,7 @@ reaches; neither opens the tickets file. A body shows an image as
 
 **The tickets service** is v1's core and nothing else: the cache
 (`tickets-api/src/store/`), the cells and the lens over Roaring bitmaps, the
-kept tree, the stored derived state (form 17), FTS5 search, questions
+kept tree, the stored derived state (form 18), FTS5 search, questions
 (`tickets inputs`) and the queue (V2-20; README "Questions and the queue"), the filter
 language. `tickets-api/tests/cut.rs` holds the cut: no module of a service
 that went, no flag for one, and README and this file naming none of them.
@@ -137,10 +191,14 @@ whichever the live pointer names at `/app/`:
   the following. `../plexus-ui/CONTRACT.md` "A page composed from bundles"
   has the rules.
 - **Its flags**: `--ui-db-path` (`MENGER_UI_DB_PATH`; default `ui.db` beside
-  the database), `--ui-signer` (`MENGER_UI_SIGNERS`, `;`-separated 64-hex
+  the database, `<stem>.ui.db` beside one not named `tickets.db` or
+  `local.db`), `--ui-signer` (`MENGER_UI_SIGNERS`, `;`-separated 64-hex
   public keys; none: every push refused `no_signer`), `--ui-compiler`
   (`MENGER_UI_COMPILER`, `dist/ui-compiler.wasm`; without it a push stores
-  the trees as given and says `compiled: false`).
+  the trees as given and says `compiled: false`), `--ui-svelte-compiler`
+  (NOTES-2: `MENGER_UI_SVELTE_COMPILER`, `dist/svelte-compiler.wasm` — what
+  `ui.author` compiles `svelte/1` in; without it a `svelte/1` source is
+  refused `no_compiler`; a push is never compiled in it).
 - **Who may**: `versions`, `watch` and `slots list` a viewer's; `push` the
   `deployer`'s (V2-7: the pipeline key); `rollback`, `preview`, `slots set`
   and `slots clear` the admin's (`../plexus-ui/service/src/activation.rs`).
@@ -297,6 +355,43 @@ hand — `deploy/pipeline build --branch v2 --no-gate`, then `image`, then
 pushes it as the `pipeline` key, the only signer on app-test; every open page
 there hot-swaps to it.
 
+**Or at run time, with no build and no deploy** (NOTES-2): `ui.author` takes
+the `svelte/1` source itself, on a menger started with `--ui-svelte-compiler` — every
+release is; a dev server names `dist/svelte-compiler.wasm`, which
+`"$(scripts/plexus-ui-src)"/scripts/svelte-compiler-wasm.sh dist/svelte-compiler.wasm`
+makes (Node 22 and javy, which the script fetches once). The call is `ui
+author` with its parameters as a file (`-p @author.json`, before the service
+name): `{ "bundle": "notes", "sources": [{ "name": "graph-nodes", "profile":
+"svelte/1", "source": "…" }] }`. It answers `authored { version }`, or
+`refused` — `compile_failed` naming the component and its line. Name a
+`bundle`: a named bundle is never live and keeps its own undo line (`ui
+history | undo | redo` with the same `bundle`), and a page draws a component
+of it by a mark pinned to the version (`data-component`, `data-version`;
+plexus-ui's `CONTRACT.md` "A bound mark"). Without `bundle` the call builds
+on the live bundle, and on menger that is refused: `ui.author` compiles
+every `svelte/1` source of its base, and menger's own holds one past a
+compile's fuel (`spec-outline`). Who may: `ui.author` is the `editor`'s
+grant on `*`; on a server whose `editor` role was ever edited the stored
+role wins (`auth roles` says what it holds).
+
+**A note's slot** (NOTES-4): a menger that can author a `svelte/1`
+component — `--ui-author-key` and `--ui-svelte-compiler` both, as every
+release has; NOTES-8: one that lacks either keeps none — keeps the bundle
+`notes` from its first start (`src/notes_bundle.rs`: a seed kept `--no-live`
+where the pointer `bundle:notes` names none; a deploy never moves it, and
+test and prod share it in the one ui store, UI-15), so `ui.author { bundle:
+"notes" }` builds on it at once. What it answers fills a note's slot: `notes.fill
+--id --component --version` (an editor's of the note; the ui service is
+asked whether the version holds the component, else `unknown_version` or
+`unknown_component`), and the note's page (`ui/src/note-slot.svelte`, real
+Svelte, placed by `editor-screen` on the note's right) draws it by a mark
+pinned to that version, its props `note` (the id) and `props` (the slot's
+props as JSON text: a mark's props are strings). While it builds, an agent
+says `notes.building --step heard|written|compiled [--say] [--failed
+true]`; a component keeps its state with `notes.props --patch` (64 KiB),
+which reaches every page's mounted component in place. README "`notes`"
+has the wire; `tests/pages/slot.mjs` the page (`--group slot`).
+
 ## Deploying
 
 menger runs in two environments, both on the Linode as one image through
@@ -314,9 +409,10 @@ deploy/pipeline image R                       # RUN-10: the release as an image 
 deploy/pipeline remote test --image ghcr.io/hypermemetic-ai/menger:R
                                               # app-test.menger.sh through infra, the bundle pushed through
                                               # ui.push as the pipeline key, then the smoke
-deploy/pipeline suite R                       # the full suite at R's commit, on this machine, then plexus-bench's
-                                              # counts and bench (PERF-6, PERF.115-29: ../plexus-bench, every
-                                              # scenario against its golden); marks R passed / failed
+deploy/pipeline suite R                       # the full suite at R's commit, on this machine; marks R passed / failed
+deploy/pipeline perf R                        # perf, apart from the suite (owner, 2026-11-12): plexus-bench's counts
+                                              # and bench, every scenario against its golden; marks R's PERF,
+                                              # which nothing reads to decide a deploy
 deploy/pipeline remote prod                   # what test runs → app.menger.sh, only once its suite passed; the owner's
 deploy/pipeline local --image menger:R        # RUN-25: the image on 127.0.0.1:4470/4471, a CI throwaway
 deploy/pipeline status                        # what test and prod run, and their suites
@@ -342,7 +438,13 @@ deploy/pipeline releases                      # every release: its suite, tested
 - **Every remote test and remote prod records itself on the tracker**
   (DEPLOY-12, DEPLOY-28) as the `pipeline` key, through `deploy/record`; a
   record the tracker does not take waits in
-  `~/.local/share/menger-deploy/outbox/` and never fails a deploy.
+  `~/.local/share/menger-deploy/outbox/` and never fails a deploy. A
+  tracker without v1's record method — v2, prod since 2026-11-05 — is
+  asked once a run (`deploy/record --probe`, exit 4; DEPLOY-62): nothing is
+  sent or queued, the run says once that the deploy is in the pipeline's
+  own log, and what waited is set aside in
+  `outbox/undeliverable/` (its `README` says why and when), never retried;
+  `deploy/pipeline outbox` does the same on asking.
 - **Production changes only through `remote prod`**, and only to a release
   that passed test and whose suite passed. A `cargo build` in a checkout
   changes nothing that is serving.
@@ -355,6 +457,55 @@ deploy/pipeline releases                      # every release: its suite, tested
   merges `--no-ff` (never squash or rebase on merge), links, sets In Review,
   then runs `build --branch v2 --no-gate` → `image` → `remote test`, and the
   suite after it; a red suite keeps the release from prod.
+- **A component is built straight into prod** (owner, 2026-11-16: "just
+  deploy straight to prod"; "that's the new policy. for many kinds of
+  components we prioritize building them directly into prod and testing them
+  concurrently"; and: "we do not wait for a [deploy]. we need to get that
+  down from taking any time at all to being practically instant. we want to
+  iterate directly in prod"). A change that is `ui/src` alone — a
+  component's source; no method, no server code, nothing of the shell or the
+  page's policy — is built directly, not planned out first (owner, the same
+  day: "you don't have to plan it out :) just build it directly into a plexus
+  ui componenet"), and waits for no gate, review or suite: `deploy/pipeline
+  ui prod` from a checkout at the commit prod's server runs — the bundle
+  checked against prod's own server and pushed on prod's socket (owner, the
+  same day, of letting prod take pushes itself, not only what test's server
+  had accepted: "take the first"), refused `unknown_method` when the tree is
+  ahead of that server. Test takes no part, so the two may run different
+  releases; `--watch` does it again on every change. Look at it on prod,
+  change it, run it again. After each, check that the app still draws — a
+  push replaces the whole interface, not one component. Its browser cases run
+  beside it and a red one is fixed forward; the interface alone goes back by
+  pushing the old source again (`ui rollback --channel prod` is an admin's).
+  The source is committed and merged to `v2` in the same pass: the next
+  `remote prod` puts prod's pointer back onto what test has live, so only a
+  release that carries the change keeps it. `ui` (test) and `ui promote`
+  (test's live version onto prod) are still there. Everything else keeps the rules above: a
+  release passes test, and `remote prod` is the owner's word. Which kinds
+  "many kinds" covers is the owner's to say; the component-only reading is an
+  agent's, 2026-11-16.
+- **A draft is kept, never pushed live** (STUDIO-37; owner, 2026-11-17: "If
+  it's not possible to update the ocomponent in place in a draft then we need
+  to add that funcitonality … that should really be what the studio is for.
+  showing off multiple different versions of the thing and requesting
+  variants with human input"). A change to a component the owner should
+  choose among is shown as drafts first. One branch a draft,
+  `<TICKET>/draft-<x>`, its one commit over `v2`, kept with `deploy/pipeline
+  ui draft prod`: the whole interface with that component, built and checked
+  as `ui prod` is, kept on the server and live for nobody. Name it as an
+  editor, `ui tag --version <hash> --label "A · …" --tags variant,<tag>` (a
+  tag is one lower-case word). The ticket's body shows them: `<ui-variants
+  of="<component>" tag="<tag>" ticket="<TICKET>" input="<id>" widths="1040
+  390">` over an `<m-input id="<id>" kind="text">`. That draws the live
+  component and every draft, each framed from its own version
+  (`ui/src/ui-variants.svelte`, real Svelte, `svelte/1`), with *try in the
+  app* (`ui.preview`, an
+  admin's, their own sessions alone), *choose this* and a field to ask for a
+  change; each is an answer to that input, which `tickets await_reply --id
+  <TICKET> --input <id>` hears. Queue the ticket for the owner. A draft's
+  branch is never merged: the chosen one is, with its cases, and the others'
+  tags come off. A component authored alone into a named bundle is not drawn
+  there, since that bundle holds no engine.
 - 2026-10-29: test runs v2, release `20261029T114133Z-06aeff5`; prod runs
   v1 and is the tracker.
 
@@ -386,7 +537,7 @@ This machine's agents are Ed25519 keys kept by synapse
 | key | principal | holds |
 |---|---|---|
 | `builder` | `key:54a9677a…3b0d28` | `editor` on `*` — the machine's default agent |
-| `pipeline` | `key:0ca8b6d1…227f60` | `viewer` on `*` + `deployer` — the pipeline's records, and on test `ui.push` |
+| `pipeline` | `key:0ca8b6d1…227f60` | `viewer` on `*` + `deployer` — the pipeline's records, and `ui.push`: a release's on test, `ui prod`'s on prod |
 | `operator` | `key:ba720a3d…3974b8e` | `--admin` — grants and break-glass, by hand only |
 
 **Exit 77 means sign in**, not a dead server: `_login` once per machine
@@ -410,6 +561,7 @@ synapse -P 4460 menger tickets search --query 'set_status' --filter 'not categor
 synapse -P 4460 menger tickets history --id MNG-7
 synapse -P 4460 menger tickets watch          # open-ended
 synapse -P 4460 menger tickets watch --filter 'category in (active, review)' --membership true
+synapse -P 4460 menger tickets watch --actor key:54a9677a62e4289ee5a2d0a4751a6f188abafd8b1f2b2d4019ec0768eb3b0d28   # open-ended: only the writes of that principal, each wrote (TICKETS-39)
 ```
 
 A body is a file (`--body @body.md`, its contents exactly), never
@@ -473,10 +625,14 @@ synapse -P 4460 menger tickets unfreeze --id KILN-1
 
 **The archive** (ARCHIVE-2) is a mark apart from status — a ticket with its
 whole subtree out of every view unless a filter names `archived`; `restore`
-brings it back with its archived ancestors:
+brings it back with its archived ancestors. An archive may be tagged
+(ARCHIVE-6: `--tags`, each a label; none is as before), and `archived tag
+<name>` finds what carries one:
 
 ```sh
 synapse -P 4460 menger tickets archive --ids KILN-1 --dry-run true --message "first season fired"
+synapse -P 4460 menger tickets archive --ids KILN-1 --tags season-1,kiln --message "first season fired"
+synapse -P 4460 menger tickets list --filter 'archived tag season-1' --summary true
 synapse -P 4460 menger tickets archive --filter 'category done and under KILN' --max 500
 synapse -P 4460 menger tickets restore --ids KILN-4 --with-children true
 ```
@@ -688,7 +844,7 @@ question.
   plexus-login being the one substrate names — still the 0.7 line, since
   plexus-substrate has no later revision yet (V2-58; left as it is by KEEL-48). Every activation is `impl FooActivation` (MACRO-13,
   MACRO-21): the stem names the namespace, the trait and the client.
-- **Workspace members** (`Cargo.toml`): `.`, `tickets-api`, `media`, `quota`;
+- **Workspace members** (`Cargo.toml`): `.`, `tickets-api`, `media`, `notes`, `quota`, `code`, `logs`;
   `tether/` is its own workspace. Three repositories
   hold what menger lifted out: `plexus-webapp` (FRAME-4; published),
   `plexus-login` (FRAME-4; published) and plexus-ui,
@@ -755,8 +911,14 @@ question.
 - A ticket's outputs are tickets (owner, 2026-09-06): a report, a spike's
   result or a finding is filed as a CHILD ticket of the ticket that made it,
   not as a file in the repository.
+- **Tickets follow OpenSpec. That is the whole ticketing policy** (owner,
+  2026-11-12: "We ticket following openspec now. that is our full ticketting
+  policy"). A ticket body is plain markdown in OpenSpec's shape: Why, What
+  Changes, Impact; each requirement a SHALL with WHEN / THEN scenarios;
+  Design where it is needed; Tasks. The `ticketing` skill is removed; no
+  other skill's advice on how a ticket is written applies.
 - Planning is in the tracker, per menger-skills (`../menger-skills`:
-  `ticketing`, `planning`, `asking`, `building`, `reaching`; `ought` is
+  `planning`, `asking`, `building`, `reaching`; `ought` is
   retired). Tickets are born `Draft` (TICKETS-13) and stay `Draft` or
   `Pending` until the owner promotes them to `Ready`; implementation does
   not begin on a `Draft` or `Pending` ticket. The lifecycle is `Draft →
@@ -806,6 +968,11 @@ question.
   scratch root — `~/.cache/menger-perf-scratch`, or one `MENGER_SCRATCH_DIRS`
   names in `~/.config/menger/sweep.env` — once idle an hour, at the next
   hourly sweep (below `/tmp/claude-UID/` the caller removes them by `--path`).
+  And a stopped dev server's files in `/tmp` (SCRATCH-NAMES; owner: "it
+  should remove everything") — `menger-NAME.db` and every sibling named
+  after it, `-shm`, `-wal`, `.sessions.jsonl(.lock)`, `.log`,
+  `.media.blobs/` — as one set: taken once every file of it is idle an hour
+  and nothing holds any of it open, else all of it kept and said.
   `deploy/pipeline build` refuses up front under 50 GB free or at 90% used.
   Before a long gate of your own, `scripts/disk-check.sh` (exit 3: low).
 
