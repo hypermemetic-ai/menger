@@ -12,10 +12,10 @@
 // `[data-tab][aria-selected]`, `[data-close]`; code-ide-view's `[data-surface=code-ide-view]` and
 // CodeMirror's `.cm-line` (`.cm-marked`) and `.cm-gutterElement`.
 import { INIT, sentCalls, synapse } from "../../scripts/ui-throwaway.mjs";
-import { makeKey, readToken, sessionCookies, writeSession } from "../../scripts/throwaway-login.mjs";
+import { browserSession, devPrincipal, makeKey, writeSession } from "../../scripts/throwaway-login.mjs";
 
 export default async (ctx) => {
-  const { test, assert, eventually, sleep, openPage, sy, server, path, fs, github, token, sameDocument, marked: markPage } = ctx;
+  const { test, assert, eventually, sleep, openPage, sy, server, path, fs, github, sameDocument, marked: markPage } = ctx;
   const EPIC = "CODEIDE";
   const KILN = "hypermemetic-ai/kiln";
   const MAIN = github.hashOf("kiln main"), MOVED = github.hashOf("kiln main moved"), V120 = github.hashOf("kiln v1.2.0");
@@ -61,13 +61,11 @@ export default async (ctx) => {
   // ── a viewer, and a commit nobody fetched ───────────────────────────────
   await test("code_ide_a_viewer_is_told_someone_must_fetch_it", async () => {
     const id = withTag("menger's main, read by a viewer", `<code-ide repo="hypermemetic-ai/menger" ref="main" open="README.md"></code-ide>`);
-    const keyFile = path.join(server.work, "code-viewer.key");
-    const principal = makeKey(keyFile);
+    // KEEL-48: a dev user, its browser signed in for real (openPage's `as`).
+    const principal = devPrincipal("code-viewer");
     const g = sy("members", "grant", "--principal", principal, "--scope", "*", "--role", "viewer");
     assert(g.some((e) => e.type === "grant"), `viewer granted: ${JSON.stringify(g)}`);
-    const file = path.join(server.work, "code-viewer.session");
-    await writeSession(`ws://127.0.0.1:${server.ws}`, keyFile, file, "viewer");
-    const { context, page, seen } = await openPage(`#/ticket/${id}`, { as: readToken(file) });
+    const { context, page, seen } = await openPage(`#/ticket/${id}`, { as: "code-viewer" });
     try {
       const c = ide(page);
       await eventually("the view says nobody fetched it", async () => (await state(c)) === "unfetched", 30_000);
@@ -326,7 +324,7 @@ export default async (ctx) => {
    *  it) and whose first line is stamped when it is in the document, and at the next frame. */
   async function openTimed(route) {
     const context = await ctx.browser.newContext({ viewport: { width: 1440, height: 900 } });
-    await context.addCookies(sessionCookies(server.origin, token));
+    await context.addCookies((await browserSession(server.origin, "owner")).cookies); // KEEL-48: the owner's browser
     await context.addInitScript(INIT);
     await context.addInitScript(() => {
       window.__code = { answered: null, drawn: null, framed: null };

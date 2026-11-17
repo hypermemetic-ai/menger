@@ -15,7 +15,7 @@
 // (`[data-mode=webgl|flat]`), `.mt-cover`, `.mt-host` (the lens),
 // `[data-tile-flat]`, `[data-tile-still]` (reduced motion's frame).
 import { INIT } from "../../scripts/ui-throwaway.mjs";
-import { sessionCookies } from "../../scripts/throwaway-login.mjs";
+import { browserSession } from "../../scripts/throwaway-login.mjs";
 
 /** In the page before the engine: every tile's state as it moves, stamped on the page's clock; whether a
  *  cover was ever drawn; WebGL asked for; and `__hold`, a method whose sends wait `ms` before they leave. */
@@ -52,7 +52,7 @@ const NO_WEBGL = () => {
 };
 
 export default async (ctx) => {
-  const { test, assert, eventually, sleep, sy, summaries, server, token, browser, fs, path } = ctx;
+  const { test, assert, eventually, sleep, sy, summaries, server, browser, fs, path } = ctx;
   const SHOTS = process.env.TILE_SHOTS || "/tmp/kayo/tile-shots";
   fs.mkdirSync(SHOTS, { recursive: true });
   const ids = summaries("--limit", "12").map((s) => s.id);
@@ -62,7 +62,7 @@ export default async (ctx) => {
   /** A page signed in, watched, at `route` once its top is drawn. */
   async function open(route, { width = 1440, height = 900, scheme = "light", reduced = false, webgl = true } = {}) {
     const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, reducedMotion: reduced ? "reduce" : "no-preference" });
-    await context.addCookies(sessionCookies(server.origin, token));
+    await context.addCookies((await browserSession(server.origin, "owner")).cookies); // KEEL-48: the owner's browser
     await context.addInitScript(INIT);
     await context.addInitScript(WATCH);
     if (!webgl) await context.addInitScript(NO_WEBGL);

@@ -11,7 +11,7 @@
 // `[data-menu-section]` with `[data-section-name]`, `[data-section-component]`,
 // `[data-section-default]`, `[data-refused]`; on the ticket elements `[data-menu-ticket=<id>]`.
 import { sentCalls } from "../../scripts/ui-throwaway.mjs";
-import { makeKey, readToken, writeSession } from "../../scripts/throwaway-login.mjs";
+import { devPrincipal } from "../../scripts/throwaway-login.mjs";
 
 /** In the page before the engine: each right click's fate, read once its dispatch is over —
  *  whether something prevented the browser's menu. */
@@ -158,13 +158,11 @@ export default async (ctx) => {
   });
 
   await test("menu_offers_a_viewer_the_four_reads_alone", async () => {
-    const keyFile = path.join(server.work, "menu-viewer.key");
-    const principal = makeKey(keyFile);
+    // KEEL-48: a dev user, its browser signed in for real (openPage's `as`).
+    const principal = devPrincipal("menu-viewer");
     const gr = sy("members", "grant", "--principal", principal, "--scope", "*", "--role", "viewer");
     assert(gr.some((e) => e.type === "grant"), `viewer granted: ${JSON.stringify(gr)}`);
-    const file = path.join(server.work, "menu-viewer.session");
-    await writeSession(`ws://127.0.0.1:${server.ws}`, keyFile, file, "viewer");
-    const { page, context } = await open("#/board", { as: readToken(file) });
+    const { page, context } = await open("#/board", { as: "menu-viewer" });
     try {
       const row = page.locator(".board-row[data-menu-ticket]").first();
       await row.waitFor({ timeout: 20_000 });
