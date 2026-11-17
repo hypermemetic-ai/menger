@@ -688,11 +688,14 @@
   /** NOTES-5: under the block that holds a mark's range, the component it places — its card moved, never made
    *  again (note-margin's `placedCard`), so the component is mounted once whichever way the block is drawn;
    *  new props are written on its bound mark in place. Its events are its own: the caret stays out. */
+  /** A block that is a list's item: its first line begins with a marker (ticket-view's `LIST`). */
+  const ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
   class Placed extends WidgetType {
-    constructor(m) { super(); this.m = m; this.key = JSON.stringify([m.mark, m.component, m.version, m.props, m.by]); }
+    constructor(m, item = false) { super(); this.m = m; this.item = item; this.key = JSON.stringify([m.mark, m.component, m.version, m.props, m.by, item]); }
     eq(o) { return o.key === this.key; }
-    toDOM() { const d = document.createElement("div"); d.className = "nm-under"; d.append(placedCard(this.m, doc_id)); return d; }
-    updateDOM(dom) { if (dom.firstChild?.dataset?.placed !== this.m.mark) return false; placedCard(this.m, doc_id); return true; }
+    // NOTES-15: under a list's item the card starts where the item's words do (`item`), not at the column's edge.
+    toDOM() { const d = document.createElement("div"); d.className = this.item ? "nm-under item" : "nm-under"; d.append(placedCard(this.m, doc_id)); return d; }
+    updateDOM(dom) { if (dom.firstChild?.dataset?.placed !== this.m.mark) return false; dom.className = this.item ? "nm-under item" : "nm-under"; placedCard(this.m, doc_id); return true; }
     ignoreEvent() { return true; }
     get estimatedHeight() { return 160; }
   }
@@ -776,7 +779,7 @@
       // NOTES-5: the marks the block holds — drawn in its drawing, or (the caret's) its dot and lines of state.
       const marks = isNote ? marksIn(state, blk.from, end) : [];
       // NOTES-5: a component a mark places, under the block its range ends in — never in the text.
-      for (const m of marks) if (m.component && m.version && m.ends) out.push(Decoration.widget({ widget: new Placed(m), block: true, side: 2 }).range(end));
+      for (const m of marks) if (m.component && m.version && m.ends) out.push(Decoration.widget({ widget: new Placed(m, ITEM.test(blk.text)), block: true, side: 2 }).range(end));
       if (focus && ranges.some((r) => r.from <= end && r.to >= blk.from)) {
         shown.push([blk.from, end]);
         if (marks.length) {
@@ -1336,9 +1339,14 @@
   .editor-body :global(.eb-pics) { padding: 2px 0; }
   .editor-body :global(.nm-states) { display: flow-root; }
   .editor-body :global(.nm-state) { margin: 2px 0 10px; font-family: var(--mono); font-size: 11.5px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
-  .editor-body :global(.nm-placed) { margin: 4px 0 10px; overflow: hidden; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); }
+  /* (NOTES-15: `white-space` — the editor's `pre-wrap` stops at the card: a line break in a component's own markup is not a line.) */
+  .editor-body :global(.nm-placed) { margin: 4px 0 10px; overflow: hidden; white-space: normal; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .editor-body :global(.nm-cap) { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 5px 10px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); border-bottom: var(--border) solid var(--line); }
   .editor-body :global(.nm-cap b) { font-weight: var(--weight-strong); color: var(--ink); }
+  /* NOTES-15: the block the editor makes for a placed card keeps the card's margins inside itself — the editor
+     counts a block's box, and a margin that fell out of it put every line below 14 px lower than it believed. */
+  .editor-body :global(.nm-under) { display: flow-root; }
+  .editor-body :global(.nm-under.item) { padding-left: 20px; }
   .editor-body :global(.nm-fill) { min-height: 24px; }
   /* NOTES-14: a placed component whose root says `data-placement="bare"` is drawn without the card — no box,
      its head out of sight and kept for a reader that does not see. The component says so; the page draws it. */

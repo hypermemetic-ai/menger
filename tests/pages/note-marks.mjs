@@ -338,6 +338,85 @@ export default async (ctx) => {
     }
   });
 
+  await test("components_under_passages_leave_the_editor_s_measure_the_page_s", async () => {
+    // NOTES-15: a card's margins fell outside its block, which the editor does not count — 14 px a card, so a
+    // click in the caret's block at the note's foot landed at the note's end.
+    const id = note("Three components", SERVICE_MAP);
+    const placed = ["Draw every service as a node on a graph.", "clicking a line takes it away.", "without anyone drawing it."].map((words) => {
+      const [a, z] = at(SERVICE_MAP, words);
+      return mark(id, a, z, "--component", "node-legend", "--version", legendV);
+    });
+    const { page, context } = await openNote(id);
+    try {
+      await eventually("three drawn", async () => (await page.locator(".nm-placed [data-legend]").count()) === 3, 8_000);
+      const from = SERVICE_MAP.indexOf(LAST), to = from + LAST.length;
+      await caretAt(page, to);
+      await sleep(400);
+      const seen = await page.evaluate((s) => {
+        const v = document.querySelector(s).editorView;
+        const lines = [...v.contentDOM.querySelectorAll(".cm-line")].filter((l) => l.textContent.includes("A stopped service stays"));
+        const r = lines[0]?.getBoundingClientRect();
+        return { off: Math.round(v.contentDOM.getBoundingClientRect().height - v.contentHeight), line: r ? { x: r.left + 120, y: r.top + r.height / 2 } : null };
+      }, BODY);
+      assert(seen.line, "the caret's block drawn as its line");
+      await page.mouse.click(seen.line.x, seen.line.y);
+      await sleep(200);
+      const head = await page.evaluate((s) => document.querySelector(s).editorView.state.selection.main.head, BODY);
+      assert(head > from && head < to, `a click in the last line lands inside it (at ${head}; the line is ${from}–${to}; the editor ${seen.off} px out)`);
+      assert(Math.abs(seen.off) <= 1, `the editor's height is the page's (${seen.off} px apart with ${placed.length} placed)`);
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test("a_card_under_a_list_s_item_starts_where_its_words_do", async () => {
+    // NOTES-15: under an item the card began at the column's edge, left of the item's words; and the editor's
+    // `pre-wrap` reached into it, so a line break in a component's markup was drawn as a line.
+    const LISTED = "Three questions.\n\n- How long is a firing?\n- Which cone?\n- Who loads the shelves?\n";
+    const id = note("A card under an item", LISTED);
+    const a = LISTED.indexOf("Which cone?");
+    const m = mark(id, a, a + "Which cone?".length, "--component", "node-legend", "--version", legendV);
+    const { page, context } = await openNote(id);
+    try {
+      await eventually("drawn", async () => (await legend(page, m.mark).count()) === 1, 8_000);
+      const seen = await page.evaluate((m) => {
+        const u = document.querySelector(`.nm-u[data-mark="${m}"]`).getBoundingClientRect();
+        const c = document.querySelector(`.nm-placed[data-placed="${m}"]`), r = c.getBoundingClientRect();
+        const next = [...document.querySelectorAll("[data-surface=editor-body] li")].find((li) => li.textContent.includes("Who loads"))?.getBoundingClientRect();
+        return { words: Math.round(u.left), card: Math.round(r.left), white: getComputedStyle(c.lastElementChild).whiteSpace, top: r.top, bottom: r.bottom, under: u.bottom, next: next?.top ?? null };
+      }, m.mark);
+      assert(Math.abs(seen.card - seen.words) <= 2, `the card starts where the item's words do (${JSON.stringify(seen)})`);
+      assert(seen.top >= seen.under - 1 && seen.next !== null && seen.bottom <= seen.next + 1, `between its item and the next (${JSON.stringify(seen)})`);
+      assert(seen.white === "normal", `the editor's white-space stops at the card (${seen.white})`);
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test("a_list_right_under_a_line_of_text_takes_each_card_under_its_own_item", async () => {
+    // EDITOR-34: a list begun right under a line of text (no blank line) was one block with that line, so
+    // every component placed in it was drawn after the whole list.
+    const TIGHT = "Three questions:\n- How long is a firing?\n- Which cone?\n- Who loads the shelves?\n";
+    const id = note("A list under a line", TIGHT);
+    const [one, two] = ["How long is a firing?", "Which cone?"].map((words) => mark(id, TIGHT.indexOf(words), TIGHT.indexOf(words) + words.length, "--component", "node-legend", "--version", legendV));
+    const { page, context } = await openNote(id);
+    try {
+      await eventually("both drawn", async () => (await page.locator(".nm-placed [data-legend]").count()) === 2, 8_000);
+      const seen = await page.evaluate(([one, two]) => {
+        const rect = (s) => document.querySelector(s)?.getBoundingClientRect();
+        const third = [...document.querySelectorAll("[data-surface=editor-body] li")].find((li) => li.textContent.includes("Who loads"))?.getBoundingClientRect();
+        return { blocks: document.querySelectorAll("[data-surface=editor-body] .cm-content > .blk").length,
+                 card1: rect(`.nm-placed[data-placed="${one}"]`).bottom, words2: rect(`.nm-u[data-mark="${two}"]`).top,
+                 card2: rect(`.nm-placed[data-placed="${two}"]`).bottom, third: third?.top ?? null };
+      }, [one.mark, two.mark]);
+      assert(seen.blocks === 4, `the line and each item a block of its own (${seen.blocks})`);
+      assert(seen.card1 <= seen.words2 + 1, `the first item's card above the second item (${JSON.stringify(seen)})`);
+      assert(seen.third !== null && seen.card2 <= seen.third + 1, `the second's above the third (${JSON.stringify(seen)})`);
+    } finally {
+      await context.close();
+    }
+  });
+
   await test("writing_goes_on_in_the_passage_above_a_component", async () => {
     const id = note("Writing goes on", SERVICE_MAP);
     const m = place(id);
