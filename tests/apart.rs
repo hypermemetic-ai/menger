@@ -342,12 +342,13 @@ fn breaks(pkgs: &[(String, String, Option<String>)], wanted: &[&str], together: 
 /// KEEL-48: the Plexus line menger is on — the fixed one, 0.11 — each crate
 /// with its floor (the security releases of 2026-11-10: KEEL-19, KEEL-29,
 /// KEEL-31, KEEL-32, KEEL-33; and of 2026-11-11: ONE-6's address scopes in
-/// plexus-auth-core 0.3.4, ONE-7 and KEEL-51 in plexus-core 0.11.4): (crate, the minor line
+/// plexus-auth-core 0.3.4, ONE-7 and KEEL-51 in plexus-core 0.11.3, with
+/// KEEL-54 and KEEL-59 — 0.11.4 was never published): (crate, the minor line
 /// `major.minor`, the least patch). The graph holds each once, on its line,
 /// at no less.
 const PLEXUS_LINE: &[(&str, &str, u64)] = &[
     ("plexus-rpc", "0.11", 0),
-    ("plexus-core", "0.11", 4),
+    ("plexus-core", "0.11", 3),
     ("plexus-macros", "0.11", 2),
     ("plexus-client", "0.11", 0),
     ("plexus-transport", "0.10", 1),
