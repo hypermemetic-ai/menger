@@ -204,10 +204,26 @@
       // (Stats stay one piece: a row of tiles side by side.)
       const lineByLine = end - start > 1 && lines.slice(start, end).every((l) => blank(l) || (own(l) && own(l)[1] !== "m-stat"));
       const items = lineByLine ? lines.slice(start, end).map((_, k) => [start + k, start + k + 1]).filter(([a]) => !blank(lines[a]))
-        : LIST.test(lines[start]) ? listItems(lines, start, end) : [[start, end]];
+        : LIST.test(lines[start]) ? listItems(lines, start, end) : underText(lines, start, end);
       items.forEach(([a, z], n) => piece(a, z, { part: n > 0 }));
       i = end;
     }
+  }
+
+  /** EDITOR-34: what may end a paragraph from the line under it — a bullet, or an ordered item numbered 1,
+   *  with words (CommonMark's rule for a list that interrupts a paragraph). */
+  const INTERRUPTS = /^ {0,3}(?:[-*+]|1[.)])\s+\S/;
+  /** EDITOR-34: lines [start, end) that begin as text and hold a list begun right under a line of it (no blank
+   *  line between): markdown ends the paragraph there, so the piece does — the text one piece, then the list
+   *  item by item. `[[start, end]]` when no list begins inside; never in a fence, and never under a line of
+   *  HTML, whose block runs to the blank line. */
+  function underText(lines, start, end) {
+    for (let k = start; k < end; k++) {
+      if (FENCE.test(lines[k])) { k = fenceEnd(lines, k) - 1; continue; }
+      if (/^\s*</.test(lines[k])) break;
+      if (k > start && INTERRUPTS.test(lines[k])) return [[start, k], ...listItems(lines, k, end)];
+    }
+    return [[start, end]];
   }
 
   /** The items of the list on lines [start, end): each `[from, to)` line range, an item from a line

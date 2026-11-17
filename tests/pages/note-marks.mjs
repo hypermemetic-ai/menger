@@ -393,6 +393,30 @@ export default async (ctx) => {
     }
   });
 
+  await test("a_list_right_under_a_line_of_text_takes_each_card_under_its_own_item", async () => {
+    // EDITOR-34: a list begun right under a line of text (no blank line) was one block with that line, so
+    // every component placed in it was drawn after the whole list.
+    const TIGHT = "Three questions:\n- How long is a firing?\n- Which cone?\n- Who loads the shelves?\n";
+    const id = note("A list under a line", TIGHT);
+    const [one, two] = ["How long is a firing?", "Which cone?"].map((words) => mark(id, TIGHT.indexOf(words), TIGHT.indexOf(words) + words.length, "--component", "node-legend", "--version", legendV));
+    const { page, context } = await openNote(id);
+    try {
+      await eventually("both drawn", async () => (await page.locator(".nm-placed [data-legend]").count()) === 2, 8_000);
+      const seen = await page.evaluate(([one, two]) => {
+        const rect = (s) => document.querySelector(s)?.getBoundingClientRect();
+        const third = [...document.querySelectorAll("[data-surface=editor-body] li")].find((li) => li.textContent.includes("Who loads"))?.getBoundingClientRect();
+        return { blocks: document.querySelectorAll("[data-surface=editor-body] .cm-content > .blk").length,
+                 card1: rect(`.nm-placed[data-placed="${one}"]`).bottom, words2: rect(`.nm-u[data-mark="${two}"]`).top,
+                 card2: rect(`.nm-placed[data-placed="${two}"]`).bottom, third: third?.top ?? null };
+      }, [one.mark, two.mark]);
+      assert(seen.blocks === 4, `the line and each item a block of its own (${seen.blocks})`);
+      assert(seen.card1 <= seen.words2 + 1, `the first item's card above the second item (${JSON.stringify(seen)})`);
+      assert(seen.third !== null && seen.card2 <= seen.third + 1, `the second's above the third (${JSON.stringify(seen)})`);
+    } finally {
+      await context.close();
+    }
+  });
+
   await test("writing_goes_on_in_the_passage_above_a_component", async () => {
     const id = note("Writing goes on", SERVICE_MAP);
     const m = place(id);
