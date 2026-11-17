@@ -92,6 +92,9 @@
   let member = $state(null); // { id, filter, matched }: `nav member`, asked when Flat's page lacks it under a filter
   const here = $derived(up[0]?.id ?? current);
   const groupsIn = $derived(groups.status === "live" || groups.rows.length > 0);
+  // UI-20: its shortcodes answered (rows, none or a refusal), it says `nav.drawn` once — sticky (FRAME-53), for the board's loading tile.
+  let navSaid = false;
+  $effect(() => { if (groups.status !== "pending" && !navSaid) { navSaid = true; untrack(() => b.emit("nav.drawn", {}, { sticky: true })); } });
 
   setContext("menger.nav", {
     base, board,

@@ -242,6 +242,11 @@
   const aware = ydoc ? new Awareness(ydoc) : null;
   const REMOTE = "remote";
   let synced = $state(false);
+  // UI-20: past its skeleton (drawn, not found, or refused), it says `editor.drawn { id }` once —
+  // sticky (FRAME-53), for the notes page's loading tile (editor-screen hears it).
+  const skeleton = $derived(sheet === "loading" || (!t && (isNote ? meta.status === "pending" : ticket.status === "pending")) || (isNote && t && !synced));
+  let drawnSaid = false;
+  $effect(() => { if (!skeleton && !drawnSaid) { drawnSaid = true; untrack(() => b.emit("editor.drawn", { id: doc_id }, { sticky: true })); } });
   let known = new Set(); // the seqs this copy holds: answered to its own updates, or heard
   let outbox = [], sendTimer = null, sending = false;
   function took(r) {
@@ -1126,7 +1131,7 @@
       {#if replaying.doc}<div class="then" data-field="replayed"><TicketView body={replaying.doc.body} title={replaying.doc.title}/></div>{/if}
     </div>
   {/if}
-  {#if sheet === "loading" || (!t && (isNote ? meta.status === "pending" : ticket.status === "pending")) || (isNote && t && !synced)}
+  {#if skeleton}
     <div class="skel" data-loading aria-busy="true"><i class="bone title"></i><i class="bone"></i><i class="bone half"></i></div>
   {:else if !t}
     <p class="empty" data-empty data-not-found>No {isNote ? "note" : "ticket"} {doc_id} here{(isNote ? meta.message : ticket.message) ? ` — ${isNote ? meta.message : ticket.message}` : ""}.</p>

@@ -3,13 +3,14 @@
      inlined here — no section for it, its markdown through the host's render
      (the engine's sanitizer: no script, no style, no handler). EDITOR-10: a
      lone file or URL in it drawn as its kind by media-draw, as the editor
-     draws it. -->
+     draws it. UI-20: drawn, it says `ticket.drawn { id }` for the page's
+     loading tile. -->
 <script module>
   export const uses = ["tickets.get", "tickets.watch"];
 </script>
 
 <script>
-  import { setContext } from "svelte";
+  import { setContext, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import TicketView from "./ticket-view.svelte";
   // EDITOR-20: the bodies drawn below give their ticket ids as pills (ticket-pills).
@@ -27,6 +28,13 @@
                               commits_linked: "upsert:ticket", commits_unlinked: "upsert:ticket", revision_restored: "upsert:ticket", deleted: "upsert:." } });
   const t = $derived(ticket.rows.find((r) => r.title != null));
   const b = bus();
+  // UI-20: drawn for this id (answered, not resyncing to it), it says `ticket.drawn { id }` — sticky
+  // (FRAME-53), so the page's loading tile hears it whenever it mounted.
+  let drawnFor = null;
+  $effect(() => {
+    const s = ticket.status;
+    if (t && s !== "pending" && s !== "resyncing" && drawnFor !== id) { drawnFor = id; untrack(() => b.emit("ticket.drawn", { id }, { sticky: true })); }
+  });
   // NOTES-9: a ticket's page no longer names itself the editor's last (EDITOR-4 did): `#/` opens the
   // note last opened and never a ticket, so the note a person was writing is still what it opens on.
 </script>
