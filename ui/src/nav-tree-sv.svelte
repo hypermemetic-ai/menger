@@ -18,7 +18,7 @@
      SHELL.176-4 (the owner, 2026-11-14: "I want the nav to always show the
      ticket i'm open on"): `current`, the ticket open beside the nav (the
      ticket page's `data-current` on its section). The nav walks its
-     ancestors (`get`, parent by parent), opens each one's node — a ticket
+     ancestors (parent by parent, SHELL.176-7: thinned rows, no body), opens each one's node — a ticket
      that roots a shortcode is that shortcode's row — and the shortcode it is
      in, adding to what is open and taking nothing away; a node on the way
      pages until the child it leads to is drawn (nav-children-sv,
@@ -38,7 +38,7 @@
      child it leads to (nav-children-sv's `nav.reached`) — not in the tree.
      While a node still has a page outstanding nothing is pinned. -->
 <script module>
-  export const uses = ["tickets.nav.groups", "tickets.watch", "tickets.nav.counts", "tickets.get", "tickets.nav.member"];
+  export const uses = ["tickets.nav.groups", "tickets.watch", "tickets.nav.counts", "tickets.nav.member"];
   const OPEN = "menger.nav.open";
   /** The nearest ancestor that scrolls (`full`: and is taller than its box now). */
   function scroller(el, full = true) {
@@ -57,7 +57,7 @@
   import { ticketHref } from "./ticket-links.svelte";
   import Row from "./nav-row-sv.svelte";
   import NavFlat from "./nav-flat-sv.svelte";
-  import NavChildren from "./nav-children-sv.svelte";
+  import NavChildren, { lineage } from "./nav-children-sv.svelte";
   import NavGroup from "./nav-group-sv.svelte";
 
   let { filter = null, current = null } = $props();
@@ -137,14 +137,8 @@
     if (id !== last) { last = id; since = ++ticks; }
     up = [];
     (async () => {
-      const chain = [];
-      for (let at = id; at && chain.length < 32 && !stop;) {
-        const r = await b.call("tickets.get", { id: at });
-        const t = r.ok ? r.events.find((e) => e?.type === "ticket")?.ticket : null;
-        if (!t) break;
-        chain.push(t);
-        at = t.parent;
-      }
+      // SHELL.176-7: ids and parents as thinned rows (nav-children-sv's `lineage`), never whole tickets.
+      const chain = await lineage(b, id, () => stop);
       if (stop || !chain.length) return;
       const gs = untrack(() => groups.rows);
       const keys = [];

@@ -91,30 +91,51 @@
     tick().then(() => { saying = false; for (const f of [...listeners]) f(); });
   };
   /** `table`: name → `ui.components`' row; `results`: name → the last save's answer on this page
-   *  (`{ state: saving | authored | refused, source, version, own, reason, message, line }`). */
-  export const registry = { table: new Map(), results: new Map(), ready: false, wanted: false, bus: null };
+   *  (`{ state: saving | authored | refused, source, version, own, reason, message, line }`).
+   *  SHELL.176-7 (the owner, 2026-11-17: "menger takes forever on mobile to load a page"): the table is
+   *  kept for the page's life and holds only the names asked — `names`, every name a tag or a definition on
+   *  screen wanted; `fresh`, those answered since the watch was last taken up (a name answered and not in
+   *  `table` is one nothing holds); `asking`, those out now. The whole table (556 KB on the tracker) is
+   *  never read. */
+  export const registry = { table: new Map(), results: new Map(), names: new Set(), fresh: new Set(), asking: new Set(), wanted: false, bus: null };
   export function listen(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+  /** This file's components mounted now; and each namespace write taken (`name` → `version:at`), once. */
+  let mounted = 0;
+  const heard = new Map();
 
-  /** Asked for by a tag or a definition on screen: the table (this file's component) reads only then. */
-  export function want() {
-    if (registry.wanted) return;
+  /** A name `ui.components` takes (plexus-ui's component name); any other is one nothing holds. */
+  const NAMED = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/;
+  /** Asked for by a tag or a definition on screen, by its names: this file's component asks for those not
+   *  yet answered, then. */
+  export function want(names = []) {
+    let more = !registry.wanted;
     registry.wanted = true;
+    for (const n of names) {
+      if (registry.names.has(n)) continue;
+      registry.names.add(n);
+      if (!NAMED.test(n) || n.length > 64) registry.fresh.add(n);
+      more = true;
+    }
+    if (more) say();
+  }
+  /** The names wanted and not answered since the watch was taken up, nor out now. */
+  export const missing = () => [...registry.names].filter((n) => !registry.fresh.has(n) && !registry.asking.has(n));
+  /** The table's rows, from this file's component: `asked`, the names a read asked (each answered or held by
+   *  none), its rows; or, with no `asked`, a namespace write the watch says. */
+  export function took(rows, asked = null) {
+    for (const n of asked ?? []) { registry.table.delete(n); registry.fresh.add(n); registry.asking.delete(n); }
+    for (const row of rows) if (row?.name) { registry.table.set(row.name, row); registry.fresh.add(row.name); }
     say();
   }
-  /** The table's rows, from this file's component: `ui.components` whole (its answer, or its read again
-   *  after the bundle moved), then each namespace write the watch says. */
-  export function took(rows, whole) {
-    if (whole) registry.table = new Map();
-    for (const row of rows) if (row?.name) registry.table.set(row.name, row);
-    registry.ready = true;
-    say();
-  }
+  /** Whether `name` has been answered (held, or held by none) on this page. */
+  export const known = (name) => registry.table.has(name) || registry.fresh.has(name);
 
-  /** What `name` draws as now: `{ mode: native | framed | unknown | pending, row }`. */
+  /** What `name` draws as now: `{ mode: native | framed | unknown | pending, row }`. A row kept from before
+   *  draws while its name is asked again. */
   export function lookup(name) {
     const row = registry.table.get(name);
     if (row) return { mode: row.native ? "native" : "framed", row };
-    return { mode: registry.ready ? "unknown" : "pending", row: null };
+    return { mode: registry.fresh.has(name) ? "unknown" : "pending", row: null };
   }
 
   // ── on save ────────────────────────────────────────────────────────────
@@ -125,7 +146,7 @@
   export async function authorChanged(b, before, after) {
     const defs = changed(before, after);
     if (!defs.length || !b) return [];
-    want();
+    want(defs.map((d) => d.name));
     for (const d of defs) registry.results.set(d.name, { state: "saving", source: d.source });
     say();
     const out = [];
@@ -213,7 +234,7 @@
     }
     if (!found.length) return { destroy() {} };
     for (const f of found) f.e.setAttribute("data-tag-name", f.tag);
-    want();
+    want(found.map((f) => f.tag));
     const clear = (f) => {
       if (!f.drawn) return;
       f.drawn.frame?.destroy();
@@ -308,33 +329,45 @@
 </script>
 
 <script>
-  // The table: what every name resolves to (`ui.components`), read again when the bundle moves (the
-  // history's top move) and kept by each namespace write (`component` on `ui.watch`) — asked only once a
-  // tag or a definition is on screen (`want`). Placed once by ticket-view; no markup of its own.
+  // The table: what the names on screen resolve to (`ui.components { names }`), kept for the page's life,
+  // asked again when the bundle moves (the history's top move) and kept by each namespace write
+  // (`component` on `ui.watch`) — asked only once a tag or a definition is on screen (`want`). Placed once
+  // by ticket-view; no markup of its own.
+  // SHELL.176-7: the watch lives while a table is mounted (and the engine's few seconds after); what was
+  // answered before it was taken up again may have moved meanwhile, so a mount with none other mounted
+  // asks the names on screen again as they are wanted, drawing what was kept until the answer.
   import { onDestroy, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
   const b = bus();
   registry.bus ??= b;
+  if (mounted++ === 0) { registry.fresh.clear(); registry.names.clear(); }
+  onDestroy(() => { mounted -= 1; });
   let wanted = $state(registry.wanted);
-  onDestroy(listen(() => (wanted = registry.wanted)));
-  const all = live({ snapshot: "ui.components", params: {}, key: "name", when: () => wanted });
+  let need = $state(missing());
+  onDestroy(listen(() => { wanted = registry.wanted; need = missing(); }));
   const writes = live({ snapshot: "ui.components", params: { names: ["x-none"] }, changes: "ui.watch", key: "name", on: { component: "upsert:." }, when: () => wanted });
   const moves = live({ snapshot: "ui.history", params: { limit: 1 }, changes: "ui.watch", key: "seq", on: { live: "upsert:." }, when: () => wanted });
   let top = null;
-  $effect(() => {
-    const rows = all.rows, status = all.status;
-    if (status === "live") untrack(() => took(rows, true));
-  });
-  // Each write once (a row kept from an earlier write never undoes a read since).
-  const heard = new Map();
+  /** The names given, asked once (each answered, or held by none); a refusal holds each by none. */
+  function ask(names) {
+    if (!names.length) return;
+    for (const n of names) registry.asking.add(n);
+    b.call("ui.components", { names }).then(
+      (r) => took(r?.ok ? (r.events ?? []).filter((e) => e.type === "component") : [], names),
+      () => took([], names),
+    );
+  }
+  $effect(() => { const n = need; untrack(() => ask(n.filter((x) => !registry.asking.has(x) && !registry.fresh.has(x)))); });
+  // Each write once (a row kept from an earlier write never undoes a read since), across mounts.
   $effect(() => {
     const fresh = writes.rows.filter((r) => r?.name && heard.get(r.name) !== `${r.version}:${r.at}`);
     for (const r of fresh) heard.set(r.name, `${r.version}:${r.at}`);
-    if (fresh.length) untrack(() => took(fresh, false));
+    if (fresh.length) untrack(() => took(fresh));
   });
   $effect(() => {
     const seq = Math.max(0, ...moves.rows.map((r) => Number(r.seq) || 0));
-    if (top !== null && seq > top) b.call("ui.components", {}).then((r) => r?.ok && took((r.events ?? []).filter((e) => e.type === "component"), true));
+    // The bundle moved: every name kept is asked again (those on screen first drawn as they were).
+    if (top !== null && seq > top) untrack(() => { const kept = [...new Set([...registry.names, ...registry.table.keys()])]; for (const n of kept) registry.fresh.delete(n); ask(kept); });
     top = Math.max(top ?? 0, seq);
   });
 </script>

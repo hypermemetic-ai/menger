@@ -59,7 +59,13 @@
   const EITHER = "archived or not archived";
   /** ARCHIVE-9: the switch, kept while the page stays loaded (off at each load). */
   const kept = { archived: false };
-  export const uses = ["tickets.find", "tickets.search", "tickets.get", "tickets.list"];
+  export const uses = ["tickets.find", "tickets.search", "tickets.get", "tickets.watch", "tickets.list"];
+  /** SHELL.176-7: the folds page-ticket (and ticket-head, ticket-body, …) read the open ticket by — the same
+   *  spec, so one subscription. Kept equal to theirs: a fold that differs is a second `tickets.get`. */
+  const TICKET_ON = { amended: "upsert:ticket", status_changed: "upsert:ticket", kind_changed: "upsert:ticket", updated: "upsert:ticket",
+                      labels_changed: "upsert:ticket", severity_changed: "upsert:ticket", frozen_changed: "upsert:ticket", hidden_changed: "upsert:ticket",
+                      blockers_changed: "upsert:ticket", unlocks_changed: "upsert:ticket", unlocks_removed: "upsert:ticket", parent_changed: "upsert:ticket",
+                      commits_linked: "upsert:ticket", commits_unlinked: "upsert:ticket", revision_restored: "upsert:ticket", deleted: "upsert:." };
   /** SHELL.176-5: this browser's record of the tickets opened, newest first. */
   const RECENT = "menger.recent";
   const RECENT_KEPT = 20;
@@ -127,7 +133,10 @@
 
   // SHELL.176-5: the open ticket, its siblings and the recent tickets, for the empty box.
   const empty = $derived(q === "");
-  const opened = live({ snapshot: "tickets.get", params: () => ({ id: current }), key: "id", when: () => current != null });
+  // SHELL.176-7: page-ticket's own read of the open ticket, the spec as it writes it, so the engine shares the one
+  // subscription (it keys a collection by the whole spec) and the body is not fetched a second time.
+  const opened = live({ snapshot: "tickets.get", params: () => ({ id: current }), changes: "tickets.watch", key: "id", on: TICKET_ON,
+                        when: () => current != null });
   const here = $derived(current == null ? null : (opened.rows.find((r) => r.title != null && r.uid != null) ?? null));
   $effect(() => { if (here) remember(here); });
   const parent = $derived(here?.parent ?? null);
