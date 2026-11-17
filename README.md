@@ -626,8 +626,8 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `health` | | version, unix time, ticket count |
 | `get` | `--id [--frame]` | one ticket by id or path address; `--frame` reads as that ticket's body's frame (`frame_reach`) |
 | `list` | `[--epic] [--status] [--parent] [--filter] [--keep] [--after] [--at] [--limit] [--summary] [--fields] [--tz] [--frame]` | tickets in store order, paged: `rows`, then `page` |
-| `find` | `--query [--filter] [--after] [--limit] [--fields] [--tz]` | id or title contains the query (the jump) |
-| `search` | `--query [--filter] [--offset] [--limit] [--tz] [--frame]` | inside titles and bodies, best first, each hit with its passage |
+| `find` | `--query [--filter] [--after] [--limit] [--fields] [--tz] [--order]` | id or title contains the query (the jump), in the store's order (`--order id`, the default); `--order recent` (SHELL.176-6): the ticket the query names as an id (`ui 20` too) first, then, for digits, the tickets of that number, then the rest, each group newest first — no cursor, so `--after` with it is refused |
+| `search` | `--query [--filter] [--offset] [--limit] [--tz] [--frame] [--order]` | inside titles and bodies, best first (`--order best`, the default; `--order recent`, SHELL.176-6: the most recently changed first; either way the words as typed before the corrected), each hit with its passage |
 | `create` | `--epic --title [--kind] [--parent] [--blocked-by] [--severity] [--body] [--org] [--path]` | the next `EPIC-N`; born `Draft` |
 | `amend` | `--id [--title] [--body]` | replace a title and/or body, whole |
 | `update` | `--id [--title] [--body] [--kind] [--status] [--parent] [--severity] [--block] [--unblock] [--hidden] [--message] [--source]` | any part of a ticket in one write, all or none |

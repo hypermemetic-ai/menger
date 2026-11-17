@@ -45,7 +45,12 @@
      here when the page hands the palette a ticket. Marks:
      `[data-palette-siblings]` (`[data-palette-sibling=<id>]`),
      `[data-palette-recent]` (`[data-palette-recent-hit=<id>]`),
-     `[data-palette-more=before|after]`. -->
+     `[data-palette-more=before|after]`.
+     SHELL.176-6 (the owner, 2026-11-17: "I also want the search to
+     prioritize number entries and recency"): both lists ask `order:
+     recent` — the ticket the query names as an id (`ui 20` too) first,
+     then, for digits, the tickets of that number, then the rest, each
+     group the most recently changed first; `search`'s, newest first. -->
 <script module>
   // PERF-15: a row is the four fields drawn, not the whole summary row.
   // ARCHIVE-9: and `archived`, the mark (a live row carries none).
@@ -112,8 +117,8 @@
   let archived = $state(kept.archived);
   let field = $state(null);
   const asks = () => (archived ? { filter: EITHER } : {});
-  const found = live({ snapshot: "tickets.find", params: () => ({ query: fq, limit: 12, fields: FIELDS, ...asks() }), key: "id", when: () => fq.length > 0, debounce_ms: 80 });
-  const searched = live({ snapshot: "tickets.search", params: () => ({ query: fq, limit: 8, ...asks() }), key: "id", when: () => fq.length > 0, debounce_ms: 80 });
+  const found = live({ snapshot: "tickets.find", params: () => ({ query: fq, limit: 12, fields: FIELDS, order: "recent", ...asks() }), key: "id", when: () => fq.length > 0, debounce_ms: 80 });
+  const searched = live({ snapshot: "tickets.search", params: () => ({ query: fq, limit: 8, order: "recent", ...asks() }), key: "id", when: () => fq.length > 0, debounce_ms: 80 });
   // Read through the stores, held from the start (as before SURFACE-8): a
   // getter read only while there is a query would let the collection go
   // between queries, and the next key would ask at once, past the debounce.

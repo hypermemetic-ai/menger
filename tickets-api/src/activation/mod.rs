@@ -37,7 +37,7 @@ use crate::queue::Urgency;
 use crate::types::{InputState, InputValue, Kind, Row, Severity, Status, SummaryRow, TicketsEvent};
 // ACCESS-8: every parameter a type (MACRO-12's `typed_params` holds it).
 use crate::vocab::{
-    Body, CallerSource, Cursor, DeleteChildren, FilterText, InputId, InputIds, Label, MengerPath, Message, Principal, Query, Question, Reason, SeverityChange, ShortcodeRef,
+    Body, CallerSource, Cursor, DeleteChildren, FilterText, FindOrder, SearchOrder, InputId, InputIds, Label, MengerPath, Message, Principal, Query, Question, Reason, SeverityChange, ShortcodeRef,
     ParentRef, SummaryField, TicketRef, Title, Zone,
 };
 use crate::address::OrgId;
@@ -1014,6 +1014,12 @@ impl TicketsActivation {
     /// cells admit, never on the rest of the store. A filter not taken, or
     /// one that asks `under` or `text`, is one in-band `error`; one that
     /// narrows nothing (empty, a display part alone) is no filter.
+    ///
+    /// SHELL.176-6: `order: recent` ranks the same matches — the ticket
+    /// whose id the query is (`ui 20` names UI-20 too), then, for a query
+    /// of digits, the tickets of that number, then the rest; each group
+    /// the most recently changed first — the first `limit` and how many
+    /// more, with no cursor: `after` with it is one in-band `error`.
     #[plexus_macros::method(
         group = "read",
         example(note = "jump to a ticket by part of its title", params = r#"{"query": "watch", "filter": "not category done"}"#)
@@ -1033,8 +1039,11 @@ impl TicketsActivation {
         tz: Option<Zone>,
         /// Only these summary-row fields, e.g. id,title,kind,status — each row then carries them and its id (optional).
         fields: Option<Vec<SummaryField>>,
+        /// The order: id (the store's, paged by after; the default) or recent (the ticket named, then its number, then the rest, newest first; no cursor) (optional).
+        order: Option<FindOrder>,
     ) -> impl Stream<Item = TicketsEvent> + Send + 'static {
-        dressing(self.store.clone(), find_stream(self.store.clone(), user, query, after, limit, filter, tz, fields))
+        let ask = (limit, filter, tz, order.unwrap_or_default());
+        dressing(self.store.clone(), find_stream(self.store.clone(), user, query, after, ask, fields))
     }
 
     /// Search inside tickets: the tickets whose title or body holds every word of the query (prefixes and typos too), best first, each with the passage that matched; optionally under a filter, paged with offset + limit.
@@ -1054,6 +1063,9 @@ impl TicketsActivation {
     /// too); one not taken, or one that asks `text`, is one in-band `error`
     /// and nothing else. `limit` is [`SEARCH_LIMIT`] unless given, at most
     /// [`SEARCH_MAX`]; `offset` skips that many matches.
+    ///
+    /// SHELL.176-6: `order: recent` orders the same matches by when each
+    /// was last changed, newest first — the uncorrected still first.
     #[plexus_macros::method(
         group = "read",
         example(note = "tickets that mention placement waves (typos too)", params = r#"{"query": "plcement wave"}"#),
@@ -1074,8 +1086,11 @@ impl TicketsActivation {
         tz: Option<Zone>,
         /// Read as the frame of this ticket's body reads, e.g. DESIGN-26: only what frame_reach answers for it (optional; COMP-16).
         frame: Option<TicketRef>,
+        /// The order: best (the best match first; the default) or recent (the most recently changed first) (optional).
+        order: Option<SearchOrder>,
     ) -> impl Stream<Item = TicketsEvent> + Send + 'static {
-        dressing(self.store.clone(), search_stream(self.store.clone(), self.access.clone(), user, query, filter, limit, offset, tz, frame))
+        let ask = (filter, limit, offset, order.unwrap_or_default());
+        dressing(self.store.clone(), search_stream(self.store.clone(), self.access.clone(), user, query, ask, tz, frame))
     }
 
     /// What a frame of a ticket's body may read for you: your reach ∩ the reach of who last wrote the body ∩ what the body asks (reach-read:); yields frame_reach { reach }.

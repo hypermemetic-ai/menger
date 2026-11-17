@@ -101,5 +101,33 @@ export default async (ctx) => {
       assert((await pal(page).locator("[data-palette-siblings]").count()) === 0, "no siblings with no ticket open");
       await shoot(page, "quick-on-the-board");
     });
+
+    // SHELL.176-6 (the owner, 2026-11-17: "I also want the search to
+    // prioritize number entries and recency"): a number typed lists the
+    // tickets of that number first, the one changed most recently at the
+    // top, before any that only holds it in its id or title.
+    await test("a_number_lists_its_tickets_first_newest_first", async () => {
+      const numbered = (id, num) => id.slice(id.lastIndexOf("-") + 1) === num;
+      const ofNumber = (num) => sy("tickets", "find", "--query", num, "--limit", "1000").filter((e) => e.type === "summary").map((e) => e.summary).filter((t) => numbered(t.id, num));
+      const num = ["3", "4", "5", "6", "7", "8"].find((x) => new Set(ofNumber(x).map((t) => t.id.slice(0, t.id.lastIndexOf("-")))).size >= 3);
+      assert(num, "a number three shortcodes hold");
+      const three = ofNumber(num).slice(0, 3);
+      // Each changed in turn, a second apart: the last the newest.
+      for (const t of three) {
+        await sleep(1_100);
+        const out = sy("tickets", "amend", "--id", t.id, "--title", `${t.title} ·`);
+        assert(!out.some((e) => e.type === "error" || e.type === "refused"), `amended ${t.id}: ${JSON.stringify(out)}`);
+      }
+      const newest = three.map((t) => t.id).reverse();
+      await openPalette(page);
+      await input(page).fill(num);
+      await eventually(`the tickets numbered ${num} first, newest first`, async () => same((await attrs(pal(page).locator("[data-palette-hit]"), "data-palette-hit")).slice(0, 3), newest), 10_000);
+      const drawn = await attrs(pal(page).locator("[data-palette-hit]"), "data-palette-hit");
+      const firstOther = drawn.findIndex((id) => !numbered(id, num));
+      assert(firstOther === -1 || drawn.slice(firstOther).every((id) => !numbered(id, num)), `every ticket numbered ${num} before any other: ${drawn}`);
+      assert(drawn.some((id) => !numbered(id, num)) || drawn.length === 12, `the rest follow: ${drawn}`);
+      await shoot(page, "quick-a-number");
+      await page.keyboard.press("Escape");
+    });
   } finally { await context.close(); }
 };

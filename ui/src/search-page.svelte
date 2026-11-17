@@ -13,7 +13,13 @@
      under `(archived or not archived) and <the route's filter>` — a filter
      that names `archived` lifts the default that admits no archived ticket
      (Filter::names_archived), and this one admits every ticket either way —
-     and an archived row says so; off, the route's filter alone, as before. -->
+     and an archived row says so; off, the route's filter alone, as before.
+     SHELL.176-6 (the owner, 2026-11-17: "I also want the search to
+     prioritize number entries and recency"): `search` asks `order:
+     recent`, newest first; and above its hits, when the query is digits or
+     an id (`20`, `ui-20`, `ui 20`), the tickets it names that way — `find
+     { order: recent, limit: 5 }`, its named rows alone, newest first
+     (`[data-named]`, each `[data-result=named]`). -->
 <script module>
   // PERF-15: a row is the four fields drawn, not the whole summary row.
   // ARCHIVE-8: and `archived`, the mark — a live row carries none, so
@@ -23,6 +29,15 @@
   const EITHER = "archived or not archived";
   const LIMIT = 8;
   export const uses = ["tickets.find", "tickets.search"];
+  /** SHELL.176-6: a query that names tickets — digits (a number), or an id, its dash a space or not. */
+  const NUMBER = /^\d+$/;
+  const ID = /^[a-z][a-z0-9._-]*[\s-]+\d+(\.\d+)*$/i;
+  const names = (q) => NUMBER.test(q) || ID.test(q);
+  /** Whether `id` is the ticket q names: that id (any case, a space for the dash), or, for digits, of that number. */
+  function named(id, q) {
+    if (NUMBER.test(q)) return id.slice(id.lastIndexOf("-") + 1) === q;
+    return id.toLowerCase() === q.split(/\s+/).join("-").toLowerCase();
+  }
 
   /** A title cut around the first case-blind match of q: [{ text, hit }]. */
   function marked(text, q) {
@@ -54,8 +69,13 @@
   // folds nothing by key. Each row is a whole event (`upsert:.`): a `hit`
   // (its id at `summary.id`, its title and passage marked) or the one
   // `searched` (matched, next, words), which has no id — the pager's.
-  const hits = live({ snapshot: "tickets.search", params: () => ({ query: q ?? "", filter: asks, limit: LIMIT, offset }), key: "id",
+  const hits = live({ snapshot: "tickets.search", params: () => ({ query: q ?? "", filter: asks, limit: LIMIT, offset, order: "recent" }), key: "id",
                       on: { hit: "upsert:.", searched: "upsert:." }, when: () => !!q });
+  // SHELL.176-6: the tickets the query names by number or id, newest first.
+  const nq = $derived((q ?? "").trim());
+  const naming = live({ snapshot: "tickets.find", params: () => ({ query: nq, filter: asks, order: "recent", limit: 5, fields: FIELDS }), key: "id",
+                        when: () => names(nq) });
+  const namedRows = $derived(names(nq) ? naming.rows.filter((f) => named(f.id, nq)) : []);
   const rows = $derived(hits.rows.filter((h) => h.summary));
   const page = $derived(hits.rows.find((h) => h.matched !== undefined));
   // SEARCH-2: a word the index does not know also matched the words a typo
@@ -108,7 +128,20 @@
         {#if found.status === "live" && found.rows.length === 0}<p class="sp-empty" data-empty>No id or title says “{q}”.</p>{/if}
       </section>
       <section class="panel sp-sec" data-method="tickets.search">
-        <h2>in bodies {#if page}<b data-count="search">{page.matched}</b>{/if}<span class="m">best first</span></h2>
+        <h2>in bodies {#if page}<b data-count="search">{page.matched}</b>{/if}<span class="m">newest first</span></h2>
+        {#if namedRows.length}
+          <div class="sp-named" data-named>
+            {#each namedRows as f (f.id)}
+              <a class="res" data-result="named" data-id={f.id} data-status={f.status} data-archived={f.archived ? "" : undefined} href={ticketHref(f)}>
+                <i class="kmark" data-kind={f.kind}></i>
+                <span class="row-id" data-field="id">{f.id}</span>
+                <span class="row-title" data-field="title">{f.title}</span>
+                {#if f.archived}<span class="arch" data-field="archived">archived</span>{/if}
+                <span class="row-status" data-field="status">{f.status}</span>
+              </a>
+            {/each}
+          </div>
+        {/if}
         {#if hits.status === "pending"}<div class="sp-loading" data-loading><i></i><i></i><i></i></div>{/if}
         {#each rows as h (h.summary.id)}
           <a class="res" data-result="search" data-id={h.summary.id} data-status={h.summary.status} data-corrected={h.corrected ? "" : undefined} data-archived={h.summary.archived ? "" : undefined} href={ticketHref(h.summary)}>
@@ -196,6 +229,8 @@
   .search-page .pager { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: var(--border) solid var(--line); font-size: 12px; color: var(--muted); }
   .search-page .pager b { color: var(--ink); font-variant-numeric: tabular-nums; }
   .search-page .pager .btn:first-of-type { margin-left: auto; }
+  .search-page .sp-named { border-bottom: var(--border) solid var(--line); background: var(--card); }
+  .search-page .sp-named .res:last-of-type { border-bottom: 0; }
   .search-page .sp-empty { padding: 14px 12px; margin: 0; color: var(--muted); }
   .search-page .sp-loading { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
   .search-page .sp-loading i { display: block; height: 14px; border-radius: var(--radius-sm); background: var(--skeleton); }
