@@ -7,6 +7,7 @@ use super::search::{osa, osa_prefix, parts, text, Part};
 use super::*;
 use crate::filter::Filter;
 use crate::types::{Marked, SearchWord};
+use crate::vocab::SearchOrder;
 
 fn new(epic: &str, kind: Kind, title: &str, body: &str) -> NewTicket {
     NewTicket {
@@ -475,4 +476,63 @@ async fn a_seed_is_indexed_with_its_tickets() {
     assert_eq!(begun.matched, page.matched, "a prefix: every ticket that disagrees has its readers");
     drop(store);
     assert!(matches!(Store::verify_derived(&path).unwrap(), Verdict::Consistent { indexed: Some(600), tickets: 600, .. }));
+}
+
+// ---------------------------------------------------------------------
+// SHELL.176-6: `order: recent`
+
+fn found(page: &SearchPage) -> Vec<(&str, bool)> {
+    page.hits.iter().map(|h| (h.summary.id.as_str(), h.corrected)).collect()
+}
+
+async fn by(store: &Store, who: &(impl Reader + ?Sized), query: &str, lens: Option<Lens>, window: (Option<u32>, Option<u32>), order: SearchOrder) -> SearchPage {
+    store.search_ordered(who, query, lens, window.0, window.1, order).await.unwrap()
+}
+
+/// Scenario "a word": every match, the most recently changed first — the
+/// words as typed before the corrected ones — paged by `offset`; with no
+/// order, the best first, as before.
+#[tokio::test]
+async fn recent_orders_every_match_newest_first_the_uncorrected_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("plcement.db");
+    // Two typos, as typed; ten tickets of the word they are corrected to,
+    // one changed after everything else.
+    let titles: Vec<(String, String, i64)> = [("SR-1".to_string(), "the plcement, old".to_string(), 5), ("SR-2".into(), "a plcement, newer".into(), 50)]
+        .into_iter()
+        .chain((3..=12).map(|n| (format!("SR-{n}"), format!("placement {n}"), if n == 3 { 1000 } else { 100 + n })))
+        .collect();
+    let rows: Vec<(&str, &str, i64)> = titles.iter().map(|(id, t, at)| (id.as_str(), t.as_str(), *at)).collect();
+    super::tests_find::write_dated(&path, &rows);
+    let store = Store::open(&path).unwrap();
+    let best = search(&store, "plcement").await;
+    assert_eq!(by(&store, SYS, "plcement", None, (None, None), SearchOrder::Best).await, best, "best is search's own");
+    let page = by(&store, SYS, "plcement", None, (None, None), SearchOrder::Recent).await;
+    let mut want = vec![("SR-2", false), ("SR-1", false), ("SR-3", true)];
+    let later: Vec<String> = (4..=12).rev().map(|n| format!("SR-{n}")).collect();
+    want.extend(later.iter().map(|id| (id.as_str(), true)));
+    assert_eq!(found(&page), want);
+    assert_ne!(found(&best), want, "not the best order");
+    assert_eq!((page.matched, page.next, page.words.clone()), (best.matched, None, best.words.clone()));
+    assert!(page.hits[0].title.iter().any(|m| m.hit), "each hit marked as before");
+    // Paged by offset, across the line to the corrected.
+    let page = by(&store, SYS, "plcement", None, (Some(2), Some(1)), SearchOrder::Recent).await;
+    assert_eq!((found(&page), page.matched, page.next), (vec![("SR-1", false), ("SR-3", true)], 12, Some(3)));
+}
+
+/// Scenario "a reader's reach": only the tickets in reach, and under a
+/// filter only what it admits.
+#[tokio::test]
+async fn recent_searches_only_a_readers_reach() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = super::tests_find::twenties(dir.path());
+    let ids = |p: &SearchPage| p.hits.iter().map(|h| h.summary.id.to_string()).collect::<Vec<_>>();
+    assert_eq!(ids(&by(&store, SYS, "oven", None, (None, None), SearchOrder::Recent).await), ["NOTE-3", "UI-200", "KILN-20"]);
+    let reader = tests_reach::viewer_of(&["KILN", "ACCESS"]);
+    let page = by(&store, &reader, "oven", None, (None, None), SearchOrder::Recent).await;
+    assert_eq!((ids(&page), page.matched), (vec!["KILN-20".to_string()], 1));
+    let page = by(&store, &reader, "needle", Some(Lens::parse("in ACCESS").unwrap()), (None, None), SearchOrder::Recent).await;
+    assert_eq!(ids(&page), ["ACCESS-200", "ACCESS-120", "ACCESS-20"]);
+    let page = by(&store, &reader, "needle", Some(Lens::parse("in UI").unwrap()), (None, None), SearchOrder::Recent).await;
+    assert!(page.hits.is_empty() && page.matched == 0, "a filter within the reach");
 }

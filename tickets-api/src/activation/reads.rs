@@ -294,16 +294,15 @@ pub(super) fn find_stream(
     caller: VerifiedUser,
     query: Query,
     after: Option<Cursor>,
-    limit: Option<u32>,
-    filter: Option<FilterText>,
-    tz: Option<Zone>,
+    (limit, filter, tz, order): (Option<u32>, Option<FilterText>, Option<Zone>, FindOrder),
     fields: Option<Vec<SummaryField>>,
 ) -> impl Stream<Item = TicketsEvent> + Send + 'static {
     let limit = Some(limit.unwrap_or(FIND_LIMIT));
-    let page = asked(filter.as_deref()).map_err(StoreError::Filter).and_then(|filter| match zoned_lens(&store, &caller, filter.as_ref(), tz.as_deref())? {
-        // FILTER-15: the candidates the cells admit.
-        Some(lens) => store.find_filtered(&caller, &query, &lens, after.as_deref(), limit),
-        None => store.find_page(&caller, &query, after.as_deref(), limit),
+    // FILTER-15: under a filter, the candidates the cells admit;
+    // SHELL.176-6: in `order`.
+    let page = asked(filter.as_deref()).map_err(StoreError::Filter).and_then(|filter| {
+        let lens = zoned_lens(&store, &caller, filter.as_ref(), tz.as_deref())?;
+        store.find_ordered(&caller, &query, lens.as_ref(), after.as_deref(), limit, order)
     });
     futures::stream::iter(page_events(&store, page, fields.as_deref()))
 }
@@ -315,9 +314,7 @@ pub(super) fn search_stream(
     access: Access,
     caller: VerifiedUser,
     query: Query,
-    filter: Option<FilterText>,
-    limit: Option<u32>,
-    offset: Option<u32>,
+    (filter, limit, offset, order): (Option<FilterText>, Option<u32>, Option<u32>, SearchOrder),
     tz: Option<Zone>,
     frame: Option<TicketRef>,
 ) -> impl Stream<Item = TicketsEvent> + Send + 'static {
@@ -347,7 +344,7 @@ pub(super) fn search_stream(
             }
         };
         let limit = Some(limit.unwrap_or(SEARCH_LIMIT).min(SEARCH_MAX));
-        match store.search(&reader, &query, lens, limit, offset).await {
+        match store.search_ordered(&reader, &query, lens, limit, offset, order).await {
             Ok(SearchPage { hits, matched, next, words }) => {
                 // PERF-15: the page's hits one `rows` event.
                 for ev in rows_events(hits.into_iter().map(|hit| Row::Hit { summary: hit.summary, title: hit.title, snippet: hit.snippet, corrected: hit.corrected }).collect()) {

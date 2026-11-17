@@ -1185,6 +1185,9 @@ pub enum StoreError {
     /// to resume from. Distinct from `NotFound`: the miss is the cursor,
     /// not the thing asked for, and the message says so.
     CursorNotFound(String),
+    /// SHELL.176-6: `find { after, order: recent }` — a ranked page has no
+    /// position to resume from. Nothing was read.
+    RankedCursor,
     /// WAVE-10: `create { path }` with a path outside `_MENGER/` (or
     /// `_MENGER/` and nothing after it) — the one prefix menger accepts.
     /// Nothing was stored.
@@ -1442,6 +1445,11 @@ impl std::fmt::Display for StoreError {
                  and seeding into an existing database was not explicitly allowed"
             ),
             Self::CursorNotFound(id) => write!(f, "after: no ticket {id}"),
+            Self::RankedCursor => write!(
+                f,
+                "after pages the store's order, and order recent ranks the matches, which has no position to resume from: \
+                 leave out after (and ask a larger limit), or leave out order"
+            ),
             Self::PathNotReserved { path } => write!(
                 f,
                 "a path must start with {MENGER_PATH_PREFIX} — the prefix menger reserves for its own \
@@ -5103,6 +5111,8 @@ pub use wrote::{Writer, Wrote};
 mod tests_wrote;
 mod reads;
 mod lensed;
+// SHELL.176-6: `find` and `search` with `order: recent`.
+mod recent;
 pub use lensed::{narrowing, narrowing_lens, narrowing_of, ready_and, MEMBER_MAX};
 
 /// FILTER-36: `saved "Name"` — the saved filters' texts kept in the cache,

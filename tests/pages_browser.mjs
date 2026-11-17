@@ -777,15 +777,15 @@ async function main() {
         const [made] = sy("tickets", "create", "--epic", groups.at(-1).epic, "--parent", groups.at(-1).root, "--title", "the map-12 lantern");
         assert(made?.ticket?.id, `the lantern was made: ${JSON.stringify(made)}`);
         const query = "map-12";
-        const found = sy("tickets", "find", "--query", query).filter((e) => e.type === "summary").map((e) => e.summary.id);
-        const hits = sy("tickets", "search", "--query", query).filter((e) => e.type === "hit").map((e) => e.summary.id);
+        const found = sy("tickets", "find", "--query", query, "--order", "recent").filter((e) => e.type === "summary").map((e) => e.summary.id);
+        const hits = sy("tickets", "search", "--query", query, "--order", "recent").filter((e) => e.type === "hit").map((e) => e.summary.id);
         assert(found.length > 0 && hits.length > 0, `find and search answer ${query} (${found.length}, ${hits.length})`);
         // For newest-only, a query never asked before (a live already held
         // for `map-12` is answered from the engine's cache, no frame): `zap`
         // finds both of these, `zap-34` one.
         for (const title of ["the zap-34 kettle", "the zap-56 kettle"]) sy("tickets", "create", "--epic", groups.at(-1).epic, "--parent", groups.at(-1).root, "--title", title);
-        const zap = sy("tickets", "find", "--query", "zap").filter((e) => e.type === "summary").map((e) => e.summary.id);
-        const zap34 = sy("tickets", "find", "--query", "zap-34").filter((e) => e.type === "summary").map((e) => e.summary.id);
+        const zap = sy("tickets", "find", "--query", "zap", "--order", "recent").filter((e) => e.type === "summary").map((e) => e.summary.id);
+        const zap34 = sy("tickets", "find", "--query", "zap-34", "--order", "recent").filter((e) => e.type === "summary").map((e) => e.summary.id);
         assert(zap34.length > 0 && JSON.stringify(zap) !== JSON.stringify(zap34), `zap and zap-34 find different tickets (${zap.length}, ${zap34.length})`);
 
         const { page } = await openPage(B.route);
