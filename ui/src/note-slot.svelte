@@ -6,8 +6,12 @@
      "A bound mark"), given the note's id (`data-note` → its prop `note`) and
      the slot's props as JSON text (`data-props` → its prop `props`: a mark's
      props are strings, so the component reads `JSON.parse(props)`); new
-     props reach the mounted component in place (`update(props)`), a new fill
-     or version is the old one taken out and the new one mounted. Above it,
+     props reach the mounted component in place (`update(props)`). NOTES-10:
+     a mark a fill — a new fill or version is mounted in a mark of its own
+     under the one drawn, hidden, and takes its place once the engine has put
+     its component there; the one before then goes with its mark, so the slot
+     is never empty between two fills and holds nothing of the one before (a
+     component written live is many fills in a row). Above it,
      the component's name, which fill it is, who built it and when; while an
      agent builds the next one (`notes.building`), its steps — heard, written,
      compiled, drawn — and its line, the component that is there still drawn
@@ -28,6 +32,7 @@
 </script>
 
 <script>
+  import { untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
 
   let { note } = $props();
@@ -43,6 +48,30 @@
   $effect(() => { const n = slot?.fill?.n ?? null; if (n !== newest) { newest = n; picked = null; } });
   const shown = $derived(picked != null ? (fills.find((f) => f.n === picked) ?? slot?.fill ?? null) : (slot?.fill ?? null));
   const props = $derived(JSON.stringify(slot?.props ?? {}));
+  // NOTES-10: `drawn` is the fill this page shows; another one wanted is `coming`, mounted
+  // under it until `arrived`. A version the engine cannot mount never arrives: `drawn` stays.
+  const layerOf = (f) => (f ? { key: `${f.component}@${f.version}`, component: f.component, version: f.version } : null);
+  let drawn = $state(null);
+  let coming = $state(null);
+  $effect(() => {
+    const want = layerOf(shown);
+    untrack(() => {
+      if (!want) { drawn = null; coming = null; }
+      else if (!drawn) { drawn = want; coming = null; }
+      else if (want.key === drawn.key) coming = null;
+      else if (want.key !== coming?.key) coming = want;
+    });
+  });
+  const layers = $derived([drawn, coming].filter(Boolean));
+  const arrived = (key) => { if (coming?.key === key) { drawn = coming; coming = null; } };
+  /** The engine fills a mark by putting the component's element in it: then `arrived(key)`. */
+  function filled(node, key) {
+    const seen = () => { if (node.firstElementChild) { o.disconnect(); arrived(key); } };
+    const o = new MutationObserver(seen);
+    o.observe(node, { childList: true });
+    seen();
+    return { destroy: () => o.disconnect() };
+  }
   const order = $derived(fills.map((f) => f.n).sort((x, y) => x - y));
   const step = (by) => { const at = order.indexOf(shown?.n); const to = order[at + by]; if (to != null) pick(to); };
   const pick = (n) => { picked = n === slot?.fill?.n ? null : n; };
@@ -86,7 +115,11 @@
 
   {#if shown}
     <div class="card" data-field="component-card">
-      <div class="fill" data-slot="fill" data-component={shown.component} data-version={shown.version} data-note={note} data-props={props}></div>
+      <div class="stack" data-field="fill-stack">
+        {#each layers as l (l.key)}
+          <div class="fill" class:coming={l.key === coming?.key} data-slot="fill" data-component={l.component} data-version={l.version} data-note={note} data-props={props} use:filled={l.key}></div>
+        {/each}
+      </div>
       {#if building?.failed}
         <div class="refusal" data-field="refusal" role="alert">
           <p class="why">{building.say ?? "the build failed"}</p>
@@ -141,7 +174,9 @@
   .steps li[data-state=failed] i { background: var(--err-fg); border-color: var(--err-fg); }
   .steps .say { color: var(--ink); font-family: var(--font-text); font-size: 12px; }
   .card { display: flex; flex-direction: column; min-height: 320px; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+  .stack { position: relative; flex: 1; display: flex; min-height: 320px; min-width: 0; }
   .fill { flex: 1; min-height: 320px; min-width: 0; display: flex; }
+  .fill.coming { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
   .fill > :global(*) { flex: 1; min-width: 0; }
   .refusal { padding: 10px 12px; font-family: var(--mono); font-size: 11px; border-top: var(--border) solid var(--err-fg); }
   .why, .refusal-line { margin: 0 0 4px; color: var(--err-fg); white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 11px; }
