@@ -386,10 +386,27 @@ graph TD
       assert((await screen.locator("[data-surface=ticket-body], [data-surface=ticket-head], [data-half]").count()) === 0, "nothing drawn twice: no second pane");
       assert((await screen.locator("[data-surface=ticket-questions]").count()) === 1, "the questions under it");
       assert((await page.locator("[data-layout=page-editor][data-slot=top] [data-surface=app-top]").count()) === 1, "the app's top on the page");
-      await eventually("the document in the list, recent", async () => (await screen.locator(`[data-field=notes] [data-note=${id}][data-recent][data-current]`).count()) === 1, 5_000);
-      await page.evaluate(() => (location.hash = "#/"));
-      await eventually("#/ opens the last document", async () => (await screen.getAttribute("data-ticket")) === id, 5_000);
+      // NOTES-9 (the owner, 2026-11-17: "I want the notes viewer not to render tickets. I want it to
+      // show only docs"): a ticket on the surface is not in the list, and is not what `#/` opens.
+      await eventually("the list is up", async () => (await screen.locator("[data-field=notes] [data-action=new]").count()) === 1, 5_000);
+      await sleep(600);
+      assert((await screen.locator(`[data-field=notes] [data-note="${id}"]`).count()) === 0, "the ticket is not listed among the notes");
+      assert((await page.evaluate(() => JSON.parse(localStorage.getItem("menger.editor.recent") || "[]").length)) === 0, "and not kept among the recent");
       await shoot(page, "editor-screen");
+      // The ticket's own page does not make it what `#/` opens (EDITOR-4 did, before NOTES-9).
+      await page.evaluate((h) => (location.hash = h), `#/ticket/${id}`);
+      await eventually("the ticket's page", async () => (await page.locator("[data-surface=ticket-body], [data-surface=ticket-view]").count()) >= 1, 8_000);
+      await sleep(400);
+      assert((await page.evaluate(() => localStorage.getItem("menger.editor.last"))) == null, "a ticket's page names no last for the editor");
+      await page.evaluate(() => (location.hash = "#/"));
+      await eventually("back on the screen", async () => (await page.locator("[data-surface=editor-screen]").count()) === 1, 8_000);
+      // A ticket a browser kept among the recent before NOTES-9 is not listed either.
+      await page.evaluate((id) => { localStorage.setItem("menger.editor.recent", JSON.stringify([{ id, title: "kept before", kind: "ticket" }])); localStorage.setItem("menger.editor.last", id); }, id);
+      await page.evaluate(() => (location.hash = "#/"));
+      await eventually("#/ opens no ticket", async () => (await screen.getAttribute("data-ticket")) == null && (await screen.locator("[data-welcome]").count()) === 1, 5_000);
+      await page.reload();
+      await eventually("the screen again", async () => (await page.locator("[data-surface=editor-screen] [data-welcome]").count()) === 1, 8_000);
+      assert((await page.locator(`[data-surface=editor-screen] [data-field=notes] [data-recent]`).count()) === 0, "a ticket kept among the recent before is not listed");
     } finally {
       await context.close();
     }
@@ -431,9 +448,12 @@ graph TD
       await caretAt(page, "a new page".length);
       await page.keyboard.type(" more");
       // NOTES-4: on a note the list is a drawer at every width — opened by the bar's `notes`.
+      // NOTES-9: it lists notes alone — the ticket this page began on is not in it; back to it by its address.
       await screen.locator("[data-action=notes]").click();
-      await screen.locator(`[data-field=notes] [data-note=${first}]`).first().click();
-      // V2-42: by its uid, `#/t/<uid>/<ID>-<slug>/edit` (the recent row carries the uid), else by its id.
+      assert((await screen.locator(`[data-field=notes] [data-note="${first}"]`).count()) === 0, "the ticket is not among the notes");
+      assert((await screen.locator(`[data-field=notes] [data-note="${made}"][data-recent]`).count()) === 1, "the note is, recent");
+      await page.evaluate((h) => (location.hash = h), `#/edit/${first}`);
+      // V2-42: `#/edit/<id>` becomes `#/t/<uid>/<ID>-<slug>/edit` in place.
       await eventually("the ticket again, in the editor", async () => { const h = await hash(page); return h === `#/edit/${first}` || new RegExp(`^#/t/[0-9a-z]{8}/${first}(-[a-z0-9-]*)?/edit$`).test(h); }, 5_000);
       await eventually("the doc kept what was typed", async () => docOf(made).body === "a new page more", 5_000);
       assert(get(first).body === "start\n", "and the ticket is untouched");
