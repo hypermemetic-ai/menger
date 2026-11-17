@@ -102,7 +102,15 @@ impl Following {
     /// subscribed after it: a grants move in between is taken as a wake, and
     /// the first [`Following::again`] verifies once more (a sign-out in
     /// between, its liveness says).
+    ///
+    /// KEEL-48 (plexus-core 0.11.3, KEEL-59): the dispatch holds a call to
+    /// its admission and ends one whose reach lost a scope; a watch followed
+    /// here re-scopes in place (`entered` / `left`) and ends itself when
+    /// nothing is held, so it says it follows its own reach
+    /// (`call::follows_its_reach`). Outside a call (a store test): nothing
+    /// to say it to.
     pub fn of(access: &Access, store: &Arc<Store>, user: VerifiedUser) -> Result<Self, String> {
+        let _ = plexus_rpc::core::call::follows_its_reach();
         let (mut grants, mut ended) = (store.grants_moved(), access.ended.subscribe());
         grants.mark_unchanged();
         ended.mark_unchanged();

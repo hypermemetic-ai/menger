@@ -357,11 +357,12 @@ async fn connect_session(token: &str, port: u16) -> WsClient {
 }
 
 /// KEEL-56: the seam's four move anyone's allowance — a hold against it, a
-/// count, a hold let go, usage given back — so each is refused, by the
-/// method itself, to everyone short of an admin of everything: an editor, an
-/// admin of one shortcode, an organization's admin, and a session capped to
-/// one shortcode. Nothing moves; an editor's own write is still counted
-/// through the seam, which asks as the server.
+/// count, a hold let go, usage given back — so each is refused to everyone
+/// short of an admin of everything: an editor, an admin of one shortcode, an
+/// organization's admin, and a session capped to one shortcode. KEEL-48:
+/// refused by the gate (`everywhere`), `forbidden` on `*`, before the method
+/// runs. Nothing moves; an editor's own write is still counted through the
+/// seam, which asks as the server.
 #[tokio::test]
 async fn the_seams_four_are_refused_to_all_but_an_admin_of_everything() {
     let (admin, editor, port) = with_editor(None).await;
@@ -389,9 +390,10 @@ async fn the_seams_four_are_refused_to_all_but_an_admin_of_everything() {
         ] {
             let refused = one(c, m, params).await;
             assert_eq!(refused["type"], "error", "{who}, {m}: {refused}");
+            assert_eq!(refused["error_kind"], "forbidden", "{who}, {m}: refused by the gate: {refused}");
             if *who != "an editor" {
-                // Admitted by the gate (admin somewhere); the method refuses.
-                assert!(refused["message"].as_str().is_some_and(|s| s.ends_with("is an admin of *'s")), "{who}, {m}: {refused}");
+                // KEEL-48: admin somewhere is not admin on `*` — the gate says where it is needed.
+                assert_eq!(refused["scope"], "*", "{who}, {m}: on `*`: {refused}");
             }
         }
     }

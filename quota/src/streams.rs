@@ -61,17 +61,7 @@ fn box_now(act: &QuotaActivation) -> (Option<f64>, BoxState) {
     (used, state)
 }
 
-/// KEEL-56: the seam's four — `reserve`, `commit`, `release`, `credit` —
-/// move anyone's allowance, so they are an admin of `*`'s (the server's own
-/// caller, which every service's seam asks as), whatever the gate admitted.
-fn the_seams(act: &QuotaActivation, user: &Caller, what: &str) -> Option<QuotaEvent> {
-    (!act.seam.admin_everywhere(user.context())).then(|| admins_only(what))
-}
-
-pub(crate) async fn reserve(act: QuotaActivation, user: Caller, principal: String, source: String, amount: u64) -> QuotaEvent {
-    if let Some(refused) = the_seams(&act, &user, "a reservation against an allowance") {
-        return refused;
-    }
+pub(crate) async fn reserve(act: QuotaActivation, principal: String, source: String, amount: u64) -> QuotaEvent {
     let who = who(&act, &principal).await;
     let (used, _) = box_now(&act);
     let now = ledger::now();
@@ -82,10 +72,7 @@ pub(crate) async fn reserve(act: QuotaActivation, user: Caller, principal: Strin
     }
 }
 
-pub(crate) async fn commit(act: QuotaActivation, user: Caller, ticket: String, amount: Option<u64>) -> QuotaEvent {
-    if let Some(refused) = the_seams(&act, &user, "counting a reservation") {
-        return refused;
-    }
+pub(crate) async fn commit(act: QuotaActivation, ticket: String, amount: Option<u64>) -> QuotaEvent {
     let t = ticket.clone();
     match blocking(&act.ledger, move |l| l.commit(&t, amount)).await {
         Ok(Ok(c)) => QuotaEvent::Committed { ticket, principal: c.principal, source: c.source, amount: c.amount, used: c.used },
@@ -94,10 +81,7 @@ pub(crate) async fn commit(act: QuotaActivation, user: Caller, ticket: String, a
     }
 }
 
-pub(crate) async fn release(act: QuotaActivation, user: Caller, ticket: String) -> QuotaEvent {
-    if let Some(refused) = the_seams(&act, &user, "letting a reservation go") {
-        return refused;
-    }
+pub(crate) async fn release(act: QuotaActivation, ticket: String) -> QuotaEvent {
     let t = ticket.clone();
     match blocking(&act.ledger, move |l| l.release(&t)).await {
         Ok(Ok((principal, source, amount))) => QuotaEvent::Released { ticket, principal, source, amount },
@@ -106,10 +90,7 @@ pub(crate) async fn release(act: QuotaActivation, user: Caller, ticket: String) 
     }
 }
 
-pub(crate) async fn credit(act: QuotaActivation, user: Caller, principal: String, source: String, amount: u64) -> QuotaEvent {
-    if let Some(refused) = the_seams(&act, &user, "giving usage back") {
-        return refused;
-    }
+pub(crate) async fn credit(act: QuotaActivation, principal: String, source: String, amount: u64) -> QuotaEvent {
     let (p, s) = (principal.clone(), source.clone());
     match blocking(&act.ledger, move |l| l.credit(&p, &s, amount, ledger::now())).await {
         Ok(Ok(used)) => QuotaEvent::Credited { principal, source, used },

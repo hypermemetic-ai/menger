@@ -113,7 +113,7 @@ async fn an_anonymous_schema_below_a_path_is_not_found_with_no_lookup() {
 async fn list_children_is_not_served() {
     let (_server, _dir, port) = throwaway().await;
     let admin = connect(port).await;
-    for ns in ["tickets", "members", "ui", "media", "docs", "quota"] {
+    for ns in ["tickets", "members", "ui", "media", "notes", "quota", "code", "logs"] {
         for door in ["list_children", "search_children"] {
             let method = format!("{ns}.{door}");
             // Not a JSON-RPC method of the socket.
@@ -138,13 +138,13 @@ fn everywhere() -> Vec<(&'static str, Value)> {
         ("members.pairing", json!({ "code": "AAAA-AAAA" })),
         ("orgs.create", json!({ "name": "acme" })),
         ("tickets.revisions.usage", json!({})),
-        ("docs.usage", json!({ "everyone": true })),
+        ("notes.usage", json!({ "everyone": true })),
         ("quota.reserve", json!({ "principal": someone, "source": "media.bytes", "amount": 1 })),
         ("quota.commit", json!({ "ticket": "h-1" })),
         ("quota.release", json!({ "ticket": "h-1" })),
         ("quota.credit", json!({ "principal": someone, "source": "media.bytes", "amount": 1 })),
         ("quota.table", json!({})),
-        ("quota.set", json!({ "default": true, "source": "docs.bytes", "cap": "1 GB" })),
+        ("quota.set", json!({ "default": true, "source": "notes.bytes", "cap": "1 GB" })),
         ("quota.recount", json!({})),
     ]
 }
@@ -153,7 +153,7 @@ fn everywhere() -> Vec<(&'static str, Value)> {
 async fn marked(admin: &WsClient) -> Vec<String> {
     let paths = [
         "tickets", "tickets.commits", "tickets.filters", "tickets.inputs", "tickets.nav", "tickets.revisions", "tickets.subtasks", "tickets.work",
-        "members", "members.teams", "orgs", "session", "media", "docs", "quota",
+        "members", "members.teams", "orgs", "session", "media", "notes", "quota", "code", "logs",
     ];
     let mut all = Vec::new();
     for path in paths {
