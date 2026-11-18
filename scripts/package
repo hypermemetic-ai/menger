@@ -16,8 +16,14 @@
 #   scripts/package --allow-dirty    pack a tree with uncommitted changes (a rehearsal)
 #   scripts/package --check          then run the packed binary on a scratch HOME:
 #                                    --version, a start on free ports, the
-#                                    sign-in link, and /app/ serving the UI
+#                                    address it prints, and /app/ serving the UI
 #                                    the binary carries, not the placeholder
+#
+# DIST-26: the archive is the default build — no login (owner, 2026-11-18:
+# "we need the default menger binary to not be built with login"); nothing
+# here names a feature, and --check holds it: the binary's --version says
+# `(no login`, and its address opens the app with no sign-in. A tree from
+# before DIST-26 (no `login` feature: `--at v0.9.0`) is checked as it was.
 #   scripts/package --binstall       then have cargo-binstall install it from
 #                                    this directory served on loopback, by the
 #                                    manifest's own URL template, into a
@@ -163,22 +169,35 @@ if ((check)); then
   home=$stage/home; mkdir -p "$home" "$stage/unpacked"
   tar -xzf "$archive" -C "$stage/unpacked"
   m=$stage/unpacked/$stem/menger
-  said=$("$m" --version); [[ $said == "menger $version" ]] || die "check: --version said '$said', wanted 'menger $version'"
+  # DIST-26: a tree with the `login` feature packs the build without it.
+  open=0; grep -qx 'login = \[\]' "$root/Cargo.toml" && open=1
+  if ((open)); then want="menger $version (no login: this machine only)"; else want="menger $version"; fi
+  said=$("$m" --version); [[ $said == "$want" ]] || die "check: --version said '$said', wanted '$want'"
   ws=$(free_port) shell=$(free_port)
   env -i HOME="$home" PATH="$PATH" PLEXUS_NO_REGISTRY=1 "$m" --port "$ws" --shell-port "$shell" >"$stage/banner" 2>"$stage/err" </dev/null &
   server=$!
   for _ in $(seq 100); do grep -q 'stop:' "$stage/banner" 2>/dev/null && break; kill -0 "$server" 2>/dev/null || break; sleep 0.2; done
   grep -q 'stop:' "$stage/banner" || die "check: no banner — $(cat "$stage/err")"
   link=$(sed -n 's/^ *open: *\(http[^ ]*\).*/\1/p' "$stage/banner")
-  [[ $link == http://127.0.0.1:$shell/login?once=* ]] || die "check: no sign-in link in: $(cat "$stage/banner")"
   jar=$stage/jar
-  code=$(curl -s -o /dev/null -w '%{http_code}' -c "$jar" "$link")
-  [[ $code == 303 ]] || die "check: the sign-in link answered $code, wanted 303"
+  if ((open)); then
+    # DIST-26: no link — the address, and the app with no sign-in.
+    [[ $link == "http://127.0.0.1:$shell/" ]] || die "check: the banner's address is not the app's: $(cat "$stage/banner")"
+    grep -q '^ *who: *anyone on this machine' "$stage/banner" || die "check: the banner says not who reaches it: $(cat "$stage/banner")"
+  else
+    [[ $link == http://127.0.0.1:$shell/login?once=* ]] || die "check: no sign-in link in: $(cat "$stage/banner")"
+    code=$(curl -s -o /dev/null -w '%{http_code}' -c "$jar" "$link")
+    [[ $code == 303 ]] || die "check: the sign-in link answered $code, wanted 303"
+  fi
   page=$(curl -s -b "$jar" "http://127.0.0.1:$shell/app/")
   [[ $page != *"No frontend yet"* ]] || die "check: /app/ is the placeholder — the binary carries no UI"
   [[ $page == *"<script"* ]] || die "check: /app/ is not the app's page: ${page:0:200}"
   kill "$server"; wait "$server" 2>/dev/null || true; server=
-  say "check: menger $version starts on a fresh HOME, signs in by its link, and serves the UI it carries at /app/"
+  if ((open)); then
+    say "check: menger $version (no login) starts on a fresh HOME and serves the UI it carries at /app/, with no sign-in"
+  else
+    say "check: menger $version starts on a fresh HOME, signs in by its link, and serves the UI it carries at /app/"
+  fi
 fi
 
 if ((binstall)); then
@@ -212,7 +231,7 @@ PY
   cargo binstall menger --manifest-path "$root" --no-confirm --no-discover-github-token --disable-telemetry \
     --strategies crate-meta-data --install-path "$stage/installed" --no-track --root-certificates "$stage/tls/ca.pem" \
     --pkg-url "${tmpl//\{ repo \}/https://127.0.0.1:$port}" || die "binstall: cargo-binstall did not install from the archive"
-  said=$("$stage/installed/menger" --version); [[ $said == "menger $version" ]] || die "binstall: installed '$said'"
+  said=$("$stage/installed/menger" --version); [[ $said == "menger $version" || $said == "menger $version (no login: this machine only)" ]] || die "binstall: installed '$said'"
   kill "$served" 2>/dev/null; served=
   say "binstall: cargo-binstall found $stem.tar.gz by the manifest's URL and installed menger $version from it"
 fi

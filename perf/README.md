@@ -136,11 +136,15 @@ the last round's RSS is within `--tolerance` of the round at `--settle`.
 
 ## Signed in (ACCESS-52)
 
-menger has no open mode, so every server a probe starts runs `--auth-provider
-key` with a key of its own as `--admin`, and the probes against a server you
-started sign in from `$MENGER_SESSION_FILE`:
+Every server a probe starts runs `--auth-provider key` with a key of its own
+as `--admin`, and the probes against a server you started sign in from
+`$MENGER_SESSION_FILE` — so the binary is the build with login (DIST-26: the
+default build has none and refuses `--auth-provider`): build it with
+`cargo build -p menger --features login` (`--release` for `--bin
+…/release/menger`).
 
 ```sh
+cargo build -p menger --features login
 op=$(node scripts/throwaway-login.mjs key /tmp/probe.key)
 target/debug/menger --port 4720 --shell-port 4721 --auth-provider key --admin "$op" \
   --db-path /tmp/probe.db --data-dir /tmp/probe-data --seed-synthetic 1000 &

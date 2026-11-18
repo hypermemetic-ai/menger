@@ -231,15 +231,20 @@ fn no_module_of_the_other_services_is_declared() {
 }
 
 /// The binary's flags and environment variables for the services that
-/// went: none is left in `src/main.rs`.
+/// went: none is left in `src/main.rs`, nor in `src/cli.rs`, where DIST-26
+/// moved the flags (the program in the library, for both builds).
 #[test]
 fn the_binary_has_no_flag_for_them() {
-    let main = std::fs::read_to_string(root().join("src/main.rs")).unwrap();
-    let left: Vec<&str> = ["chat-member", "chat_member", "MENGER_CHAT_MEMBERS", "seed-synthetic-chat", "SEED_SYNTHETIC_CHAT", "webhook", "WEBHOOK"]
-        .into_iter()
-        .filter(|w| main.contains(w))
-        .collect();
-    assert!(left.is_empty(), "V2-4: src/main.rs still names {left:?}");
+    for file in ["src/main.rs", "src/cli.rs"] {
+        let main = std::fs::read_to_string(root().join(file)).unwrap();
+        let left: Vec<&str> = ["chat-member", "chat_member", "MENGER_CHAT_MEMBERS", "seed-synthetic-chat", "SEED_SYNTHETIC_CHAT", "webhook", "WEBHOOK"]
+            .into_iter()
+            .filter(|w| main.contains(w))
+            .collect();
+        assert!(left.is_empty(), "V2-4: {file} still names {left:?}");
+    }
+    // DIST-26: the flags are cli.rs's — read where they are, not a file emptied of them.
+    assert!(std::fs::read_to_string(root().join("src/cli.rs")).unwrap().contains("struct Args"), "src/cli.rs declares the flags");
 }
 
 /// V2-8, acceptance 1: the words of what went, singular and plural, which

@@ -15,8 +15,8 @@ what an agent working in the repository needs on top of it.
 ```sh
 cargo test -p menger-tickets-api --test cut       # a selection: a crate and a filter, never the workspace per ticket
 # a development server: its own ports and its own database, never prod's —
-# and a login provider: menger has no open mode (ACCESS-24)
-PLEXUS_NO_REGISTRY=1 cargo run -- --port 4460 --shell-port 4461 --db-path /tmp/menger-dev.db \
+# the build with login (DIST-26) and a login provider (ACCESS-24)
+PLEXUS_NO_REGISTRY=1 cargo run --features login -- --port 4460 --shell-port 4461 --db-path /tmp/menger-dev.db \
   --auth-provider key --admin "$(synapse _key show builder)"   # its every file named after menger-dev (below)
 synapse -P 4460 _login menger --key builder --as builder   # once per server start
 synapse -P 4460 menger tickets health
@@ -24,24 +24,44 @@ synapse -P 4460 menger ui versions
 scripts/agents-commands.sh 4460   # every synapse command in this file, run against that server
 ```
 
-**There is no open mode** (ACCESS-24). `menger` with no flags (DIST-14)
-runs on loopback as its **local admin**: a key made in its data directory
-(`~/.local/share/menger/local.key`; the database `local.db`, never
-`tickets.db`) and a one-time sign-in link printed at start (`menger login`
-prints another; `--open` opens it). A dev server runs `key` with your key
-as `--admin` (above), on its own ports and database. The tests run the same
-way: `tests/support` starts every server under `key` with a fixture key as
-`--admin`; `tests/first_run.rs` runs the no-flags start on a temp HOME.
+**The default build has no login; login is a build feature** (DIST-26;
+owner, 2026-11-18: "we need a passwordless menger to be a possible flag for
+the binary to be built with (not sure if that's possible) but we need the
+default menger binary to not be built with login"). `cargo build -p
+menger`, `cargo install menger` and the binstall archive serve this machine
+alone and answer every request with no credential — a page, a socket, `/mcp`
+— as the **local admin** (a key made in its data directory,
+`~/.local/share/menger/local.key`; the database `local.db`, never
+`tickets.db`); a credential presented is checked as before. It refuses at
+start, binding nothing, every flag that needs a login or a reach beyond
+loopback (`src/cli.rs`, `LOGIN_FLAGS`; `first_run::open_mode`), naming
+`cargo install menger --features login`, and its shell refuses another
+site's request and a forwarded one, 403 (`shell::foreign`). **With
+`--features login` there is no open mode** (ACCESS-24): `menger` with no
+flags (DIST-14) runs on loopback as the local admin who signs in by a
+one-time link printed at start (`menger login` prints another; `--open`
+opens it). Everything that runs menger with a provider is the build with
+login: a dev server (`cargo run --features login`, `key` with your key as
+`--admin`, above, on its own ports and database), `deploy/pipeline build`
+(`RELEASE`: `features: login`), and the tests — `cargo test` turns `login`
+on for the crate (its dev-dependency on itself), `tests/support` starts
+every server under `key` with a fixture key as `--admin`, and
+`tests/first_run.rs` runs the no-flags start with login on a temp HOME.
+`tests/open.rs` tests the default build as itself, through the tests' own
+binary `menger-open` (`cli::main(Build::Open)`).
 
 **`menger start` is that start by name, and its banner says how an agent
-adds menger** (DIST-21, `src/start.rs`): `mcp:   claude mcp add --scope user
-menger -- menger mcp`. `menger mcp` is MCP on stdio — the bridge `/mcp` is —
+adds menger** (DIST-21, `src/start.rs`): without login (DIST-26) by URL,
+`mcp:   claude mcp add --transport http menger http://127.0.0.1:<shell>/mcp`,
+under a `who:` line saying anyone on this machine reaches it as its admin;
+with login, `mcp:   claude mcp add --scope user menger -- menger mcp`. `menger mcp` is MCP on stdio — the bridge `/mcp` is —
 over the local menger's WebSocket as the local admin, a fresh key proof per
 connection signed with `local.key`; nothing is opened and no token is
 printed. On a terminal a `keys:` line follows the banner (`o` opens the
 app, `a` runs the line); stdin is never read anywhere else. Whether `/mcp`
-itself answers with no credential on loopback is the owner's open decision,
-DIST-23 — until it is taken, never build it.
+itself answers with no credential on loopback (DIST-23) the owner decided
+on 2026-11-18 for the default build alone: there it does, as the local
+admin (DIST-26); with login it never does.
 
 **A binary may carry the UI** (DIST-19): `build.rs` includes `embed/ui.tar`
 when `scripts/embed-ui` has put it there (or the file `MENGER_UI_BUNDLE`
@@ -96,9 +116,9 @@ tool of its own, with substrate imported as a crate and called in memory
 
 Every listener answers only its own names (ACCESS-25): `127.0.0.1:<port>`,
 `localhost:<port>`, `--public-url`'s host, and each `--allowed-host`; any
-other `Host` is refused 421. Beyond loopback menger is one https origin
-(ACCESS-30): `--bind`, `--public-url https://…`, `--trusted-proxy` for the
-edge. README "Run".
+other `Host` is refused 421. Beyond loopback menger — the build with login
+alone (DIST-26) — is one https origin (ACCESS-30): `--bind`, `--public-url
+https://…`, `--trusted-proxy` for the edge. README "Run".
 
 ## What v2 is
 
@@ -322,10 +342,10 @@ A source the compiler refuses names its line (`ui/src/<name>.svelte:LINE:COLUMN:
 …`, real Svelte's compiler's words), and nothing is written. `scripts/plexus-ui --help` documents every
 command.
 
-**4. See it.** A dev server in local mode — no `--auth-provider`, so it
-prints a one-time sign-in link for your browser — with your key as admin
-and as the signer (the signer is the public key: your principal without
-`key:`):
+**4. See it.** A dev server of the default build — no login (DIST-26), so
+your browser opens the banner's address with no sign-in — with your key as
+admin (`plexus-ui push` signs in as the key) and as the signer (the signer
+is the public key: your principal without `key:`):
 
 ```sh
 PLEXUS_NO_REGISTRY=1 cargo run -- --port 4460 --shell-port 4461 --data-dir /tmp/menger-dev \
@@ -341,10 +361,11 @@ prints that signature alone). It reads the seed from the key's file
 (`~/.plexus/keys/<name>.key`, 0600 — a name or a path goes in argv, never
 the seed; a key synapse keeps in the keychain has no file: make one with
 `synapse _key new NAME --store file`). The push answers `pushed { version,
-live: true, compiled: true }`. Open the
-banner's link, then `http://127.0.0.1:4461/app/#/kids/KILN-1`; `cargo run --
-login --data-dir /tmp/menger-dev` prints another link (a local start also
-links `~/.plexus/keys/menger-local.key` to its own key when none is there).
+live: true, compiled: true }`. Open
+`http://127.0.0.1:4461/app/#/kids/KILN-1`; `cargo run -- login --data-dir
+/tmp/menger-dev` prints the address. (Built `--features login`, the same
+start prints a one-time sign-in link instead, `menger login` another, and
+links `~/.plexus/keys/menger-local.key` to its own key when none is there.)
 Every open page hot-swaps on the next push. `scripts/ui-throwaway.mjs` and `tests/pages_browser.mjs`
 do all of this from code.
 
@@ -751,10 +772,13 @@ synapse -P 4460 menger members teams delete --team ship-crew
 
 ### Login and the AUTH protocol
 
-Login is always on (ACCESS-24): `--auth-provider` names at least one
-provider — `key` (agents), `idp=…`, `auth0=…`, `oidc:<name>=…`, `workos=…`
-or `nostr=…` — else menger runs as its local admin on loopback, or refuses
-beyond it. Sessions are kept beside the database
+In the build with login (`--features login`, DIST-26) login is always on
+(ACCESS-24): `--auth-provider` names at least one provider — `key`
+(agents), `idp=…`, `auth0=…`, `oidc:<name>=…`, `workos=…` or `nostr=…` —
+else menger runs as its local admin on loopback, or refuses beyond it. The
+default build has no login: on loopback alone, a caller with no credential
+is the local admin (the `key` provider still checks a proof or a session
+presented), and every provider flag is refused at start. Sessions are kept beside the database
 (`<database>.sessions.jsonl`, FRAME-21), so a restart or a deploy signs no
 browser and no agent out. Each becomes an adapter at the WebSocket upgrade; nothing past
 the upgrade knows the provider. An anonymous connection reaches `auth`'s

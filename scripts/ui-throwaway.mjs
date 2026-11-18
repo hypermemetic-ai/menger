@@ -89,11 +89,12 @@ export function workDir(prefix) {
   return fs.mkdtempSync(path.join(base, `${prefix}-`));
 }
 
-/** The server, built for `profile`, and the plexus-ui tool. */
+/** The server, built for `profile`, and the plexus-ui tool. DIST-26: with `login` — a throwaway
+ *  starts with providers (`--auth-provider key`, the fixture issuer), which the default build refuses. */
 export function build(profile) {
   const p = profile === "release" ? ["--release"] : [];
   const quiet = { cwd: REPO, stdio: ["ignore", "ignore", "inherit"] };
-  run("cargo", ["build", ...p, "-p", "menger", "--bin", "menger"], quiet);
+  run("cargo", ["build", ...p, "-p", "menger", "--features", "login", "--bin", "menger"], quiet);
   run(TOOL, ["--help"], quiet);
 }
 

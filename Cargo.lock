@@ -2384,6 +2384,7 @@ dependencies = [
  "hyper-util",
  "jsonrpsee",
  "jsonwebtoken 9.3.1",
+ "menger",
  "menger-code",
  "menger-logs",
  "menger-media",
