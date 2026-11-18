@@ -117,12 +117,12 @@ the owner's.
 3. **Release.** A tree with no `frontend/` (v2) has no browser toolchain on
    this machine, and needs none — every step runs here, none in a container
    (FRAME-8):
-   - `cargo build --profile perf -p menger --features menger/login` (the
+   - `cargo build --profile perf -p menger --features login` (the
      workspace's `menger`, read from `cargo metadata`). DIST-26 (owner,
      2026-11-18: "we need the default menger binary to not be built with
      login"): the default build has no login and refuses every provider flag,
      so a release — what test and prod run, with providers — is the build
-     with `login`, and `RELEASE` says `features: login`; a tree from before
+     with `login`, and `RELEASE` says `features: login` (DIST-28: named `--features login`, never `menger/login`, which cargo reads as the crate's dev-dependency on itself and drops without a word; and the build asks the binary's `--version`, and one that says it has no login is never a release); a tree from before
      DIST-26 has no such feature, is built as it was, and says `features:
      none named`. The image's flags on a build without it refuse to start
      (`tests/open.rs`), so a release that forgot the feature fails its
@@ -291,7 +291,8 @@ the owner's.
    promote fails the deploy, named and recorded (`promote failed: …`), and
    moves nothing; prod's image is still the new one (`bin/infra
    rollback.yml` returns it). Then the smoke against app.menger.sh, wanting
-   the promoted version live and `/app/` serving the bundle's page; recorded
+   the promoted version live and its files served to anyone (the release's
+   own bytes when it is the release's bundle); recorded
    as `app-prod` (from `test`). A failed smoke is recorded `failed`;
    `bin/infra rollback.yml -e app_dir=<checkout>` puts prod back on its
    previous image ("On the Linode"). A release is never pushed to prod a
@@ -380,9 +381,17 @@ bundle built against another service, a hand-built tar pushed to another
 release) fails the deploy, named on stderr and in deployments.log, recorded
 `failed`.
 
-The smoke then wants that version live in `ui versions` and reads `/app/`
-signed in (a session from `auth.login`, its cookie in a 0600 header file)
-for the bundle's own `index.html`, stamps filled. A refused push fails the
+The smoke then proves what the pipeline key can (KEEL-62: the key is an
+agent, and plexus-login 0.5 answers no agent's token as a browser's session,
+so no check sends one as a cookie): that version live in `ui versions`;
+`/app/<live hash>/manifest.json` and `/app/<live hash>/host.js` read with
+no session (the app's code is public, APP-92), 200 and byte for byte the
+release's `dist/ui.tar` when the version wanted is that bundle (a promoted
+author's version, or `smoke` on its own: 200 is enough); and `/app/` with no
+session redirected to `/login` — every environment the pipeline smokes has
+a login (test, prod, and `local`'s container, started with the key
+provider). Each is an `ok` or `FAIL` line naming the file or the code it
+got. A refused push fails the
 deploy — recorded `failed`, the reason (`bad_signature`, `no_signer`, …) on
 stderr and in deployments.log — and leaves live the version that was live;
 the pipeline never calls `ui.rollback`.
@@ -394,8 +403,8 @@ push on test moves `live:test` alone, and `remote prod` calls `ui.promote {
 to: prod, from: test }` as the pipeline key on prod's socket —
 `deploy/menger-call.mjs`, no bundle on the wire — which moves `live:prod`
 onto test's live version in one write; prod's open pages hear `live` and
-swap. The smoke on prod then wants that version live and `/app/` serving the
-bundle's page. The UI alone goes back on prod with `ui rollback --to
+swap. The smoke on prod then wants that version live and its files served,
+`/app/` behind the sign-in page. The UI alone goes back on prod with `ui rollback --to
 <version> --channel prod` (an admin's, from either socket), or forward again
 with another promote.
 
@@ -444,11 +453,16 @@ anonymous socket reaches nothing. On test, for a v2 release, the bundle's
 checks above; for a v1 release, its app's script served. It writes nothing.
 `DEPLOY_SMOKE_FAIL=test|prod` fails it on purpose (a drill).
 
-**A deploy keeps every session** (FRAME-21). `remote test` signs in on the
-release test runs just before infra deploys (`auth.login {session}` as the
-pipeline key, 15 minutes), keeps the token as a cookie in a 0600 header file
-(never argv), and after the smoke wants `/login/me` to answer 200 with it,
-then signs it out (`POST /logout`). A release that does not descend from
+**A deploy keeps every session** (FRAME-21). `remote test` mints a session
+on the release test runs just before infra deploys (`auth.login {session}`
+as the pipeline key, 15 minutes) and keeps the token as an `Authorization:
+Bearer` line in a 0600 header file (never argv, never the environment).
+After the smoke it presents the token as what it is, an agent's (KEEL-62),
+on a WebSocket upgrade to `<base>/ws`: 101, admitted — the session stood
+across the deploy; 401 — the deploy signed everyone out; anything else
+fails, saying what came back. The token is not signed out (an agent's
+session is not left through the page): it expires 900 s after it was
+minted. A release that does not descend from
 the commit that keeps sessions (`MENGER_SESSIONS_KEPT_SINCE`; by default
 FRAME-21's) kept them in memory: the check is skipped, and said. A session
 gone after the deploy fails it, recorded `sessions lost`.
@@ -612,8 +626,9 @@ synapse -P 44104 lforge-v5 hyperforge ci menger-app trigger --run N --stage depl
   0.0.0.0, which needs a public URL; `localhost` is a LAN name, served with
   a warning). It waits (90 s, `MENGER_LOCAL_WAIT`) for `tickets.health` on
   4470 and the sign-in page on 4471, pushes the release's bundle and runs
-  the bundle's smoke against `127.0.0.1:4471` (its cookie
-  `menger_session_4471`), then answers `url=http://127.0.0.1:4471/`. Run
+  the bundle's smoke against `127.0.0.1:4471` (no session: its files read
+  as anyone, `/app/` redirected to the sign-in page at
+  `http://localhost:4471/login`, its public URL), then answers `url=http://127.0.0.1:4471/`. Run
   again, it replaces the container and keeps the volume. A container that
   does not answer is left running for `docker logs menger-app-local`. Each
   run is a line in `deployments.log` (`app-local  run  RELEASE  ok IMAGE`),
