@@ -700,6 +700,57 @@
     get estimatedHeight() { return 160; }
   }
 
+  /** NOTES-16 (the owner: "When clicking under any component I want the cursor to start under it"): the placed
+   *  component (its `.nm-under`) a mousedown at `ev` is under — below its card, and above the first line of
+   *  text that follows it (the next block's words, a line of the caret's block) or the editor's end — else null.
+   *  On the card itself the click is the component's; between two cards of one passage it is no one's. */
+  function underPlaced(v, ev) {
+    if (!isNote || ev.button !== 0 || ev.shiftKey || ev.altKey || ev.metaKey || ev.ctrlKey) return null;
+    const t = ev.target;
+    if (!(t instanceof Element) || !v.contentDOM.contains(t) || t.closest(".nm-placed")) return null;
+    const y = ev.clientY;
+    let u = null; // the editor's element the click is level with: the last whose top is above it
+    for (const c of v.contentDOM.children) { if (c.getBoundingClientRect().top > y) break; u = c; }
+    let next = u?.nextElementSibling ?? null;
+    if (u && !u.classList.contains("nm-under")) { next = u; u = u.previousElementSibling; }
+    if (!u?.classList.contains("nm-under") || next?.classList.contains("nm-under")) return null;
+    const card = u.querySelector(":scope > .nm-placed");
+    if (!card || y < card.getBoundingClientRect().bottom) return null;
+    if (next) {
+      const words = document.createTreeWalker(next, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) }).nextNode();
+      let top = next.getBoundingClientRect().top;
+      if (words) { const r = document.createRange(); r.selectNodeContents(words); top = r.getClientRects()[0]?.top ?? top; }
+      if (y >= top) return null;
+    }
+    return u;
+  }
+  /** NOTES-16: the caret on an empty line under the component `u` — in the text, two lines under the last line of
+   *  the block it is under (a blank line, then the caret's), so what is typed there is a paragraph of its own:
+   *  not the item or paragraph above (a list item's lazy line), and kept from the next block by a blank line.
+   *  Newlines are added in the gap only as many as that wants (one edit, one undo); a gap that has them is not
+   *  written. The component stays where it was on screen. */
+  function lineUnder(v, u) {
+    let pos;
+    try { pos = v.posAtDOM(u); } catch { return; }
+    const doc = v.state.doc, all = blocksOf(doc);
+    let k = -1;
+    for (let j = 0; j < all.length && all[j].from <= pos; j++) k = j;
+    if (k < 0) return;
+    const T = all[k].to, next = k + 1 < all.length ? all[k + 1].from : doc.length;
+    const n = (doc.sliceString(T, next).match(/\n/g) ?? []).length;
+    const add = Math.max(0, (k + 1 < all.length ? 4 : 2) - n);
+    const changes = add ? { from: T + (n ? 1 : 0), insert: "\n".repeat(add) } : [];
+    const caret = v.state.changes(changes).apply(doc).line(doc.lineAt(T).number + 2).from;
+    // The component held where it is: the top of what is drawn above it (the passage's last line, its lines of state).
+    let top = u;
+    while (top.previousElementSibling?.matches(".nm-under, .nm-states")) top = top.previousElementSibling;
+    const y = top.getBoundingClientRect().top;
+    v.focus();
+    yUndoMgr?.stopCapturing();
+    v.dispatch({ changes, selection: { anchor: caret }, effects: focusFx.of(true), scrollIntoView: false, annotations: Pin.of({ pos: T, side: -1, edge: "bottom", y }) });
+    yUndoMgr?.stopCapturing(); // what is typed next is its own step
+  }
+
   /** NOTES-5: under the caret's block, the lines of state of the marks it holds. NOTES-11: under the line each
    *  mark's range ends on (one of these per such line), so a line typed after it is drawn below them all. */
   class MarkStates extends WidgetType {
@@ -778,9 +829,12 @@
       const end = k + 1 < all.length ? all[k + 1].from - 1 : state.doc.length;
       // NOTES-5: the marks the block holds — drawn in its drawing, or (the caret's) its dot and lines of state.
       const marks = isNote ? marksIn(state, blk.from, end) : [];
-      // NOTES-5: a component a mark places, under the block its range ends in — never in the text.
-      for (const m of marks) if (m.component && m.version && m.ends) out.push(Decoration.widget({ widget: new Placed(m, ITEM.test(blk.text)), block: true, side: 2 }).range(end));
-      if (focus && ranges.some((r) => r.from <= end && r.to >= blk.from)) {
+      const here = focus && ranges.some((r) => r.from <= end && r.to >= blk.from);
+      // NOTES-5: a component a mark places, under the block its range ends in — never in the text. NOTES-16: in the
+      // caret's block, right under its last line of text (`blk.to`), so the blank lines after it — the line a click
+      // under the component starts (`lineUnder`) — are drawn below the component, not above it.
+      for (const m of marks) if (m.component && m.version && m.ends) out.push(Decoration.widget({ widget: new Placed(m, ITEM.test(blk.text)), block: true, side: 2 }).range(here ? blk.to : end));
+      if (here) {
         shown.push([blk.from, end]);
         if (marks.length) {
           out.push(Decoration.line({ class: "nm-dot" }).range(state.doc.lineAt(blk.from).from));
@@ -1086,6 +1140,7 @@
     v.requestMeasure();
   }
 
+  let yUndoMgr = null; // a note's CRDT undo (NOTES-16: a click's line is a step of its own)
   function init(tk) {
     acked = isNote ? null : tk.body;
     view = new EditorView({
@@ -1094,7 +1149,7 @@
       state: EditorState.create({
         doc: isNote ? ytext.toString() : tk.body,
         extensions: [
-          isNote ? yCollab(ytext, aware, { undoManager: new Y.UndoManager(ytext) }) : history(),
+          isNote ? yCollab(ytext, aware, { undoManager: (yUndoMgr = new Y.UndoManager(ytext)) }) : history(),
           isNote ? keymap.of(yUndoManagerKeymap) : [],
           isNote ? threadMarks : [],
           isNote ? noteMarks : [],
@@ -1129,6 +1184,10 @@
       }),
     });
     host.editorView = view; // the page tests read the document and the caret through it
+    // NOTES-16: a click under a placed component, heard before CodeMirror (which a click on the component's
+    // block never reaches, and a click in the editor's end would put at the passage's last line).
+    const v = view;
+    v.dom.addEventListener("mousedown", (ev) => { const u = underPlaced(v, ev); if (!u) return; ev.preventDefault(); ev.stopPropagation(); lineUnder(v, u); }, true);
     drawWhole(view);
     if (isNote) moved();
   }
