@@ -25,7 +25,15 @@
      on the right (note-slot, placed by its bound mark), each scrolling on its
      own; under 760 px the two are tabs, the note first; the list of notes is
      a drawer at every width on a note. A ticket is drawn as before, with no
-     slot. The page is flat on a note: hairlines, no shadow. UI-20: once
+     slot. The page is flat on a note: hairlines, no shadow. NOTES-17 (the
+     owner: "Between the slot note I need to be allowed to resize"): a
+     divider between the two (`[data-field=divider]`, role separator) is
+     dragged, or moved by the arrow keys (shift: further; home, end: the
+     stops), each side kept 280 px at least; enter or a double-click puts
+     back 42 and 58. The share is this browser's, every note's
+     (`menger.editor.split`: the note's fraction of the page's width), the
+     columns set inline by the page; in one column there is no divider and
+     the share is not used. UI-20: once
      what is on the surface is drawn it says `editor.ready { id }` (sticky)
      for page-editor's loading tile. -->
 <script module>
@@ -36,6 +44,12 @@
   export const lastOf = (v) => (!v ? null : /^(note|doc):/.test(v) ? { kind: "note", id: v.slice(v.indexOf(":") + 1) } : { kind: "ticket", id: v });
   /** A kind a browser kept: `doc` (before NOTES-3) is a note; none, a ticket. */
   export const kindOf = (k) => (k === "doc" || k === "note" ? "note" : "ticket");
+  /** NOTES-17: the reader's share of a note's page, this browser's and every note's: the note's column as a fraction of the page's width. */
+  export const SPLIT = "menger.editor.split";
+  export const SPLIT_DEFAULT = 0.42;
+  export const SPLIT_MIN = 280;
+  /** A kept share: a number strictly between 0 and 1, else none. */
+  export const splitOf = (v) => { if (typeof v !== "string" || !v.trim()) return null; const n = Number(v); return Number.isFinite(n) && n > 0 && n < 1 ? n : null; };
 </script>
 
 <script>
@@ -98,6 +112,70 @@
   let tab = $state("note");
   $effect(() => { void current; tab = "note"; });
   let searchBox = $state(null);
+
+  // NOTES-17: the divider between the note and its slot. The page sets its own columns inline, so a rule a
+  // slot's component injects does not beat them; the share kept is a fraction, refitted to the 280 px stops
+  // at every width; one column (under 760 px) draws no divider and takes no share.
+  let split = $state(splitOf((() => { try { return localStorage.getItem(SPLIT); } catch { return null; } })()));
+  let pageBox = $state(null);
+  const pageW = $derived(pageBox?.width ?? 0);
+  const narrowQuery = typeof matchMedia === "function" ? matchMedia("(max-width: 759px)") : null;
+  let narrow = $state(narrowQuery?.matches ?? false);
+  $effect(() => {
+    if (!narrowQuery) return;
+    const on = (e) => (narrow = e.matches);
+    narrowQuery.addEventListener("change", on);
+    return () => narrowQuery.removeEventListener("change", on);
+  });
+  let dragW = $state(null);
+  const sideBySide = $derived(!!(current && isNote) && !narrow);
+  const fit = (w) => (pageW < 2 * SPLIT_MIN ? pageW / 2 : Math.min(pageW - SPLIT_MIN, Math.max(SPLIT_MIN, w)));
+  const noteW = $derived(dragW ?? fit((split ?? SPLIT_DEFAULT) * pageW));
+  const cols = $derived(!sideBySide ? undefined
+    : split == null && dragW == null ? "minmax(0, 42fr) minmax(0, 58fr)"
+    : pageW > 0 ? `${noteW}px minmax(0, 1fr)` : `minmax(0, ${split}fr) minmax(0, ${1 - split}fr)`);
+  // A component in the slot is laid out at its new width by the layout itself (a ResizeObserver hears it, a
+  // sandboxed frame's window gets its own `resize`); one that listens on the window hears a `resize` too, once a frame.
+  let telling = 0;
+  const tell = () => { if (!telling) telling = requestAnimationFrame(() => { telling = 0; window.dispatchEvent(new Event("resize")); }); };
+  function keep(w) {
+    if (pageW <= 0) return;
+    split = fit(w) / pageW;
+    try { localStorage.setItem(SPLIT, String(Math.round(split * 10000) / 10000)); } catch { /* a private window */ }
+    tell();
+  }
+  function reset() {
+    dragW = null;
+    split = null;
+    try { localStorage.removeItem(SPLIT); } catch { /* a private window */ }
+    tell();
+  }
+  function grab(ev) {
+    if (ev.button !== 0 || pageW <= 0) return;
+    const el = ev.currentTarget, x0 = ev.clientX, w0 = noteW;
+    let moved = false, done = false;
+    el.setPointerCapture(ev.pointerId);
+    ev.preventDefault();
+    const move = (e) => { if (e.clientX !== x0) moved = true; if (moved) { dragW = fit(w0 + e.clientX - x0); tell(); } };
+    const end = () => {
+      if (done) return;
+      done = true;
+      for (const [t, f] of [["pointermove", move], ["pointerup", end], ["pointercancel", end], ["lostpointercapture", end]]) el.removeEventListener(t, f);
+      if (moved && dragW != null) keep(dragW);
+      dragW = null;
+    };
+    el.addEventListener("pointermove", move);
+    for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(t, end);
+  }
+  function nudge(e) {
+    if (e.key === "Enter") { e.preventDefault(); reset(); return; }
+    const step = e.shiftKey ? 64 : 16;
+    const to = { ArrowLeft: noteW - step, ArrowRight: noteW + step, Home: 0, End: pageW }[e.key];
+    if (to == null) return;
+    e.preventDefault();
+    keep(to);
+  }
+  const pct = (w) => (pageW > 0 ? Math.round((w / pageW) * 100) : 0);
   // The list opens notes alone (NOTES-9).
   const open = (to) => { drawer = false; q = ""; if (to.id !== current || !isNote) b.navigate("#/note/" + to.id); };
 
@@ -173,7 +251,7 @@
       {/if}
     </nav>
     <button type="button" class="scrim" aria-label="close the notes" tabindex="-1" onclick={() => (drawer = false)}></button>
-    <div class="page" data-two={current && isNote ? "" : undefined} data-tab={current && isNote ? tab : undefined}>
+    <div class="page" data-two={current && isNote ? "" : undefined} data-tab={current && isNote ? tab : undefined} data-dragging={dragW != null ? "" : undefined} style:grid-template-columns={cols} bind:contentRect={pageBox}>
       {#if current && isNote}
         <div class="tabs" role="tablist" aria-label="the note and its slot">
           <button type="button" role="tab" class="tab" data-tab="note" aria-selected={tab === "note"} onclick={() => (tab = "note")}>note</button>
@@ -183,6 +261,13 @@
           <div class="sheet">{#key `${cur.kind}:${current}`}<Editor id={current} kind={cur.kind} {sheet}/>{/key}</div>
         </div>
         <div class="col slot-col" data-col="slot">{#key current}<NoteSlot note={current}/>{/key}</div>
+        {#if sideBySide && pageW > 0}
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+          <div class="divider" data-field="divider" role="separator" aria-orientation="vertical" aria-label="the note and its slot: drag, or the arrow keys, to share the width; enter or a double-click puts it back"
+               tabindex="0" aria-valuemin={pct(fit(0))} aria-valuemax={pct(fit(pageW))} aria-valuenow={pct(noteW)} aria-valuetext={`the note ${pct(noteW)}%, its slot ${100 - pct(noteW)}%`}
+               data-dragging={dragW != null ? "" : undefined} style:left="{noteW - 5}px"
+               onpointerdown={grab} ondblclick={reset} onkeydown={nudge}></div>
+        {/if}
       {:else if current}
         <div class="sheet">
           {#key `${cur.kind}:${current}`}<Editor id={current} kind={cur.kind} {sheet}/>{/key}
@@ -271,6 +356,14 @@
   .slot-col > :global([data-slot=note-slot]) { display: flex; flex-direction: column; min-height: 100%; }
   .slot-col > :global([data-slot=note-slot] > note-slot) { display: flex; flex: 1; flex-direction: column; }
   .page[data-two] .sheet { max-width: 720px; }
+  /* NOTES-17: the divider — 9 px to grab, centred on the note's hairline; the line stronger under the pointer and while dragged. */
+  .page[data-two] { position: relative; }
+  .page[data-dragging] { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+  .divider { position: absolute; top: 0; bottom: 0; z-index: 2; width: 9px; cursor: col-resize; touch-action: none; outline: 0; }
+  .divider::before { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--line); transition: background-color var(--motion-fast) var(--ease); }
+  .divider:hover::before, .divider:global([data-sheet~=hover])::before { background: var(--muted); }
+  .divider[data-dragging]::before { background: var(--accent); }
+  .divider:focus-visible::before, .divider:global([data-sheet~=focus])::before { left: 3px; width: 3px; background: var(--focus); }
   .tabs { display: none; }
   @media (max-width: 759px) {
     .page[data-two] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
@@ -280,8 +373,9 @@
     .tab:focus-visible, .tab:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
     .page[data-tab=note] .slot-col, .page[data-tab=slot] .note-col { display: none; }
     .note-col { border-right: 0; }
+    .divider { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .btn, .list { transition: none; }
+    .btn, .list, .divider::before { transition: none; }
   }
 </style>

@@ -11,7 +11,13 @@
 // page's mounted component in place and a reload; a build said shows its
 // steps with the component still usable, a failure its refusal under it; at
 // 390 px the note and the slot are two tabs and nothing scrolls sideways; a
-// ticket on the surface has no slot. Run alone by
+// ticket on the surface has no slot. NOTES-17: the divider between the note
+// and its slot (`[data-field=divider]`, `.page[data-dragging]`) leaves the
+// page as it was until moved, is dragged by real pointer moves, the slot's
+// component laid out at the new width; the share is kept in the browser
+// (`menger.editor.split`) across a reload and on another note, a
+// double-click puts back 42 and 58, each side stops at 280 px, and in one
+// column there is no divider. Run alone by
 // `node tests/pages_browser.mjs --group slot`.
 //
 // Marks: `[data-field=slot][data-state=empty|filled|building|failed]`,
@@ -272,6 +278,192 @@ export default async (ctx) => {
     await page.locator("[data-field=fills] [data-fill='1']").click();
     await eventually("v1 picked from the scrolled list", async () => (await mark(page).getAttribute("data-version")) === v1 && /v1 of 15/.test(await page.locator("[data-field=which]").textContent()), 5_000);
     await card.waitFor();
+    await context.close();
+  });
+
+  // NOTES-17: the divider between the note and its slot (the owner: "Between the slot note I need to be allowed to resize").
+  const SPLIT = "menger.editor.split";
+  const divider = (page) => page.locator("[data-field=divider]");
+  const boxes = (page) => page.evaluate(() => {
+    const r = (s) => { const e = document.querySelector(s); if (!e || !e.offsetParent) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; };
+    return { page: r(".page[data-two]"), note: r("[data-col=note]"), slot: r("[data-col=slot]"), divider: r("[data-field=divider]"), comp: r("[data-slot=fill]:not(.coming) [data-graph]") };
+  });
+  const near = (a, b, by = 1) => Math.abs(a - b) <= by;
+  /** A note with the graph in its slot, open at 1440 × 900, the divider drawn. */
+  async function shared(title) {
+    const id = note(title, "A note beside a wide component.\n\n" + "A line of the note.\n\n".repeat(30));
+    fill(id, v2, "click two nodes to connect");
+    const opened = await openPage(`#/note/${id}`);
+    await editorUp(opened.page);
+    await eventually("the graph and the divider", async () => (await graph(opened.page).count()) === 1 && (await divider(opened.page).count()) === 1, 10_000);
+    return { id, ...opened };
+  }
+  /** Drags the divider by `dx`, by real pointer moves, its last stretch over the slot's component. */
+  async function drag(page, dx, { steps = 12, hold = null } = {}) {
+    const d = await divider(page).boundingBox();
+    const x = d.x + d.width / 2, y = d.y + d.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y, { steps });
+    if (hold) await hold();
+    await page.mouse.up();
+  }
+
+  await test("the_page_is_shared_42_and_58_to_the_pixel_until_the_divider_is_moved", async () => {
+    const { page, context } = await shared("As before");
+    const b = await boxes(page);
+    assert(near(b.note.w, b.page.w * 0.42, 0.5) && near(b.slot.w, b.page.w * 0.58, 0.5) && near(b.note.x + b.note.w, b.slot.x, 0.01), `42 and 58: ${JSON.stringify(b)}`);
+    // The page as it was before NOTES-17: its stylesheet's columns alone, not positioned, no divider.
+    const before = await page.evaluate(() => {
+      const p = document.querySelector(".page[data-two]"), d = document.querySelector("[data-field=divider]");
+      const kept = [p.getAttribute("style"), d.style.display];
+      p.removeAttribute("style"); p.style.position = "static"; d.style.display = "none";
+      const r = (s) => { const x = document.querySelector(s).getBoundingClientRect(); return [x.x, x.y, x.width, x.height]; };
+      const was = { note: r("[data-col=note]"), slot: r("[data-col=slot]"), comp: r("[data-slot=fill]:not(.coming) [data-graph]") };
+      p.setAttribute("style", kept[0]); d.style.display = kept[1];
+      return was;
+    });
+    const now = [b.note, b.slot, b.comp].map((x) => [x.x, x.y, x.w, x.h]);
+    assert(JSON.stringify(now) === JSON.stringify([before.note, before.slot, before.comp]), `unchanged to the pixel: ${JSON.stringify({ now, before })}`);
+    // The divider: 9 px, centred on the note's hairline, the column-resize cursor, a separator to the keyboard.
+    assert(b.divider.w === 9 && near(b.divider.x + 4.5, b.note.x + b.note.w - 0.5, 0.01) && b.divider.h === b.page.h, `centred on the boundary: ${JSON.stringify(b)}`);
+    const a = await divider(page).evaluate((e) => ({ cursor: getComputedStyle(e).cursor, role: e.getAttribute("role"), o: e.getAttribute("aria-orientation"), now: e.getAttribute("aria-valuenow"), tab: e.tabIndex }));
+    assert(a.cursor === "col-resize" && a.role === "separator" && a.o === "vertical" && a.now === "42" && a.tab === 0, `its marks: ${JSON.stringify(a)}`);
+    const line = () => divider(page).evaluate((e) => getComputedStyle(e, "::before").backgroundColor);
+    const idle = await line();
+    await divider(page).hover();
+    await eventually("stronger under the pointer", async () => (await line()) !== idle, 2_000);
+    if (process.env.PAGES_SHOTS) await page.screenshot({ path: path.join(process.env.PAGES_SHOTS, "default.png") });
+    assert((await page.evaluate((k) => localStorage.getItem(k), SPLIT)) === null, "nothing kept while nothing was moved");
+    await context.close();
+  });
+
+  await test("dragging_the_divider_200_left_gives_the_slot_200_and_its_component_the_width", async () => {
+    const { id, page, context } = await shared("Dragged");
+    const props = JSON.stringify(sy("notes", "slot", "--id", id).find((e) => e.type === "slot").slot.props ?? null);
+    await page.evaluate(() => { window.__resized = 0; addEventListener("resize", () => window.__resized++); });
+    const b0 = await boxes(page);
+    let mid = null;
+    await drag(page, -200, { hold: async () => { mid = await page.evaluate(() => ({ dragging: document.querySelector(".page[data-two]").hasAttribute("data-dragging"), sel: String(getSelection()) })); } });
+    const b1 = await boxes(page);
+    assert(mid.dragging && mid.sel === "", `dragging, nothing selected: ${JSON.stringify(mid)}`);
+    assert(near(b1.note.w, b0.note.w - 200) && near(b1.slot.w, b0.slot.w + 200), `the note 200 narrower, the slot 200 wider: ${JSON.stringify({ b0, b1 })}`);
+    assert(near(b1.comp.w, b0.comp.w + 200) && near(b1.divider.x, b0.divider.x - 200), `the component laid out at the new width: ${JSON.stringify({ b0: b0.comp, b1: b1.comp })}`);
+    assert((await page.evaluate(() => window.__resized)) > 0, "a resize the component can hear");
+    // Back the other way, by more, the pointer ending over the slot's component.
+    await drag(page, 400);
+    const b2 = await boxes(page);
+    assert(near(b2.note.w, b0.note.w + 200) && near(b2.slot.w, b0.slot.w - 200), `200 wider than at first: ${JSON.stringify(b2)}`);
+    // The drag ended: the pointer moving on moves nothing; both sides still answer.
+    await page.mouse.move(200, 400, { steps: 5 });
+    const b3 = await boxes(page);
+    assert(b3.note.w === b2.note.w && !(await page.locator(".page[data-dragging]").count()), "no drag left behind");
+    const propsNow = JSON.stringify(sy("notes", "slot", "--id", id).find((e) => e.type === "slot").slot.props ?? null);
+    assert(propsNow === props, `nothing written to the slot: ${props} → ${propsNow}`);
+    await page.locator("[data-slot=fill] [data-node=tickets]").click();
+    await page.locator("[data-slot=fill] [data-node=media]").click();
+    await eventually("the component still works", async () => (await lines(page)) === 1, 5_000);
+    // The keys: a press 16 px, with shift 64, home and end the stops, enter the default.
+    await divider(page).focus();
+    const w = async () => (await boxes(page)).note.w;
+    const k0 = await w();
+    await page.keyboard.press("ArrowLeft");
+    assert(near(await w(), k0 - 16), "← 16 px");
+    await page.keyboard.press("Shift+ArrowRight");
+    assert(near(await w(), k0 + 48), "shift → 64 px");
+    await page.keyboard.press("Home");
+    assert(near(await w(), 280), "home: the note at its stop");
+    await page.keyboard.press("End");
+    assert(near((await boxes(page)).slot.w, 280), "end: the slot at its stop");
+    await page.keyboard.press("Enter");
+    assert(near(await w(), b0.note.w), "enter: the default");
+    await context.close();
+  });
+
+  await test("the_share_is_kept_across_a_reload_and_on_another_note", async () => {
+    const { id, page, context } = await shared("Kept");
+    const other = note("Another", "Another note.");
+    const before = sy("notes", "get", "--id", id).find((e) => e.type === "note").note;
+    await drag(page, -200);
+    const b1 = await boxes(page);
+    const kept = await page.evaluate((k) => localStorage.getItem(k), SPLIT);
+    assert(near(Number(kept), b1.note.w / b1.page.w, 0.001), `the note's fraction of the page, kept: ${kept}`);
+    await page.reload();
+    await editorUp(page);
+    await eventually("the divider after a reload", async () => (await divider(page).count()) === 1, 10_000);
+    const b2 = await boxes(page);
+    assert(near(b2.note.w, b1.note.w) && near(b2.slot.w, b1.slot.w), `where it was left, after a reload: ${JSON.stringify({ b1, b2 })}`);
+    await page.goto(page.url().replace(/#.*/, `#/note/${other}`));
+    await editorUp(page);
+    await eventually("another note's divider", async () => (await divider(page).count()) === 1 && (await page.locator(`[data-surface=editor-screen][data-ticket="${other}"]`).count()) === 1, 10_000);
+    const b3 = await boxes(page);
+    assert(near(b3.note.w, b1.note.w), `the same on another note: ${JSON.stringify(b3)}`);
+    // A fraction, so it holds at another width; nothing written to the note.
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await eventually("the same fraction at 1200", async () => { const b = await boxes(page); return near(b.note.w / b.page.w, Number(kept), 0.002); }, 3_000);
+    const after = sy("notes", "get", "--id", id).find((e) => e.type === "note").note;
+    assert(after.body === before.body && after.title === before.title, "nothing written to the note");
+    // A value that is not a number is not used.
+    await page.evaluate((k) => localStorage.setItem(k, "wide"), SPLIT);
+    await page.reload();
+    await editorUp(page);
+    await eventually("the default, the value not a number", async () => { const b = await boxes(page); return b.divider && near(b.note.w, b.page.w * 0.42, 0.5); }, 10_000);
+    await context.close();
+  });
+
+  await test("a_double_click_puts_back_42_and_58_and_a_reload_keeps_it", async () => {
+    const { page, context } = await shared("Reset");
+    const b0 = await boxes(page);
+    await drag(page, 250);
+    assert(near((await boxes(page)).note.w, b0.note.w + 250), "moved");
+    await divider(page).dblclick();
+    const b1 = await boxes(page);
+    assert(near(b1.note.w, b1.page.w * 0.42, 0.5) && near(b1.slot.w, b1.page.w * 0.58, 0.5), `42 and 58 again: ${JSON.stringify(b1)}`);
+    assert((await page.evaluate((k) => localStorage.getItem(k), SPLIT)) === null, "nothing kept");
+    await page.reload();
+    await editorUp(page);
+    await eventually("the default after a reload", async () => { const b = await boxes(page); return b.divider && near(b.note.w, b.page.w * 0.42, 0.5); }, 10_000);
+    await context.close();
+  });
+
+  await test("the_divider_stops_with_either_side_280_wide", async () => {
+    const { page, context } = await shared("Stops");
+    await drag(page, -2000);
+    let b = await boxes(page);
+    assert(near(b.note.w, 280), `the note stops at 280: ${b.note.w}`);
+    if (process.env.PAGES_SHOTS) {
+      await drag(page, 120);
+      await page.mouse.move(700, 450);
+      await page.screenshot({ path: path.join(process.env.PAGES_SHOTS, "wide-slot.png") });
+    }
+    await drag(page, 3000);
+    b = await boxes(page);
+    assert(near(b.slot.w, 280) && near(b.note.x + b.note.w, b.slot.x, 0.01), `the slot stops at 280: ${b.slot.w}`);
+    if (process.env.PAGES_SHOTS) {
+      await drag(page, -120);
+      await page.mouse.move(400, 450);
+      await page.screenshot({ path: path.join(process.env.PAGES_SHOTS, "wide-note.png") });
+      await drag(page, 3000);
+    }
+    // A narrower window refits the share kept to the stops.
+    await page.setViewportSize({ width: 900, height: 900 });
+    await eventually("the slot still 280 at 900", async () => { const x = await boxes(page); return x.slot && near(x.slot.w, 280) && x.note.w >= 280; }, 3_000);
+    await context.close();
+  });
+
+  await test("in_one_column_there_is_no_divider_and_the_share_is_not_used", async () => {
+    const { page, context } = await shared("One column");
+    await drag(page, -300);
+    const wide = await boxes(page);
+    await page.setViewportSize({ width: 700, height: 900 });
+    await eventually("one column, no divider", async () => (await divider(page).count()) === 0 && (await page.locator("[role=tab][data-tab=note]").isVisible()), 5_000);
+    const b = await boxes(page);
+    assert(b.slot === null && near(b.note.w, b.page.w) && b.note.x === b.page.x, `the note across the page, the slot its tab: ${JSON.stringify(b)}`);
+    assert((await page.locator(".page[data-two]").getAttribute("style")) == null || !/grid-template-columns/.test(await page.locator(".page[data-two]").getAttribute("style")), "no columns set inline");
+    await page.locator("[role=tab][data-tab=slot]").click();
+    await eventually("the slot's tab, as wide as the page", async () => { const x = await boxes(page); return x.slot && near(x.slot.w, x.page.w) && x.note === null; }, 5_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await eventually("two columns again, the share kept", async () => { const x = await boxes(page); return x.divider && x.note && near(x.note.w, wide.note.w); }, 5_000);
     await context.close();
   });
 
