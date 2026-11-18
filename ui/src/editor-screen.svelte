@@ -53,7 +53,7 @@
 </script>
 
 <script>
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import { ticketHref, settle } from "./ticket-links.svelte";
   import Editor from "plexus-ui:editor-body";
@@ -135,9 +135,10 @@
     : split == null && dragW == null ? "minmax(0, 42fr) minmax(0, 58fr)"
     : pageW > 0 ? `${noteW}px minmax(0, 1fr)` : `minmax(0, ${split}fr) minmax(0, ${1 - split}fr)`);
   // A component in the slot is laid out at its new width by the layout itself (a ResizeObserver hears it, a
-  // sandboxed frame's window gets its own `resize`); one that listens on the window hears a `resize` too, once a frame.
-  let telling = 0;
-  const tell = () => { if (!telling) telling = requestAnimationFrame(() => { telling = 0; window.dispatchEvent(new Event("resize")); }); };
+  // sandboxed frame's window gets its own `resize`); one that listens on the window hears a `resize` too, once
+  // the columns have moved — Svelte's tick(), one for every move of the same flush (no timer kept by hand: FRAME-25).
+  let telling = false;
+  const tell = () => { if (telling) return; telling = true; tick().then(() => { telling = false; window.dispatchEvent(new Event("resize")); }); };
   function keep(w) {
     if (pageW <= 0) return;
     split = fit(w) / pageW;
