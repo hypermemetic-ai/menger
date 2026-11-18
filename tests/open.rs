@@ -253,6 +253,32 @@ async fn synapse_with_no_sign_in_is_the_local_admin() {
     call(ws, "members.list", json!({})).await.expect("an admin's read");
 }
 
+/// The person's own connections present no credential, and are many: every
+/// tab, synapse, each agent. They are held to the caps of connections in all
+/// (256 from one address), not to the anonymous door's (32) — forty at once
+/// are all admitted.
+#[tokio::test]
+async fn forty_connections_with_no_credential_are_all_admitted() {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let (ws, shell) = (free_port(), free_port());
+    let (_server, _) = start(dir.path(), ws, shell);
+    let mut held = Vec::new();
+    for n in 0..40 {
+        let mut s = tokio::net::TcpStream::connect(("127.0.0.1", ws)).await.expect("the socket accepts");
+        let req = format!(
+            "GET / HTTP/1.1\r\nHost: 127.0.0.1:{ws}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        );
+        s.write_all(req.as_bytes()).await.unwrap();
+        let mut buf = vec![0u8; 4096];
+        let got = tokio::time::timeout(Duration::from_secs(10), s.read(&mut buf)).await.expect("an answer").unwrap();
+        let head = String::from_utf8_lossy(&buf[..got]).into_owned();
+        assert_eq!(status(&head), 101, "connection {n}: {head}");
+        held.push(s);
+    }
+    assert_eq!(held.len(), 40);
+}
+
 /// An MCP client given `http://127.0.0.1:<shell>/mcp`, sending no
 /// `Authorization`: it lists `tickets.create`, creates a ticket and reads it back.
 #[tokio::test(flavor = "multi_thread")]

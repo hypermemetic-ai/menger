@@ -1015,8 +1015,12 @@ async fn run(build: Build, args: Args, matches: &ArgMatches) -> anyhow::Result<(
             // V2-31: one number for every principal here — menger's call
             // layer makes the split (CallLimits above); this holds no limit.
             max_per_principal: u32::MAX,
-            max_anonymous: args.max_anonymous_connections,
-            max_anonymous_per_ip: args.max_anonymous_connections_per_ip,
+            // DIST-26: without login the person's own connections present no
+            // credential — every tab, synapse, each agent — so the transport
+            // counts them as anonymous: held to the caps of connections in
+            // all, not to the few a stranger at the door gets.
+            max_anonymous: if open.is_some() { args.max_connections } else { args.max_anonymous_connections },
+            max_anonymous_per_ip: if open.is_some() { args.max_connections_per_ip } else { args.max_anonymous_connections_per_ip },
             // BIDIR-8: the transport holds the calls a connection has open too.
             max_calls_per_connection: args.max_calls_per_connection,
         })
