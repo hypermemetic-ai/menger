@@ -22,44 +22,101 @@ cargo install menger
 menger start
 ```
 
-That is the whole first run (DIST-14, DIST-21). `menger start` — or `menger`
-alone, the same thing — keeps its data in `~/.local/share/menger`
+That is the whole first run (DIST-14, DIST-21, DIST-26). `menger start` —
+or `menger` alone, the same thing — keeps its data in `~/.local/share/menger`
 (`local.db`; `--data-dir`, `--db-path`), listens on this machine only, and
-prints where to open it and how an agent reaches it:
+prints where to open it, who reaches it and how an agent adds it:
 
 ```
-menger 0.9.0 — running
-  open:  http://127.0.0.1:4456/login?once=…   (one-time; `menger login` for another)
-  agents: synapse -P 4455 _login menger --key menger-local --as menger-local
-  mcp:   claude mcp add --scope user menger -- menger mcp
+menger 0.10.0 — running
+  open:  http://127.0.0.1:4456/
+  who:   anyone on this machine reaches this menger as its admin (it has no login)
+  mcp:   claude mcp add --transport http menger http://127.0.0.1:4456/mcp
   data:  ~/.local/share/menger/local.db
   stop:  Ctrl-C
 
   keys:  o + Enter opens the app · a + Enter adds menger to Claude Code
 ```
 
-**The `mcp:` line is the whole of an agent's setup** (DIST-21). It adds
-`menger mcp` to Claude Code as an MCP server it runs itself; any client
-that runs a command takes the same `menger mcp`. **`menger mcp`** is MCP on
+**The default build has no login; login is a build feature** (DIST-26;
+owner, 2026-11-18: "we need a passwordless menger to be a possible flag for
+the binary to be built with … but we need the default menger binary to not
+be built with login"; and 2026-11-11: "I would like cargo binstall, menger
+start to just work; no login. local only. mcp accessible openly etc.").
+`cargo install menger`, `cargo binstall menger` and `cargo build -p menger`
+are that build. It serves this machine alone, and answers a request that
+carries no credential as its **local admin** — the app's pages and every
+route of the shell, a WebSocket connection (synapse with no `_login`:
+`synapse -P 4455 menger tickets health`), and `/mcp`. Its key is made as
+before (`local.key`, 0600, in the data directory) and the gate still decides
+every call: the caller is the local admin, never nobody. A credential that
+is presented is checked as before — a session or a key proof of this server
+— and a bad one is refused 401.
+
+- **It never serves beyond this machine.** It refuses to start, exits 1
+  and binds nothing, saying `cargo install menger --features login`, when
+  given `--bind` beyond loopback, a `--public-url` off this machine, or any
+  flag that names a provider, a sign-in, a proxy or another origin
+  (`--auth-provider`, `--identity`, `--dev-login`, `--login-*`,
+  `--allowed-host`, `--allowed-origin`, `--trusted-proxy`,
+  `--mcp-authorization-server`, `--frame-ancestor`, `--live-origin`,
+  `--return-origin`, `--session-*`), on the command line or in the
+  environment. None of them is in its `--help` or `--help-all`.
+- **Another site's page and a proxy get nothing.** With a login, a request
+  from another site came without the session cookie (SameSite); without one,
+  these are all that stand between another site's page and the tracker, so
+  every route of the shell refuses 403 a request whose `Origin` is not the
+  app's own, one a browser marks `Sec-Fetch-Site` other than `same-origin`
+  or `none` — unless it is a top-level navigation to a page (`GET`,
+  `Sec-Fetch-Mode: navigate`: a link to the app still opens it) — and one
+  carrying `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host` or
+  `X-Real-IP` (`src/shell.rs`, `foreign`). The public files a body's
+  sandboxed frame loads (fonts, vendored and app code, `/frame`) pass the
+  browser checks, never the proxy's. The socket refuses a foreign `Origin`
+  (403) as ever. A `Host` not its own is 421 everywhere (ACCESS-25). A
+  request with no `Origin` and no `Sec-Fetch-Site` — synapse, curl, an MCP
+  client — is admitted: that is the point.
+- **What it opens**, said in DIST-23: anyone who can open a TCP connection
+  to its ports reaches it as its admin — every account on this machine, a
+  sandboxed process with network, the far end of a forwarded port
+  (`ssh -L`). The banner's `who:` line says so.
+- `menger login` says there is nothing to sign in to and prints the
+  address; `menger --version` says `menger 0.10.0 (no login: this machine
+  only)`; `/llms.txt` and the server card say no sign-in is needed.
+
+**`--features login`** (`cargo install menger --features login`) is the
+menger of before, unchanged: providers, the local admin's one-time link on a
+no-flags start, the gate's anonymous view. Everything that runs menger with
+a provider is that build: `deploy/pipeline build` (its `RELEASE` says
+`features: login`) and so the image and every deploy, the suite (`cargo
+test` turns it on: the crate's dev-dependency on itself), the throwaways
+(`scripts/ui-throwaway.mjs`) and perf. The tests of the default build start
+it as itself (`tests/open.rs`, through the tests' own `menger-open` binary:
+`menger::cli::main(Build::Open)`, as the default build's `main` runs it).
+
+**The `mcp:` line is the whole of an agent's setup** (DIST-21, DIST-26).
+Without login it adds `/mcp` by URL: an MCP client sends no credential
+there and is the local admin. **`menger mcp`** works in both builds: MCP on
 stdin and stdout — the bridge `/mcp` is, over the local menger's WebSocket
 — signed in as the local admin with a fresh key proof per connection, made
-from `local.key` in the data directory. Nobody signs in and nothing is
-opened: no token is printed or pasted, and a process that cannot read that
-0600 file still reaches the auth door alone. It reads `local.json` at every
-connect, so a restart or a moved port needs nothing from the agent; with no
-local menger running on the data directory it says so and exits 1.
-`menger mcp --print` prints the line alone. The line names this binary by
-its path when `menger` on `PATH` is not it, and `--data-dir` when that is
-not the default; a start with a login provider, `--no-mcp` or `--no-shell`
-prints none (`src/start.rs`).
+from `local.key` in the data directory. With login it is the `mcp:` line
+(`claude mcp add --scope user menger -- menger mcp`): nobody signs in and
+nothing is opened, no token is printed or pasted, and a process that cannot
+read that 0600 file still reaches the auth door alone. It reads
+`local.json` at every connect, so a restart or a moved port needs nothing
+from the agent; with no local menger running on the data directory it says
+so and exits 1. `menger mcp --print` prints its line alone. That line names
+this binary by its path when `menger` on `PATH` is not it, and `--data-dir`
+when that is not the default; a start with a login provider, `--no-mcp` or
+`--no-shell` prints no `mcp:` line (`src/start.rs`).
 
 **The `keys:` line** is printed only when stdin and stdout are a terminal:
-`o` then Enter opens the app with a fresh one-time link (printed where
-there is no browser), `a` then Enter runs the `mcp:` line when `claude` is
-on `PATH` and says it where it is not. Anywhere else — a unit, a pipe —
-stdin is never read.
+`o` then Enter opens the app (with login, by a fresh one-time link, printed
+where there is no browser), `a` then Enter runs the `mcp:` line when
+`claude` is on `PATH` and says it where it is not. Anywhere else — a unit,
+a pipe — stdin is never read.
 
-`--open` opens that link in the browser too. `menger --help` is the short
+`--open` opens the address in the browser too. `menger --help` is the short
 list; `menger --help-all` is every option, grouped; `menger --version`.
 
 **The installed binary carries the app** (DIST-19). The crate on crates.io
@@ -100,9 +157,10 @@ cargo publish -p menger --allow-dirty   # ships it: the bundle is ignored by git
 MENGER_UI_BUNDLE=path/to/ui.tar cargo build -p menger   # one build, embed/ untouched
 ```
 
-**There is no open mode** (ACCESS-24). With no `--auth-provider` (or
-`--identity`) and every listener on loopback, menger signs its one person in
-by itself:
+**With login there is no open mode** (ACCESS-24; DIST-26: the build with
+`--features login` — the default build has no login, above). With no
+`--auth-provider` (or `--identity`) and every listener on loopback, menger
+with login signs its one person in by itself:
 
 - On the first start it makes a **local admin key** in the data directory
   (`local.key`, 0600, synapse's format) and makes its `key:<hex>` the
@@ -127,11 +185,12 @@ by itself:
 Reached beyond this machine (`--bind`, a `--public-url` off loopback) with
 no provider, it refuses, naming the flag to add.
 
-A development server from the checkout runs a provider and its own ports
-and database — never the defaults on a machine that runs prod:
+A development server from the checkout runs the build with login, a
+provider, and its own ports and database — never the defaults on a machine
+that runs prod:
 
 ```sh
-PLEXUS_NO_REGISTRY=1 cargo run -- --port 4460 --shell-port 4461 --db-path /tmp/menger-dev.db \
+PLEXUS_NO_REGISTRY=1 cargo run --features login -- --port 4460 --shell-port 4461 --db-path /tmp/menger-dev.db \
   --auth-provider key --admin "$(synapse _key show builder)"
 synapse -P 4460 _login menger --key builder --as builder   # once per server start
 synapse -P 4460 menger tickets health
@@ -166,9 +225,9 @@ own expiry and sign-out still ends it at WorkOS, but its tokens are not
 kept, so a revocation made at WorkOS no longer ends it here (FRAME-22). The
 sessions file goes with the database: delete both, or neither.
 
-Login is always required: the shell's pages are behind `/login`, a socket
-that proves no one reaches the anonymous view and nothing else ("The AUTH
-protocol"). There is no REST bridge (it could not carry an identity;
+With login, login is always required: the shell's pages are behind
+`/login`, a socket that proves no one reaches the anonymous view and
+nothing else ("The AUTH protocol"); the default build has neither, above. There is no REST bridge (it could not carry an identity;
 `--no-rest` / `MENGER_NO_REST` is accepted and changes nothing) and no
 `--stdio`. On its first start on a database this build purges the grants
 open mode planted ("Login" → The purge).
@@ -176,9 +235,10 @@ open mode planted ("Login" → The purge).
 **Throwaway servers** (ACCESS-52). A script that starts its own menger —
 `perf/`, the pages' browser test and probe (`tests/pages_browser.mjs`,
 `perf/pages-probe.mjs`, through `scripts/ui-throwaway.mjs`) — runs it
-under `key` with a key of its own as `--admin`, made in its scratch
-directory (never `~/.plexus`), and signs in with it through
-`scripts/throwaway-login.mjs`:
+under `key` with a key of its own as `--admin` — the build with login
+(DIST-26: `cargo build -p menger --features login`; `ui-throwaway.mjs`
+builds it so) — made in its scratch directory (never `~/.plexus`), and
+signs in with it through `scripts/throwaway-login.mjs`:
 
 ```sh
 op=$(node scripts/throwaway-login.mjs key "$work/operator.key")      # key:<hex>
@@ -218,8 +278,9 @@ every method of every service registered — `tickets`, `members`, `orgs`,
 them. Every `tools/call` goes through the gate as the caller the request's
 Bearer names — an agent's session, or a token an `--auth-provider` admits,
 exactly what the WebSocket takes — and `tools/list` is that caller's view; a
-request with no credential is the anonymous view (the `auth.*` door); a
-refused one is `401`. An MCP client that takes a static header signs in
+request with no credential is the anonymous view (the `auth.*` door) — the
+default build's, without login (DIST-26), is the local admin
+(`src/start.rs`, `OpenUpstream`); a refused one is `401`. An MCP client that takes a static header signs in
 with the session synapse keeps after `_login` (its keychain item:
 `backend=<host:port>`, `agent=<name>`, `service=plexus-session`; the JSON's
 `token`), which ends with the session (12 h). A key proof will not do: it
@@ -266,7 +327,7 @@ Request` before anything routes it. Each port always answers
 `MENGER_ALLOWED_HOSTS`, `;`-separated).
 
 ```sh
-PLEXUS_NO_REGISTRY=1 cargo run -- --port 4460 --shell-port 4461 --auth-provider key --admin "$(synapse _key show builder)" \
+PLEXUS_NO_REGISTRY=1 cargo run --features login -- --port 4460 --shell-port 4461 --auth-provider key --admin "$(synapse _key show builder)" \
   --db-path /tmp/menger-dev.db --allowed-host menger.lan:4461 --allowed-host menger.lan:4460
 curl -si -H 'Host: evil.example' http://127.0.0.1:4461/login   # 421
 ```
@@ -299,7 +360,7 @@ label such as `localhost`) is served with a warning; any other is refused at
 startup. The proxy recipe and the checklist are `deploy/README.md`'s.
 
 ```sh
-PLEXUS_NO_REGISTRY=1 cargo run -- --port 4460 --shell-port 4461 --auth-provider key=wss://menger.example \
+PLEXUS_NO_REGISTRY=1 cargo run --features login -- --port 4460 --shell-port 4461 --auth-provider key=wss://menger.example \
   --admin "$(synapse _key show builder)" --db-path /tmp/menger-dev.db --bind 0.0.0.0 --trusted-proxy 172.30.0.2 \
   --allowed-host menger.example --public-url https://menger.example
 ```
@@ -307,7 +368,10 @@ PLEXUS_NO_REGISTRY=1 cargo run -- --port 4460 --shell-port 4461 --auth-provider 
 ### Every flag
 
 `menger --help-all` groups them and names each one's `MENGER_*` variable,
-where it has one (a list in it is `;`-separated).
+where it has one (a list in it is `;`-separated). The sign-in group,
+`--bind` and `--public-url` are the build with login's (DIST-26): the
+default build hides them and refuses each (`--bind` and `--public-url`
+beyond loopback), naming `cargo install menger --features login`.
 
 | group | flags |
 |---|---|
@@ -428,7 +492,8 @@ nothing. `tests/backfill.rs`. The theme carries v1's `--text-scale`,
 `--mono` and `--err-fg`, which v1's components paint with.
 
 `menger login [--agent]` prints a one-time link (or the agent's `_login`
-line) for the server running on `--data-dir`. `menger start` is the server
+line) for the server running on `--data-dir` — with login; without
+(DIST-26), it says there is nothing to sign in to and prints the address. `menger start` is the server
 itself (DIST-21: every flag is taken before or after the word), and
 `menger mcp [--print]` the bridge an agent runs ("Run").
 
@@ -445,7 +510,7 @@ database that already holds tickets refuses the seed unless
 at each size.
 
 ```sh
-cargo run --release -- --db-path /tmp/scratch.db --seed-synthetic 100000 \
+cargo run --release --features login -- --db-path /tmp/scratch.db --seed-synthetic 100000 \
     --port 4470 --shell-port 4471 --auth-provider key --admin "$(synapse _key show builder)"
 ```
 
@@ -2263,7 +2328,7 @@ any Plexus service. Its `toy/` is its worked example.
 ## Layout
 
 ```
-src/                 the binary: main.rs (flags), builder.rs (the services registered),
+src/                 the binary: main.rs (which build), cli.rs (flags, the start), builder.rs (the services registered),
                      shell.rs, bind.rs, calls.rs, local.rs, first_run.rs, login_access.rs
 build.rs, embed/     the UI the binary carries (DIST-19): embed/ui.tar, when
                      scripts/embed-ui put it there, included by build.rs

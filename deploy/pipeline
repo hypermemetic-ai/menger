@@ -508,7 +508,12 @@ release_packages() {
 # `[profile.fast]`, no LTO, many codegen units, incremental, in the build's warm target — never a
 # prod candidate: `remote prod` refuses a fast release, and its suite runs no bench (the goldens
 # are the perf build's). A tree with no [profile.fast] builds perf, and says so.
-REL_PROFILE="" REL_OUT="" FAST=0
+# DIST-26 (owner, 2026-11-18: "we need the default menger binary to not be built with login"):
+# the default build has no login and serves loopback alone, so a release — what test and prod
+# run, with providers — is built with the `login` feature (`--features menger/login`), and
+# RELEASE says so (`features: login`). A tree from before DIST-26 has no such feature, and is
+# built as it was (`features: none named`).
+REL_PROFILE="" REL_OUT="" FAST=0 REL_FEATURES=""
 cargo_release() { # LOG — cargo build --profile perf (or --release) of WS_PKGS → REL_OUT; dies red, naming the log
   local lr=$1 p args=()
   release_packages "$lr" || { red_run; die "release build failed — $lr (cargo metadata names no menger among the workspace's packages)"; }
@@ -517,7 +522,9 @@ cargo_release() { # LOG — cargo build --profile perf (or --release) of WS_PKGS
   elif grep -qx '\[profile\.perf\]' "$BUILD/Cargo.toml" 2>/dev/null; then REL_PROFILE=perf; else REL_PROFILE=release; fi
   [[ $FAST == 1 && $REL_PROFILE != fast ]] && say "release build: --fast, and the tree defines no [profile.fast] — the $REL_PROFILE profile"
   REL_OUT=$CARGO_TARGET_DIR/$REL_PROFILE
-  say "release build: the $REL_PROFILE profile"
+  REL_FEATURES=""
+  if grep -qx 'login = \[\]' "$BUILD/Cargo.toml" 2>/dev/null; then REL_FEATURES=login; args+=(--features menger/login); fi
+  say "release build: the $REL_PROFILE profile${REL_FEATURES:+, with $REL_FEATURES}"
   (cd "$BUILD" && cargo build --profile "$REL_PROFILE" "${args[@]}" >> "$lr" 2>&1) || { red_run; die "release build failed — $lr"; }
   for p in $WS_PKGS; do [[ -s $REL_OUT/$p ]] || die "release build: $REL_OUT/$p is missing or empty"; done
 }
@@ -817,6 +824,8 @@ cmd_build() {
       fast) echo "profile:   fast (CI-9: test's quick build — never a prod candidate)" ;;
       *) echo "profile:   $REL_PROFILE" ;;
     esac
+    # DIST-26: the build's features — `login` for every tree that has it.
+    echo "features:  ${REL_FEATURES:-none named}"
     echo "steps:     $steps"
     echo "gate:      $gate"
   } > "$stage/RELEASE"

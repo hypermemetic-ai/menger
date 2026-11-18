@@ -29,7 +29,7 @@ N = int(sys.argv[1]); BIG = sys.argv[2] if len(sys.argv) > 2 else "MAP"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the checkout this script lives in
 BIN = os.environ.get("MENGER_BIN") or f"{ROOT}/target/release/menger"
 if not os.access(BIN, os.X_OK):
-    raise SystemExit(f"{BIN} not found: cargo build --release first")
+    raise SystemExit(f"{BIN} not found: cargo build --release -p menger --features login first")
 TMP = f"{ROOT}/target/perf-tmp"; os.makedirs(TMP, exist_ok=True)
 DB = f"{TMP}/large-parent-{N}.db"
 LOG = f"{TMP}/large-parent-{N}.log"

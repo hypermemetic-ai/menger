@@ -117,8 +117,16 @@ the owner's.
 3. **Release.** A tree with no `frontend/` (v2) has no browser toolchain on
    this machine, and needs none — every step runs here, none in a container
    (FRAME-8):
-   - `cargo build --profile perf -p menger` (the workspace's `menger`, read from
-     `cargo metadata`) — a release is the perf build (RUN-39: `[profile.perf]`,
+   - `cargo build --profile perf -p menger --features menger/login` (the
+     workspace's `menger`, read from `cargo metadata`). DIST-26 (owner,
+     2026-11-18: "we need the default menger binary to not be built with
+     login"): the default build has no login and refuses every provider flag,
+     so a release — what test and prod run, with providers — is the build
+     with `login`, and `RELEASE` says `features: login`; a tree from before
+     DIST-26 has no such feature, is built as it was, and says `features:
+     none named`. The image's flags on a build without it refuse to start
+     (`tests/open.rs`), so a release that forgot the feature fails its
+     deploy. A release is the perf build (RUN-39: `[profile.perf]`,
      PERF-6's "the one build that perf runs and releases use", so the binary
      test and prod run is the one the suite's bench holds to its goldens);
      `RELEASE` says `profile: perf`. A tree older than PERF-6 defines no perf
@@ -155,7 +163,7 @@ the owner's.
      bundle names, as `ui.push` computes it (`contract_named` in
      `../plexus-ui/service/src/push.rs`), never the tickets service's hash
      alone: the `menger` just built is started on two free loopback ports
-     in local mode (no login provider: it makes its own admin key in a
+     in local mode (the build with login, no login provider: it makes its own admin key in a
      scratch data directory, so the build holds no key material), under a
      scratch `HOME` and `XDG_RUNTIME_DIR`; synapse signs in with that key
      as `menger-local` and asks `ui contract --uses` the bundle's methods
@@ -200,7 +208,7 @@ the owner's.
    dist/ui.tar                 the UI's bundle, pushed after the deploy
    dist/ui-compiler.wasm       the compiler module, --ui-compiler
    dist/svelte-compiler.wasm   what ui.author compiles svelte/1 in, --ui-svelte-compiler (NOTES-2)
-   RELEASE                     release, commit, branch, subject, built, rustc, profile, steps, gate
+   RELEASE                     release, commit, branch, subject, built, rustc, profile, features, steps, gate
    SUITE, TESTED               marks, once its suite ran and once test passed it
    ```
 
@@ -217,7 +225,10 @@ the owner's.
    release `TESTED` and records `test succeeded`, which sets Complete on the
    In Review work it carries (DEPLOY-22/28).
 5. **The suite** (`suite RELEASE`, DEPLOY-52). The workspace's tests at
-   the release's commit — on v2 that is the whole of it (a frontend is one the
+   the release's commit — against the build with `login`, which `cargo
+   test` and `cargo nextest` turn on for the crate by its dev-dependency on
+   itself (DIST-26; the default build's own tests, `tests/open.rs`, start
+   the tests' `menger-open` binary) — on v2 that is the whole of it (a frontend is one the
    commit tracks: an untracked `frontend/target/` left in the checkout ran the
    root package's tests a second time until CI-9) — under **cargo-nextest**
    (CI-9: `cargo nextest run --workspace --no-fail-fast`, every test of every

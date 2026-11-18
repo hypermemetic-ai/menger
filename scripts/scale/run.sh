@@ -7,7 +7,9 @@
 #
 #   SCALE_DIR   the datasets (default ~/.cache/menger-scale; never /tmp, never
 #               ~/.local/share/menger)
-#   SCALE_BIN   the server: the perf build (default $CARGO_TARGET_DIR/perf/menger)
+#   SCALE_BIN   the server: the perf build with login (default $CARGO_TARGET_DIR/perf/menger:
+#               `cargo build --profile perf -p menger --features login` — DIST-26: the bench
+#               starts it with `--auth-provider key`, which the default build refuses)
 #   SCALE_TOOL  the harness (default $CARGO_TARGET_DIR/release/menger-scale)
 #   SCALE_TEMPLATES  a JSON array of real tickets to draw from (never committed)
 #   SCALE_MAX_USED   stop before the disk passes this % used (default 75)

@@ -37,7 +37,7 @@ name = "menger"
 # SCAFFOLD-9: 0.6 — the login moved to plexus-login; `menger::sessions`,
 # `menger::login`, … are its re-exports, and their signatures changed
 # (`Sessions::new(ttl, &names)`, `LoginAuth::new(…, app)`).
-version = "0.9.0"
+version = "0.10.0"
 edition = "2021"
 license = "MIT"
 description = "A plan is a program whose leaves are prose — ticketing on Plexus RPC"
@@ -75,6 +75,17 @@ path = "src/lib.rs"
 name = "menger"
 path = "src/main.rs"
 
+# DIST-26: the default build's server as its own binary, for the tests alone —
+# `cargo test` turns `login` on for this crate (the dev-dependency on itself,
+# below), so `CARGO_BIN_EXE_menger` is the build with login there, and the tests
+# of the build without it start this one: `menger::cli::main(Build::Open)`, as
+# `menger` built without `login` runs. Never installed: nothing but the tests
+# turns `open-bin` on.
+[[bin]]
+name = "menger-open"
+path = "src/bin/menger-open.rs"
+required-features = ["open-bin"]
+
 # PERF-24: the scale harness — a dataset of 10³ … 10⁹ tickets written into a
 # store file, then the server started on it and measured over the wire.
 # Measurement only: `cargo build --release --features scale --bin menger-scale`.
@@ -84,6 +95,19 @@ path = "scripts/scale/menger-scale.rs"
 required-features = ["scale"]
 
 [features]
+# DIST-26 (owner, 2026-11-18: "we need a passwordless menger to be a possible
+# flag for the binary to be built with … but we need the default menger binary
+# to not be built with login"): the default build has no login — this machine
+# alone, every request with no credential the local admin; `--features login`
+# is the menger of before, providers and one-time links (src/cli.rs, `Build`).
+# Everything that runs menger with a provider builds it with `login`:
+# deploy/pipeline's releases (RELEASE says `features: login`), the suite (the
+# dev-dependency below), the throwaways. `cargo install menger`, scripts/package
+# and the binstall archive are the default build.
+default = []
+login = []
+# DIST-26: the tests' binary of the default build (`menger-open`, above).
+open-bin = []
 scale = ["menger-tickets-api/scale"]
 
 [dependencies]
@@ -91,27 +115,27 @@ scale = ["menger-tickets-api/scale"]
 # and its generated client, from one declaration — shared with the browser
 # app (frontend/), which takes it with `default-features = false`. Default
 # features here: `server`, the real thing.
-menger-tickets-api = { path = "tickets-api", version = "0.9.0" }
+menger-tickets-api = { path = "tickets-api", version = "0.10.0" }
 # V2-24: the media service — `media.put` and `media.get`, its own file, the
 # ticket's permit asked of `tickets` through the seam; the shell's
 # `/media/<hash>` is its client too (menger_media::fetch).
-menger-media = { path = "media", version = "0.9.0" }
+menger-media = { path = "media", version = "0.10.0" }
 # V2-29, NOTES-3: the notes service — notes on their own API and file (`notes.db`),
 # every write a revision, the organization's roles held by the gate.
-menger-notes = { path = "notes", version = "0.9.0" }
+menger-notes = { path = "notes", version = "0.10.0" }
 # V2-31: the quota service — allowances per principal and source, `quota.*`,
 # its own file (`quota.db`); the meter the tickets service's writes reserve
 # through; the write-rate bucket the call layer keeps.
-menger-quota = { path = "quota", version = "0.9.0" }
+menger-quota = { path = "quota", version = "0.10.0" }
 # CODE-2: the code service — a public GitHub repository's commits fetched
 # once and kept (`code.db` and its blobs), the tree and files answered from
 # them; every new byte reserved through the quota service (`code.bytes`).
-menger-code = { path = "code", version = "0.9.0" }
+menger-code = { path = "code", version = "0.10.0" }
 # LOGS-2: the logs service — a typed table per log made from a JSON Schema,
 # tied to a ticket by its uid and taking its reach (asked of `tickets` through
 # the seam, as the caller), every entry reserved through the quota service
 # (`logs.bytes`); its own file (`logs.db`).
-menger-logs = { path = "logs", version = "0.9.0" }
+menger-logs = { path = "logs", version = "0.10.0" }
 # UI-3, FRAME-5: the ui service — the framework's (plexus-ui's `service/`):
 # its activation registered beside `tickets`, its routes mounted on the
 # shell, serving `/`, `/app/` and `/app/<hash>/…` from its store.
@@ -199,6 +223,12 @@ tar = { version = "0.4", default-features = false }
 
 
 [dev-dependencies]
+# DIST-26: the tests run against the build with login — every test server
+# starts under the `key` provider (tests/support) — so `cargo test` and
+# `cargo nextest` turn `login` on for this crate, and `open-bin` builds the
+# default build's own binary for tests/open.rs. A dev-dependency alone: `cargo
+# build -p menger`, `cargo install menger` and a publish are the default build.
+menger = { path = ".", features = ["login", "open-bin"] }
 # TRANSPORT-15 (V2-43): tests/mcp.rs drives menger's /mcp with an rmcp 3.x
 # client over streamable HTTP. rmcp's HTTP client is reqwest 0.13; menger's
 # own is 0.12 (plexus-login's), so the test names the newer one `reqwest13`.

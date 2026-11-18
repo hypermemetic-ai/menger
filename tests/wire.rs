@@ -1128,6 +1128,7 @@ async fn shell_serves_the_page() {
             app: menger::shell::AppSource::Dir(app_dist),
             env: None,
             login: None,
+            open: None,
             allowed_hosts: Vec::new(),
             https: false,
             metadata: None,

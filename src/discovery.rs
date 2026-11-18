@@ -11,7 +11,7 @@
 //!
 //! Public — no session, no credential, nothing in them the README does not
 //! say — with CORS `*`, an hour's cache and an `ETag` that `If-None-Match`
-//! answers `304`. main.rs mounts them with `/mcp` (on the shell, after the
+//! answers `304`. cli.rs mounts them with `/mcp` (on the shell, after the
 //! session check), so they exist exactly when it does; the card's path is
 //! under the bridge's `nest_service("/mcp")`, and this route, being exact,
 //! is matched before it.
@@ -49,9 +49,29 @@ pub struct Documents {
     pub llms: String,
 }
 
+/// How a caller signs in at `/mcp`, as the documents say it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignIn {
+    /// A Bearer token: an agent's session, or a provider's token.
+    Bearer,
+    /// OAuth 2.1 (`--mcp-authorization-server`).
+    OAuth,
+    /// DIST-26: built without login — none: a request with no credential is
+    /// this machine's local admin.
+    None,
+}
+
+/// The card's description without login (at most 100 characters).
+pub const DESCRIPTION_OPEN: &str = "Tickets, plans and documents, on this machine: no sign-in needed here.";
+
 /// `oauth`: `/mcp` is an OAuth 2.1 protected resource
 /// (`--mcp-authorization-server`), which llms.txt says how to use.
 pub fn documents(public: &str, oauth: bool) -> Documents {
+    documents_with(public, if oauth { SignIn::OAuth } else { SignIn::Bearer })
+}
+
+/// [`documents`], signed in at `/mcp` as `sign_in` says.
+pub fn documents_with(public: &str, sign_in: SignIn) -> Documents {
     let public = public.trim_end_matches('/');
     let host = host_of(public);
     let mcp = format!("{public}/mcp");
@@ -61,7 +81,7 @@ pub fn documents(public: &str, oauth: bool) -> Documents {
         "name": server_name(&host),
         "version": env!("CARGO_PKG_VERSION"),
         "title": "menger",
-        "description": DESCRIPTION,
+        "description": if sign_in == SignIn::None { DESCRIPTION_OPEN } else { DESCRIPTION },
         "websiteUrl": WEBSITE,
         "repository": { "url": REPOSITORY, "source": "github" },
         "remotes": [{ "type": "streamable-http", "url": mcp }],
@@ -76,7 +96,11 @@ pub fn documents(public: &str, oauth: bool) -> Documents {
             "url": card_url,
         }],
     });
-    let sign_in = if oauth {
+    let sign_in = if sign_in == SignIn::None {
+        "No sign-in is needed here: this menger has no login and serves this machine alone, \
+         and a request with no credential runs as its local admin."
+            .to_string()
+    } else if sign_in == SignIn::OAuth {
         format!(
             "Sign-in is OAuth 2.1: a request without a token is answered 401 naming \
              {public}/.well-known/oauth-protected-resource/mcp, and an MCP client signs \
@@ -105,7 +129,12 @@ pub fn documents(public: &str, oauth: bool) -> Documents {
 
 /// The routes serving [`documents`].
 pub fn router(public: &str, oauth: bool) -> Router {
-    let d = documents(public, oauth);
+    router_with(public, if oauth { SignIn::OAuth } else { SignIn::Bearer })
+}
+
+/// The routes serving [`documents_with`].
+pub fn router_with(public: &str, sign_in: SignIn) -> Router {
+    let d = documents_with(public, sign_in);
     Router::new()
         .route(CATALOG_PATH, served(Doc::new(d.catalog, CATALOG_TYPE)))
         .route(CARD_PATH, served(Doc::new(d.card, CARD_TYPE)))

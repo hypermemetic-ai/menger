@@ -22,7 +22,15 @@
 //! `menger login` reads.
 //!
 //! Beyond loopback (`--bind`, a `--public-url` off this machine) with no
-//! provider, menger refuses, saying which flag to add ([`refusal`]).
+//! provider, menger refuses, saying which flag to add ([`mode`]).
+//!
+//! DIST-26: that is the build with login (`--features login`). The default
+//! build has none ([`Mode::Open`], [`open_mode`]): the same local admin key,
+//! but no link — every request on loopback that carries no credential is
+//! that admin ([`local_admin_context`]); the banner prints the app's address
+//! ([`open_url`]) and says who that lets in ([`OPEN_WHO`]); `menger login`
+//! prints the address ([`open_address`]). Every flag that needs a login or a
+//! reach beyond this machine is refused at start, naming the build that has it.
 
 use crate::login::Provider;
 use plexus_rpc::core::plexus::AuthContext;
@@ -58,6 +66,9 @@ pub enum Mode {
     Providers,
     /// None named, on loopback: the local admin and one-time links.
     Local,
+    /// DIST-26: built without login — on loopback alone, every caller with no
+    /// credential the local admin.
+    Open,
 }
 
 /// Whether a server bound at `bind`, reached at `public_url`, is reached
@@ -106,6 +117,64 @@ pub fn mode(providers: &[Provider], identity: bool, stdio: bool, bind: IpAddr, p
         ));
     }
     Ok(Mode::Local)
+}
+
+/// DIST-26: how a menger built without login starts, or why it does not:
+/// `given` is the login flags the start was given ([`crate::cli::LOGIN_FLAGS`],
+/// by their long names), each refused; `--bind` beyond loopback and a
+/// `--public-url` off this machine are refused; `--stdio` as ever. Each
+/// refusal names the one fix — the build with login.
+pub fn open_mode(given: &[String], stdio: bool, bind: IpAddr, public_url: Option<&str>) -> Result<Mode, String> {
+    if stdio {
+        return mode(&[], false, true, bind, public_url);
+    }
+    let fix = crate::cli::WITH_LOGIN;
+    if !given.is_empty() {
+        let all = given.join(", ");
+        return Err(format!(
+            "{all}: needs login, and this menger is built without it — it has no sign-in and serves this machine alone.\n\
+             Build it with login:\n\
+             \x20 {fix}"
+        ));
+    }
+    if beyond_loopback(bind, public_url) {
+        let what = match public_url {
+            Some(u) if bind.is_loopback() => format!("--public-url {u}"),
+            _ => format!("--bind {bind}"),
+        };
+        return Err(format!(
+            "can't be reached from other machines ({what}): this menger is built without login, so anyone who reached it would be its admin.\n\
+             It serves this machine alone. To serve beyond it, with a way to sign in, build it with login:\n\
+             \x20 {fix}"
+        ));
+    }
+    Ok(Mode::Open)
+}
+
+/// DIST-26: the banner's line saying who reaches a menger without login.
+pub const OPEN_WHO: &str = "who:   anyone on this machine reaches this menger as its admin (it has no login)";
+
+/// DIST-26: the app's address without login — no token in it.
+pub fn open_url(shell_port: u16) -> String {
+    format!("http://127.0.0.1:{shell_port}/")
+}
+
+/// DIST-26: who a request without a credential is, without login — the
+/// local admin `principal` (`key:<hex>`), a sign-in that never ends.
+pub fn local_admin_context(principal: &str) -> AuthContext {
+    let meta = serde_json::json!({ "principal": principal, "name": "local admin", "provider": "local", "auth_method": "none" });
+    AuthContext::new(principal.to_string(), "local".into(), vec![], meta)
+}
+
+/// DIST-26: `menger login` without login — the address of the menger
+/// running on `data_dir`, or why there is none.
+pub fn open_address(data_dir: &Path) -> Result<String, String> {
+    let not_running = || format!("menger isn't running on {}. Start it with `menger`.", shown(data_dir));
+    let running = Running::read(data_dir).ok_or_else(not_running)?;
+    if std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], running.shell_port).into(), std::time::Duration::from_secs(2)).is_err() {
+        return Err(not_running());
+    }
+    Ok(open_url(running.shell_port))
 }
 
 /// The data directory, made (0700) when missing.
@@ -423,6 +492,35 @@ mod tests {
         for m in [bound, public, stdio] {
             assert!(!["ACCESS-", "DIST-", "RUN-"].iter().any(|id| m.contains(id)), "no ticket ids: {m}");
         }
+    }
+
+    /// DIST-26: without login, loopback alone and no login flag: every one
+    /// given is refused, as is a reach beyond this machine — each naming the
+    /// build with login.
+    #[test]
+    fn without_login_every_login_flag_and_every_reach_beyond_loopback_is_refused() {
+        assert_eq!(open_mode(&[], false, lo(), None), Ok(Mode::Open));
+        assert_eq!(open_mode(&[], false, "::1".parse().unwrap(), Some("http://localhost:4456")), Ok(Mode::Open));
+        let flag = open_mode(&["--auth-provider".into(), "--trusted-proxy".into()], false, lo(), None).unwrap_err();
+        assert!(flag.contains("--auth-provider, --trusted-proxy") && flag.contains("--features login"), "{flag}");
+        let bound = open_mode(&[], false, "0.0.0.0".parse().unwrap(), None).unwrap_err();
+        assert!(bound.contains("--bind 0.0.0.0") && bound.contains("--features login"), "{bound}");
+        let public = open_mode(&[], false, lo(), Some("https://tickets.example")).unwrap_err();
+        assert!(public.contains("--public-url https://tickets.example") && public.contains("--features login"), "{public}");
+        assert!(open_mode(&[], true, lo(), None).unwrap_err().contains("--stdio"));
+        for m in [flag, bound, public] {
+            assert!(!["ACCESS-", "DIST-", "RUN-"].iter().any(|id| m.contains(id)), "no ticket ids: {m}");
+        }
+    }
+
+    /// DIST-26: the local admin as a caller — signed in, its principal the key's.
+    #[test]
+    fn the_local_admin_context_names_the_key_and_is_signed_in() {
+        let admin = format!("key:{}", "cd".repeat(32));
+        let ctx = local_admin_context(&admin);
+        assert!(ctx.is_authenticated());
+        assert_eq!(ctx.principal().map(|p| p.to_string()), Some(admin));
+        assert_eq!(open_url(4456), "http://127.0.0.1:4456/");
     }
 
     #[test]

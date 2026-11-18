@@ -110,6 +110,16 @@ pub const TOO_MANY_CALLS: &str = "too_many_calls";
 /// The service's RPC module, `menger.call` held to `limits` (the module docs).
 /// Needs a Tokio runtime when `limits.idle` is set: the idle sweep runs on it.
 pub fn rpc_module(service: Arc<DynamicHub>, limits: CallLimits) -> anyhow::Result<RpcModule<()>> {
+    rpc_module_as(service, limits, None)
+}
+
+/// DIST-26: [`rpc_module`], with `unproved` the caller of a connection whose
+/// upgrade proved no one — the local admin of a menger built without login
+/// (`menger::cli::Build::Open`); `None`, the menger with login: as before.
+/// A credential presented is checked at the upgrade either way, and a bad
+/// one refused there.
+pub fn rpc_module_as(service: Arc<DynamicHub>, limits: CallLimits, unproved: Option<AuthContext>) -> anyhow::Result<RpcModule<()>> {
+    let unproved: Option<Arc<AuthContext>> = unproved.map(Arc::new);
     let mut module = plexus_webapp::rpc_module(service.clone())?;
     let ns: &'static str = Box::leak(service.runtime_namespace().to_string().into_boxed_str());
     let call: &'static str = Box::leak(format!("{ns}.call").into_boxed_str());
@@ -127,7 +137,7 @@ pub fn rpc_module(service: Arc<DynamicHub>, limits: CallLimits) -> anyhow::Resul
     }
     module
         .register_subscription(call, call, unsub, move |params, pending, _ctx, ext| {
-            let (service, open, buckets, writes) = (service.clone(), open.clone(), buckets.clone(), writes.clone());
+            let (service, open, buckets, writes, unproved) = (service.clone(), open.clone(), buckets.clone(), writes.clone(), unproved.clone());
             async move {
                 let place = match ext.get::<Arc<Connection>>() {
                     Some(conn) => match open.admit(conn) {
@@ -145,7 +155,8 @@ pub fn rpc_module(service: Arc<DynamicHub>, limits: CallLimits) -> anyhow::Resul
                 let p: CallParams = params.parse()?;
                 // ACCESS-13: with login off, the anonymous caller.
                 let anonymous = AuthContext::anonymous();
-                let auth = caller(&service, ext.get::<Arc<AuthContext>>().map(|a| a.as_ref()), &anonymous);
+                let proved = ext.get::<Arc<AuthContext>>().map(|a| a.as_ref()).or(unproved.as_deref());
+                let auth = caller(&service, proved, &anonymous);
                 // V2-31: a connection past its principal's limit is answered
                 // and closed — a person's 4, an agent key's 64, an admin of
                 // `*` none (the transport's own per-principal quota is one

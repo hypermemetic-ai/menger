@@ -50,6 +50,11 @@ pub struct ShellConfig {
     /// IDENTITY-19: the login page and its routes, when providers are
     /// configured; with `require`, the app's routes need a session.
     pub login: Option<Arc<crate::web_login::Login>>,
+    /// DIST-26: a menger built without login — who a request that presents
+    /// no session is (the local admin), on every route that names its caller
+    /// ([`Who`]); and with it every route refuses another site's request and
+    /// one a proxy forwarded ([`refuse_foreign`]). `None`: as before.
+    pub open: Option<plexus_rpc::core::plexus::AuthContext>,
     /// ACCESS-25: the `Host` values the shell answers to, login or not
     /// ([`crate::local::listener_hosts`]); with login, the hosts its
     /// origins name are added. Empty: `127.0.0.1:<port>`, `localhost:<port>`.
@@ -89,6 +94,73 @@ pub struct ShellConfig {
     /// with a 401 of its own; the session check never sends it to the login
     /// page.
     pub mcp: Option<Router>,
+}
+
+/// DIST-26: who a request to the shell is — its session's caller (with
+/// login), else, built without login, the local admin; `None`: nobody. Every
+/// route that names its caller asks this: the ui routes (`/`, `/app/`, the
+/// studio, the frames), `/media/<hash>`, a ticket's link.
+#[derive(Clone, Default)]
+pub struct Who {
+    pub login: Option<Arc<crate::web_login::Login>>,
+    pub open: Option<plexus_rpc::core::plexus::AuthContext>,
+}
+
+impl Who {
+    /// The caller `headers` name.
+    pub fn of(&self, headers: &axum::http::HeaderMap) -> Option<plexus_rpc::core::plexus::AuthContext> {
+        self.login.as_ref().and_then(|l| l.session(headers)).or_else(|| self.open.clone())
+    }
+}
+
+/// DIST-26: the headers a proxy adds — a request carrying one was forwarded.
+pub const FORWARDED_HEADERS: [&str; 4] = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip"];
+
+/// DIST-26: why a request reaching a menger without login is refused (403),
+/// or `None` to serve it. With no login, nothing but these stands between
+/// another site's page and the tracker (with one, its cookie was SameSite):
+///
+/// - a header a proxy adds ([`FORWARDED_HEADERS`]): it serves this machine
+///   alone, and a proxy in front would hand it to whoever reaches the proxy;
+/// - an `Origin` not the app's own (`own`: `http://127.0.0.1:<port>`,
+///   `http://localhost:<port>`);
+/// - `Sec-Fetch-Site` other than `same-origin` or `none` (a browser's word
+///   for another site's page, `cross-site` — or `same-site`, another port of
+///   this machine, which is another origin), unless the request is a
+///   top-level navigation to a page (`GET`, `Sec-Fetch-Mode: navigate`):
+///   a link on another page still opens the app.
+///
+/// The public files a body's sandboxed frame loads from its opaque origin
+/// (fonts, vendored code, the app's code, the frame document) carry no data
+/// and pass the browser checks; never a forwarded request. A request with no
+/// `Origin` and no `Sec-Fetch-Site` — synapse, curl, an MCP client — passes.
+pub fn foreign(own: &[String], method: &axum::http::Method, path: &str, headers: &axum::http::HeaderMap) -> Option<&'static str> {
+    if FORWARDED_HEADERS.iter().any(|h| headers.contains_key(*h)) {
+        return Some("this menger has no login and serves this machine alone: a forwarded request is refused");
+    }
+    if is_public_asset(path) {
+        return None;
+    }
+    let text = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).map(|v| v.trim().to_ascii_lowercase());
+    let navigate = *method == axum::http::Method::GET && text("sec-fetch-mode").as_deref() == Some("navigate");
+    if let Some(origin) = text("origin") {
+        if !own.iter().any(|o| o.eq_ignore_ascii_case(&origin)) && !navigate {
+            return Some("this menger has no login: a request from another site's page is refused");
+        }
+    }
+    match text("sec-fetch-site").as_deref() {
+        None | Some("same-origin") | Some("none") => None,
+        Some(_) if navigate => None,
+        Some(_) => Some("this menger has no login: a request from another site's page is refused"),
+    }
+}
+
+/// DIST-26: [`foreign`] as a layer: refused 403, said in a line.
+pub async fn refuse_foreign(State(own): State<Arc<Vec<String>>>, req: Request, next: axum::middleware::Next) -> Response {
+    match foreign(&own, req.method(), req.uri().path(), req.headers()) {
+        Some(why) => (StatusCode::FORBIDDEN, [(header::CACHE_CONTROL, NO_STORE)], why).into_response(),
+        None => next.run(req).await,
+    }
 }
 
 /// V2-24: what `GET /media/<hash>` is served under — the bytes never change
@@ -339,10 +411,12 @@ async fn router(cfg: ShellConfig, at: std::net::SocketAddr, hosts: &plexus_webap
     // UI-3, FRAME-5: `/`, `/app/` and `/app/*` from the ui store — the
     // framework's routes, inside the session check (mounted first, so it
     // runs after it). The login's session names whose preview to serve.
+    // DIST-26: who each request is — its session, or without login the local admin.
+    let who = Who { login: cfg.login.clone(), open: cfg.open.clone() };
     if let Some(store) = cfg.ui.clone() {
-        let login = cfg.login.clone();
+        let who = who.clone();
         let routes = plexus_ui_service::routes::UiRoutes::new(store, cfg.ws_port)
-            .session(move |headers| login.as_ref().and_then(|l| l.session(headers)))
+            .session(move |headers| who.of(headers))
             .stamps(stamps)
             .csp(csp)
             .placeholder(PLACEHOLDER)
@@ -372,7 +446,7 @@ async fn router(cfg: ShellConfig, at: std::net::SocketAddr, hosts: &plexus_webap
     // V2-24: `/media/<hash>` from the media service, as the session —
     // inside the session check below, like the ui routes.
     if let Some(serve) = cfg.media.clone() {
-        app = app.merge(Router::new().route(MEDIA_ROUTE, get(crate::media_route::get)).with_state((serve, cfg.login.clone())));
+        app = app.merge(Router::new().route(MEDIA_ROUTE, get(crate::media_route::get)).with_state((serve, who.clone())));
     }
     // One address for the app (owner, 2026-11-13: "remove the non-app
     // binding"): `/` goes to `/app/`. Inside the session check below, so a
@@ -421,6 +495,14 @@ async fn router(cfg: ShellConfig, at: std::net::SocketAddr, hosts: &plexus_webap
     // 404 as before.
     let fallback_login = cfg.login.clone();
     app = app.fallback(move |req: Request| ticket_or_not_found(fallback_login.clone(), req));
+    // DIST-26: without login, another site's page and a proxy get nothing,
+    // on every route — inside the host check, so a foreign `Host` is still 421.
+    if cfg.open.is_some() {
+        let mut own = crate::local::shell_origins(at.port(), None);
+        own.push(format!("http://[::1]:{}", at.port()));
+        let own = Arc::new(own);
+        app = app.layer(axum::middleware::from_fn_with_state(own, refuse_foreign));
+    }
     // DNS rebinding: a page on another name resolving here gets nothing —
     // login or not (ACCESS-25), and before anything routes. KEEL-48:
     // plexus-webapp's check (plexus-transport's rule), not a copy of it —
