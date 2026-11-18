@@ -117,12 +117,12 @@ the owner's.
 3. **Release.** A tree with no `frontend/` (v2) has no browser toolchain on
    this machine, and needs none — every step runs here, none in a container
    (FRAME-8):
-   - `cargo build --profile perf -p menger --features menger/login` (the
+   - `cargo build --profile perf -p menger --features login` (the
      workspace's `menger`, read from `cargo metadata`). DIST-26 (owner,
      2026-11-18: "we need the default menger binary to not be built with
      login"): the default build has no login and refuses every provider flag,
      so a release — what test and prod run, with providers — is the build
-     with `login`, and `RELEASE` says `features: login`; a tree from before
+     with `login`, and `RELEASE` says `features: login` (DIST-28: named `--features login`, never `menger/login`, which cargo reads as the crate's dev-dependency on itself and drops without a word; and the build asks the binary's `--version`, and one that says it has no login is never a release); a tree from before
      DIST-26 has no such feature, is built as it was, and says `features:
      none named`. The image's flags on a build without it refuse to start
      (`tests/open.rs`), so a release that forgot the feature fails its

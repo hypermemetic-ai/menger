@@ -1380,7 +1380,10 @@ DOCKER
 # never up; crash: exits 1 at once.
 cat >"$B/fake-menger" <<'MENGER'
 #!/usr/bin/env bash
-case ${1:-} in --help-all|--help) echo "--bind <ADDR>"; exit 0 ;; esac
+case ${1:-} in --help-all|--help) echo "--bind <ADDR>"; exit 0 ;;
+  # DIST-28: which menger it is — STUB_MENGER=no-login: the build without login, as its --version says
+  --version) if [[ ${STUB_MENGER:-} == no-login ]]; then echo "menger 0.0.0 (no login: this machine only)"; else echo "menger 0.0.0"; fi; exit 0 ;;
+esac
 echo $$ >>"$STUB_MENGER_PIDS"
 echo "$(readlink -f "$0") HOME=$HOME XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-} $*" >>"$STUB_MENGER_RAN"
 port="" shell="" data="" prev=""
@@ -1569,8 +1572,15 @@ gitf checkout -q -b login v2 && printf '\n[features]\nlogin = []\n' >>"$BR/Cargo
 bb build --branch login --no-gate
 same "$T1: a tree with the login feature: exits 0" "$code" 0
 LR=$(tail -n 1 "$SCRATCH/out")
-same "$T1: a tree with the login feature: built with it" "$(grep -o 'cargo build --profile .*' "$STUB_CARGO_LOG")" "cargo build --profile perf -p menger --features menger/login"
+same "$T1: a tree with the login feature: built with it" "$(grep -o 'cargo build --profile .*' "$STUB_CARGO_LOG")" "cargo build --profile perf -p menger --features login"
 same "$T1: a tree with the login feature: RELEASE says features: login" "$(field features "$D5/releases/$LR/RELEASE")" "login"
+# DIST-28: the binary built is asked which it is — one that says it has no login (the feature named
+# so that cargo dropped it) is never a release
+before=$(ls "$D5/releases" | wc -l)
+STUB_MENGER=no-login bb build --branch login --no-gate
+[[ $code != 0 ]] && ok || bad "$T1: a binary with no login, built for a release: exits 0"
+has "$T1: a binary with no login: said" "$err" "says it has no login (menger 0.0.0 (no login: this machine only)), though built with --features login — never a release"
+same "$T1: a binary with no login: no release made" "$(ls "$D5/releases" | wc -l)" "$before"
 # perf of a fast release runs no bench: the goldens are the perf build's
 mkdir -p "$B/plexus-bench/scripts" && printf '#!/usr/bin/env bash\necho ran >>"%s"\nexit 0\n' "$B/bench-ran" >"$B/plexus-bench/scripts/gate.sh" && chmod +x "$B/plexus-bench/scripts/gate.sh"
 MENGER_BENCH_DIR=$B/plexus-bench bb perf "$FR"

@@ -510,9 +510,14 @@ release_packages() {
 # are the perf build's). A tree with no [profile.fast] builds perf, and says so.
 # DIST-26 (owner, 2026-11-18: "we need the default menger binary to not be built with login"):
 # the default build has no login and serves loopback alone, so a release — what test and prod
-# run, with providers — is built with the `login` feature (`--features menger/login`), and
+# run, with providers — is built with the `login` feature (`-p menger --features login`), and
 # RELEASE says so (`features: login`). A tree from before DIST-26 has no such feature, and is
 # built as it was (`features: none named`).
+# DIST-28: never `--features menger/login` — the crate depends on itself for its tests (a
+# dev-dependency named menger), so cargo reads that as the dependency's feature, builds the
+# binary without it and says nothing: the first release built that way had no login (its
+# contract step could not sign in, 2026-11-18). And the binary built is asked which it is:
+# one that says it has no login is never a release.
 REL_PROFILE="" REL_OUT="" FAST=0 REL_FEATURES=""
 cargo_release() { # LOG — cargo build --profile perf (or --release) of WS_PKGS → REL_OUT; dies red, naming the log
   local lr=$1 p args=()
@@ -523,10 +528,14 @@ cargo_release() { # LOG — cargo build --profile perf (or --release) of WS_PKGS
   [[ $FAST == 1 && $REL_PROFILE != fast ]] && say "release build: --fast, and the tree defines no [profile.fast] — the $REL_PROFILE profile"
   REL_OUT=$CARGO_TARGET_DIR/$REL_PROFILE
   REL_FEATURES=""
-  if grep -qx 'login = \[\]' "$BUILD/Cargo.toml" 2>/dev/null; then REL_FEATURES=login; args+=(--features menger/login); fi
+  if grep -qx 'login = \[\]' "$BUILD/Cargo.toml" 2>/dev/null; then REL_FEATURES=login; args+=(--features login); fi
   say "release build: the $REL_PROFILE profile${REL_FEATURES:+, with $REL_FEATURES}"
   (cd "$BUILD" && cargo build --profile "$REL_PROFILE" "${args[@]}" >> "$lr" 2>&1) || { red_run; die "release build failed — $lr"; }
   for p in $WS_PKGS; do [[ -s $REL_OUT/$p ]] || die "release build: $REL_OUT/$p is missing or empty"; done
+  if [[ -n $REL_FEATURES ]]; then
+    local v; v=$("$REL_OUT/menger" --version 2>/dev/null || true)
+    [[ $v != *"no login"* ]] || { red_run; die "release build: $REL_OUT/menger says it has no login ($v), though built with --features login — never a release ($lr)"; }
+  fi
 }
 # ── UI-12: the contract a release's bundle is built against ──────────────────
 # The bundle names the services it was built against (manifest.contract), and ui.push answers
