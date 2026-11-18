@@ -452,6 +452,152 @@ export default async (ctx) => {
     }
   });
 
+  // ── NOTES-16: a click under a placed component starts a line under it ─────
+  // The owner: "When clicking under any component I want the cursor to start under it." Under the card (its
+  // block's own margin, or the editor's end below the last one) the caret goes to an empty line right after the
+  // block the component is under, two lines under its last line of text — the newlines the gap lacks added in
+  // one edit — so what is typed is a paragraph of its own, drawn under the card and above the next block.
+  const ITEM_Q = "How long is a firing?";
+  /** The editor's text, the caret's place and line. */
+  const caretOf = (page) => page.evaluate((s) => { const v = document.querySelector(s).editorView; const h = v.state.selection.main.head; const l = v.state.doc.lineAt(h); return { doc: v.state.doc.toString(), head: h, line: l.number, text: l.text }; }, BODY);
+  /** Where the card stands: its box, its block's, and the top of the first words of the block after it. */
+  const around = (page, m) => page.evaluate((m) => {
+    const c = document.querySelector(`.nm-placed[data-placed="${m}"]`), u = c.closest(".nm-under");
+    const words = (el) => { const t = el && document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.data.trim() ? 1 : 3) }).nextNode(); if (!t) return null; const r = document.createRange(); r.selectNodeContents(t); return r.getClientRects()[0].top; };
+    const box = (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left }; };
+    return { card: box(c), under: box(u), next: words(u.nextElementSibling) };
+  }, m);
+  /** The box of the editor's line holding `words`. */
+  const lineBox = (page, words) => page.evaluate(({ s, words }) => { const l = [...document.querySelector(s).editorView.contentDOM.querySelectorAll(".cm-line")].find((x) => x.textContent.includes(words)); const r = l?.getBoundingClientRect(); return r ? { top: r.top, bottom: r.bottom } : null; }, { s: BODY, words });
+  /** A note `text` with node-legend under `words`, open and drawn. */
+  const placedNote = async (title, text, words) => {
+    const id = note(title, text);
+    const m = mark(id, text.indexOf(words), text.indexOf(words) + words.length, "--component", "node-legend", "--version", legendV);
+    const open = await openNote(id);
+    await eventually("drawn", async () => (await legend(open.page, m.mark).count()) === 1, 8_000);
+    await sleep(300);
+    return { id, m: m.mark, ...open };
+  };
+  /** Typed words (`words`) drawn under the card and above the next block (the one holding `then`, when there is one). */
+  const typedBetween = async (page, m, words, then) => {
+    const g = await around(page, m), l = await lineBox(page, words);
+    const next = then && await page.evaluate(({ s, then }) => { const e = [...document.querySelector(s).editorView.contentDOM.children].find((x) => x.textContent.includes(then)); return e ? e.getBoundingClientRect().top : null; }, { s: BODY, then });
+    assert(l && l.top >= g.card.bottom - 0.5, `the typed line under the card (${JSON.stringify({ l, g })})`);
+    assert(!then || (next != null && l.bottom <= next + 0.5), `and above the next block (${JSON.stringify({ l, next })})`);
+  };
+
+  await test("a_click_under_the_last_component_of_a_note_starts_a_line_at_its_end", async () => {
+    const TEXT = `Questions.\n\n- ${ITEM_Q}\n`;
+    const { id, m, page, context } = await placedNote("Under the last", TEXT, ITEM_Q);
+    try {
+      const g = await around(page, m);
+      // Below the card's block, in the editor's own space at its end.
+      await page.mouse.click(g.card.left + 100, g.under.bottom + 8);
+      await sleep(200);
+      const c = await caretOf(page);
+      assert(c.doc === `Questions.\n\n- ${ITEM_Q}\n\n`, `one newline added, a blank line after the item: ${JSON.stringify(c.doc)}`);
+      assert(c.head === c.doc.length && c.text === "" && c.line === 5, `the caret on the empty line at the end: ${JSON.stringify(c)}`);
+      await page.keyboard.type("Twelve hours.");
+      await eventually("saved", async () => get(id).body === `Questions.\n\n- ${ITEM_Q}\n\nTwelve hours.`, 5_000);
+      await typedBetween(page, m, "Twelve hours.");
+      assert(marks(id).find((x) => x.mark === m)?.words === ITEM_Q, "the mark keeps its words");
+      // One undo the typing, one the line.
+      await page.keyboard.press("Control+z");
+      await eventually("the typing undone", async () => (await caretOf(page)).doc === `Questions.\n\n- ${ITEM_Q}\n\n`, 3_000);
+      await page.keyboard.press("Control+z");
+      await eventually("the line undone", async () => (await caretOf(page)).doc === TEXT, 3_000);
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test("a_click_between_a_component_and_the_next_block_starts_a_line_between_them", async () => {
+    // [shape, the note, the words placed on, the note after the click, the next block as drawn after]
+    const shapes = [
+      ["an item, then an item", `Questions.\n\n- ${ITEM_Q}\n- Which cone?\n`, ITEM_Q, `Questions.\n\n- ${ITEM_Q}\n\n\n\n- Which cone?\n`, "li"],
+      ["an item, then a paragraph", `Questions.\n\n- ${ITEM_Q}\n\nMore text here.\n`, ITEM_Q, `Questions.\n\n- ${ITEM_Q}\n\n\n\nMore text here.\n`, "p"],
+      ["a paragraph, then a paragraph", "First paragraph.\n\nSecond paragraph.\n", "First paragraph.", "First paragraph.\n\n\n\nSecond paragraph.\n", "p"],
+    ];
+    for (const [shape, text, words, made, kind] of shapes) {
+      const { id, m, page, context } = await placedNote(`Between: ${shape}`, text, words);
+      try {
+        const g = await around(page, m);
+        assert(g.next != null && g.next > g.card.bottom, `${shape}: a gap under the card (${JSON.stringify(g)})`);
+        const shot = process.env.PAGES_SHOTS && shape === "an item, then a paragraph";
+        if (shot) await page.screenshot({ path: path.join(process.env.PAGES_SHOTS, "note-under-before.png") });
+        // In the gap: under the card, above the next block's words.
+        await page.mouse.click(g.card.left + 100, (g.card.bottom + g.next) / 2);
+        await sleep(200);
+        const c = await caretOf(page);
+        const T = text.indexOf(words) + words.length;
+        assert(c.doc === made, `${shape}: ${JSON.stringify(c.doc)}, want ${JSON.stringify(made)}`);
+        assert(c.head === T + 2 && c.text === "", `${shape}: the caret on the empty line two under the block (${JSON.stringify(c)})`);
+        await page.keyboard.type("An answer, typed.");
+        const typed = made.slice(0, T + 2) + "An answer, typed." + made.slice(T + 2);
+        await eventually(`${shape}: saved`, async () => get(id).body === typed, 5_000);
+        await typedBetween(page, m, "An answer, typed.", text.slice(T).trim().split("\n").pop().replace(/^- /, ""));
+        if (shot) await page.screenshot({ path: path.join(process.env.PAGES_SHOTS, "note-under-after.png") });
+        // Away from it: drawn as a paragraph of its own, the next block as it was.
+        await blur(page);
+        await sleep(300);
+        const drawn = await page.evaluate(() => [...document.querySelectorAll("[data-surface=editor-body] .cm-content > .blk")].map((b) => [b.querySelector("li") ? "li" : b.querySelector("p") ? "p" : "?", b.textContent.trim()]));
+        const own = drawn.find(([, t]) => t === "An answer, typed.");
+        assert(own && own[0] === "p", `${shape}: the typed words a paragraph of their own: ${JSON.stringify(drawn)}`);
+        assert(drawn[drawn.length - 1][0] === kind, `${shape}: the next block still a ${kind}: ${JSON.stringify(drawn)}`);
+        const after = await page.evaluate((m) => { const c = document.querySelector(`.nm-placed[data-placed="${m}"]`).getBoundingClientRect(); const b = [...document.querySelectorAll("[data-surface=editor-body] .cm-content > .blk")].find((x) => x.textContent.trim() === "An answer, typed.").getBoundingClientRect(); return { card: c.bottom, typed: b.top }; }, m);
+        assert(after.typed >= after.card - 0.5, `${shape}: drawn, still under the card (${JSON.stringify(after)})`);
+        assert(marks(id).find((x) => x.mark === m)?.words === words, `${shape}: the mark keeps its words`);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  await test("a_second_click_under_a_component_writes_nothing", async () => {
+    const TEXT = `Questions.\n\n- ${ITEM_Q}\n- Which cone?\n`;
+    const { id, m, page, context } = await placedNote("Twice under", TEXT, ITEM_Q);
+    try {
+      const at = async () => { const g = await around(page, m); return [g.card.left + 100, (g.card.bottom + g.next) / 2]; };
+      await page.mouse.click(...(await at()));
+      await sleep(200);
+      const one = await caretOf(page);
+      await eventually("saved", async () => get(id).body === one.doc, 5_000);
+      const rev = get(id).revision;
+      await page.mouse.click(...(await at()));
+      await sleep(200);
+      const two = await caretOf(page);
+      assert(two.doc === one.doc && two.head === one.head && two.text === "", `the same text, the caret on the same empty line (${JSON.stringify({ one, two })})`);
+      await sleep(600);
+      assert(get(id).body === one.doc && get(id).revision === rev, "nothing written");
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test("a_click_on_a_placed_component_stays_the_component_s", async () => {
+    const TEXT = `Questions.\n\n- ${ITEM_Q}\n- Which cone?\n`;
+    const { id, m, page, context } = await placedNote("On the component", TEXT, ITEM_Q);
+    try {
+      await caretAt(page, TEXT.indexOf("Which"));
+      await sleep(200);
+      const before = await caretOf(page);
+      // Its words, then its button.
+      const word = await legend(page, m).locator("span").first().boundingBox();
+      await page.mouse.click(word.x + word.width / 2, word.y + word.height / 2);
+      await sleep(200);
+      const one = await caretOf(page);
+      assert(one.doc === TEXT && one.head === before.head, `a click on its words: the caret stays (${JSON.stringify({ before, one })})`);
+      await legend(page, m).locator("[data-action=hollow]").click();
+      await eventually("the component took its click", async () => (await legend(page, m).locator("[data-field=stopped]").count()) === 1, 3_000);
+      const two = await caretOf(page);
+      assert(two.doc === TEXT && two.head === before.head, `a click on its button: the caret stays (${JSON.stringify({ before, two })})`);
+      await sleep(300);
+      assert(get(id).body === TEXT, "the note's text unchanged");
+    } finally {
+      await context.close();
+    }
+  });
+
   await test("a_mark_whose_words_are_deleted_is_drawn_nowhere", async () => {
     const id = note("The words go", SERVICE_MAP);
     const { context, page, ed } = await openNote(id);
