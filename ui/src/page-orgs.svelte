@@ -1,5 +1,5 @@
 <script module>
-  export const uses = ["members.directory", "members.set_access", "members.public_key", "orgs.list", "tickets.nav.groups"];
+  export const uses = ["members.directory", "members.set_access", "members.public_key", "orgs.list", "tickets.nav.groups", "tickets.find"];
 </script>
 
 <script>
@@ -17,14 +17,24 @@
   let error = $state("");
   let notice = $state("");
   let revealed = $state({});
-  let adding = $state(null);
+  let formMember = $state(null);
+  let editing = $state(null);
+  let ticketId = $state("");
   let org = $state("");
   let extent = $state("organization");
   let target = $state("");
-  const orgs = live({ snapshot: "orgs.list", params: {}, key: "name", when: () => adding !== null });
+  const orgs = live({ snapshot: "orgs.list", params: {}, key: "name", when: () => formMember !== null });
   const groups = live({ snapshot: "tickets.nav.groups", params: {}, key: "shortcode",
-    when: () => adding !== null && !!org && org !== "*" && extent === "shortcode" });
+    when: () => formMember !== null && !!org && org !== "*" && extent === "shortcode" });
   const shortcodes = $derived(groups.rows.filter(g => g.address?.startsWith(org + ":")));
+  const shortcodeChoices = $derived.by(() => {
+    const choices = shortcodes.map(g => ({ value: org + ":" + g.shortcode, label: g.address.slice(org.length + 1) }));
+    // A grant can name a shortcode before it has any tickets to list.
+    if (target && editing?.scope === target && !choices.some(c => c.value === target)) {
+      choices.push({ value: target, label: target.slice(org.length + 1) });
+    }
+    return choices;
+  });
   const addScope = $derived.by(() => {
     if (org === "*") return "*";
     if (!org || !orgs.rows.some(o => o.name === org)) return "";
@@ -36,10 +46,12 @@
     org = value;
     extent = "organization";
     target = "";
+    ticketId = "";
   }
   function selectExtent(value) {
     extent = value;
     target = "";
+    ticketId = "";
   }
   let addRole = $state("viewer");
   let newKind = $state("principal");
@@ -55,10 +67,45 @@
   });
   const label = member => member.names[0] ?? (member.has_key ? "Unnamed key" : "Unnamed member");
   function startAdding(member) {
-    adding = adding === member ? null : member;
+    error = "";
+    notice = "";
+    editing = null;
+    formMember = member;
     selectOrg("");
     addRole = "viewer";
     newName = "";
+  }
+
+  async function startEditing(grant) {
+    startAdding(grant.member);
+    editing = grant;
+    addRole = grant.role;
+    if (grant.scope === "*") { selectOrg("*"); return; }
+    if (grant.scope.includes(":")) {
+      const [name, code] = grant.scope.split(":");
+      selectOrg(name);
+      if (code) { selectExtent("shortcode"); target = grant.scope; }
+      return;
+    }
+    // The directory stores a ticket scope by ID. Look up just its address.
+    const subtree = grant.scope.startsWith("under ");
+    const id = subtree ? grant.scope.slice(6) : grant.scope;
+    busy = true;
+    try {
+      const events = checked(await b.call("tickets.find", { query: id, order: "recent", fields: ["id", "address"], limit: 1 }));
+      const hit = events.flatMap(e => e.items ?? [e]).map(e => e.summary).find(t => t?.id === id);
+      if (!hit?.address) throw new Error("Choose a new scope to replace " + grant.scope + ".");
+      selectOrg(hit.address.split(":")[0]);
+      selectExtent(subtree ? "subtree" : "ticket");
+      target = hit.address;
+      ticketId = id;
+    } catch (e) { error = e.message; }
+    finally { busy = false; }
+  }
+
+  function closeForm() {
+    formMember = null;
+    editing = null;
   }
 
   function checked(result) {
@@ -82,37 +129,82 @@
     finally { busy = false; }
   }
 
-  async function change(send, expected) {
-    if (busy) return;
+  async function setAccess(subject, scope, role) {
+    const expected = role ? "saved" : "removed";
+    const events = checked(await b.call("members.set_access", { subject, scope, ...(role ? { role } : {}) }));
+    const ack = events.find(e => e.type === expected);
+    if (!ack) throw new Error("The server did not confirm the change. Refresh to check.");
+    return ack;
+  }
+
+  async function change(write) {
+    if (busy) return false;
     busy = true;
     error = "";
     notice = "";
-    try {
-      const events = checked(await send());
-      const ack = events.find(e => e.type === expected);
-      if (!ack) throw new Error("The server did not confirm the change. Refresh to check.");
-      notice = expected === "saved" ? "Grant saved." : ack.existed ? "Grant revoked." : "Grant was already absent.";
-      await readGrants();
-    } catch (e) { error = e.message; }
+    try { notice = await write(); }
+    catch (e) { error = e.message; }
+    try { await readGrants(); }
+    catch (e) { error = [error, "Refresh permissions to check the current grants.", e.message].filter(Boolean).join(" "); }
     finally { busy = false; }
+    return !error;
   }
 
   function save(subject, scope, role) {
-    return change(() => b.call("members.set_access", { subject, scope: scope.trim(), role }), "saved");
+    return change(async () => {
+      await setAccess(subject, scope, role);
+      return "Grant saved.";
+    });
   }
 
-  async function addGrant(event, member) {
+  async function submitGrant(event, member) {
     event.preventDefault();
     if (busy || !addScope) return;
     const subject = member ? { member } : {
       new: newKind === "everyone" ? "everyone" : newKind === "team" ? "team:" + newName.trim() : newName.trim()
     };
-    await save(subject, addScope, addRole);
-    if (!error) adding = null;
+    const original = editing;
+    const destination = addScope;
+    const stored = ticketId ? (extent === "subtree" ? "under " : "") + ticketId : destination;
+    const role = addRole;
+    if (!original) {
+      if (await save(subject, destination, role)) closeForm();
+      return;
+    }
+    const moved = stored !== original.scope;
+    const ok = await change(async () => {
+      await readGrants();
+      const grants = rows.filter(g => g.member === member);
+      if (!grants.some(g => !g.operator && g.scope === original.scope && g.role === original.role)) {
+        closeForm();
+        throw new Error("The original grant changed. Open its current row to edit it.");
+      }
+      if (moved && grants.some(g => g.scope === stored)) {
+        throw new Error("This member already has a grant on " + stored + ". Edit that row or choose another scope.");
+      }
+      await setAccess(subject, destination, role);
+      if (moved) {
+        try { await setAccess(subject, original.scope); }
+        catch (e) {
+          closeForm();
+          throw new Error("Saved the grant on " + stored + ". Removal of the grant on " + original.scope + " was not confirmed. " + e.message);
+        }
+      }
+      return "Grant updated.";
+    });
+    if (ok) {
+      closeForm();
+      if (moved && rows.some(g => g.member === member && g.scope === original.scope)) {
+        notice = "Saved the grant on " + stored + ". A grant remains on " + original.scope + ".";
+      }
+    }
   }
 
   function revoke(row) {
-    change(() => b.call("members.set_access", { subject: { member: row.member }, scope: row.scope }), "removed");
+    change(async () => {
+      const ack = await setAccess({ member: row.member }, row.scope);
+      return ack.existed ? "Grant revoked." : "Grant was already absent.";
+    });
   }
 
   async function reveal(row) {
@@ -151,12 +243,12 @@
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
   {#snippet grantForm(member)}
-    <form onsubmit={e => addGrant(e, member)}>
+    <form aria-label={editing ? "Edit permission on " + editing.scope : "Add permission"} onsubmit={e => submitGrant(e, member)}>
       {#if !member}
         <div class="field">Grant to<SearchSelect label="Grant to" options={[{value: "principal", label: "Principal"}, {value: "team", label: "Team"}, {value: "everyone", label: "Everyone signed in"}]} bind:value={newKind}/></div>
         {#if newKind !== "everyone"}<label>{newKind === "team" ? "Team name" : "Principal ID"}<input required bind:value={newName}/></label>{/if}
       {/if}
-      <fieldset>
+      <fieldset disabled={busy}>
         <legend>Scope</legend>
         <div class="field">Organization<SearchSelect label="Organization" placeholder="Choose an organization" value={org} onpick={selectOrg}
           options={organizationChoices(orgs.rows, { value: "*", label: "All organizations (*)" })}/></div>
@@ -167,20 +259,20 @@
             { value: "ticket", label: "One ticket" }, { value: "subtree", label: "Ticket and descendants" }]}/></div>
           {#if extent === "shortcode"}
             <div class="field">Shortcode<SearchSelect label="Shortcode" placeholder="Choose a shortcode" bind:value={target}
-              options={shortcodes.map(g => ({ value: g.address, label: g.address.slice(org.length + 1) }))}/></div>
+              options={shortcodeChoices}/></div>
             {#if groups.status === "live" && !shortcodes.length}<span>No visible shortcodes</span>{/if}
             {#if groups.status === "error" || groups.status === "refused"}<p role="alert">{groups.message}</p>{/if}
           {:else if extent === "ticket" || extent === "subtree"}
             {#key [org, extent].join(":")}
-              <TicketPicker name="scope-ticket" label="Find a ticket" {org} onquery={() => target = ""} onpicked={hit => target = hit.address}/>
+              <TicketPicker name="scope-ticket" label="Find a ticket" {org} onquery={() => { target = ""; ticketId = ""; }} onpicked={hit => { target = hit.address; ticketId = hit.id; }}/>
             {/key}
           {/if}
         {/if}
         {#if addScope}<output aria-label="Grant scope">{addScope}</output>{/if}
       </fieldset>
-      <div class="field">Role<SearchSelect label="Role" options={roles} bind:value={addRole}/></div>
-      <button disabled={busy || !addScope.trim() || (!member && newKind !== "everyone" && !newName.trim())}>Save grant</button>
-      <button type="button" onclick={() => adding = null}>Cancel</button>
+      <div class="field">Role<SearchSelect label="Role" disabled={busy} options={roles} bind:value={addRole}/></div>
+      <button disabled={busy || !addScope.trim() || (!member && newKind !== "everyone" && !newName.trim())}>{editing ? "Save changes" : "Save grant"}</button>
+      <button type="button" disabled={busy} onclick={closeForm}>Cancel</button>
     </form>
   {/snippet}
   {#if loaded}
@@ -204,27 +296,32 @@
         <table aria-label={"Permissions for " + label(member)}>
           <thead><tr><th>Scope</th><th>Role</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody>{#each member.grants as grant}
+            {@const isEditing = !grant.operator && editing?.member === grant.member && editing.scope === grant.scope}
             <tr><td>{grant.scope}</td>
               {#if grant.operator}
                 <td>{grant.role}</td><td>Operator grant</td>
               {:else}
                 <td>
-                  <SearchSelect label={"Role on " + grant.scope} value={grant.role} options={roles} disabled={busy}
+                  <SearchSelect label={"Role on " + grant.scope} value={grant.role} options={roles} disabled={busy || isEditing}
                     onpick={role => save({ member: grant.member }, grant.scope, role)}/>
                 </td>
-                <td><button disabled={busy} onclick={() => revoke(grant)}>Revoke</button></td>
+                <td><div class="actions"><button disabled={busy || isEditing} onclick={() => startEditing(grant)}>Edit</button>
+                  <button disabled={busy || isEditing} onclick={() => revoke(grant)}>Revoke</button></div></td>
               {/if}
             </tr>
+            {#if isEditing}
+              <tr><td colspan="3">{@render grantForm(member.member)}</td></tr>
+            {/if}
           {/each}</tbody>
         </table>
-        {#if adding === member.member}
+        {#if formMember === member.member && !editing}
           {@render grantForm(member.member)}
         {:else}
           <button disabled={busy} onclick={() => startAdding(member.member)}>Add scope</button>
         {/if}
       </section>
     {:else}<p>No grants to display.</p>{/each}
-    {#if adding === "new"}{@render grantForm(null)}
+    {#if formMember === "new"}{@render grantForm(null)}
     {:else}<button disabled={busy} onclick={() => startAdding("new")}>Grant access to someone new</button>{/if}
   {:else if busy}<p role="status">Loading grants…</p>{/if}
 
@@ -259,6 +356,7 @@
   .member li { overflow-wrap: anywhere; }
   .member table { table-layout: fixed; margin: 12px 0; }
   .member th:first-child { width: 48%; }
+  .actions { display: flex; flex-wrap: wrap; gap: 4px; }
   .member .key { margin-left: auto; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   @media (max-width: 600px) {
