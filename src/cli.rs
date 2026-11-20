@@ -25,7 +25,7 @@ use menger::login::{LoginButton, Provider};
 use menger::wiring::{LoginOptions, Wiring};
 use menger_tickets_api::access::Access;
 use menger::first_run::{self, Mode};
-use menger::{build_rpc_services, local, shell, start, MengerAccess};
+use menger::{background, build_rpc_services, local, shell, start, MengerAccess};
 use plexus_rpc::transport::{ConnectionQuotas, TransportServer};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -46,8 +46,8 @@ const MAX_MESSAGE_BYTES: usize = 32 << 20;
 #[command(about = "menger — a plan is a program whose leaves are prose. The tickets service.")]
 #[command(long_about = None)]
 #[command(disable_help_flag = true)]
-#[command(after_help = "Start it with `menger start`: it prints a one-time sign-in link (`--open` opens it for you)\nand the line that adds menger to your agent. `menger login` prints another link.\n`menger --help-all` for every option.")]
-#[command(after_long_help = "Start it with `menger start`: it prints a one-time sign-in link (`--open` opens it for you)\nand the line that adds menger to your agent. `menger login` prints another link.")]
+#[command(after_help = "Start it with `menger start`: it runs in the background and prints a one-time sign-in link\n(`--open` opens it for you) and the line that adds menger to your agent. `menger login` prints\nanother link, `menger status` where it runs, `menger stop` stops it; `--foreground` keeps it in\nthis terminal. `menger --help-all` for every option.")]
+#[command(after_long_help = "Start it with `menger start`: it runs in the background and prints a one-time sign-in link\n(`--open` opens it for you) and the line that adds menger to your agent. `menger login` prints\nanother link, `menger status` where it runs, `menger stop` stops it; `--foreground` keeps it in\nthis terminal.")]
 struct Args {
     #[command(subcommand)]
     command: Option<Command>,
@@ -64,6 +64,18 @@ struct Args {
     /// Open menger in your browser once it is running
     #[arg(global = true, long, help_heading = RUN)]
     open: bool,
+
+    // DIST-29: `menger` starts in the background; this keeps it in the
+    // terminal, as every supervisor, launcher and test runs it.
+    /// Run in this terminal until Ctrl-C, instead of in the background
+    #[arg(global = true, long, env = "MENGER_FOREGROUND", action = clap::ArgAction::SetTrue, value_parser = clap::builder::FalseyValueParser::new(), help_heading = RUN)]
+    foreground: bool,
+
+    // DIST-29: added by a background start to the server it starts
+    // (src/background.rs): write `local.json` whatever the mode, print no
+    // banner and no link, open no browser, keep the log bounded.
+    #[arg(global = true, long = "detached-child", hide = true)]
+    detached_child: bool,
 
     // DIST-14: a port not given that is taken falls back to the next free
     // one, said; one given is bound or startup fails (prod names both).
@@ -511,10 +523,18 @@ struct Args {
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    // DIST-21: the server, as bare `menger` runs it — every flag is global,
-    // so it is taken before or after the word.
-    /// Run menger on this machine (the same as `menger` alone)
+    // DIST-21: the server — every flag is global, so it is taken before or
+    // after the word. DIST-29: the only way the binary starts one.
+    // DIST-29: in the background, unless --foreground.
+    /// Start menger in the background on this machine (`--foreground`: in this terminal)
     Start,
+    // DIST-29: SIGTERM to the server running on --data-dir, never to a pid
+    // that is not its menger (src/background.rs).
+    /// Stop the menger running in the background here
+    Stop,
+    // DIST-29.
+    /// Say whether menger runs here, and where (exit 1 when it does not)
+    Status,
     // DIST-21: plexus-transport-mcp's bridge on stdio, its upstream the local
     // menger's WebSocket as the local admin (src/start.rs).
     /// Serve menger's tools to an agent over stdin and stdout (MCP), signed in with this machine's local key
@@ -593,12 +613,15 @@ pub const LOGIN_FLAGS: &[&str] = &[
 /// with login; without, every [`LOGIN_FLAGS`] flag hidden, `--bind` and
 /// `--public-url` with them, and the words a person reads say this build's way in.
 pub fn command(build: Build) -> clap::Command {
-    let cmd = Args::command();
+    // DIST-29: every flag is global — the flattened ones too (plexus-core's
+    // `--child …`) — so each is taken after `start`, the one word that
+    // starts a server.
+    let cmd = Args::command().mut_args(|a| a.global(true));
     if build.has_login() {
         return cmd;
     }
     let cmd = LOGIN_FLAGS.iter().chain(&["bind", "public_url"]).fold(cmd, |cmd, id| cmd.mut_arg(*id, |a| a.hide(true)));
-    let after = "Start it with `menger start`: open the address it prints. It has no login: anyone on this machine\nreaches it as its admin, and nothing else does. Agents add it by URL (the `mcp:` line).";
+    let after = "Start it with `menger start`: it runs in the background; open the address it prints. It has no\nlogin: anyone on this machine reaches it as its admin, and nothing else does. Agents add it by URL\n(the `mcp:` line). `menger status` says where it runs, `menger stop` stops it; `--foreground`\nkeeps it in this terminal.";
     cmd.version(OPEN_VERSION)
         .about("menger — a plan is a program whose leaves are prose. The tickets service, on this machine, with no login.")
         .after_help(format!("{after}\n`menger --help-all` for every option. With login: `{WITH_LOGIN}`."))
@@ -613,11 +636,18 @@ pub const OPEN_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (no login: t
 /// DIST-26: the program, as `build` — `argv` parsed (help and a bad flag
 /// exit as clap does), run, and a refusal said plainly on stderr with exit 1.
 pub async fn main(build: Build) {
-    let matches = command(build).get_matches();
+    // DIST-29: bare `menger` is `menger --help` — clap's own, so the two are
+    // one text, and its exit 0.
+    let matches = match bare(std::env::args_os().collect()) {
+        Some(help) => command(build).get_matches_from(help),
+        None => command(build).get_matches(),
+    };
     let args = Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    // DIST-29: a background start starts this program again with these.
+    let argv: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     // DIST-14: refusals are said plainly, on stderr, and exit 1 — no
     // `Error:` debug dump.
-    if let Err(e) = run(build, args, &matches).await {
+    if let Err(e) = run(build, args, &matches, argv, false).await {
         eprintln!("menger: {e:#}");
         std::process::exit(1);
     }
@@ -625,15 +655,23 @@ pub async fn main(build: Build) {
 
 /// DIST-26: the program as `build` on `argv` (its first word the program's
 /// name), in this process — what [`main`] runs, for a host or a test. Help
-/// and a bad flag are an error here, not an exit.
+/// and a bad flag are an error here, not an exit. DIST-29: the server runs
+/// in this process, as `--foreground` runs it: a host is not started again.
 pub async fn run_from<I, T>(build: Build, argv: I) -> anyhow::Result<()>
 where
     I: IntoIterator<Item = T>,
     T: Into<std::ffi::OsString> + Clone,
 {
-    let matches = command(build).try_get_matches_from(argv)?;
+    let argv: Vec<std::ffi::OsString> = argv.into_iter().map(Into::into).collect();
+    let matches = command(build).try_get_matches_from(bare(argv.clone()).unwrap_or_else(|| argv.clone()))?;
     let args = Args::from_arg_matches(&matches)?;
-    run(build, args, &matches).await
+    run(build, args, &matches, argv.into_iter().skip(1).collect(), true).await
+}
+
+/// DIST-29: `argv` (its program's name first) with `--help` added when it
+/// is the bare word — no argument at all.
+fn bare(argv: Vec<std::ffi::OsString>) -> Option<Vec<std::ffi::OsString>> {
+    (argv.len() <= 1).then(|| argv.into_iter().take(1).chain([std::ffi::OsString::from("--help")]).collect())
 }
 
 /// DIST-26: the [`LOGIN_FLAGS`] given — on the command line or in the
@@ -647,14 +685,31 @@ fn login_flags_given(matches: &ArgMatches) -> Vec<String> {
         .collect()
 }
 
-async fn run(build: Build, args: Args, matches: &ArgMatches) -> anyhow::Result<()> {
+/// `argv`: the program's arguments (without its name), so a background
+/// start can start it again; `in_process` from [`run_from`], which serves in
+/// this process.
+async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi::OsString>, in_process: bool) -> anyhow::Result<()> {
+    // DIST-29 (owner, 2026-11-20: "just `menger` is equal to `menger --help`
+    // and to start requires `menger start`"): the bare word is the help, and
+    // starts nothing; flags with no command are a start written the old way
+    // — refused, naming the line with `start`, exit 2, so a launcher written
+    // for the binary of before fails where it is read. `--verify-derived`
+    // serves nothing, and is a check, not a start: it runs as before.
+    if args.command.is_none() && !args.verify_derived {
+        if argv.is_empty() {
+            command(build).print_help()?;
+            std::process::exit(0);
+        }
+        let called = std::env::current_exe().map(|exe| start::called_as(&exe, std::env::var_os("PATH").as_deref())).unwrap_or_else(|_| "menger".into());
+        let line: Vec<String> = [called, "start".into()].into_iter().chain(argv.iter().map(|a| a.to_string_lossy().into_owned())).collect();
+        eprintln!("menger: nothing was started — a server is started with `menger start`:\n  {}", start::shell_line(&line));
+        std::process::exit(2);
+    }
     let data_dir = args.data_dir.clone().unwrap_or_else(first_run::default_data_dir);
     // DIST-21: the command that adds this menger to an agent — the bridge,
     // called as this binary is found, on this data directory.
-    let mcp_argv = {
-        let menger = std::env::current_exe().map(|exe| start::called_as(&exe, std::env::var_os("PATH").as_deref())).unwrap_or_else(|_| "menger".into());
-        start::mcp_argv(&menger, start::named_data_dir(&data_dir).as_deref())
-    };
+    let menger_name = std::env::current_exe().map(|exe| start::called_as(&exe, std::env::var_os("PATH").as_deref())).unwrap_or_else(|_| "menger".into());
+    let mcp_argv = start::mcp_argv(&menger_name, start::named_data_dir(&data_dir).as_deref());
     // DIST-21: `menger mcp` — MCP on stdio; stdout is the protocol's alone.
     if let Some(Command::Mcp { print }) = args.command {
         if print {
@@ -691,6 +746,14 @@ async fn run(build: Build, args: Args, matches: &ArgMatches) -> anyhow::Result<(
         }
         return Ok(());
     }
+    // DIST-29: `menger stop` and `menger status`, on the server running on
+    // --data-dir (src/background.rs).
+    if let Some(Command::Stop) = args.command {
+        std::process::exit(background::stop(&data_dir));
+    }
+    if let Some(Command::Status) = args.command {
+        std::process::exit(background::status(&data_dir, &menger_name)?);
+    }
     // ACCESS-24: no open mode. DIST-14: with no provider, on loopback, the
     // local admin and its one-time links; beyond it, a refusal naming the
     // flag to add.
@@ -701,6 +764,15 @@ async fn run(build: Build, args: Args, matches: &ArgMatches) -> anyhow::Result<(
         Build::Open => first_run::open_mode(&login_flags_given(matches), args.stdio, args.bind, args.public_url.as_deref()),
     }
     .map_err(anyhow::Error::msg)?;
+
+    // DIST-29: `menger start` starts the server in the
+    // background — after the refusals above, so their words and code are
+    // the ones of before — unless --foreground (a supervisor, a test, a
+    // person who wants the terminal), or this is the server so started, or
+    // a check that serves nothing (--verify-derived).
+    if !in_process && !args.foreground && !args.detached_child && !args.verify_derived {
+        return start_in_background(&args, &data_dir, &menger_name, argv).await;
+    }
 
     // DIST-14: a first run's terminal shows the banner, not the log; RUST_LOG
     // says otherwise.
@@ -746,6 +818,10 @@ async fn run(build: Build, args: Args, matches: &ArgMatches) -> anyhow::Result<(
     // DIST-14: ports not given fall back to the next free one, said.
     let (ws_port, ws_moved) = first_run::pick_port(args.bind, args.port, 4455, &[])?;
     let (shell_port, shell_moved) = first_run::pick_port(args.bind, args.shell_port, 4456, &[ws_port])?;
+    // DIST-29: a WebSocket port that is taken is said before anything opens
+    // — the transport binds it only once serving, and the check below that
+    // the socket answers would have been answered by whoever holds it.
+    ws_free(args.bind, ws_port)?;
     let moved: Vec<String> = [(ws_moved, "WebSocket", 4455, ws_port), (shell_moved, "app", 4456, shell_port)]
         .into_iter()
         .filter(|m| m.0)
@@ -1124,8 +1200,12 @@ async fn run(build: Build, args: Args, matches: &ArgMatches) -> anyhow::Result<(
         });
     }
 
+    // DIST-29: SIGTERM and Ctrl-C end it cleanly — taken before anything
+    // says where it runs.
+    let mut endings = background::Endings::new()?;
     // DIST-14: serving, and the banner once the socket answers — the link
     // works the moment it is printed.
+    ws_free(args.bind, ws_port)?;
     let serving = tokio::spawn(builder.build().await?.serve());
     let ws_at = std::net::SocketAddr::new(if args.bind.is_unspecified() { std::net::Ipv4Addr::LOCALHOST.into() } else { args.bind }, ws_port);
     for _ in 0..200 {
@@ -1137,40 +1217,41 @@ async fn run(build: Build, args: Args, matches: &ArgMatches) -> anyhow::Result<(
     if serving.is_finished() {
         return serving.await?;
     }
-    // DIST-14: what a person reads — it runs, where to open it, the data,
-    // how to stop it; with --open, the browser too.
-    let mut handed = first_run::Handed::Linked;
-    let url = match &once {
-        Some(o) => {
-            first_run::Running { pid: std::process::id(), ws_port, shell_port }.write(&data_dir)?;
-            handed = first_run::hand_key_to_synapse(&data_dir);
-            first_run::link(shell_port, &o.mint()?)
-        }
-        // DIST-26: without login, the app's address — no token in it; and
-        // where it runs, for `menger login` and `menger mcp`.
-        None if open.is_some() => {
-            first_run::Running { pid: std::process::id(), ws_port, shell_port }.write(&data_dir)?;
-            first_run::open_url(shell_port)
-        }
-        None => format!("{}/", wiring_public_url(&args.public_url, shell_port)),
+    // DIST-14: where it runs, for `menger login` and `menger mcp` — a local
+    // start's (DIST-26: with login or without). DIST-29: and every
+    // background server's, which its command waits for, and `menger stop`
+    // and `menger status` read: how it serves, and when its process started.
+    let pid = std::process::id();
+    let serving_as = first_run::Serving {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        mode: (&mode).into(),
+        db: db_path.clone(),
+        shell: !args.no_shell,
+        mcp: !args.no_mcp,
+        bind: args.bind,
+        url: (mode == Mode::Providers).then(|| format!("{}/", wiring_public_url(&args.public_url, shell_port))),
     };
-    if !args.no_shell {
-        // DIST-17: a local start hands its key to synapse and says how to sign in.
-        let mut agents = if once.is_some() { first_run::agent_lines(&handed, &data_dir, ws_port) } else { vec![] };
-        // DIST-26: without login, who reaches it, said in plain words.
-        if open.is_some() {
-            agents.push(first_run::OPEN_WHO.to_string());
+    if once.is_some() || open.is_some() || args.detached_child {
+        first_run::Running { pid, ws_port, shell_port, started: background::process_start(pid), serving: Some(serving_as.clone()) }.write(&data_dir)?;
+    }
+    if args.detached_child {
+        // DIST-29: in the background the banner is the command's, which
+        // mints the link itself: the log gets where it runs, no token.
+        println!("menger {} — listening (pid {pid}): the socket on {ws_port}, the app on {shell_port}, data {}", env!("CARGO_PKG_VERSION"), first_run::shown(&db_path));
+        for m in &moved {
+            println!("  note:  {m}");
         }
-        // DIST-21: and how an agent adds its MCP — where the bridge can sign
-        // in (a local start) and has something to reach. DIST-26: without
-        // login, by URL: `/mcp` answers with no credential.
-        let local = once.is_some() || open.is_some();
-        let bridged = local && !args.no_mcp;
-        let add_argv = if open.is_some() { start::mcp_url_argv(shell_port) } else { mcp_argv.clone() };
-        if bridged {
-            agents.push(start::mcp_line(&add_argv));
-        }
-        print!("{}", first_run::banner(env!("CARGO_PKG_VERSION"), &url, once.is_some(), &agents, &db_path, &moved));
+        background::keep_log_bounded(background::log_path(&data_dir));
+    } else if !args.no_shell {
+        // DIST-14: what a person reads — it runs, where to open it, the data,
+        // how to stop it; with --open, the browser too.
+        let url = match &once {
+            Some(o) => first_run::link(shell_port, &o.mint()?),
+            None => background::address(&serving_as, &data_dir, ws_port, shell_port)?,
+        };
+        let shown = background::show(&serving_as, &data_dir, ws_port, shell_port, &menger_name, url, &moved, false);
+        let (url, local, bridged, add_argv) = (shown.url, shown.local, shown.bridged, shown.add_argv);
+        print!("{}", shown.text);
         if args.open && !plexus_login::browser::open(&url) {
             println!("  (no browser to open here: open the link above yourself)");
         }
@@ -1195,7 +1276,71 @@ async fn run(build: Build, args: Args, matches: &ArgMatches) -> anyhow::Result<(
             });
         }
     }
-    serving.await?
+    // DIST-29: until the server ends, or SIGTERM or Ctrl-C ends it: then
+    // `local.json` goes with it and the process exits 0 — its files are
+    // SQLite's, whose every write is a transaction, and its locks the
+    // process's, released as it exits.
+    tokio::select! {
+        joined = serving => joined?,
+        how = endings.recv() => {
+            first_run::Running::remove_if(&data_dir, pid);
+            tracing::info!("stopped on {how}");
+            if args.detached_child {
+                println!("menger stopped on {how} (pid {pid})");
+            }
+            std::process::exit(0)
+        }
+    }
+}
+
+/// DIST-29: `menger` / `menger start` in the background — nothing started
+/// when a server already runs on `data_dir` (its banner, exit 0); else the
+/// server started again from this program with `argv` and `--foreground`
+/// ([`background::spawn`]), waited for until it listens, and its banner
+/// printed (`--open`: the browser opened from here). A server that ends
+/// before it listens has its lines shown, and its exit code is this one's.
+async fn start_in_background(args: &Args, data_dir: &std::path::Path, menger: &str, argv: Vec<std::ffi::OsString>) -> anyhow::Result<()> {
+    use menger::background::{self as bg, Outcome};
+    let open = |url: &str| {
+        if args.open && !plexus_login::browser::open(url) {
+            println!("  (no browser to open here: open the link above yourself)");
+        }
+    };
+    if let Some(r) = bg::live(data_dir) {
+        println!("menger is already running on {} (pid {}): nothing was started.", first_run::shown(data_dir), r.pid);
+        let shown = bg::banner_of(&r, data_dir, menger, &[])?;
+        print!("{}", shown.text);
+        open(&shown.url);
+        return Ok(());
+    }
+    let mut started = bg::spawn(&argv, data_dir)?;
+    match bg::wait(&mut started, data_dir).await? {
+        Outcome::Ready(r) => {
+            // DIST-14: a port not given that was taken moved on, said.
+            let moved: Vec<String> = [(args.port, "WebSocket", 4455, r.ws_port), (args.shell_port, "app", 4456, r.shell_port)]
+                .into_iter()
+                .filter(|(asked, _, from, to)| asked.is_none() && to != from)
+                .map(|(_, what, from, to)| format!("port {from} was taken: the {what} is on {to}"))
+                .collect();
+            let shown = bg::banner_of(&r, data_dir, menger, &moved)?;
+            print!("{}", shown.text);
+            open(&shown.url);
+            Ok(())
+        }
+        Outcome::Failed { code, said, earlier } => {
+            for l in &said {
+                eprintln!("{l}");
+            }
+            if said.is_empty() || earlier > 0 {
+                eprintln!("menger: the server ended before it listened; its log: {}", first_run::shown(&started.log));
+            }
+            std::process::exit(if code == 0 { 1 } else { code })
+        }
+        Outcome::Interrupted => {
+            eprintln!("menger: interrupted — the server it was starting was stopped.");
+            std::process::exit(130)
+        }
+    }
 }
 
 
@@ -1299,6 +1444,13 @@ async fn verify_derived(db_path: PathBuf) -> i32 {
             2
         }
     }
+}
+
+/// DIST-29: `port` at `bind` is free for the WebSocket, or the refusal that
+/// says so (as the app's port's does).
+fn ws_free(bind: std::net::IpAddr, port: u16) -> anyhow::Result<()> {
+    let at = std::net::SocketAddr::new(bind, port);
+    std::net::TcpListener::bind(at).map(drop).map_err(|e| anyhow::anyhow!("can't listen on {at} for the WebSocket: {e} — give another with --port"))
 }
 
 /// ACCESS-30: the public URL as the login reads it (plexus-login's default

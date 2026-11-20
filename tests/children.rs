@@ -49,7 +49,7 @@ fn menger(db: &Path, port: u16, extra: &[String]) -> Command {
     // `debug/menger` is another worktree's the moment it builds.
     let bin = std::env::var_os("MENGER_BIN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_menger")));
     let mut cmd = Command::new(bin);
-    cmd.args(["--port", &port.to_string(), "--no-shell", "--db-path"])
+    cmd.args(["start", "--foreground", "--port", &port.to_string(), "--no-shell", "--db-path"])
         .arg(db)
         .args(["--auth-provider", "key", "--admin", &principal_of(&ADMIN)])
         .args(extra)

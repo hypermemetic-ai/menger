@@ -84,7 +84,7 @@ fn command(bin: &str, home: &Path) -> Command {
 /// what it printed up to and including `stop:`.
 fn start(home: &Path, ws: u16, shell: u16) -> (Server, Vec<String>) {
     let mut child = open(home)
-        .args(["--port", &ws.to_string(), "--shell-port", &shell.to_string()])
+        .args(["start", "--foreground", "--port", &ws.to_string(), "--shell-port", &shell.to_string()])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -351,7 +351,7 @@ async fn a_flag_that_needs_login_is_refused_binding_nothing() {
     ];
     for flags in refused {
         let (ws, shell) = (free_port(), free_port());
-        let out = open(home).args(["--port", &ws.to_string(), "--shell-port", &shell.to_string()]).args(*flags).output().unwrap();
+        let out = open(home).args(["start", "--foreground", "--port", &ws.to_string(), "--shell-port", &shell.to_string()]).args(*flags).output().unwrap();
         assert_eq!(out.status.code(), Some(1), "{flags:?}: {out:?}");
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(err.contains("cargo install menger --features login") && err.contains("built without"), "{flags:?}: {err}");
@@ -362,7 +362,7 @@ async fn a_flag_that_needs_login_is_refused_binding_nothing() {
     }
     assert!(!home.join(".local/share/menger").exists(), "nothing was made: the refusal comes before the data directory");
     // From the environment too.
-    let out = open(home).env("MENGER_AUTH_PROVIDERS", "key").output().unwrap();
+    let out = open(home).args(["start", "--foreground"]).env("MENGER_AUTH_PROVIDERS", "key").output().unwrap();
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert!(String::from_utf8_lossy(&out.stderr).contains("--auth-provider"), "{out:?}");
 }
@@ -398,7 +398,7 @@ async fn the_image_s_flags_on_the_wrong_binary_refuse_to_start() {
     let out = open(dir.path())
         .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .env("MENGER_WS_PORT", ws.to_string())
-        .args(["--port", &ws.to_string(), "--shell-port", &shell.to_string(), "--db-path"])
+        .args(["start", "--foreground", "--port", &ws.to_string(), "--shell-port", &shell.to_string(), "--db-path"])
         .arg(data.join("t.db"))
         .output()
         .unwrap();

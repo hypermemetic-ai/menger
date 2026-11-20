@@ -22,21 +22,64 @@ cargo install menger
 menger start
 ```
 
-That is the whole first run (DIST-14, DIST-21, DIST-26). `menger start` —
-or `menger` alone, the same thing — keeps its data in `~/.local/share/menger`
-(`local.db`; `--data-dir`, `--db-path`), listens on this machine only, and
-prints where to open it, who reaches it and how an agent adds it:
+That is the whole first run (DIST-14, DIST-21, DIST-26). `menger start`
+keeps its data in `~/.local/share/menger` (`local.db`; `--data-dir`,
+`--db-path`), listens on this machine only, **runs in the background and
+gives the terminal back** (DIST-29), and prints where to open it, who reaches
+it, how an agent adds it, its log and how to stop it:
 
 ```
-menger 0.10.0 — running
+menger 0.11.0 — running
   open:  http://127.0.0.1:4456/
   who:   anyone on this machine reaches this menger as its admin (it has no login)
   mcp:   claude mcp add --transport http menger http://127.0.0.1:4456/mcp
   data:  ~/.local/share/menger/local.db
-  stop:  Ctrl-C
-
-  keys:  o + Enter opens the app · a + Enter adds menger to Claude Code
+  log:   ~/.local/share/menger/menger.log
+  stop:  menger stop
 ```
+
+**`menger start` is the one way the binary starts a server** (DIST-29;
+owner, 2026-11-20: "update the menger cli to start menger in the bg by
+default", and "just `menger` is equal to `menger --help` and to start
+requires `menger start`"). Bare `menger` prints `menger --help` and exits 0,
+starting nothing. Flags with no command (`menger --data-dir D -p P`, a
+launcher written for menger before 0.11) start nothing either: it says the
+line with `start` in it and exits 2. `menger --verify-derived` is a check,
+not a start, and runs as before.
+
+- **In the background** (`src/background.rs`): `menger start` starts this
+  binary again as the server — in a session of its own, its input the null
+  device, its output appended to `menger.log` in the data directory (0600;
+  past 16 MiB it moves to `menger.log.1`, one generation kept) — waits until
+  it listens (as long as it lives: a large store opens for minutes, and
+  after five seconds it says so and names the log), prints the banner and
+  exits 0. With a pipe on stdout and stderr (an agent's shell tool, `menger
+  start 2>&1 | cat`) it returns the same way: the server holds none of the
+  caller's descriptors. A start that fails — a refusal, a port that is
+  taken — prints what the server said and exits with its code, leaving no
+  server. `--open` opens the browser from the command.
+- **One server per data directory.** A second `menger start` on a data
+  directory whose server runs (its `local.json` names a live menger that
+  answers on its port) starts nothing, says so, prints that server's banner
+  and exits 0. A `local.json` left by a server that was killed stops nothing.
+- **`menger stop`** sends SIGTERM to the server running on `--data-dir`,
+  waits until it has gone and its ports are free, and exits 0; with none
+  running there it says so and exits 0. It trusts `local.json` only when its
+  pid is alive, is a menger, started when the file says, and its port
+  answers: a pid another program now has is never signalled. The server ends
+  cleanly on SIGTERM or Ctrl-C (exit 0, its `local.json` removed).
+  **`menger status`** prints the running server's banner (with login, a
+  fresh one-time link) and exits 0, or says none runs there and exits 1.
+- **`menger start --foreground`** (or `MENGER_FOREGROUND=1`) is the server
+  of before, in this terminal: the banner with `stop:  Ctrl-C`, on a
+  terminal the `keys:` line below, the log on stderr, ended by Ctrl-C or
+  SIGTERM. Everything that runs menger as a child or under a supervisor runs
+  `menger start --foreground`: `deploy/launch/run-menger` (so the image and
+  the systemd unit, which also set `MENGER_FOREGROUND=1`), `deploy/pipeline`,
+  the tests, `scripts/ui-throwaway.mjs`, `scripts/package --check`, perf and
+  the scale harness. A launcher that forgets it fails at once: its main
+  process exits 0 when the server listens (a supervisor sees it gone), and
+  one with no `start` exits 2.
 
 **The default build has no login; login is a build feature** (DIST-26;
 owner, 2026-11-18: "we need a passwordless menger to be a possible flag for
@@ -81,7 +124,7 @@ is presented is checked as before — a session or a key proof of this server
   sandboxed process with network, the far end of a forwarded port
   (`ssh -L`). The banner's `who:` line says so.
 - `menger login` says there is nothing to sign in to and prints the
-  address; `menger --version` says `menger 0.10.0 (no login: this machine
+  address; `menger --version` says `menger 0.11.0 (no login: this machine
   only)`; `/llms.txt` and the server card say no sign-in is needed.
 
 **`--features login`** (`cargo install menger --features login`) is the
@@ -110,14 +153,16 @@ this binary by its path when `menger` on `PATH` is not it, and `--data-dir`
 when that is not the default; a start with a login provider, `--no-mcp` or
 `--no-shell` prints no `mcp:` line (`src/start.rs`).
 
-**The `keys:` line** is printed only when stdin and stdout are a terminal:
+**The `keys:` line** is printed only by `menger start --foreground`, and
+only when stdin and stdout are a terminal:
 `o` then Enter opens the app (with login, by a fresh one-time link, printed
 where there is no browser), `a` then Enter runs the `mcp:` line when
 `claude` is on `PATH` and says it where it is not. Anywhere else — a unit,
 a pipe — stdin is never read.
 
-`--open` opens the address in the browser too. `menger --help` is the short
-list; `menger --help-all` is every option, grouped; `menger --version`.
+`--open` opens the address in the browser too. `menger --help` (or `menger`
+alone) is the short list; `menger --help-all` is every option, grouped;
+`menger --version`.
 
 **The installed binary carries the app** (DIST-19). The crate on crates.io
 ships the UI's bundle (`embed/ui.tar`, the tar `plexus-ui build` writes),
@@ -190,10 +235,11 @@ provider, and its own ports and database — never the defaults on a machine
 that runs prod:
 
 ```sh
-PLEXUS_NO_REGISTRY=1 cargo run --features login -- --port 4460 --shell-port 4461 --db-path /tmp/menger-dev.db \
-  --auth-provider key --admin "$(synapse _key show builder)"
+PLEXUS_NO_REGISTRY=1 cargo run --features login -- start --port 4460 --shell-port 4461 --data-dir /tmp/menger-dev \
+  --db-path /tmp/menger-dev.db --auth-provider key --admin "$(synapse _key show builder)"   # returns once it listens
 synapse -P 4460 _login menger --key builder --as builder   # once per server start
 synapse -P 4460 menger tickets health
+cargo run --features login -- stop --data-dir /tmp/menger-dev   # its log: /tmp/menger-dev/menger.log
 ```
 
 **Every file of a server is named after its database** (SCRATCH-NAMES).
@@ -242,7 +288,7 @@ signs in with it through `scripts/throwaway-login.mjs`:
 
 ```sh
 op=$(node scripts/throwaway-login.mjs key "$work/operator.key")      # key:<hex>
-menger --port 4510 --shell-port 4511 --db-path "$work/t.db" \
+menger start --foreground --port 4510 --shell-port 4511 --db-path "$work/t.db" --data-dir "$work" \
   --auth-provider key --admin "$op" &
 node scripts/throwaway-login.mjs session --url ws://127.0.0.1:4510 \
   --key "$work/operator.key" --out "$work/session" [--agent NAME]  # an mgs_ token, 0600
@@ -327,8 +373,8 @@ Request` before anything routes it. Each port always answers
 `MENGER_ALLOWED_HOSTS`, `;`-separated).
 
 ```sh
-PLEXUS_NO_REGISTRY=1 cargo run --features login -- --port 4460 --shell-port 4461 --auth-provider key --admin "$(synapse _key show builder)" \
-  --db-path /tmp/menger-dev.db --allowed-host menger.lan:4461 --allowed-host menger.lan:4460
+PLEXUS_NO_REGISTRY=1 cargo run --features login -- start --port 4460 --shell-port 4461 --auth-provider key --admin "$(synapse _key show builder)" \
+  --data-dir /tmp/menger-dev --db-path /tmp/menger-dev.db --allowed-host menger.lan:4461 --allowed-host menger.lan:4460
 curl -si -H 'Host: evil.example' http://127.0.0.1:4461/login   # 421
 ```
 
@@ -360,8 +406,8 @@ label such as `localhost`) is served with a warning; any other is refused at
 startup. The proxy recipe and the checklist are `deploy/README.md`'s.
 
 ```sh
-PLEXUS_NO_REGISTRY=1 cargo run --features login -- --port 4460 --shell-port 4461 --auth-provider key=wss://menger.example \
-  --admin "$(synapse _key show builder)" --db-path /tmp/menger-dev.db --bind 0.0.0.0 --trusted-proxy 172.30.0.2 \
+PLEXUS_NO_REGISTRY=1 cargo run --features login -- start --port 4460 --shell-port 4461 --auth-provider key=wss://menger.example \
+  --admin "$(synapse _key show builder)" --data-dir /tmp/menger-dev --db-path /tmp/menger-dev.db --bind 0.0.0.0 --trusted-proxy 172.30.0.2 \
   --allowed-host menger.example --public-url https://menger.example
 ```
 
@@ -375,7 +421,7 @@ beyond loopback), naming `cargo install menger --features login`.
 
 | group | flags |
 |---|---|
-| run | `--open`, `-p/--port` (4455), `--shell-port` (4456), `--data-dir`, `--db-path`, `--ui-db-path` (`ui.db` beside the database — named after it beside one not named `tickets.db` or `local.db`, `menger-dev.ui.db`; so every file below, SCRATCH-NAMES), `--ui-signer`, `--ui-compiler`, `--ui-svelte-compiler` (NOTES-2: plexus-ui's Svelte compiler module, `dist/svelte-compiler.wasm` — what `ui.author` compiles `svelte/1` in; without it a `svelte/1` source is refused `no_compiler`; a push is never compiled in it; `MENGER_UI_SVELTE_COMPILER`), `--ui-allow-rhx` (SV-6: rhx/1 taken again — without it every `ui.push` and `ui.author` carrying an rhx component is refused `rhx_disabled`, naming it; `MENGER_UI_ALLOW_RHX`), `--ui-author-key`, `--media-db-path` (`media.db` beside the database), `--media-store` (`disk`), `--media-blob-dir` (`media/blobs` beside `media.db`; `<stem>.media.blobs` beside a `<stem>.media.db`), `--media-max-bytes`, `--notes-db-path` (`notes.db` beside the database; NOTES-3: a `docs.db` there and no `notes.db` is moved to it at start, a link left at the old name), `--quota-db-path` (`quota.db` beside the database), `--quota-plan` (the defaults a new quota file starts from; the built-in `free-1k`), `--code-db-path` (CODE-2: `code.db` beside the database; `MENGER_CODE_DB_PATH`), `--code-blob-dir` (`code/blobs` beside `code.db`; `<stem>.code.blobs` beside a `<stem>.code.db`; `MENGER_CODE_BLOB_DIR`), `--code-max-bytes` (what the code service keeps at most, 5 GiB; past it the commit read longest ago goes; `MENGER_CODE_MAX_BYTES`), `--logs-db-path` (LOGS-2: `logs.db` beside the database; `MENGER_LOGS_DB_PATH`), `--ui-channel` (UI-15: the live pointer this environment serves in its ui file; default from `--env`: `test`, `prod`, else `default`), `--bind`, `--app-dist` (other files under `/app/`, from a directory), `--env` (`test` titles the tab `menger.test` and allows the dev sign-in), `--no-shell`, `--no-mcp` (V2-43: no `/mcp`), `--child NAME=stdio:CMD` or `NAME=ws://…` (POLYGLOT-5: an activation in another process mounted under NAME behind the gate; repeatable; `--child-timeout`, `--child-max-calls`, `--child-env`, `--child-key`: plexus-core's `ChildArgs`; one that does not answer stops the start, exit 2; NAME a service of menger's own is refused) |
+| run | `--open`, `--foreground` (DIST-29: `menger start` in this terminal, not the background; `MENGER_FOREGROUND`), `-p/--port` (4455), `--shell-port` (4456), `--data-dir`, `--db-path`, `--ui-db-path` (`ui.db` beside the database — named after it beside one not named `tickets.db` or `local.db`, `menger-dev.ui.db`; so every file below, SCRATCH-NAMES), `--ui-signer`, `--ui-compiler`, `--ui-svelte-compiler` (NOTES-2: plexus-ui's Svelte compiler module, `dist/svelte-compiler.wasm` — what `ui.author` compiles `svelte/1` in; without it a `svelte/1` source is refused `no_compiler`; a push is never compiled in it; `MENGER_UI_SVELTE_COMPILER`), `--ui-allow-rhx` (SV-6: rhx/1 taken again — without it every `ui.push` and `ui.author` carrying an rhx component is refused `rhx_disabled`, naming it; `MENGER_UI_ALLOW_RHX`), `--ui-author-key`, `--media-db-path` (`media.db` beside the database), `--media-store` (`disk`), `--media-blob-dir` (`media/blobs` beside `media.db`; `<stem>.media.blobs` beside a `<stem>.media.db`), `--media-max-bytes`, `--notes-db-path` (`notes.db` beside the database; NOTES-3: a `docs.db` there and no `notes.db` is moved to it at start, a link left at the old name), `--quota-db-path` (`quota.db` beside the database), `--quota-plan` (the defaults a new quota file starts from; the built-in `free-1k`), `--code-db-path` (CODE-2: `code.db` beside the database; `MENGER_CODE_DB_PATH`), `--code-blob-dir` (`code/blobs` beside `code.db`; `<stem>.code.blobs` beside a `<stem>.code.db`; `MENGER_CODE_BLOB_DIR`), `--code-max-bytes` (what the code service keeps at most, 5 GiB; past it the commit read longest ago goes; `MENGER_CODE_MAX_BYTES`), `--logs-db-path` (LOGS-2: `logs.db` beside the database; `MENGER_LOGS_DB_PATH`), `--ui-channel` (UI-15: the live pointer this environment serves in its ui file; default from `--env`: `test`, `prod`, else `default`), `--bind`, `--app-dist` (other files under `/app/`, from a directory), `--env` (`test` titles the tab `menger.test` and allows the dev sign-in), `--no-shell`, `--no-mcp` (V2-43: no `/mcp`), `--child NAME=stdio:CMD` or `NAME=ws://…` (POLYGLOT-5: an activation in another process mounted under NAME behind the gate; repeatable; `--child-timeout`, `--child-max-calls`, `--child-env`, `--child-key`: plexus-core's `ChildArgs`; one that does not answer stops the start, exit 2; NAME a service of menger's own is refused) |
 | sign-in | `--auth-provider`, `--admin`, `--public-url`, `--login-button`, `--login-email`, `--login-password`, `--login-forgot`, `--identity`, `--workos-api-key-file`, `--allowed-origin`, `--frame-ancestor` (an origin that may frame the shell's pages; none by default), `--live-origin` (an origin the shell's pages may frame), `--allowed-host`, `--trusted-proxy`, `--return-origin`, `--session-hours` (12), `--session-idle-minutes` (120), `--mcp-authorization-server` (V2-43: `/mcp` a protected resource naming it) |
 | maintenance and testing | `--dev-login`, `--dev-password`, `--dev-idp-ws`, `--dev-user` (all `--env test` only), `--verify-derived`, `--seed-synthetic`, `--seed-value`, `--seed-shape` (`flat`, `nested`), `--seed-into-existing` |
 | limits | `--max-body-bytes` (8 MiB), `--max-message-bytes` (32 MiB; V2-54: one socket message — a UI bundle is pushed in one), `--max-calls-per-connection` (256), `--idle-timeout-secs` (900), `--max-connections` (1,024), `--max-connections-per-ip` (256), `--max-connections-per-principal` (4; V2-31: a person's), `--max-connections-per-agent` (64; V2-31: a `key:` principal's), `--max-writes-per-second` (20; V2-31), `--max-anonymous-connections` (128), `--max-anonymous-connections-per-ip` (32) |
@@ -493,9 +539,11 @@ nothing. `tests/backfill.rs`. The theme carries v1's `--text-scale`,
 
 `menger login [--agent]` prints a one-time link (or the agent's `_login`
 line) for the server running on `--data-dir` — with login; without
-(DIST-26), it says there is nothing to sign in to and prints the address. `menger start` is the server
-itself (DIST-21: every flag is taken before or after the word), and
-`menger mcp [--print]` the bridge an agent runs ("Run").
+(DIST-26), it says there is nothing to sign in to and prints the address. `menger start` starts
+the server (DIST-21: every flag is taken before or after the word; DIST-29:
+in the background, `--foreground` in this terminal, and the only way the
+binary starts one), `menger stop` and `menger status` find it again on
+`--data-dir`, and `menger mcp [--print]` is the bridge an agent runs ("Run").
 
 ### Synthetic seeding (PERF-2)
 
@@ -510,7 +558,7 @@ database that already holds tickets refuses the seed unless
 at each size.
 
 ```sh
-cargo run --release --features login -- --db-path /tmp/scratch.db --seed-synthetic 100000 \
+cargo run --release --features login -- start --foreground --db-path /tmp/scratch.db --seed-synthetic 100000 \
     --port 4470 --shell-port 4471 --auth-provider key --admin "$(synapse _key show builder)"
 ```
 

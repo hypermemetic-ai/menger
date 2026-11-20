@@ -366,7 +366,7 @@ synapse -P 4455 menger notes upgrade --id 1 --epic HOME</code></pre>
     so the one file serves the app, the WebSocket and REST with nothing
     beside it. With Rust installed:</p>
 <pre class="cmd"><code>cargo install menger --features embedded-app
-menger --db-path ~/menger/tickets.db
+menger start --db-path ~/menger/tickets.db   # in the background: menger stop stops it
 # the app       http://127.0.0.1:4456/
 # WebSocket     ws://127.0.0.1:4455   (synapse -P 4455 …)
 # REST + SSE    http://127.0.0.1:4457 (--no-rest turns it off)</code></pre>

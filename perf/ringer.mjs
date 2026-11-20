@@ -450,6 +450,7 @@ async function rung(exp, built) {
   await sleep(300);
   const at = Date.now();
   const again = spawn(path.join(TARGET, "release", "menger"), [
+    "start", "--foreground", // DIST-29
     "--port", String(server.ws), "--shell-port", String(server.shell), "--auth-provider", "key", "--admin", principal,
     "--db-path", path.join(work, "tickets.db"), "--data-dir", work, "--ui-db-path", path.join(work, "ui.db"), "--ui-signer", signer,
   ], { env: { ...process.env, PLEXUS_NO_REGISTRY: "1" }, stdio: "ignore" });

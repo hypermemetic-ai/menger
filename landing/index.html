@@ -186,7 +186,7 @@ synapse -P 4455 menger tickets queue --id OFFLINE-15 --urgency now --input shape
   <div class="wrap">
     <div class="head reveal"><span class="n">03 — get menger</span><h2 id="get-h" class="lines"><span class="l"><span>On your own machine.</span></span></h2></div>
     <div class="cards one reveal">
-      <article class="get-card" data-tone="complete" aria-labelledby="get-own"><span class="label">Your own machine</span><h3 id="get-own">Two commands with Rust installed.</h3><div class="cmdline"><span class="p" aria-hidden="true">$</span><code id="typed" data-line="cargo install menger --features embedded-app">cargo install menger --features embedded-app</code></div><div class="cmdline"><span class="p" aria-hidden="true">$</span><code>menger --db-path ~/menger/tickets.db</code></div><p class="dl-hint">The web app is built into the binary. Then open <code>127.0.0.1:4456</code>.</p></article>
+      <article class="get-card" data-tone="complete" aria-labelledby="get-own"><span class="label">Your own machine</span><h3 id="get-own">Two commands with Rust installed.</h3><div class="cmdline"><span class="p" aria-hidden="true">$</span><code id="typed" data-line="cargo install menger --features embedded-app">cargo install menger --features embedded-app</code></div><div class="cmdline"><span class="p" aria-hidden="true">$</span><code>menger start --db-path ~/menger/tickets.db</code></div><p class="dl-hint">The web app is built into the binary. Then open <code>127.0.0.1:4456</code>.</p></article>
     </div>
     <p class="fine reveal">The ports, the flags and checking the file: <a href="guide/#self-host">the guide →</a></p>
   </div>

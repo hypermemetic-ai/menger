@@ -80,12 +80,16 @@ pub mod local;
 /// either build (`cli::Build`): with login, or without (the default).
 pub mod cli;
 
-/// DIST-14: `menger` with no flags — the local admin and its one-time links.
+/// DIST-14: `menger start` with no flags — the local admin and its one-time links.
 pub mod first_run;
 
 /// DIST-21: `menger start` — the line that adds menger to an agent, `menger
 /// mcp` (the bridge it runs, signed in with the local key) and the prompt.
 pub mod start;
+
+/// DIST-29: `menger start` in the background — the detached start, `menger stop`,
+/// `menger status`, the server's log, and who a pid in `local.json` is.
+pub mod background;
 
 /// DIST-19: the UI bundle the binary carries, made live at start where
 /// nobody else chose one.

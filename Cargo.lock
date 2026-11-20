@@ -2367,7 +2367,7 @@ dependencies = [
 
 [[package]]
 name = "menger"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -2384,6 +2384,7 @@ dependencies = [
  "hyper-util",
  "jsonrpsee",
  "jsonwebtoken 9.3.1",
+ "libc",
  "menger",
  "menger-code",
  "menger-logs",
@@ -2422,7 +2423,7 @@ dependencies = [
 
 [[package]]
 name = "menger-code"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "flate2",
@@ -2444,7 +2445,7 @@ dependencies = [
 
 [[package]]
 name = "menger-logs"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -2462,7 +2463,7 @@ dependencies = [
 
 [[package]]
 name = "menger-media"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2486,7 +2487,7 @@ dependencies = [
 
 [[package]]
 name = "menger-notes"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -2508,7 +2509,7 @@ dependencies = [
 
 [[package]]
 name = "menger-quota"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -2528,7 +2529,7 @@ dependencies = [
 
 [[package]]
 name = "menger-tickets-api"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "async-stream",

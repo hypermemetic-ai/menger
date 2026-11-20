@@ -79,7 +79,7 @@ async fn spawn_server(
     let port = free_port().await;
     let stderr_path = log_dir.join(format!("stderr-{tag}.log"));
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_menger"));
-    cmd.args(support::login_args());
+    cmd.args(["start", "--foreground"]).args(support::login_args());
     cmd.arg("--no-shell")
         // No REST here: with it enabled, every spawned server would bind
         // the fixed default 4457 and parallel tests would collide on it.

@@ -532,7 +532,8 @@ async fn bench(o: BenchOpts) -> anyhow::Result<()> {
     for start in 0..2 {
         let log = dir.join(format!("server-{start}.log"));
         let mut cmd = Command::new(&o.bin);
-        cmd.args(["--auth-provider", "key", "--admin", &admin_principal()])
+        // DIST-29: the server is this child, in the foreground.
+        cmd.args(["start", "--foreground"]).args(["--auth-provider", "key", "--admin", &admin_principal()])
             .args(["--no-shell", "--no-rest", "--no-mcp", "--port", &o.port.to_string()])
             .arg("--db-path")
             .arg(&o.db)

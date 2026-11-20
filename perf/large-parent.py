@@ -49,7 +49,7 @@ pinned = os.environ.get("LARGE_PARENT_PORTS")
 ws = int(pinned.split(",")[0]) if pinned else free(1)[0]
 WHO = Throwaway(f"{TMP}/large-parent-{N}")
 log = open(LOG, "w")
-srv = subprocess.Popen([BIN, "--db-path", DB, "--seed-synthetic", str(N), "--port", str(ws),
+srv = subprocess.Popen([BIN, "start", "--foreground", "--db-path", DB, "--seed-synthetic", str(N), "--port", str(ws),
                         "--no-shell", *WHO.args()], stderr=log, stdout=log,
                        env={**os.environ, "PLEXUS_NO_REGISTRY": "1"})
 CONN = None

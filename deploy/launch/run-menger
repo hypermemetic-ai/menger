@@ -17,9 +17,14 @@
 # compiler module as --ui-svelte-compiler when the release holds one
 # (dist/svelte-compiler.wasm), which that author's svelte/1 is compiled in.
 # A release before v2 (app/index.html) is started as it always was.
+#
+# DIST-29: `menger start --foreground` — the server is this process (tini's
+# child in the image, the unit's main process), never a detached one: from
+# 0.11 `menger start` alone starts the server in the background and returns,
+# and `menger` with flags and no command starts nothing (exit 2).
 set -eu
 here=$(dirname "$(readlink -f "$0")")
-set -- --port "$MENGER_WS_PORT" --shell-port "$MENGER_SHELL_PORT"
+set -- start --foreground --port "$MENGER_WS_PORT" --shell-port "$MENGER_SHELL_PORT"
 [ -f "$here/../app/index.html" ] && set -- "$@" --app-dist "$here/../app"
 if [ -f "$here/../dist/ui.tar" ]; then
   db=${MENGER_DB_PATH:-/data/tickets.db}

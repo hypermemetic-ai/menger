@@ -81,6 +81,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "menger-flood-"));
 const server = spawn(
   BIN,
   [
+    "start", "--foreground", // DIST-29: the server is this child
     "--port", String(WS), "--shell-port", String(SHELL), "--no-rest", "--db-path", path.join(dir, "t.db"),
     "--auth-provider", `idp=${base},flood:menger`,
     "--auth-provider", `auth0=${base},https://menger.flood,client=flood`,
