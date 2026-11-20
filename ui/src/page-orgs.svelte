@@ -4,6 +4,7 @@
 </script>
 
 <script>
+  import Permissions from "plexus-ui:org-permissions";
   import OrgsList from "plexus-ui:orgs-list";
 </script>
 
@@ -11,6 +12,7 @@
   <div data-slot="top" data-here="orgs"></div>
   <header class="page-title"><h1>organizations</h1></header>
   <OrgsList/>
+  <Permissions/>
   <div data-slot="palette"></div>
 </section>
 
