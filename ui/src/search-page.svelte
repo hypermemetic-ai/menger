@@ -49,14 +49,15 @@
 
 <script>
   import { bus, live } from "plexus-ui/host";
-  import { ticketHref } from "./ticket-links.svelte";
+  import { ticketHref, inOrg, activeOrg } from "./ticket-links.svelte";
 
   let { q = null, filter = null, include = null, sheet = null } = $props();
   const b = bus();
+  const organization = activeOrg(b);
   // ARCHIVE-8: the archive switch, from the route; the filter both lists
   // ask under — first, so a display part (`· flat`) stays the text's last.
   const archived = $derived(include === "archived");
-  const asks = $derived(archived ? (filter ? `(${EITHER}) and ${filter}` : EITHER) : filter);
+  const asks = $derived(inOrg(archived ? (filter ? `(${EITHER}) and ${filter}` : EITHER) : filter, organization.name));
 
   // The page's offset belongs to its query and filter: a route to another
   // (an update in place, no remount) starts at page one.

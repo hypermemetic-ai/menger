@@ -23,9 +23,11 @@
 
 <script>
   import { bus } from "plexus-ui/host";
+  import { activeOrg } from "./ticket-links.svelte";
 
   let { sheet = null } = $props();
   const b = bus();
+  const organization = activeOrg(b);
   let open = $state(sheet != null);
   let title = $state("");
   let body = $state(sheet ?? "");
@@ -49,11 +51,11 @@
     refused = "";
   }
   async function keep() {
-    if (saving) return;
+    if (saving || organization.name === undefined) return;
     if (!named) { refused = "a note needs a title or a line of text"; return; }
     saving = true;
     refused = "";
-    const r = await b.call("notes.create", { title: named, body });
+    const r = await b.call("notes.create", { title: named, body, org: organization.name || null });
     saving = false;
     const made = r.events?.find((e) => e.type === "created")?.note;
     if (!(r.ok && made)) {
@@ -94,7 +96,7 @@
       {#if refused}<p class="note-refused" data-refused role="alert">{refused}</p>{/if}
       <div class="note-foot">
         <span><kbd>esc</kbd> close</span>
-        <button type="submit" class="note-keep" data-action="note.keep" disabled={saving || !named}>{saving ? "keeping…" : "keep"} <kbd>⌘/ctrl</kbd><kbd>enter</kbd></button>
+        <button type="submit" class="note-keep" data-action="note.keep" disabled={saving || !named || organization.name === undefined}>{saving ? "keeping…" : "keep"} <kbd>⌘/ctrl</kbd><kbd>enter</kbd></button>
       </div>
     </form>
   {/if}

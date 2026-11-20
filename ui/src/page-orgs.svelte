@@ -1,11 +1,12 @@
 <script module>
-  export const uses = ["members.directory", "members.set_access", "members.public_key"];
+  export const uses = ["members.directory", "members.set_access", "members.public_key", "orgs.list", "tickets.nav.groups"];
 </script>
 
 <script>
   import OrgsList from "plexus-ui:orgs-list";
   import { onMount } from "svelte";
-  import { bus } from "plexus-ui/host";
+  import TicketPicker from "./ticket-picker.svelte";
+  import { bus, live } from "plexus-ui/host";
   const b = bus();
 
   let rows = $state([]);
@@ -13,16 +14,50 @@
   let busy = $state(false);
   let error = $state("");
   let notice = $state("");
-  let scope = $state("");
-  let kind = $state("member");
-  let selected = $state("");
   let revealed = $state({});
-  const members = $derived([...new Map(rows.map(row => [row.member, row])).values()]);
-  const label = row => row.names.join(" / ") || "Unnamed member";
-  // The suffix belongs to the opaque directory ID. It distinguishes namesakes.
-  const description = row => label(row) + " · " + row.member.slice(0, 8);
-  let name = $state("");
-  let role = $state("viewer");
+  let adding = $state(null);
+  let org = $state("");
+  let extent = $state("organization");
+  let target = $state("");
+  const orgs = live({ snapshot: "orgs.list", params: {}, key: "name", when: () => adding !== null });
+  const groups = live({ snapshot: "tickets.nav.groups", params: {}, key: "shortcode",
+    when: () => adding !== null && !!org && org !== "*" && extent === "shortcode" });
+  const shortcodes = $derived(groups.rows.filter(g => g.address?.startsWith(org + ":")));
+  const addScope = $derived.by(() => {
+    if (org === "*") return "*";
+    if (!org || !orgs.rows.some(o => o.name === org)) return "";
+    if (extent === "organization") return org + ":";
+    if (!target.startsWith(org + ":")) return "";
+    return extent === "subtree" ? "under " + target : target;
+  });
+  function selectOrg(value) {
+    org = value;
+    extent = "organization";
+    target = "";
+  }
+  function selectExtent(value) {
+    extent = value;
+    target = "";
+  }
+  let addRole = $state("viewer");
+  let newKind = $state("principal");
+  let newName = $state("");
+  const roles = ["viewer", "editor", "admin", "deployer", "chatter"];
+  const members = $derived.by(() => {
+    const groups = new Map();
+    for (const row of rows) {
+      if (!groups.has(row.member)) groups.set(row.member, { ...row, grants: [] });
+      groups.get(row.member).grants.push(row);
+    }
+    return [...groups.values()];
+  });
+  const label = member => member.names[0] ?? (member.has_key ? "Unnamed key" : "Unnamed member");
+  function startAdding(member) {
+    adding = adding === member ? null : member;
+    selectOrg("");
+    addRole = "viewer";
+    newName = "";
+  }
 
   function checked(result) {
     const refusal = result.events?.find(e => e.type === "error" || e.type === "refused");
@@ -31,7 +66,6 @@
   }
 
   async function readGrants() {
-    loaded = false;
     revealed = {};
     const events = checked(await b.call("members.directory", {}));
     rows = events.filter(e => e.type === "entry");
@@ -61,12 +95,24 @@
     finally { busy = false; }
   }
 
-  function grant(event) {
+  function save(subject, scope, role) {
+    return change(() => b.call("members.set_access", { subject, scope: scope.trim(), role }), "saved");
+  }
+
+  async function addGrant(event, member) {
     event.preventDefault();
-    const subject = kind === "member" ? { member: selected } : {
-      new: kind === "everyone" ? "everyone" : kind === "team" ? "team:" + name.trim() : name.trim()
+    if (busy || !addScope) return;
+    const subject = member ? { member } : {
+      new: newKind === "everyone" ? "everyone" : newKind === "team" ? "team:" + newName.trim() : newName.trim()
     };
-    change(() => b.call("members.set_access", { subject, scope: scope.trim(), role }), "saved");
+    await save(subject, addScope, addRole);
+    if (!error) adding = null;
+  }
+
+  function setRole(event, grant) {
+    const next = event.currentTarget.value;
+    event.currentTarget.value = grant.role;
+    save({ member: grant.member }, grant.scope, next);
   }
 
   function revoke(row) {
@@ -106,33 +152,94 @@
 <main class="page-orgs" data-surface="permissions">
   <nav><a href="#/orgs">Organizations</a></nav>
   <header><h1>Permissions</h1><button disabled={busy} onclick={refresh}>Refresh</button></header>
-  <p>Manage role grants on the scopes you administer.</p>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
-  {#if loaded}
-    <form onsubmit={grant}>
-      <label>Scope<input required placeholder="hypermemetic:LAYERS" bind:value={scope} /></label>
-      <label>Grant to<select bind:value={kind}><option value="member">Known member</option><option value="principal">New principal ID</option><option value="team">Team</option><option value="everyone">Everyone signed in</option></select></label>
-      {#if kind === "member"}
-        <label>Member<select aria-label="Member" bind:value={selected}><option value="">Choose a member</option>{#each members as row}<option value={row.member}>{description(row)}</option>{/each}</select></label>
-      {:else if kind !== "everyone"}
-        <label>{kind === "team" ? "Team name" : "Principal ID"}<input required bind:value={name} /></label>
+  {#snippet grantForm(member)}
+    <form onsubmit={e => addGrant(e, member)}>
+      {#if !member}
+        <label>Grant to<select bind:value={newKind}><option value="principal">Principal</option><option value="team">Team</option><option value="everyone">Everyone signed in</option></select></label>
+        {#if newKind !== "everyone"}<label>{newKind === "team" ? "Team name" : "Principal ID"}<input required bind:value={newName}/></label>{/if}
       {/if}
-      <label>Role<select bind:value={role}>{#each ["viewer","editor","admin","deployer","chatter"] as r}<option value={r}>{r}</option>{/each}</select></label>
-      <button disabled={busy || !scope.trim() || (kind === "member" ? !selected : kind !== "everyone" && !name.trim())}>Save grant</button>
+      <fieldset>
+        <legend>Scope</legend>
+        <label>Organization<select aria-label="Organization" required value={org} onchange={e => selectOrg(e.currentTarget.value)}>
+          <option value="" disabled>Choose an organization</option>
+          {#each orgs.rows.filter(o => o.name) as o (o.name)}<option value={o.name}>{o.name}</option>{/each}
+          <option value="*">All organizations (*)</option>
+        </select></label>
+        {#if orgs.status === "error" || orgs.status === "refused"}<p role="alert">{orgs.message}</p>{/if}
+        {#if org && org !== "*"}
+          <label>Applies to<select aria-label="Applies to" value={extent} onchange={e => selectExtent(e.currentTarget.value)}>
+            <option value="organization">Whole organization</option>
+            <option value="shortcode">Shortcode</option>
+            <option value="ticket">One ticket</option>
+            <option value="subtree">Ticket and descendants</option>
+          </select></label>
+          {#if extent === "shortcode"}
+            <label>Shortcode<select aria-label="Shortcode" required bind:value={target}>
+              <option value="" disabled>Choose a shortcode</option>
+              {#each shortcodes as g (g.shortcode)}<option value={g.address}>{g.address.slice(org.length + 1)}</option>{/each}
+            </select></label>
+            {#if groups.status === "live" && !shortcodes.length}<span>No visible shortcodes</span>{/if}
+            {#if groups.status === "error" || groups.status === "refused"}<p role="alert">{groups.message}</p>{/if}
+          {:else if extent === "ticket" || extent === "subtree"}
+            {#key [org, extent].join(":")}
+              <TicketPicker name="scope-ticket" label="Find a ticket" {org} onquery={() => target = ""} onpicked={hit => target = hit.address}/>
+            {/key}
+          {/if}
+        {/if}
+        {#if addScope}<output aria-label="Grant scope">{addScope}</output>{/if}
+      </fieldset>
+      <label>Role<select bind:value={addRole}>{#each roles as role}<option>{role}</option>{/each}</select></label>
+      <button disabled={busy || !addScope.trim() || (!member && newKind !== "everyone" && !newName.trim())}>Save grant</button>
+      <button type="button" onclick={() => adding = null}>Cancel</button>
     </form>
-    {#if rows.length}
-      <div class="table"><table><thead><tr><th>Scope</th><th>Principal or team</th><th>Role</th><th></th></tr></thead>
-        <tbody>{#each rows as row}
-          <tr><td>{row.scope}</td><td>{description(row)}
-            {#if row.has_key}
-              <button disabled={busy} onclick={() => reveal(row)}>{revealed[row.member] ? "Hide public key" : "Show public key"}</button>
-              {#if revealed[row.member]}<code>{revealed[row.member]}</code>{/if}
-            {/if}</td><td>{row.role}</td>
-          <td>{#if row.operator}Operator grant{:else}<button disabled={busy} onclick={() => revoke(row)}>Revoke</button>{/if}</td></tr>
-        {/each}</tbody>
-      </table></div>
-    {:else}<p>No grants to display.</p>{/if}
+  {/snippet}
+  {#if loaded}
+    {#each members as member (member.member)}
+      <section class="member" data-member={member.member} aria-label={label(member)}>
+        <header>
+          <h2>{label(member)}</h2>
+          {#if !member.names.length || members.some(m => m.member !== member.member && label(m) === label(member))}
+            <small title="Directory ID">{member.member.slice(0, 8)}</small>
+          {/if}
+          {#if member.has_key}
+            <button class="key" disabled={busy} aria-expanded={!!revealed[member.member]} onclick={() => reveal(member)}>{revealed[member.member] ? "Hide public key" : "Show public key"}</button>
+          {/if}
+        </header>
+        {#if revealed[member.member]}<code>{revealed[member.member]}</code>{/if}
+        {#if member.names.length > 1}
+          <details><summary>Activity names ({member.names.length})</summary>
+            <ul>{#each member.names as alias}<li>{alias}</li>{/each}</ul>
+          </details>
+        {/if}
+        <table aria-label={"Permissions for " + label(member)}>
+          <thead><tr><th>Scope</th><th>Role</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody>{#each member.grants as grant}
+            <tr><td>{grant.scope}</td>
+              {#if grant.operator}
+                <td>{grant.role}</td><td>Operator grant</td>
+              {:else}
+                <td>
+                  <select aria-label={"Role on " + grant.scope} value={grant.role} disabled={busy}
+                    onchange={event => setRole(event, grant)}>
+                    {#each roles as role}<option value={role}>{role}</option>{/each}
+                  </select>
+                </td>
+                <td><button disabled={busy} onclick={() => revoke(grant)}>Revoke</button></td>
+              {/if}
+            </tr>
+          {/each}</tbody>
+        </table>
+        {#if adding === member.member}
+          {@render grantForm(member.member)}
+        {:else}
+          <button disabled={busy} onclick={() => startAdding(member.member)}>Add scope</button>
+        {/if}
+      </section>
+    {:else}<p>No grants to display.</p>{/each}
+    {#if adding === "new"}{@render grantForm(null)}
+    {:else}<button disabled={busy} onclick={() => startAdding("new")}>Grant access to someone new</button>{/if}
   {:else if busy}<p role="status">Loading grants…</p>{/if}
 
 </main>
@@ -153,9 +260,27 @@
   p, th { color: var(--muted); }
   label { display: grid; gap: 4px; }
   form { margin: 16px 0; }
+  fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; min-width: 0; margin: 0; padding: 8px 12px; border: var(--border) solid var(--line); border-radius: var(--radius); }
+  fieldset select { max-width: 100%; }
+  output { flex-basis: 100%; overflow-wrap: anywhere; color: var(--muted); }
   input, select, button { font: inherit; padding: 5px 8px; background: var(--panel); color: var(--ink); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
   button { cursor: pointer; }
-  .table { overflow-x: auto; }
+  .member { margin-block: 14px; padding: 14px; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--panel); }
+  .member h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+  .member details, .member code { margin-top: 8px; }
+  .member summary { color: var(--muted); cursor: pointer; }
+  .member ul { display: flex; gap: 4px 12px; flex-wrap: wrap; padding: 0; list-style: none; }
+  .member li { overflow-wrap: anywhere; }
+  .member table { table-layout: fixed; margin: 12px 0; }
+  .member th:first-child { width: 48%; }
+  .member select { max-width: 100%; }
+  .member .key { margin-left: auto; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  @media (max-width: 600px) {
+    [data-surface="permissions"] { padding: 12px; }
+    .member { padding: 10px; }
+    .member th:first-child { width: 36%; }
+  }
   table { width: 100%; border-collapse: collapse; text-align: left; }
   td, th { padding: 6px; border-bottom: var(--border) solid var(--line); overflow-wrap: anywhere; }
   [role=alert] { color: var(--warn); }

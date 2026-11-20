@@ -56,9 +56,11 @@
 <script>
   import { untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
+  import { inOrg, activeOrg } from "./ticket-links.svelte";
 
   let { filter = null, after = null } = $props();
   const b = bus();
+  const organization = activeOrg(b);
   // PERF-22, FRAME-50: `after` names a bus topic to hear before the first
   // call — the board's frame passes "board.drawn", the rows being what the
   // person waits for; none (a page of its own, the sheet's tiles): at once.
@@ -70,7 +72,7 @@
   const wait = untrack(() => after);
   let drawn = $state(!wait);
   if (wait) b.on(wait, () => (drawn = true), { last: true });
-  const facets = live({ snapshot: "tickets.nav.facets", params: () => ({ filter: filter ?? null, base: "not category done" }), key: "field", when: () => drawn });
+  const facets = live({ snapshot: "tickets.nav.facets", params: () => ({ filter: inOrg(filter, organization.name), base: "not category done" }), key: "field", when: () => drawn });
   const byField = $derived(FIELDS.map((f) => [f, facets.rows.filter((r) => r.field === f)]).filter(([, rows]) => rows.length > 0));
 
   function narrow(field, rule) {
