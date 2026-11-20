@@ -21,6 +21,41 @@
 <script module>
   export const uses = [];
 
+  // The nav publishes the validated choice once the memberships and caller are known.
+  export function activeOrg(b) {
+    let current = $state(undefined);
+    b.on("organization.selected", ({ name }) => { current = name; }, { last: true });
+    return { get name() { return current; } };
+  }
+  /** Splits at each top-level `sep` (outside quotes and parentheses), as `re` matches it. */
+  export function splitTop(text, re) {
+    const out = [];
+    let depth = 0, quoted = false, from = 0;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (c === '"') quoted = !quoted;
+      else if (!quoted && c === "(") depth++;
+      else if (!quoted && c === ")") depth--;
+      else if (!quoted && depth === 0) {
+        const m = re.exec(text.slice(i));
+        if (m && m.index === 0) {
+          out.push(text.slice(from, i));
+          i += m[0].length - 1;
+          from = i + 1;
+        }
+      }
+    }
+    out.push(text.slice(from));
+    return out.map((s) => s.trim());
+  }
+  export function inOrg(filter, org) {
+    if (!org) return filter;
+    const [body, ...display] = splitTop(filter ?? "", /^·/);
+    const scope = "under " + org + ":";
+    return [body ? scope + " and (" + body + ")" : scope, ...display].join(" · ");
+  }
+
+
   /** The most a slug holds, cut at a word. */
   export const SLUG_MAX = 48;
 

@@ -30,27 +30,7 @@
     ["by", "moved by", "typed"], ...FLAGS.map((f) => [f, f, "flag"]),
   ];
 
-  /** Splits at each top-level `sep` (outside quotes and parentheses), as `re` matches it. */
-  function splitTop(text, re) {
-    const out = [];
-    let depth = 0, quoted = false, from = 0;
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      if (c === '"') quoted = !quoted;
-      else if (!quoted && c === "(") depth++;
-      else if (!quoted && c === ")") depth--;
-      else if (!quoted && depth === 0) {
-        const m = re.exec(text.slice(i));
-        if (m && m.index === 0) {
-          out.push(text.slice(from, i));
-          i += m[0].length - 1;
-          from = i + 1;
-        }
-      }
-    }
-    out.push(text.slice(from));
-    return out.map((s) => s.trim());
-  }
+  import { splitTop } from "./ticket-links.svelte";
   /** `{ rules, display }`: the filter's top-level `and`-ed rules (one, whole, when it holds a top-level `or`) and its display part. */
   export function split(filter) {
     const [body, ...rest] = splitTop(filter ?? "", /^·/);

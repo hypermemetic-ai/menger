@@ -26,7 +26,7 @@
      bar's `note` and `jump` buttons emit what the keys emit (`note.open`,
      `palette.open`), and show the chord keys-global lists first. -->
 <script module>
-  export const uses = ["tickets.health", "tickets.watch", "auth.requires", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history"];
+  export const uses = ["tickets.health", "tickets.watch", "auth.requires", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history", "orgs.list"];
 
   // STUDIO-30: the pages a person can open with no argument, from the merged
   // routes `{ pattern: component }` — the aliases out, a readable name each,
@@ -97,6 +97,26 @@
   // UI has no scope).
   const needs = live({ snapshot: "auth.requires", params: { method: "ui.author" }, key: "method", on: {} });
   const door = live({ snapshot: "auth.whoami", params: {}, key: "principal", on: {} });
+  const organizations = live({ snapshot: "orgs.list", params: {}, key: "name", on: {} });
+  const principal = $derived(door.rows[0]?.principal);
+  const options = $derived(organizations.rows.filter(o => o.name));
+  const orgReady = $derived(organizations.status === "live" && !!principal);
+  let picked = $state(null);
+  const preference = $derived("menger.org." + principal);
+  const rememberedOrg = $derived.by(() => {
+    try { return localStorage.getItem(preference); } catch { return null; }
+  });
+  const chosen = $derived.by(() => {
+    const name = picked?.principal === principal ? picked?.name : rememberedOrg;
+    return options.find(o => o.name === name || o.aliases?.includes(name))?.name ?? "";
+  });
+  $effect(() => {
+    if (orgReady) b.emit("organization.selected", { name: chosen }, { sticky: true });
+  });
+  function chooseOrg(name) {
+    picked = { principal, name };
+    try { localStorage.setItem(preference, name); } catch { /* usable for this page */ }
+  }
   const editor = $derived.by(() => {
     const roles = needs.rows.find((r) => r.method === "ui.author")?.roles ?? [];
     return (door.rows[0]?.memberships ?? []).some((m) => m.scope === "*" && roles.includes(m.role));
@@ -188,6 +208,12 @@
 <header class="app-top" data-surface="app-top">
   <a class="brand" href="#/">menger</a>
   <a class="top-health" href="#/board" data-field="health" data-action="tickets.open" data-loading={loading ? "" : undefined} data-state={born.status === "live" ? "live" : "offline"} title={"open the tickets (" + born.status + ")"}><b data-health-count>{loading ? 0 : count}</b>tickets</a>
+  <select class="top-org" aria-label="Active organization" value={chosen} disabled={!orgReady} onchange={e => chooseOrg(e.currentTarget.value)}>
+    <option value="">All organizations</option>
+    {#each options as org (org.name)}
+      <option value={org.name}>{org.name}{org.owner === principal ? " (personal)" : ""}</option>
+    {/each}
+  </select>
   <nav class="top-pages" aria-label="pages" data-pages>
     <button class="top-pages-toggle" type="button" bind:this={toggle} data-action="pages.open" aria-haspopup="listbox" aria-expanded={open ? "true" : "false"}
             title="every page" onclick={() => (open ? hide(true) : show())} onkeydown={toggled}>
@@ -230,6 +256,8 @@
 <style>
   .app-top { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 max(14px, env(safe-area-inset-left)); background: var(--panel); border-bottom: var(--border) solid var(--line); white-space: nowrap; }
   .brand { font-family: var(--font-display); font-weight: var(--weight-bold); color: var(--ink); text-decoration: none; padding: 2px 4px; border-radius: var(--radius); transition: color var(--motion-fast) var(--ease); }
+  .top-org { max-width: 13em; min-width: 5em; padding: 4px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); }
+  @media (max-width: 720px) { .app-top { flex-wrap: wrap; height: auto; min-height: 44px; padding-block: 4px; } }
   .brand:hover, .brand:global([data-sheet~=hover]) { color: var(--accent); }
   .top-health { display: inline-flex; gap: 5px; align-items: baseline; padding: 2px 4px; font-size: 12px; color: var(--muted); text-decoration: none; border-radius: var(--radius); transition: color var(--motion-fast) var(--ease); }
   .top-health:hover, .top-health:global([data-sheet~=hover]) { color: var(--ink); }

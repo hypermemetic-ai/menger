@@ -28,18 +28,19 @@
 
 <script>
   import { bus, live } from "plexus-ui/host";
+  import { ticketHref, activeOrg } from "./ticket-links.svelte";
   // COMPS-5 (the owner, 2026-11-05: "all tickets are the same surface. doc or not. they all need the exact same
   // rendering capabilites"): a body is drawn by ticket-view, here as everywhere.
   import TicketView from "./ticket-view.svelte";
   // EDITOR-20: the bodies drawn below give their ticket ids as pills (ticket-pills).
   import PillTable, { providePills } from "./ticket-pills.svelte";
   providePills();
-  import { ticketHref } from "./ticket-links.svelte";
   import Picker from "./ticket-picker.svelte";
   import Chip from "./ticket-chip-sv.svelte";
 
   let { parent = null, sheet = null } = $props();
   const b = bus();
+  const organization = activeOrg(b);
 
   let code = $state("");
   let kind = $state("build");
@@ -58,7 +59,7 @@
   const parentNow = $derived(picked ?? (unparent ? null : parent));
   const prefill = $derived(!picked && !unparent && parent && par.rows[0]?.id ? par.rows[0].epic : "");
   const shortcode = $derived(code.trim() || prefill || (parentNow ? parentNow.slice(0, parentNow.lastIndexOf("-")) : ""));
-  const ready = $derived(title.trim() !== "" && shortcode !== "");
+  const ready = $derived(organization.name !== undefined && title.trim() !== "" && shortcode !== "");
 
   function got({ name, id }) {
     if (name === "parent") {
@@ -74,6 +75,7 @@
   async function create() {
     if (!ready || sending) return;
     const params = { epic: shortcode, title: title.trim(), kind, blocked_by: blocked };
+    if (organization.name) params.org = organization.name;
     if (parentNow) params.parent = parentNow;
     if (severity) params.severity = severity;
     if (body) params.body = body;
