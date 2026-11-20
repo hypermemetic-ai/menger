@@ -68,7 +68,9 @@ pub fn menger_bin() -> PathBuf {
         }
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("Cargo.toml");
         let out = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-            .args(["build", "--bin", "menger", "--message-format=json", "--manifest-path"])
+            // DIST-26: the build with login — this server starts under `--auth-provider key`,
+            // which the default build refuses.
+            .args(["build", "--bin", "menger", "--features", "login", "--message-format=json", "--manifest-path"])
             .arg(&manifest)
             .stderr(Stdio::inherit())
             .output()
