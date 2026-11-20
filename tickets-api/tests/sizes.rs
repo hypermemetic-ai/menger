@@ -24,7 +24,8 @@ const BUDGETS: &[(&str, usize)] = &[
     // ACCESS-19: members and session on the frame — their logic beside
     // each, in members_activation/.
     // TETHER-12: members.pairing — one method's docs; its logic in streams.rs.
-    ("tickets-api/src/members_activation.rs", 206),
+    // ACCESS-65: three public directory declarations; their implementation lives in directory.rs.
+    ("tickets-api/src/members_activation.rs", 218),
     ("tickets-api/src/orgs_activation.rs", 240),
     ("tickets-api/src/session_activation.rs", 250),
     // Not an activation, held all the same: the store's write path.
