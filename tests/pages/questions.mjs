@@ -1,3 +1,4 @@
+import { chooseOption } from "../../scripts/ui-throwaway.mjs";
 // V2-20: questions and the queue — a question answered in place on the
 // ticket page (decision, multi, text), asked, queued; the queue at #/queue in
 // its order, live, by its keys; `g q` from the board. Run alone by
@@ -82,7 +83,7 @@ export default async (ctx) => {
       await page.keyboard.press("q");
       await eventually("q: the queue's form", () => page.evaluate(() => document.activeElement?.name === "reason"));
       await page.keyboard.type("the kiln waits");
-      await q.locator("[data-form='tickets.queue'] select").selectOption("now");
+      await chooseOption(q.locator("[data-form='tickets.queue'] [aria-label=urgency]"), "now");
       await q.locator("[data-input-name=ask-1]").check();
       await q.locator("[data-action='tickets.queue']").click();
       await q.locator("[data-field=queued]").waitFor();

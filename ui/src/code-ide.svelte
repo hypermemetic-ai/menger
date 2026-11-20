@@ -285,6 +285,7 @@
 </script>
 
 <script>
+  import SearchSelect from "./search-select.svelte";
   import { onDestroy, tick, untrack } from "svelte";
   import { bus, markdown } from "plexus-ui/host";
   import Tree from "./code-ide-tree.svelte";
@@ -538,10 +539,8 @@
     pinned = true;
     status = `pinned at ${short(at.commit)}: this view never moves`;
   }
-  function pick(ev) {
-    const v = ev.currentTarget.value;
+  function pick(v) {
     if (v === "other") {
-      ev.currentTarget.value = refValue;
       otherRef = true;
       tick().then(() => root?.querySelector("[data-field=commit-input]")?.focus());
       return;
@@ -755,6 +754,15 @@
   });
   const text = $derived(shownAnswer?.type === "file" ? shownAnswer.text : null);
   const refValue = $derived(!at ? "" : pinned || !at.ref ? `c:${at.commit}` : (refs?.tags ?? []).some((t) => t.name === at.ref) ? `t:${at.ref}` : `b:${at.ref}`);
+  const refOptions = $derived.by(() => {
+    const branches = (refs?.branches ?? []).map(r => ({ value: "b:" + r.name, label: r.name + " · latest" }));
+    const tags = (refs?.tags ?? []).map(r => ({ value: "t:" + r.name, label: r.name + " · tag" }));
+    const choices = [...branches, ...tags];
+    if (at && !choices.some(option => option.value === refValue)) {
+      choices.unshift({ value: refValue, label: pinned || !at.ref ? short(at.commit) + " · pinned" : at.ref + (at.tip ? " · latest" : " · tag") });
+    }
+    return [...choices, { value: "other", label: "a commit…" }];
+  });
   const heightOf = $derived(/^\d+(\.\d+)?(px|vh|dvh|svh|lvh|em|rem|%)$/.test(String(height ?? "").trim()) ? String(height).trim() : "");
   const lines = $derived(shownAnswer?.type === "file" ? shownAnswer.lines : null);
 </script>
@@ -765,13 +773,8 @@
   <div class="head">
     <button type="button" class="ctl treebtn" data-action="files" aria-label="files" aria-expanded={drawer ? "true" : "false"} onclick={() => (drawer = !drawer)}>☰</button>
     <a class="repo" href={`https://github.com/${name}`} target="_blank" rel="noopener noreferrer" data-field="repo">{name || "…"}</a>
-    <select class="ref" data-field="ref" aria-label="branch, tag or commit" value={refValue} onfocus={() => askRefs()} onpointerdown={() => askRefs()} onchange={pick} disabled={!at || sample}>
-      {#if at && (pinned || !at.ref)}<option value={`c:${at.commit}`}>{short(at.commit)} · pinned</option>{/if}
-      {#if at && !pinned && at.ref && !(refs?.branches ?? []).some((r) => r.name === at.ref) && !(refs?.tags ?? []).some((r) => r.name === at.ref)}<option value={`b:${at.ref}`}>{at.ref} · {at.tip ? "latest" : "tag"}</option>{/if}
-      {#each refs?.branches ?? [] as r (r.name)}<option value={`b:${r.name}`}>{r.name} · latest</option>{/each}
-      {#each refs?.tags ?? [] as r (r.name)}<option value={`t:${r.name}`}>{r.name} · tag</option>{/each}
-      <option value="other">a commit…</option>
-    </select>
+    <div class="ref"><SearchSelect label="branch, tag or commit" field="ref" value={refValue} options={refOptions}
+      onopen={() => askRefs()} onpick={pick} disabled={!at || !!sample}/></div>
     {#if otherRef}<input class="hash" data-field="commit-input" placeholder="a commit's hash, Enter" aria-label="a commit's hash" size="14" spellcheck="false" onkeydown={otherKey} onblur={() => (otherRef = false)} />{/if}
     {#if at}<span class="pill" class:tip={!pinned && at.tip} class:pin={pinned || !at.tip} data-field="commit" title={at.commit}>{short(at.commit)}{#if at.committed_unix}{` · ${when(at.committed_unix)}`}{/if}{#if pinned}{" · pinned"}{/if}</span>{/if}
     {#if at && !pinned && at.tip && phase === "ready"}
@@ -849,8 +852,8 @@
   .ide a { font: inherit; }
   .ide .repo { font-weight: var(--weight-strong); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
   .ide .repo:hover, .ide .repo:global([data-sheet~=hover]) { text-decoration: underline; }
-  .ref { max-width: 16em; }
-  .ref, .hash, .goto { min-width: 0; padding: 1px 6px; font: inherit; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); }
+  .ref { min-width: 0; max-width: 16em; }
+  .hash, .goto { min-width: 0; padding: 1px 6px; font: inherit; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .ref:disabled, .ref:global([data-sheet~=disabled]) { color: var(--muted); }
   .pill { padding: 0 7px; font-size: 11px; line-height: 18px; white-space: nowrap; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
   .pill.tip { color: var(--live); }

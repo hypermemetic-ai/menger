@@ -45,6 +45,8 @@
 </script>
 
 <script>
+  import { organizationChoices } from "./orgs-list.svelte";
+  import SearchSelect from "./search-select.svelte";
   import { tick } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import KeysGlobal from "plexus-ui:keys-global";
@@ -208,12 +210,8 @@
 <header class="app-top" data-surface="app-top">
   <a class="brand" href="#/">menger</a>
   <a class="top-health" href="#/board" data-field="health" data-action="tickets.open" data-loading={loading ? "" : undefined} data-state={born.status === "live" ? "live" : "offline"} title={"open the tickets (" + born.status + ")"}><b data-health-count>{loading ? 0 : count}</b>tickets</a>
-  <select class="top-org" aria-label="Active organization" value={chosen} disabled={!orgReady} onchange={e => chooseOrg(e.currentTarget.value)}>
-    <option value="">All organizations</option>
-    {#each options as org (org.name)}
-      <option value={org.name}>{org.name}{org.owner === principal ? " (personal)" : ""}</option>
-    {/each}
-  </select>
+  <div class="top-org"><SearchSelect label="Active organization" value={chosen} disabled={!orgReady} onpick={chooseOrg}
+    options={organizationChoices(options, { value: "", label: "All organizations" }, principal)}/></div>
   <nav class="top-pages" aria-label="pages" data-pages>
     <button class="top-pages-toggle" type="button" bind:this={toggle} data-action="pages.open" aria-haspopup="listbox" aria-expanded={open ? "true" : "false"}
             title="every page" onclick={() => (open ? hide(true) : show())} onkeydown={toggled}>
@@ -256,7 +254,7 @@
 <style>
   .app-top { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 max(14px, env(safe-area-inset-left)); background: var(--panel); border-bottom: var(--border) solid var(--line); white-space: nowrap; }
   .brand { font-family: var(--font-display); font-weight: var(--weight-bold); color: var(--ink); text-decoration: none; padding: 2px 4px; border-radius: var(--radius); transition: color var(--motion-fast) var(--ease); }
-  .top-org { max-width: 13em; min-width: 5em; padding: 4px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); }
+  .top-org { width: 13em; min-width: 5em; }
   @media (max-width: 720px) { .app-top { flex-wrap: wrap; height: auto; min-height: 44px; padding-block: 4px; } }
   .brand:hover, .brand:global([data-sheet~=hover]) { color: var(--accent); }
   .top-health { display: inline-flex; gap: 5px; align-items: baseline; padding: 2px 4px; font-size: 12px; color: var(--muted); text-decoration: none; border-radius: var(--radius); transition: color var(--motion-fast) var(--ease); }

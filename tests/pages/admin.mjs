@@ -58,7 +58,7 @@ export default async (ctx) => {
       page.on("websocket", ws => ws.on("framereceived", f => received.push(String(f.payload))));
       await page.goto(server.origin + "/app/#/permissions");
       const panel = page.locator('[data-surface="permissions"]');
-      const member = panel.locator("[data-member]").filter({ has: page.getByLabel("Role on " + scope, { exact: true }) })
+      const member = panel.locator("[data-member]").filter({ has: page.getByRole("combobox", { name: "Role on " + scope, exact: true }) })
         .filter({ has: page.getByRole("button", { name: "Show public key" }) });
       await member.waitFor();
       assert(await member.locator("tbody tr").count() >= 2, "both scopes on one member");
@@ -69,21 +69,32 @@ export default async (ctx) => {
       await eventually("one key revealed", async () => await panel.locator("code").count() === 1 && await entry.locator("code").textContent() === operator);
       await entry.getByRole("button", { name: "Hide public key" }).click();
       assert(await panel.locator("code").count() === 0, "key hidden on every grant");
-      const role = entry.getByLabel("Role on " + scope, { exact: true });
-      await role.selectOption("editor");
+      const role = entry.getByRole("combobox", { name: "Role on " + scope, exact: true });
+      const choose = async (field, text) => {
+        await field.click();
+        await field.fill(text);
+        await page.getByRole("option", { name: text, exact: true }).waitFor();
+        await field.press("Enter");
+      };
+      await role.click();
+      await role.fill("no such role");
+      assert(await entry.getByText("No matches", { exact: true }).isVisible(), "empty search");
+      await role.press("Escape");
+      assert(await role.inputValue() === "viewer", "dismissing a search leaves the grant alone");
+      await choose(role, "editor");
       await eventually("edited role confirmed", async () => await role.inputValue() === "editor");
-      const row = entry.getByRole("row").filter({ has: page.getByLabel("Role on " + scope, { exact: true }) });
+      const row = entry.getByRole("row").filter({ has: page.getByRole("combobox", { name: "Role on " + scope, exact: true }) });
       await row.getByRole("button", { name: "Revoke" }).click();
       await eventually("grant removed", async () => await role.count() === 0);
       await entry.getByRole("button", { name: "Add scope" }).click();
       const save = entry.getByRole("button", { name: "Save grant" });
       assert(!await save.isEnabled(), "no grant destination selected");
-      await entry.getByLabel("Organization", { exact: true }).selectOption("hypermemetic");
-      await entry.getByLabel("Applies to").selectOption("subtree");
+      await choose(entry.getByRole("combobox", { name: "Organization", exact: true }), "hypermemetic");
+      await choose(entry.getByRole("combobox", { name: "Applies to" }), "Ticket and descendants");
       assert(!await save.isEnabled(), "ticket subtree requires a ticket");
-      await entry.getByLabel("Organization", { exact: true }).selectOption("*");
+      await choose(entry.getByRole("combobox", { name: "Organization", exact: true }), "All organizations (*)");
       assert(await entry.locator("output").innerText() === "*", "global scope shown explicitly");
-      await entry.getByLabel("Organization", { exact: true }).selectOption("hypermemetic");
+      await choose(entry.getByRole("combobox", { name: "Organization", exact: true }), "hypermemetic");
       assert(await entry.locator("output").innerText() === scope, "org switch clears earlier target");
       await save.click();
       await eventually("org grant saved", async () => await role.inputValue() === "viewer");

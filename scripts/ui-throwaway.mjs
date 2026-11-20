@@ -260,6 +260,12 @@ export function push(server, sessionFile, signerFile, { tar, manifest }) {
   return answer;
 }
 
+/** Choose an entry in Menger's searchable single-choice control. */
+export async function chooseOption(input, value) {
+  if (await input.getAttribute("aria-expanded") !== "true") await input.click();
+  await input.locator("..").locator(`[role="option"][data-value=${JSON.stringify(value)}]`).click();
+}
+
 /** Every frame the page sent through `<service>.call`, as `{ t, method,
  *  params }` (t: the page's performance.now() when sent). */
 export async function sentCalls(page) {

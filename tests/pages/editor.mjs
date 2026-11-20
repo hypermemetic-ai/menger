@@ -20,7 +20,7 @@
 // `[data-action=new]`, `[data-field=find]`, `[data-action=notes]`.
 import { spawn } from "node:child_process";
 import { makeKey, writeSession } from "../../scripts/throwaway-login.mjs";
-import { sentCalls, synapse } from "../../scripts/ui-throwaway.mjs";
+import { chooseOption, sentCalls, synapse } from "../../scripts/ui-throwaway.mjs";
 
 const EPIC = "EDIT";
 const PAUSE = 600;
@@ -601,7 +601,7 @@ graph TD
       await page.evaluate(({ s }) => { const v = document.querySelector(s).editorView; v.focus(); v.dispatch({ selection: { anchor: 15, head: 27 } }); }, { s: BODY });
       await ed.locator("[data-action=ask-open]").click();
       await ed.locator("[data-ask] [data-field=instruction]").fill("Still twice?");
-      await ed.locator("[data-ask] [data-field=to-whom]").selectOption("agent");
+      await chooseOption(ed.locator("[data-ask] [data-field=to-whom]"), "agent");
       await ed.locator("[data-ask] [data-action=ask]").click();
       const card = ed.locator("[data-field=margin] [data-thread]");
       await eventually("a card in the margin", async () => (await card.count()) === 1 && (await card.innerText()).includes("twice a week"), 5_000);
