@@ -459,3 +459,22 @@ impl plexus_client::FromClientError for MembersEvent {
         MembersEvent::Error { message: error.to_string() }
     }
 }
+
+/// Permissions page results. Only an explicit reveal includes a public principal.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum DirectoryEvent {
+    Entry { member: crate::vocab::MemberId, names: Vec<String>, scope: Scope, role: Role, operator: bool, has_key: bool },
+    PublicKey { principal: Principal },
+    Saved,
+    Removed { existed: bool },
+    Error { message: String },
+}
+
+/// A displayed member or an explicitly supplied new grantee.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DirectorySubject {
+    Member(crate::vocab::MemberId),
+    New(Grantee),
+}

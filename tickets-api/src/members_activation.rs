@@ -24,7 +24,8 @@
 //! `members.teams.<method>` on the wire — and `grant` / `revoke` take a
 //! `team` in place of a `principal`.
 
-use crate::members::{MembersEvent, Role};
+use crate::members::{DirectoryEvent, DirectorySubject, MembersEvent, Role};
+use crate::vocab::MemberId;
 // ACCESS-8: every parameter a type (MACRO-12's `typed_params` holds it).
 use crate::vocab::{PairingCode, Principal, ScopeRef, TeamName};
 #[cfg(feature = "server")]
@@ -41,6 +42,8 @@ use std::sync::Arc;
 // its logic.
 #[cfg(feature = "server")]
 mod streams;
+#[cfg(feature = "server")]
+mod directory;
 #[cfg(feature = "server")]
 use streams::*;
 mod teams;
@@ -95,6 +98,26 @@ impl MembersActivation {
         scope: Option<ScopeRef>,
     ) -> impl Stream<Item = MembersEvent> + Send + 'static {
         list_stream(self.store.clone(), self.access.clone(), user, scope.map(String::from))
+    }
+
+    /// Grants this admin can manage, with display names and opaque member IDs.
+    #[plexus_macros::method(group = "admin")]
+    pub async fn directory(&self, #[from_auth(self.access.verify)] user: VerifiedUser) -> impl Stream<Item = DirectoryEvent> + Send + 'static {
+        futures::stream::iter(directory::entries(&self.store, &self.access, &user))
+    }
+
+    /// Reveal the public key of one member visible to this admin.
+    #[plexus_macros::method(group = "admin")]
+    pub async fn public_key(&self, #[from_auth(self.access.verify)] user: VerifiedUser, member: MemberId) -> impl Stream<Item = DirectoryEvent> + Send + 'static {
+        futures::stream::iter([directory::reveal(&self.store, &self.access, &user, &member)])
+    }
+
+    /// Set a member’s grant, or remove it when role is omitted.
+    #[plexus_macros::method(group = "admin", target = "scope")]
+    pub async fn set_access(&self, #[from_auth(self.access.verify)] user: VerifiedUser,
+        subject: DirectorySubject, scope: ScopeRef, role: Option<Role>) -> impl Stream<Item = DirectoryEvent> + Send + 'static {
+        let (store, access) = (self.store.clone(), self.access.clone());
+        futures::stream::once(async move { directory::change(store, access, user, subject, scope, role).await })
     }
 
     /// Give a principal, a team or everyone signed in a role (viewer, editor, admin; deployer for a CI's key) on an organization, a shortcode in one, a ticket, a ticket's subtree, or *.

@@ -267,3 +267,9 @@ text_type!(
     Ceiling,
     ceiling
 );
+
+text_type!(
+    /// Opaque member directory identifier.
+    MemberId,
+    |s| if lower_hex(s, 64) { Ok(s.to_owned()) } else { Err("invalid member identifier".into()) }
+);

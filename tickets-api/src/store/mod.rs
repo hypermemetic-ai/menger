@@ -1740,6 +1740,7 @@ impl Needle {
 /// of each status — which is what `ready_set` and `list { status }` page
 /// and count from; moved and stored the same way.
 struct Cache {
+    member_names: member_names::Names,
     order: BTreeMap<OrderKey, Row>,
     at: HashMap<String, OrderKey>,
     /// WAVE-10: the path addresses ([`Paths`]).
@@ -2130,6 +2131,7 @@ impl Cache {
             queue: Default::default(),
             // IDENTITY-21: and the members.
             members: members::Members::default(),
+            member_names: Default::default(),
             // AUTH-7: and the edited roles.
             roles: roles::RoleEdits::new(),
             // MENGER-13: and the transition log.
@@ -2206,6 +2208,7 @@ impl Cache {
             queue: Default::default(),
             // IDENTITY-21: and the members.
             members: members::Members::default(),
+            member_names: Default::default(),
             // AUTH-7: and the edited roles.
             roles: roles::RoleEdits::new(),
             // MENGER-13: and the transition log.
@@ -3132,6 +3135,7 @@ impl Store {
         // root hangs; every row given its letters and its full address.
         shortcodes::settle(conn, &mut cache)?;
         // ORG-4: every grant from before organizations moved into its own.
+        cache.member_names = member_names::load(conn)?;
         cache.members = orgs::settle(conn, &cache, grant_rows)?;
         // V2-41: whose own each personal organization is.
         personal::load(conn, &mut cache.shortcodes)?;
@@ -4981,6 +4985,7 @@ mod ask;
 /// IDENTITY-21: the members store — every grant of a role on a scope, kept
 /// beside the tickets, behind the cache.
 mod members;
+mod member_names;
 /// ACCESS-22: the teams — a named set of principals holding grants as one.
 mod teams;
 pub use teams::OnTeam;

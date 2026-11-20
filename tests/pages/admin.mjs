@@ -47,6 +47,26 @@ export default async (ctx) => {
   /** Revokes `principal`'s grant on `scope`. */
   const revoke = (principal, scope) => sy("members", "revoke", "--principal", principal, "--scope", scope);
 
+  await test("permission_keys_are_only_fetched_on_reveal", async () => {
+    const { page, context } = await openPage("", { signedIn: false });
+    try {
+      await context.addCookies((await browserSession(server.origin, "owner")).cookies);
+      const received = [];
+      page.on("websocket", ws => ws.on("framereceived", f => received.push(String(f.payload))));
+      await page.goto(server.origin + "/app/#/permissions");
+      const panel = page.locator('[data-surface="permissions"]');
+      const row = panel.locator("tbody tr").filter({ has: page.getByRole("button", { name: "Show public key" }) }).first();
+      await row.waitFor();
+      const operator = sy("members", "list").find(e => e.grant?.granted_by === "--admin" && e.grant.principal.startsWith("key:")).grant.principal;
+      assert(!received.join("").includes(operator), "operator key absent from received frames before reveal");
+      await row.getByRole("button", { name: "Show public key" }).click();
+      await eventually("one key revealed", async () => (await row.locator("code").textContent()) === operator);
+      assert(received.join("").includes(operator), "explicit reveal fetched the public key");
+      await row.getByRole("button", { name: "Hide public key" }).click();
+      assert(await row.locator("code").count() === 0, "key hidden");
+    } finally { await context.close(); }
+  });
+
   await test("orgs_list", async () => {
     const orgs = sy("orgs", "list").filter((e) => e.type === "org").map((e) => e.org);
     assert(orgs.length > 0, "the owner reads an organization");
