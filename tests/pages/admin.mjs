@@ -98,6 +98,45 @@ export default async (ctx) => {
       assert(await entry.locator("output").innerText() === scope, "org switch clears earlier target");
       await save.click();
       await eventually("org grant saved", async () => await role.inputValue() === "viewer");
+      const tree = ctx.groupsNow().find(g => g.root && g.address.startsWith(scope));
+      assert(tree, "a seeded ticket in the organization");
+      const shortcode = scope + tree.shortcode;
+      const target = "under " + tree.root;
+      try {
+        await row.getByRole("button", { name: "Edit", exact: true }).click();
+        const form = entry.getByRole("form", { name: "Edit permission on " + scope, exact: true });
+        const saveEdit = form.getByRole("button", { name: "Save changes" });
+        await eventually("existing scope prefilled", async () => await form.locator("output").innerText() === scope);
+        assert(await form.getByLabel("Role", { exact: true }).inputValue() === "viewer", "existing role prefilled");
+        await choose(form.getByLabel("Organization", { exact: true }), "All organizations (*)");
+        await saveEdit.click();
+        await eventually("existing destination protected", async () => (await panel.getByRole("alert").innerText()).includes("already has a grant"));
+        await form.getByRole("button", { name: "Cancel" }).click();
+        assert(await role.inputValue() === "viewer", "original grant kept after cancel");
+        await row.getByRole("button", { name: "Edit", exact: true }).click();
+        await choose(form.getByLabel("Applies to", { exact: true }), "Shortcode");
+        await choose(form.getByLabel("Shortcode", { exact: true }), tree.address.slice(scope.length));
+        await saveEdit.click();
+        const codeRow = entry.getByRole("row").filter({ has: page.getByRole("combobox", { name: "Role on " + shortcode, exact: true }) });
+        await codeRow.getByRole("button", { name: "Edit", exact: true }).click();
+        const codeForm = entry.getByRole("form", { name: "Edit permission on " + shortcode, exact: true });
+        await eventually("shortcode prefilled", async () => await codeForm.getByLabel("Shortcode", { exact: true }).inputValue() === tree.address.slice(scope.length));
+        await choose(codeForm.getByLabel("Applies to", { exact: true }), "Ticket and descendants");
+        await codeForm.getByLabel("Find a ticket", { exact: true }).fill(tree.root);
+        await codeForm.locator(`[data-pick="${tree.root}"]`).click();
+        await choose(codeForm.getByLabel("Role", { exact: true }), "editor");
+        await codeForm.getByRole("button", { name: "Save changes" }).click();
+        const movedRole = entry.getByRole("combobox", { name: "Role on " + target, exact: true });
+        await eventually("scope and role replaced", async () => await role.count() === 0 && await movedRole.inputValue() === "editor");
+        await page.reload();
+        const movedRow = entry.getByRole("row").filter({ has: page.getByRole("combobox", { name: "Role on " + target, exact: true }) });
+        await movedRow.getByRole("button", { name: "Edit", exact: true }).click();
+        const ticketForm = entry.getByRole("form", { name: "Edit permission on " + target, exact: true });
+        await eventually("stored ticket scope reopened", async () => (await ticketForm.locator("output").innerText()).startsWith("under " + scope));
+        await choose(ticketForm.getByLabel("Role", { exact: true }), "viewer");
+        await ticketForm.getByRole("button", { name: "Save changes" }).click();
+        await eventually("same ticket scope still held", async () => await movedRole.inputValue() === "viewer" && await ticketForm.count() === 0);
+      } finally { revoke(operator, target); revoke(operator, shortcode); }
     } finally {
       revoke(operator, scope);
       await context.close();
