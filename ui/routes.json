@@ -42,7 +42,7 @@
   "#/doc/:doc": "page-editor",
   "#/form/:id": "page-edit",
   "#/actions/:id": "page-actions",
-  "#/permissions": "page-permissions",
+  "#/permissions": "page-orgs",
   "#/orgs": "page-orgs",
   "#/releases": "page-releases",
   "#/filters": "page-filters",
