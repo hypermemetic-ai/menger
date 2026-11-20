@@ -49,22 +49,48 @@ export default async (ctx) => {
 
   await test("permission_keys_are_only_fetched_on_reveal", async () => {
     const { page, context } = await openPage("", { signedIn: false });
+    const operator = sy("members", "list").find(e => e.grant?.granted_by === "--admin" && e.grant.principal.startsWith("key:")).grant.principal;
+    const scope = "hypermemetic:";
+    assert(ok(sy("members", "grant", "--principal", operator, "--scope", scope, "--role", "viewer"), "grant"), "second grant on the same key");
     try {
       await context.addCookies((await browserSession(server.origin, "owner")).cookies);
       const received = [];
       page.on("websocket", ws => ws.on("framereceived", f => received.push(String(f.payload))));
       await page.goto(server.origin + "/app/#/permissions");
       const panel = page.locator('[data-surface="permissions"]');
-      const row = panel.locator("tbody tr").filter({ has: page.getByRole("button", { name: "Show public key" }) }).first();
-      await row.waitFor();
-      const operator = sy("members", "list").find(e => e.grant?.granted_by === "--admin" && e.grant.principal.startsWith("key:")).grant.principal;
-      assert(!received.join("").includes(operator), "operator key absent from received frames before reveal");
-      await row.getByRole("button", { name: "Show public key" }).click();
-      await eventually("one key revealed", async () => (await row.locator("code").textContent()) === operator);
-      assert(received.join("").includes(operator), "explicit reveal fetched the public key");
-      await row.getByRole("button", { name: "Hide public key" }).click();
-      assert(await row.locator("code").count() === 0, "key hidden");
-    } finally { await context.close(); }
+      const member = panel.locator("[data-member]").filter({ has: page.getByLabel("Role on " + scope, { exact: true }) })
+        .filter({ has: page.getByRole("button", { name: "Show public key" }) });
+      await member.waitFor();
+      assert(await member.locator("tbody tr").count() >= 2, "both scopes on one member");
+      assert(!received.join("").includes(operator), "operator key absent before reveal");
+      // Keep the locator valid after the button changes its name.
+      const entry = panel.locator(`[data-member="${await member.getAttribute("data-member")}"]`);
+      await entry.getByRole("button", { name: "Show public key" }).click();
+      await eventually("one key revealed", async () => await panel.locator("code").count() === 1 && await entry.locator("code").textContent() === operator);
+      await entry.getByRole("button", { name: "Hide public key" }).click();
+      assert(await panel.locator("code").count() === 0, "key hidden on every grant");
+      const role = entry.getByLabel("Role on " + scope, { exact: true });
+      await role.selectOption("editor");
+      await eventually("edited role confirmed", async () => await role.inputValue() === "editor");
+      const row = entry.getByRole("row").filter({ has: page.getByLabel("Role on " + scope, { exact: true }) });
+      await row.getByRole("button", { name: "Revoke" }).click();
+      await eventually("grant removed", async () => await role.count() === 0);
+      await entry.getByRole("button", { name: "Add scope" }).click();
+      const save = entry.getByRole("button", { name: "Save grant" });
+      assert(!await save.isEnabled(), "no grant destination selected");
+      await entry.getByLabel("Organization", { exact: true }).selectOption("hypermemetic");
+      await entry.getByLabel("Applies to").selectOption("subtree");
+      assert(!await save.isEnabled(), "ticket subtree requires a ticket");
+      await entry.getByLabel("Organization", { exact: true }).selectOption("*");
+      assert(await entry.locator("output").innerText() === "*", "global scope shown explicitly");
+      await entry.getByLabel("Organization", { exact: true }).selectOption("hypermemetic");
+      assert(await entry.locator("output").innerText() === scope, "org switch clears earlier target");
+      await save.click();
+      await eventually("org grant saved", async () => await role.inputValue() === "viewer");
+    } finally {
+      revoke(operator, scope);
+      await context.close();
+    }
   });
 
   await test("orgs_list", async () => {

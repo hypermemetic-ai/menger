@@ -19,17 +19,17 @@
 <script>
   import { bus, live } from "plexus-ui/host";
 
-  let { name, label = null, onpicked = null } = $props();
+  let { name, label = null, onpicked = null, org = null, onquery = null } = $props();
   const b = bus();
 
   let q = $state("");
   let open = $state(false);
   let cur = $state(null);
   const lq = $derived(q.trim().toLowerCase());
-  const found = live({ snapshot: "tickets.find", params: () => ({ query: q, limit: 8, fields: FIELDS }), key: "id",
+  const found = live({ snapshot: "tickets.find", params: () => ({ query: q, limit: 8, fields: org ? [...FIELDS, "address"] : FIELDS, ...(org ? { filter: "under " + org + ":" } : {}) }), key: "id",
                        when: () => q.length > 0, debounce_ms: 150 });
   const holds = (f) => f.id.toLowerCase().includes(lq) || (f.title ?? "").toLowerCase().includes(lq);
-  const hits = $derived(found.rows.filter(holds));
+  const hits = $derived(found.rows.filter(f => (!org || f.address?.startsWith(org + ":")) && holds(f)));
 
   /** `text` split around the first place it holds the query: [before, match, after], or null. */
   function parts(text) {
@@ -38,7 +38,9 @@
     return [text.slice(0, at), text.slice(at, at + lq.length), text.slice(at + lq.length)];
   }
   function pick(id) {
-    const data = { name, id };
+    const hit = hits.find(f => f.id === id);
+    if (!hit) return;
+    const data = org ? { name, id, address: hit.address } : { name, id };
     onpicked?.(data);
     b.emit("picked", data);
     q = "";
@@ -46,6 +48,7 @@
     cur = null;
   }
   function typed(v) {
+    onquery?.();
     q = v;
     open = v !== "";
     cur = null;

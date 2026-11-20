@@ -1,11 +1,12 @@
 <script module>
-  export const uses = ["members.directory", "members.set_access", "members.public_key"];
+  export const uses = ["members.directory", "members.set_access", "members.public_key", "orgs.list", "tickets.nav.groups"];
 </script>
 
 <script>
   import OrgsList from "plexus-ui:orgs-list";
   import { onMount } from "svelte";
-  import { bus } from "plexus-ui/host";
+  import TicketPicker from "./ticket-picker.svelte";
+  import { bus, live } from "plexus-ui/host";
   const b = bus();
 
   let rows = $state([]);
@@ -15,7 +16,29 @@
   let notice = $state("");
   let revealed = $state({});
   let adding = $state(null);
-  let addScope = $state("");
+  let org = $state("");
+  let extent = $state("organization");
+  let target = $state("");
+  const orgs = live({ snapshot: "orgs.list", params: {}, key: "name", when: () => adding !== null });
+  const groups = live({ snapshot: "tickets.nav.groups", params: {}, key: "shortcode",
+    when: () => adding !== null && !!org && org !== "*" && extent === "shortcode" });
+  const shortcodes = $derived(groups.rows.filter(g => g.address?.startsWith(org + ":")));
+  const addScope = $derived.by(() => {
+    if (org === "*") return "*";
+    if (!org || !orgs.rows.some(o => o.name === org)) return "";
+    if (extent === "organization") return org + ":";
+    if (!target.startsWith(org + ":")) return "";
+    return extent === "subtree" ? "under " + target : target;
+  });
+  function selectOrg(value) {
+    org = value;
+    extent = "organization";
+    target = "";
+  }
+  function selectExtent(value) {
+    extent = value;
+    target = "";
+  }
   let addRole = $state("viewer");
   let newKind = $state("principal");
   let newName = $state("");
@@ -31,7 +54,7 @@
   const label = member => member.names[0] ?? (member.has_key ? "Unnamed key" : "Unnamed member");
   function startAdding(member) {
     adding = adding === member ? null : member;
-    addScope = "";
+    selectOrg("");
     addRole = "viewer";
     newName = "";
   }
@@ -78,6 +101,7 @@
 
   async function addGrant(event, member) {
     event.preventDefault();
+    if (busy || !addScope) return;
     const subject = member ? { member } : {
       new: newKind === "everyone" ? "everyone" : newKind === "team" ? "team:" + newName.trim() : newName.trim()
     };
@@ -136,7 +160,36 @@
         <label>Grant to<select bind:value={newKind}><option value="principal">Principal</option><option value="team">Team</option><option value="everyone">Everyone signed in</option></select></label>
         {#if newKind !== "everyone"}<label>{newKind === "team" ? "Team name" : "Principal ID"}<input required bind:value={newName}/></label>{/if}
       {/if}
-      <label>Scope<input required placeholder="hypermemetic:" bind:value={addScope}/></label>
+      <fieldset>
+        <legend>Scope</legend>
+        <label>Organization<select aria-label="Organization" required value={org} onchange={e => selectOrg(e.currentTarget.value)}>
+          <option value="" disabled>Choose an organization</option>
+          {#each orgs.rows.filter(o => o.name) as o (o.name)}<option value={o.name}>{o.name}</option>{/each}
+          <option value="*">All organizations (*)</option>
+        </select></label>
+        {#if orgs.status === "error" || orgs.status === "refused"}<p role="alert">{orgs.message}</p>{/if}
+        {#if org && org !== "*"}
+          <label>Applies to<select aria-label="Applies to" value={extent} onchange={e => selectExtent(e.currentTarget.value)}>
+            <option value="organization">Whole organization</option>
+            <option value="shortcode">Shortcode</option>
+            <option value="ticket">One ticket</option>
+            <option value="subtree">Ticket and descendants</option>
+          </select></label>
+          {#if extent === "shortcode"}
+            <label>Shortcode<select aria-label="Shortcode" required bind:value={target}>
+              <option value="" disabled>Choose a shortcode</option>
+              {#each shortcodes as g (g.shortcode)}<option value={g.address}>{g.address.slice(org.length + 1)}</option>{/each}
+            </select></label>
+            {#if groups.status === "live" && !shortcodes.length}<span>No visible shortcodes</span>{/if}
+            {#if groups.status === "error" || groups.status === "refused"}<p role="alert">{groups.message}</p>{/if}
+          {:else if extent === "ticket" || extent === "subtree"}
+            {#key [org, extent].join(":")}
+              <TicketPicker name="scope-ticket" label="Find a ticket" {org} onquery={() => target = ""} onpicked={hit => target = hit.address}/>
+            {/key}
+          {/if}
+        {/if}
+        {#if addScope}<output aria-label="Grant scope">{addScope}</output>{/if}
+      </fieldset>
       <label>Role<select bind:value={addRole}>{#each roles as role}<option>{role}</option>{/each}</select></label>
       <button disabled={busy || !addScope.trim() || (!member && newKind !== "everyone" && !newName.trim())}>Save grant</button>
       <button type="button" onclick={() => adding = null}>Cancel</button>
@@ -207,6 +260,9 @@
   p, th { color: var(--muted); }
   label { display: grid; gap: 4px; }
   form { margin: 16px 0; }
+  fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; min-width: 0; margin: 0; padding: 8px 12px; border: var(--border) solid var(--line); border-radius: var(--radius); }
+  fieldset select { max-width: 100%; }
+  output { flex-basis: 100%; overflow-wrap: anywhere; color: var(--muted); }
   input, select, button { font: inherit; padding: 5px 8px; background: var(--panel); color: var(--ink); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
   button { cursor: pointer; }
   .member { margin-block: 14px; padding: 14px; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--panel); }
