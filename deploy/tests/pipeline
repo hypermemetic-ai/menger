@@ -1384,6 +1384,8 @@ case ${1:-} in --help-all|--help) echo "--bind <ADDR>"; exit 0 ;;
   # DIST-28: which menger it is — STUB_MENGER=no-login: the build without login, as its --version says
   --version) if [[ ${STUB_MENGER:-} == no-login ]]; then echo "menger 0.0.0 (no login: this machine only)"; else echo "menger 0.0.0"; fi; exit 0 ;;
 esac
+# DIST-29: the binary starts a server only as `menger start`; a launcher's stays in the foreground
+[[ ${1:-} == start && " $* " == *" --foreground "* ]] || { echo "menger (stand-in): a server is started with \`menger start --foreground\`, not: $*" >&2; exit 2; }
 echo $$ >>"$STUB_MENGER_PIDS"
 echo "$(readlink -f "$0") HOME=$HOME XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-} $*" >>"$STUB_MENGER_RAN"
 port="" shell="" data="" prev=""
@@ -1789,6 +1791,7 @@ has "$T2: the Dockerfile copies dist/ into the image" "$df" "release/dist"
 has "$T2: … at /opt/menger/dist" "$df" "/opt/menger/dist"
 has "$T2: run-menger is the entrypoint" "$df" "/opt/menger/bin/run-menger"
 a=$(entry_args)
+[[ $a == "start --foreground "* ]] && ok || bad "$T2: the entrypoint runs \`menger start --foreground\` (DIST-29): '$a'"
 [[ $a =~ --ui-db-path\ /data/[^\ ]+ ]] && ok || bad "$T2: the entrypoint passes no --ui-db-path under the data volume: '$a'"
 has "$T2: the entrypoint passes --ui-signer, the first key" "$a" "--ui-signer $PUB2"
 has "$T2: the entrypoint passes --ui-signer, the second key" "$a" "--ui-signer $PUB3"

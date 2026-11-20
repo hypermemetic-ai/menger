@@ -214,6 +214,9 @@ anyhow = "1"
 # The per-user default data directory (ecosystem precedent: hyperforge);
 # the store itself (rusqlite behind the cache, MNG-2) lives in tickets-api.
 dirs = "6"
+# DIST-29: the detached start (`setsid`, descriptors closed at exec), `menger
+# stop`'s SIGTERM and who a pid is (src/background.rs). Already in the graph.
+libc = "0.2"
 
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }

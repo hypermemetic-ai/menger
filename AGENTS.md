@@ -16,13 +16,31 @@ what an agent working in the repository needs on top of it.
 cargo test -p menger-tickets-api --test cut       # a selection: a crate and a filter, never the workspace per ticket
 # a development server: its own ports and its own database, never prod's —
 # the build with login (DIST-26) and a login provider (ACCESS-24)
-PLEXUS_NO_REGISTRY=1 cargo run --features login -- --port 4460 --shell-port 4461 --db-path /tmp/menger-dev.db \
-  --auth-provider key --admin "$(synapse _key show builder)"   # its every file named after menger-dev (below)
+PLEXUS_NO_REGISTRY=1 cargo run --features login -- start --port 4460 --shell-port 4461 --data-dir /tmp/menger-dev \
+  --db-path /tmp/menger-dev.db --auth-provider key --admin "$(synapse _key show builder)"   # its every file named after menger-dev (below)
 synapse -P 4460 _login menger --key builder --as builder   # once per server start
 synapse -P 4460 menger tickets health
 synapse -P 4460 menger ui versions
 scripts/agents-commands.sh 4460   # every synapse command in this file, run against that server
+cargo run --features login -- stop --data-dir /tmp/menger-dev   # the dev server, stopped (its log: /tmp/menger-dev/menger.log)
 ```
+
+**`menger start` runs in the background and is the one way the binary
+starts a server** (DIST-29; owner, 2026-11-20: "update the menger cli to
+start menger in the bg by default", "just `menger` is equal to `menger
+--help` and to start requires `menger start`"; `src/background.rs`). It
+returns once the server listens, with the banner; the server logs to
+`menger.log` in its `--data-dir` and is found again there by `menger status`
+and stopped by `menger stop` (SIGTERM, never a pid that is not that data
+directory's menger). Bare `menger` is `--help`; flags with no command start
+nothing and exit 2, naming the line with `start`. **Anything that runs
+menger as its child or under a supervisor runs `menger start
+--foreground`** (or sets `MENGER_FOREGROUND=1`): `deploy/launch/run-menger`,
+the image and the unit, `deploy/pipeline`, every test's `Command`
+(`tests/background.rs` holds the background itself, both builds), the
+scripts, perf and the scale harness. A dev server started in the
+background names its own `--data-dir`, or its `local.json` and log land in
+the default one.
 
 **The default build has no login; login is a build feature** (DIST-26;
 owner, 2026-11-18: "we need a passwordless menger to be a possible flag for
@@ -37,7 +55,7 @@ start, binding nothing, every flag that needs a login or a reach beyond
 loopback (`src/cli.rs`, `LOGIN_FLAGS`; `first_run::open_mode`), naming
 `cargo install menger --features login`, and its shell refuses another
 site's request and a forwarded one, 403 (`shell::foreign`). **With
-`--features login` there is no open mode** (ACCESS-24): `menger` with no
+`--features login` there is no open mode** (ACCESS-24): `menger start` with no
 flags (DIST-14) runs on loopback as the local admin who signs in by a
 one-time link printed at start (`menger login` prints another; `--open`
 opens it). Everything that runs menger with a provider is the build with
@@ -57,7 +75,7 @@ under a `who:` line saying anyone on this machine reaches it as its admin;
 with login, `mcp:   claude mcp add --scope user menger -- menger mcp`. `menger mcp` is MCP on stdio — the bridge `/mcp` is —
 over the local menger's WebSocket as the local admin, a fresh key proof per
 connection signed with `local.key`; nothing is opened and no token is
-printed. On a terminal a `keys:` line follows the banner (`o` opens the
+printed. Started `--foreground` on a terminal, a `keys:` line follows the banner (`o` opens the
 app, `a` runs the line); stdin is never read anywhere else. Whether `/mcp`
 itself answers with no credential on loopback (DIST-23) the owner decided
 on 2026-11-18 for the default build alone: there it does, as the local
@@ -88,10 +106,12 @@ throwaway worktree (`scripts/package --at`), and `trigger --run N --stage
 attach` — the owner's word — uploads it. It builds this machine's target
 alone.
 
-Bare `cargo run` takes prod's ports (4455–4456, or the next free ones) and
-the default data directory, `~/.local/share/menger` — prod's directory on
-this machine; it writes `local.key`, `local.json` and `once/` beside prod's
-file. Never run it that way here. A dev server's `--db-path` names all its
+`menger start` or `cargo run -- start` with no ports and no `--data-dir`
+takes prod's ports (4455–4456, or the next free ones) and the default data
+directory, `~/.local/share/menger` — prod's directory on this machine; it
+writes `local.key`, `local.json`, `menger.log` and `once/` beside prod's
+file. Never run it that way here. (Bare `menger` or `cargo run` prints the
+help and starts nothing.) A dev server's `--db-path` names all its
 files (SCRATCH-NAMES): beside a database not named `tickets.db` or
 `local.db`, the ui, media, notes, quota, code and logs files carry its stem —
 `/tmp/menger-dev.db` → `/tmp/menger-dev.ui.db`, `.media.db`, `.notes.db`,
@@ -348,7 +368,7 @@ admin (`plexus-ui push` signs in as the key) and as the signer (the signer
 is the public key: your principal without `key:`):
 
 ```sh
-PLEXUS_NO_REGISTRY=1 cargo run -- --port 4460 --shell-port 4461 --data-dir /tmp/menger-dev \
+PLEXUS_NO_REGISTRY=1 cargo run -- start --port 4460 --shell-port 4461 --data-dir /tmp/menger-dev \
   --admin "$(synapse _key show builder)" --ui-signer "$(synapse _key show builder | sed 's/^key://')" \
   --ui-compiler dist/ui-compiler.wasm
 scripts/plexus-ui push --url ws://127.0.0.1:4460 --service menger --key builder dist/ui.tar
@@ -363,7 +383,8 @@ the seed; a key synapse keeps in the keychain has no file: make one with
 `synapse _key new NAME --store file`). The push answers `pushed { version,
 live: true, compiled: true }`. Open
 `http://127.0.0.1:4461/app/#/kids/KILN-1`; `cargo run -- login --data-dir
-/tmp/menger-dev` prints the address. (Built `--features login`, the same
+/tmp/menger-dev` prints the address, and `cargo run -- stop --data-dir
+/tmp/menger-dev` stops it. (Built `--features login`, the same
 start prints a one-time sign-in link instead, `menger login` another, and
 links `~/.plexus/keys/menger-local.key` to its own key when none is there.)
 Every open page hot-swaps on the next push. `scripts/ui-throwaway.mjs` and `tests/pages_browser.mjs`

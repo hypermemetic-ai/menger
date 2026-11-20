@@ -60,7 +60,7 @@ impl Drop for Server {
 fn spawn_server(db: &Path, log_dir: &Path, tag: &str, args: &[&str], envs: &[(&str, &str)], port: u16) -> Server {
     let stderr_path = log_dir.join(format!("stderr-{tag}.log"));
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_menger"));
-    cmd.args(support::login_args());
+    cmd.args(["start", "--foreground"]).args(support::login_args());
     cmd.arg("--no-shell")
         .arg("--no-rest")
         .arg("--port")

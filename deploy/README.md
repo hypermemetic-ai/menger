@@ -162,7 +162,8 @@ the owner's.
    - `contract` (UI-12, SURFACE-11) — the contract over every service the
      bundle names, as `ui.push` computes it (`contract_named` in
      `../plexus-ui/service/src/push.rs`), never the tickets service's hash
-     alone: the `menger` just built is started on two free loopback ports
+     alone: the `menger` just built is started (`menger start --foreground`,
+     DIST-29: the pipeline's own child) on two free loopback ports
      in local mode (the build with login, no login provider: it makes its own admin key in a
      scratch data directory, so the build holds no key material), under a
      scratch `HOME` and `XDG_RUNTIME_DIR`; synapse signs in with that key
@@ -587,7 +588,10 @@ IMAGE_STORE=ghcr deploy/pipeline image R           # ghcr.io/hypermemetic-ai/men
 
 **Inside the image**: `debian:trixie-slim` (glibc 2.41, at least what the
 release binary links, DEPLOY-51), user `menger` (uid 10001), `tini` as
-PID 1, menger bound to `0.0.0.0` (`MENGER_BIND`), the WebSocket on 8080 and
+PID 1, menger its child as `menger start --foreground` (DIST-29: `run-menger`
+says so, and `MENGER_FOREGROUND=1`; `menger start` alone would start a
+server in the background and exit, and `menger` with flags and no command
+starts nothing, exit 2), bound to `0.0.0.0` (`MENGER_BIND`), the WebSocket on 8080 and
 the shell on 8081 (`MENGER_WS_PORT`, `MENGER_SHELL_PORT`), the database at
 `/data/tickets.db` and the `ui` service's at `/data/ui.db` in the `/data`
 volume, `PLEXUS_NO_REGISTRY=1`. All of menger's settings are its
@@ -783,7 +787,9 @@ the proxy's address, and the provider's redirect URI
 
 `deploy/systemd/menger@.service` is the hardened unit (ACCESS-27) for a
 host that runs menger as a service rather than the image; this machine runs
-none.
+none. Its main process is the server (`Type=simple`): `run-menger` runs
+`menger start --foreground`, and the unit sets `MENGER_FOREGROUND=1` too
+(DIST-29).
 
 ## Records on the tracker (DEPLOY-12)
 

@@ -324,7 +324,7 @@ mod tests {
         let why = running(dir.path()).unwrap_err();
         assert!(why.contains("isn't running") && why.contains("`menger start`"), "{why}");
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        Running { pid: 1, ws_port: l.local_addr().unwrap().port(), shell_port: 1 }.write(dir.path()).unwrap();
+        Running::at(1, l.local_addr().unwrap().port(), 1).write(dir.path()).unwrap();
         assert!(running(dir.path()).unwrap_err().contains("login provider"), "no local key: a provider's server");
         first_run::local_admin(dir.path()).unwrap();
         assert!(running(dir.path()).is_ok());

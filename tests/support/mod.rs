@@ -283,7 +283,7 @@ impl Drop for Spawned {
 pub async fn spawn_menger(port: u16, db: &Path, extra: &[String]) -> Spawned {
     use std::process::{Command, Stdio};
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_menger"));
-    cmd.arg("--port").arg(port.to_string()).arg("--db-path").arg(db).args(login_args()).args(extra);
+    cmd.args(["start", "--foreground"]).arg("--port").arg(port.to_string()).arg("--db-path").arg(db).args(login_args()).args(extra);
     // Never the default data directory.
     cmd.arg("--data-dir").arg(db.parent().expect("a db in a directory"));
     for var in ["MENGER_DB_PATH", "MENGER_AUTH_PROVIDERS", "MENGER_ADMINS", "MENGER_UI_DB_PATH", "MENGER_UI_SIGNERS", "MENGER_UI_COMPILER", "MENGER_UI_ALLOW_RHX", "MENGER_UI_CHANNEL", "MENGER_ENV", "MENGER_MEDIA_DB_PATH", "MENGER_NOTES_DB_PATH", "MENGER_MAX_MESSAGE_BYTES", "RUST_LOG"] {
@@ -316,7 +316,7 @@ pub fn spawn_local(home: &Path, data_dir: &Path, ws: u16, shell: u16, extra: &[S
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_menger"));
-    cmd.arg("--port").arg(ws.to_string()).arg("--shell-port").arg(shell.to_string()).arg("--data-dir").arg(data_dir).args(extra);
+    cmd.args(["start", "--foreground"]).arg("--port").arg(ws.to_string()).arg("--shell-port").arg(shell.to_string()).arg("--data-dir").arg(data_dir).args(extra);
     for (var, _) in std::env::vars_os() {
         if var.to_string_lossy().starts_with("MENGER_") {
             cmd.env_remove(var);

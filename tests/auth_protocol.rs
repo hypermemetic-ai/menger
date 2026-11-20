@@ -82,7 +82,7 @@ async fn spawn(db: &Path) -> Server {
     for _ in 0..3 {
         let port = free_port().await;
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_menger"));
-        cmd.arg("--port")
+        cmd.args(["start", "--foreground"]).arg("--port")
             .arg(port.to_string())
             .arg("--no-shell")
             .arg("--no-rest")
@@ -891,7 +891,7 @@ async fn everyone_s_grant_leaves_a_new_principal_waiting() {
 /// ended, and what it said.
 fn refused(db: &Path, args: &[&str]) -> (Option<i32>, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_menger"))
-        .args(["--port", "0", "--no-shell", "--db-path"])
+        .args(["start", "--foreground", "--port", "0", "--no-shell", "--db-path"])
         .arg(db)
         .args(args)
         .env("PLEXUS_NO_REGISTRY", "1")

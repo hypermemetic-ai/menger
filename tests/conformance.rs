@@ -67,6 +67,7 @@ async fn kit_green_on_menger() {
     let bin = std::env::var_os("MENGER_BIN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_menger")));
     let _menger = Kill(
         Command::new(bin)
+            .args(["start", "--foreground"])
             .args(support::login_args())
             .args(["--port", &port.to_string(), "--shell-port", &shell.to_string(), "--no-rest"])
             .arg("--db-path")

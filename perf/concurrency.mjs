@@ -207,6 +207,7 @@ async function startServer(o, tmp, caps, operator) {
   const shell = await safePort();
   const db = path.join(tmp, "concurrency.db");
   const args = [
+    "start", "--foreground", // DIST-29: the server is this child, measured by its pid
     "--port", String(ws), "--shell-port", String(shell), "--no-rest",
     "--auth-provider", "key", "--admin", operator.principal, "--db-path", db,
     "--seed-synthetic", String(o.tickets),

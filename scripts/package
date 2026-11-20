@@ -174,7 +174,10 @@ if ((check)); then
   if ((open)); then want="menger $version (no login: this machine only)"; else want="menger $version"; fi
   said=$("$m" --version); [[ $said == "$want" ]] || die "check: --version said '$said', wanted '$want'"
   ws=$(free_port) shell=$(free_port)
-  env -i HOME="$home" PATH="$PATH" PLEXUS_NO_REGISTRY=1 "$m" --port "$ws" --shell-port "$shell" >"$stage/banner" 2>"$stage/err" </dev/null &
+  # DIST-29: from 0.11 a server is `menger start`, in the background unless
+  # --foreground; a tag before it (no --foreground in its help) as it was.
+  run=(); "$m" --help 2>/dev/null | grep -q -e '--foreground' && run=(start --foreground)
+  env -i HOME="$home" PATH="$PATH" PLEXUS_NO_REGISTRY=1 "$m" "${run[@]}" --port "$ws" --shell-port "$shell" >"$stage/banner" 2>"$stage/err" </dev/null &
   server=$!
   for _ in $(seq 100); do grep -q 'stop:' "$stage/banner" 2>/dev/null && break; kill -0 "$server" 2>/dev/null || break; sleep 0.2; done
   grep -q 'stop:' "$stage/banner" || die "check: no banner — $(cat "$stage/err")"

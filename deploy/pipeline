@@ -599,7 +599,7 @@ contract_read() { # LOG BINARY WHAT USES [WHAT USES…] → CONTRACTS (a hash pe
   local env=(env HOME="$CONTRACT_SCRATCH/home" XDG_RUNTIME_DIR="$CONTRACT_SCRATCH/run"
              DBUS_SESSION_BUS_ADDRESS="unix:path=$CONTRACT_SCRATCH/no-bus" PLEXUS_NO_REGISTRY=1)
   say "contract: starting $bin on 127.0.0.1:$port (shell :$shell), local mode, in $CONTRACT_SCRATCH"
-  (cd "$CONTRACT_SCRATCH" && exec "${env[@]}" "$bin" --port "$port" --shell-port "$shell" --data-dir "$CONTRACT_SCRATCH/data") >>"$lg" 2>&1 &
+  (cd "$CONTRACT_SCRATCH" && exec "${env[@]}" "$bin" start --foreground --port "$port" --shell-port "$shell" --data-dir "$CONTRACT_SCRATCH/data") >>"$lg" 2>&1 &
   CONTRACT_PID=$!
   # signed in as the binary's own admin (the key it made; menger-local), once it answers
   until=$((SECONDS + CONTRACT_WAIT))

@@ -18,6 +18,9 @@ EnvironmentFile=%h/.config/menger/%i.local.env
 # and the launcher resolves it when the service starts, so a running server
 # keeps the release it started with until it is restarted.
 ExecStart=%h/.local/share/menger-deploy/envs/%i/current/bin/run-menger
+# DIST-29: the launcher runs `menger start --foreground`; this says the same,
+# so the unit's main process is the server itself (Type=simple).
+Environment=MENGER_FOREGROUND=1
 Restart=on-failure
 RestartSec=2
 # A graceful stop before the kill: the store finishes its write.

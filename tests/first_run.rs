@@ -57,7 +57,7 @@ fn menger(home: &Path) -> Command {
 /// it printed up to and including `stop:`.
 fn start(home: &Path, ws: u16, shell: u16, extra: &[&str]) -> (Server, Vec<String>) {
     let mut child = menger(home)
-        .args(["--port", &ws.to_string(), "--shell-port", &shell.to_string()])
+        .args(["start", "--foreground", "--port", &ws.to_string(), "--shell-port", &shell.to_string()])
         .args(extra)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -314,7 +314,7 @@ async fn menger_start_names_the_bridge_and_the_bridge_reaches_the_service_signed
     let home = dir.path();
     let (ws, shell) = (free_port(), free_port());
     // Flags after the word, as a person types them.
-    let mut child = menger(home).args(["start", "--port", &ws.to_string(), "--shell-port", &shell.to_string()]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut child = menger(home).args(["start", "--foreground", "--port", &ws.to_string(), "--shell-port", &shell.to_string()]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     let mut out = BufReader::new(child.stdout.take().unwrap());
     let server = Server(child);
     let mut lines = Vec::new();
@@ -396,7 +396,7 @@ async fn menger_login_with_nothing_running_says_how_to_start_it() {
     let out = menger(dir.path()).arg("login").output().unwrap();
     assert!(!out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("isn't running") && err.contains("Start it with `menger`"), "{err}");
+    assert!(err.contains("isn't running") && err.contains("Start it with `menger start`"), "{err}");
 }
 
 #[tokio::test]
@@ -417,7 +417,7 @@ async fn with_a_provider_no_once_link_is_served_and_beyond_loopback_with_none_it
 
     // Beyond loopback with no provider: refused, naming the flag.
     for extra in [&["--bind", "0.0.0.0"][..], &["--public-url", "https://tickets.example"][..]] {
-        let out = menger(home).args(["--port", &free_port().to_string(), "--shell-port", &free_port().to_string()]).args(extra).output().unwrap();
+        let out = menger(home).args(["start", "--foreground", "--port", &free_port().to_string(), "--shell-port", &free_port().to_string()]).args(extra).output().unwrap();
         assert_eq!(out.status.code(), Some(1), "{extra:?}");
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(err.contains(extra[0]) && err.contains("--auth-provider"), "{err}");
@@ -445,6 +445,8 @@ fn deploy_names_its_database_and_ports() {
     }
     let launch = std::fs::read_to_string(root.join("deploy/launch/run-menger")).unwrap();
     assert!(launch.contains("--port \"$MENGER_WS_PORT\"") && launch.contains("--shell-port \"$MENGER_SHELL_PORT\""), "{launch}");
+    // DIST-29: and runs the server in the foreground, by `start`.
+    assert!(launch.contains("set -- start --foreground "), "{launch}");
 }
 
 /// STUDIO-3's review: the ui service's author key is never a --ui-signer —
@@ -463,7 +465,7 @@ fn the_author_key_is_never_a_signer() {
     let public: String = ed25519_dalek::SigningKey::from_bytes(&seed).verifying_key().as_bytes().iter().map(|b| format!("{b:02x}")).collect();
     let run = |extra: &[&str]| {
         menger(home)
-            .args(["--port", &free_port().to_string(), "--shell-port", &free_port().to_string(), "--auth-provider", "key", "--admin", &format!("key:{}", "ab".repeat(32))])
+            .args(["start", "--foreground", "--port", &free_port().to_string(), "--shell-port", &free_port().to_string(), "--auth-provider", "key", "--admin", &format!("key:{}", "ab".repeat(32))])
             .args(extra)
             .output()
             .unwrap()

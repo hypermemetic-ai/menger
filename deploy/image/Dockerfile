@@ -28,8 +28,10 @@
 # 2.36 can't load it. The base must be at least as new as the glibc it links.
 FROM debian:trixie-slim
 # ca-certificates: login providers' keys are fetched over https.
-# tini: PID 1 that hands SIGTERM to menger (which keeps the default
-# disposition), so `docker stop` stops it at once.
+# tini: PID 1 that hands SIGTERM to menger, which ends at once and cleanly on
+# it (DIST-29), so `docker stop` stops it at once. menger runs as
+# `menger start --foreground` (run-menger; MENGER_FOREGROUND below says the
+# same): the server is tini's child itself, never a detached one.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates tini \
  && rm -rf /var/lib/apt/lists/* \
@@ -49,6 +51,7 @@ ENV MENGER_BIND=0.0.0.0 \
     MENGER_NO_REST=1 \
     MENGER_DB_PATH=/data/tickets.db \
     PLEXUS_NO_REGISTRY=1 \
+    MENGER_FOREGROUND=1 \
     RUST_LOG=info
 EXPOSE 8080 8081
 ARG MENGER_RELEASE=unknown

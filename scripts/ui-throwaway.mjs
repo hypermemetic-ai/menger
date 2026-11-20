@@ -175,6 +175,7 @@ export class Throwaway {
     const env = { ...process.env, PLEXUS_NO_REGISTRY: "1" };
     for (const v of ["MENGER_DB_PATH", "MENGER_AUTH_PROVIDERS", "MENGER_ADMINS", "MENGER_UI_DB_PATH", "MENGER_UI_SIGNERS", "MENGER_UI_ALLOW_RHX", "MENGER_UI_SVELTE_COMPILER", "MENGER_MEDIA_DB_PATH", "MENGER_NOTES_DB_PATH", "MENGER_CODE_DB_PATH", "MENGER_CODE_BLOB_DIR", "MENGER_APP_DIST", "RUST_LOG"]) delete env[v];
     const argv = [
+      "start", "--foreground", // DIST-29: the server is this child, stopped with it
       "--port", String(this.ws),
       "--shell-port", String(this.shell),
       "--auth-provider", "key",

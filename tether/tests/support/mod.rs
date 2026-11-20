@@ -109,7 +109,8 @@ pub async fn menger(dir: &Path) -> (Proc, u16) {
     let port = free_port();
     let child = Command::new(menger_bin())
         .env("PLEXUS_NO_REGISTRY", "1")
-        .args(["--auth-provider", "key", "--admin", &principal_of(&OWNER), "--admin", &principal_of(&AGENT), "--no-shell", "--port"])
+        // DIST-29: `menger start --foreground` — the server is this child.
+        .args(["start", "--foreground", "--auth-provider", "key", "--admin", &principal_of(&OWNER), "--admin", &principal_of(&AGENT), "--no-shell", "--port"])
         .arg(port.to_string())
         .arg("--db-path")
         .arg(dir.join("menger.db"))

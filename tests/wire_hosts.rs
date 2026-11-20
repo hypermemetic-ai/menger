@@ -65,7 +65,7 @@ async fn ask_at(ip: std::net::IpAddr, port: u16, path: &str, host: &str, extra: 
 async fn each_port_refuses_another_host_before_routing() {
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let (ws, shell) = (free_port().await, free_port().await);
-    let child = Command::new(env!("CARGO_BIN_EXE_menger")).args(support::login_args())
+    let child = Command::new(env!("CARGO_BIN_EXE_menger")).args(["start", "--foreground"]).args(support::login_args())
         .args(["--port", &ws.to_string(), "--shell-port", &shell.to_string()])
         .arg("--db-path")
         .arg(dir.path().join("tickets.db"))
@@ -141,7 +141,7 @@ async fn spawn_at(reach: std::net::IpAddr, args: &[&str]) -> (Server, u16, u16) 
         let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
         let (ws, shell) = (free_port().await, free_port().await);
         let fill = |a: &str| a.replace("{ws}", &ws.to_string()).replace("{shell}", &shell.to_string());
-        let child = Command::new(env!("CARGO_BIN_EXE_menger")).args(support::login_args())
+        let child = Command::new(env!("CARGO_BIN_EXE_menger")).args(["start", "--foreground"]).args(support::login_args())
             .args(["--port", &ws.to_string(), "--shell-port", &shell.to_string()])
             .arg("--db-path")
             .arg(dir.path().join("tickets.db"))
