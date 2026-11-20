@@ -4,7 +4,7 @@
 
 <script>
   import OrgsList from "plexus-ui:orgs-list";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { organizationChoices } from "./orgs-list.svelte";
   import SearchSelect from "./search-select.svelte";
   import TicketPicker from "./ticket-picker.svelte";
@@ -19,6 +19,7 @@
   let revealed = $state({});
   let formMember = $state(null);
   let editing = $state(null);
+  let grantEditor = $state(null);
   let ticketId = $state("");
   let org = $state("");
   let extent = $state("organization");
@@ -101,6 +102,13 @@
       ticketId = id;
     } catch (e) { error = e.message; }
     finally { busy = false; }
+  }
+
+  async function editScope(grant) {
+    await startEditing(grant);
+    await tick();
+    const field = !org || extent === "organization" ? "scope-org" : extent === "shortcode" ? "scope-code" : "scope-ticket";
+    grantEditor?.querySelector(`[data-field="${field}"]`)?.focus();
   }
 
   function closeForm() {
@@ -243,14 +251,14 @@
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
   {#snippet grantForm(member)}
-    <form aria-label={editing ? "Edit permission on " + editing.scope : "Add permission"} onsubmit={e => submitGrant(e, member)}>
+    <form bind:this={grantEditor} aria-label={editing ? "Edit permission on " + editing.scope : "Add permission"} onsubmit={e => submitGrant(e, member)}>
       {#if !member}
         <div class="field">Grant to<SearchSelect label="Grant to" options={[{value: "principal", label: "Principal"}, {value: "team", label: "Team"}, {value: "everyone", label: "Everyone signed in"}]} bind:value={newKind}/></div>
         {#if newKind !== "everyone"}<label>{newKind === "team" ? "Team name" : "Principal ID"}<input required bind:value={newName}/></label>{/if}
       {/if}
       <fieldset disabled={busy}>
         <legend>Scope</legend>
-        <div class="field">Organization<SearchSelect label="Organization" placeholder="Choose an organization" value={org} onpick={selectOrg}
+        <div class="field">Organization<SearchSelect field="scope-org" label="Organization" placeholder="Choose an organization" value={org} onpick={selectOrg}
           options={organizationChoices(orgs.rows, { value: "*", label: "All organizations (*)" })}/></div>
         {#if orgs.status === "error" || orgs.status === "refused"}<p role="alert">{orgs.message}</p>{/if}
         {#if org && org !== "*"}
@@ -258,7 +266,7 @@
             { value: "organization", label: "Whole organization" }, { value: "shortcode", label: "Shortcode" },
             { value: "ticket", label: "One ticket" }, { value: "subtree", label: "Ticket and descendants" }]}/></div>
           {#if extent === "shortcode"}
-            <div class="field">Shortcode<SearchSelect label="Shortcode" placeholder="Choose a shortcode" bind:value={target}
+            <div class="field">Shortcode<SearchSelect field="scope-code" label="Shortcode" placeholder="Choose a shortcode" bind:value={target}
               options={shortcodeChoices}/></div>
             {#if groups.status === "live" && !shortcodes.length}<span>No visible shortcodes</span>{/if}
             {#if groups.status === "error" || groups.status === "refused"}<p role="alert">{groups.message}</p>{/if}
@@ -297,7 +305,13 @@
           <thead><tr><th>Scope</th><th>Role</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody>{#each member.grants as grant}
             {@const isEditing = !grant.operator && editing?.member === grant.member && editing.scope === grant.scope}
-            <tr><td>{grant.scope}</td>
+            <tr><td>
+              {#if grant.operator}{grant.scope}
+              {:else}
+                <button type="button" class="scope" aria-label={"Edit scope " + grant.scope} aria-expanded={isEditing}
+                  disabled={busy} onclick={() => isEditing ? closeForm() : editScope(grant)}>{grant.scope}</button>
+              {/if}
+            </td>
               {#if grant.operator}
                 <td>{grant.role}</td><td>Operator grant</td>
               {:else}
@@ -356,6 +370,7 @@
   .member li { overflow-wrap: anywhere; }
   .member table { table-layout: fixed; margin: 12px 0; }
   .member th:first-child { width: 48%; }
+  .scope { max-width: 100%; text-align: left; overflow-wrap: anywhere; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
   .actions { display: flex; flex-wrap: wrap; gap: 4px; }
   .member .key { margin-left: auto; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
