@@ -1275,9 +1275,14 @@ cmd_remote() {
       running) die "$rel's suite is still running ($(suite_line "$rel")) — promote once it has passed" ;;
       *) die "$rel has no suite result here — run: deploy/pipeline suite $rel, then promote once it has passed" ;;
     esac
+    if [[ -n $good && $good != "$rel" ]]; then
+      "$REPO/deploy/check-browser-upgrade" "$RELEASES/$good" "$RELEASES/$rel" \
+        || die "the browser session upgrade check failed before promotion; prod still runs $good"
+    fi
     begin_run remote-prod
     step "remote prod: test's image ($rel, suite passed) → $host (bin/infra promote.yml)"
     tell app-prod started "$rel" "$good"
+    session_before "wss://$host/ws" "$(app_url prod)" "$good"
     "$INFRA/bin/infra" promote.yml -e "app_dir=$src" >&2 \
       || { record app-prod run "$rel" "infra failed"; tell app-prod failed "$rel" "$good"; die "infra did not promote to $host (it rolls prod back by itself)"; }
     # UI-15: the release's bundle is in the store already (test's push: one file both environments
@@ -1306,6 +1311,10 @@ cmd_remote() {
     if ! smoke_remote prod "$rel"; then
       record app-prod run "$rel" "smoke failed"; tell app-prod failed "$rel" "$good"
       die "$host runs $rel and its smoke FAILED — bin/infra rollback.yml returns it (deploy/README.md \"On the Linode\")"
+    fi
+    if ! session_after "$(app_url prod)"; then
+      record app-prod run "$rel" "sessions lost"; tell app-prod failed "$rel" "$good"
+      die "$host runs $rel but could not verify the session issued before promotion"
     fi
     record app-prod run "$rel" "ok${UI_PROMOTED:+ promoted ${UI_PROMOTED:0:12}}"
     tell app-prod succeeded "$rel" "$good"

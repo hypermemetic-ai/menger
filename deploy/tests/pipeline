@@ -48,6 +48,10 @@ export STUB_SECRET=s3cret-Pw-7f3a
 ( umask 077; echo "seed-$STUB_SECRET" >"$K" )
 
 stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$SCRATCH/bin/$1"; chmod +x "$SCRATCH/bin/$1"; }
+# These release directories contain stand-ins. Exercise the check's outcome at the promotion boundary.
+export STUB_REAL_PYTHON=$(command -v python3)
+stub python3 'if [[ $1 == */deploy/check-browser-upgrade ]]; then exit "${STUB_BROWSER_UPGRADE:-0}"; fi
+exec "$STUB_REAL_PYTHON" "$@"'
 stub systemctl 'echo "systemctl $*" >>"$STUB_SYSTEMCTL"; [[ " $* " == *" is-active "* ]] && echo active; exit 0'
 # node: deploy/menger-call.mjs as the tracker under login. health ({} params) for a key,
 # `unauthenticated` for none (STUB_HEALTH: down — no answer; gate — forbidden); a record
@@ -483,6 +487,9 @@ has "complete: the builder's key from its file" "$(<"$STUB_ARGV")" "keyfile=$CK 
 has "complete: said" "$err" "record: complete: MENGER-7 → Complete (deploy menger/test $R2 carries its work (DEPLOY-22))"
 # a promote to prod completes nothing
 suite_mark "$R2" "passed 2026-10-23T07:00:00Z — workspace 3 passed, 0 failed; frontend 1 passed, 0 failed"
+: >"$STUB_INFRA_LOG"; STUB_BROWSER_UPGRADE=1 apprun run remote prod
+same "browser cookie lost: promotion refused" "$code" 1
+same "browser cookie lost: prod was never touched" "$(<"$STUB_INFRA_LOG")" ""
 : >"$STUB_COMPLETED"; STUB_CARRIED='["MENGER-7"]' STUB_INREVIEW="MENGER-7" apprun run remote prod
 same "complete: remote prod exits 0" "$code" 0
 same "complete: a promote to prod moves nothing" "$(wc -l <"$STUB_COMPLETED")" 0
