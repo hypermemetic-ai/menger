@@ -133,6 +133,7 @@
   import PageEditor from "plexus-ui:page-editor";
   import TicketHead from "plexus-ui:ticket-head";
   import TicketHistory from "plexus-ui:ticket-history";
+  import SearchSelect from "plexus-ui:search-select";
   import TicketPicker from "plexus-ui:ticket-picker";
   import TicketRelations from "plexus-ui:ticket-relations";
   import TicketRevisions from "plexus-ui:ticket-revisions";
@@ -334,6 +335,7 @@
     ]],
     ["the writes", [
       ["ticket-create", TicketCreate, (t) => ({ parent: t }), ["hover", "focus", "disabled", "checked"], { loading: { sheet: "loading" } }, true, { checked: [".tab"], disabled: [".go"] }],
+      ["search-select", SearchSelect, () => ({ label: "Role", options: ["viewer", "editor", "admin"], value: "viewer" }), ["focus"], {}],
       ["ticket-picker", TicketPicker, (t) => ({ name: "sheet", label: "a ticket" }), ["hover", "focus"], {}],
     ]],
     ["the queue", [

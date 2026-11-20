@@ -17,6 +17,7 @@
 </script>
 
 <script>
+  import SearchSelect from "./search-select.svelte";
   import { bus, live } from "plexus-ui/host";
 
   let { id, sheet = null, sample = null } = $props();
@@ -155,9 +156,7 @@
     </p>
   {:else}
     <form class="add" data-form="tickets.queue" onsubmit={queue}>
-      <select class="in tq-urg" name="urgency" aria-label="urgency" bind:value={urgency}>
-        {#each URGENCIES as u (u)}<option value={u}>{u}</option>{/each}
-      </select>
+      <SearchSelect label="urgency" options={URGENCIES} bind:value={urgency}/>
       <input class="in" name="reason" autocomplete="off" spellcheck="false" placeholder="why the owner should look" bind:value={reason}/>
       {#if open.length}
         <span class="tq-names">

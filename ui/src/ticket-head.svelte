@@ -13,6 +13,7 @@
 </script>
 
 <script>
+  import SearchSelect from "./search-select.svelte";
   import { bus, live } from "plexus-ui/host";
   import { ticketHref, settle, permalink, copyText } from "./ticket-links.svelte";
   import Chip from "./ticket-chip-sv.svelte";
@@ -61,8 +62,7 @@
     copied = (await copyText(link)) ? "Copied" : link;
   }
 
-  function setStatus(ev) {
-    const status = ev.currentTarget.value;
+  function setStatus(status) {
     // FRAME-37: the answer's `ok` (undefined before it lands); the chip moves on the watch.
     if (status !== "") b.call("tickets.set_status", { id, status }).then((r) => r?.ok === false && console.warn(`set_status: ${r.message}`), (e) => console.error(`set_status: ${e?.message ?? e}`));
   }
@@ -98,12 +98,9 @@
       <span data-field="parent">
         {#if t.parent != null}<Chip id={t.parent} kind="parent"/>{:else}<span class="none">a root</span>{/if}
       </span>
-      <label class="status-menu">set status
-        <select data-status-menu onchange={setStatus}>
-          <option value="">…</option>
-          {#each STATUSES as s}<option value={s}>{s}</option>{/each}
-        </select>
-      </label>
+      <div class="status-menu">set status
+        <SearchSelect label="Set status" options={STATUSES} value={t.status} onpick={setStatus}/>
+      </div>
     </div>
   {/if}
 </header>
@@ -156,10 +153,7 @@
   .ticket-head .label { display: inline-flex; align-items: center; padding: 0 8px; font-size: 11px; line-height: 18px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
   .ticket-head .none { font-size: 11px; color: var(--disabled); }
   .ticket-head .status-menu { display: flex; gap: 6px; align-items: center; margin-left: auto; font-size: 11px; }
-  .ticket-head .status-menu select { padding: 1px 4px; color: var(--ink); font: inherit; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); transition: border-color var(--motion-fast) var(--ease); }
-  .ticket-head .status-menu select:hover, .ticket-head .status-menu select:global([data-sheet~=hover]) { border-color: var(--muted); }
-  .ticket-head .status-menu select:focus-visible, .ticket-head .status-menu select:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   @media (prefers-reduced-motion: reduce) {
-    .ticket-head .sib a, .ticket-head .status-menu select, .ticket-head .copylink { transition: none; }
+    .ticket-head .sib a, .ticket-head .copylink { transition: none; }
   }
 </style>

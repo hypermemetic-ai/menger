@@ -5,6 +5,12 @@
      STUDIO-12: the page's title is page-orgs's. -->
 <script module>
   export const uses = ["orgs.list"];
+  export function organizationChoices(rows, all, principal = null) {
+    return [...rows.filter(org => org.name).map(org => ({
+      value: org.name,
+      label: principal && org.owner === principal ? org.name + " (personal)" : org.name
+    })), all];
+  }
 </script>
 
 <script>

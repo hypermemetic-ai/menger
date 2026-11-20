@@ -11,7 +11,7 @@
 // code-ide-tree's `input[data-finder]`, `[data-dir][aria-expanded]`, `[data-file]`; code-ide-tabs'
 // `[data-tab][aria-selected]`, `[data-close]`; code-ide-view's `[data-surface=code-ide-view]` and
 // CodeMirror's `.cm-line` (`.cm-marked`) and `.cm-gutterElement`.
-import { INIT, sentCalls, synapse } from "../../scripts/ui-throwaway.mjs";
+import { chooseOption, INIT, sentCalls, synapse } from "../../scripts/ui-throwaway.mjs";
 import { browserSession, devPrincipal, makeKey, writeSession } from "../../scripts/throwaway-login.mjs";
 
 export default async (ctx) => {
@@ -240,24 +240,25 @@ export default async (ctx) => {
       const c = ide(page);
       await ready(page, c, seen);
       assert((await c.getAttribute("data-commit")) === MAIN, "no ref: the default branch");
-      const sel = c.locator("select[data-field=ref]");
+      const sel = c.locator("input[data-field=ref]");
+      await sel.click();
       await eventually("the branches and tags listed", async () => {
-        const opts = await sel.locator("option").evaluateAll((os) => os.map((o) => o.value));
+        const opts = await sel.locator("..").getByRole("option").evaluateAll(os => os.map(o => o.dataset.value));
         return ["b:main", "b:glazes", "b:feature/slash-name", "t:v1.2.0", "other"].every((v) => opts.includes(v));
       });
-      await sel.selectOption("b:glazes");
+      await chooseOption(sel, "b:glazes");
       await eventually("glazes' tip", async () => (await c.getAttribute("data-commit")) === github.hashOf("kiln glazes") && (await state(c)) === "ready", 20_000);
       assert(JSON.stringify(await tabsOf(c)) === JSON.stringify(["src/cones.rs*", "README.md"]), `the tabs kept: ${await tabsOf(c)}`);
-      await sel.selectOption("t:v1.2.0");
+      await chooseOption(sel, "t:v1.2.0");
       await eventually("the tag's commit", async () => (await c.getAttribute("data-commit")) === V120 && (await state(c)) === "ready", 20_000);
       assert((await c.locator("[data-action=refresh]").count()) === 0, "a tag: no refresh");
       // A commit by its hash, and pin.
-      await sel.selectOption("other");
+      await chooseOption(sel, "other");
       const hash = c.locator("[data-field=commit-input]");
       await hash.fill(MAIN.slice(0, 10));
       await hash.press("Enter");
       await eventually("pinned at the hash", async () => (await c.getAttribute("data-commit")) === MAIN && (await c.getAttribute("data-pinned")) === "true", 20_000);
-      await sel.selectOption("b:main");
+      await chooseOption(sel, "b:main");
       await eventually("main again", async () => (await c.getAttribute("data-pinned")) === "false" && (await state(c)) === "ready", 20_000);
       await c.locator("[data-action=pin]").click();
       assert((await c.getAttribute("data-pinned")) === "true" && (await c.locator("[data-action=refresh]").count()) === 0, "pinned: no refresh");
@@ -488,7 +489,7 @@ export default async (ctx) => {
       await followOn(page, c);
       show(kilnAt("glazes", "dir=src;open=src/glaze.rs#L1-L2"), "--say", "the celadon");
       await eventually("glazes' tip", async () => (await c.getAttribute("data-commit")) === github.hashOf("kiln glazes") && (await state(c)) === "ready", 20_000);
-      assert((await c.locator("select[data-field=ref]").inputValue()) === "b:glazes" && (await c.getAttribute("data-pinned")) === "false", "the head shows glazes, at its tip");
+      assert((await c.locator("input[data-field=ref]").getAttribute("data-selected")) === "b:glazes" && (await c.getAttribute("data-pinned")) === "false", "the head shows glazes, at its tip");
       await eventually("glaze.rs drawn at that commit, its lines marked", async () => (await shownText(c)).includes("celadon") && (await marked(c)) === 2, 10_000);
       assert(JSON.stringify(await tabsOf(c)) === JSON.stringify(["src/cones.rs", "src/log.rs", "src/glaze.rs*"]), `the reader's tabs kept: ${await tabsOf(c)}`);
     } finally {

@@ -10,13 +10,12 @@
 </script>
 
 <script>
-  import SheetPage from "plexus-ui:sheet-page";
   let { id = null } = $props();
 </script>
 
 <section class="page page-sheet">
   <div data-slot="top" data-here="sheet"></div>
-  <SheetPage {id}/>
+  <div data-slot="sheet-page" data-component="sheet-page" data-id={id}></div>
   <div data-slot="palette"></div>
 </section>
 

@@ -51,7 +51,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { browserSession, makeKey, readToken, writeSession } from "../scripts/throwaway-login.mjs";
-import { INIT, TARGET, Throwaway, build, bundle, compilerModule, playwright, push, sentCalls, sleep, svelteCompilerModule, synapse, workDir } from "../scripts/ui-throwaway.mjs";
+import { chooseOption, INIT, TARGET, Throwaway, build, bundle, compilerModule, playwright, push, sentCalls, sleep, svelteCompilerModule, synapse, workDir } from "../scripts/ui-throwaway.mjs";
 import { githubStandIn } from "./code-github.mjs";
 
 const args = process.argv.slice(2);
@@ -760,7 +760,7 @@ async function main() {
 
         // set_status from the menu.
         const to = t.status === "Ready" ? "Pending" : "Ready";
-        await tp.locator("select[data-status-menu]").selectOption(to, { timeout: 2000 });
+        await chooseOption(tp.locator('input[aria-label="Set status"]'), to);
         await eventually(`the server has ${t.id} at ${to}`, async () => sy("tickets", "get", "--id", t.id).find((e) => e.type === "ticket")?.ticket?.status === to, 3_000);
         await eventually(`the page shows ${to}`, async () => trimmed(await tp.locator("[data-ticket-status]").textContent({ timeout: 1000 })) === to, 3_000);
 

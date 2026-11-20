@@ -179,6 +179,7 @@
 </script>
 
 <script>
+  import SearchSelect from "./search-select.svelte";
   import { getAllContexts, mount, setContext, tick, unmount, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import { ticketHref } from "./ticket-links.svelte";
@@ -1275,7 +1276,7 @@
     <form class="ask" data-ask data-state="open" style={`top: ${asking.top}px`} onsubmit={(ev) => { ev.preventDefault(); sendAsk(); }}>
       <span class="where">{asking.a === asking.b ? `line ${asking.a}` : `lines ${asking.a}–${asking.b}`}</span>
       <input class="say" data-field="instruction" aria-label={isNote ? "your question" : "what an agent should do"} placeholder={isNote ? "ask a question about it…" : "what should an agent do with it?"} autocomplete="off" bind:this={askBox} bind:value={instruction}/>
-      {#if isNote}<select class="pick" data-field="to-whom" aria-label="asked of" bind:value={askTo}><option value="">anyone</option><option value="agent">an agent</option></select>{/if}
+      {#if isNote}<SearchSelect label="asked of" field="to-whom" options={[{ value: "", label: "anyone" }, { value: "agent", label: "an agent" }]} bind:value={askTo}/>{/if}
       <button class="pick" data-action="ask" disabled={!instruction.trim()}>{isNote ? "ask" : "ask an agent"}</button>
       {#if askRefused}<span class="no" data-refused>{askRefused}</span>{/if}
     </form>

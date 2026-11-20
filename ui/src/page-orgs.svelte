@@ -5,6 +5,8 @@
 <script>
   import OrgsList from "plexus-ui:orgs-list";
   import { onMount } from "svelte";
+  import { organizationChoices } from "./orgs-list.svelte";
+  import SearchSelect from "./search-select.svelte";
   import TicketPicker from "./ticket-picker.svelte";
   import { bus, live } from "plexus-ui/host";
   const b = bus();
@@ -109,12 +111,6 @@
     if (!error) adding = null;
   }
 
-  function setRole(event, grant) {
-    const next = event.currentTarget.value;
-    event.currentTarget.value = grant.role;
-    save({ member: grant.member }, grant.scope, next);
-  }
-
   function revoke(row) {
     change(() => b.call("members.set_access", { subject: { member: row.member }, scope: row.scope }), "removed");
   }
@@ -157,29 +153,21 @@
   {#snippet grantForm(member)}
     <form onsubmit={e => addGrant(e, member)}>
       {#if !member}
-        <label>Grant to<select bind:value={newKind}><option value="principal">Principal</option><option value="team">Team</option><option value="everyone">Everyone signed in</option></select></label>
+        <div class="field">Grant to<SearchSelect label="Grant to" options={[{value: "principal", label: "Principal"}, {value: "team", label: "Team"}, {value: "everyone", label: "Everyone signed in"}]} bind:value={newKind}/></div>
         {#if newKind !== "everyone"}<label>{newKind === "team" ? "Team name" : "Principal ID"}<input required bind:value={newName}/></label>{/if}
       {/if}
       <fieldset>
         <legend>Scope</legend>
-        <label>Organization<select aria-label="Organization" required value={org} onchange={e => selectOrg(e.currentTarget.value)}>
-          <option value="" disabled>Choose an organization</option>
-          {#each orgs.rows.filter(o => o.name) as o (o.name)}<option value={o.name}>{o.name}</option>{/each}
-          <option value="*">All organizations (*)</option>
-        </select></label>
+        <div class="field">Organization<SearchSelect label="Organization" placeholder="Choose an organization" value={org} onpick={selectOrg}
+          options={organizationChoices(orgs.rows, { value: "*", label: "All organizations (*)" })}/></div>
         {#if orgs.status === "error" || orgs.status === "refused"}<p role="alert">{orgs.message}</p>{/if}
         {#if org && org !== "*"}
-          <label>Applies to<select aria-label="Applies to" value={extent} onchange={e => selectExtent(e.currentTarget.value)}>
-            <option value="organization">Whole organization</option>
-            <option value="shortcode">Shortcode</option>
-            <option value="ticket">One ticket</option>
-            <option value="subtree">Ticket and descendants</option>
-          </select></label>
+          <div class="field">Applies to<SearchSelect label="Applies to" value={extent} onpick={selectExtent} options={[
+            { value: "organization", label: "Whole organization" }, { value: "shortcode", label: "Shortcode" },
+            { value: "ticket", label: "One ticket" }, { value: "subtree", label: "Ticket and descendants" }]}/></div>
           {#if extent === "shortcode"}
-            <label>Shortcode<select aria-label="Shortcode" required bind:value={target}>
-              <option value="" disabled>Choose a shortcode</option>
-              {#each shortcodes as g (g.shortcode)}<option value={g.address}>{g.address.slice(org.length + 1)}</option>{/each}
-            </select></label>
+            <div class="field">Shortcode<SearchSelect label="Shortcode" placeholder="Choose a shortcode" bind:value={target}
+              options={shortcodes.map(g => ({ value: g.address, label: g.address.slice(org.length + 1) }))}/></div>
             {#if groups.status === "live" && !shortcodes.length}<span>No visible shortcodes</span>{/if}
             {#if groups.status === "error" || groups.status === "refused"}<p role="alert">{groups.message}</p>{/if}
           {:else if extent === "ticket" || extent === "subtree"}
@@ -190,7 +178,7 @@
         {/if}
         {#if addScope}<output aria-label="Grant scope">{addScope}</output>{/if}
       </fieldset>
-      <label>Role<select bind:value={addRole}>{#each roles as role}<option>{role}</option>{/each}</select></label>
+      <div class="field">Role<SearchSelect label="Role" options={roles} bind:value={addRole}/></div>
       <button disabled={busy || !addScope.trim() || (!member && newKind !== "everyone" && !newName.trim())}>Save grant</button>
       <button type="button" onclick={() => adding = null}>Cancel</button>
     </form>
@@ -221,10 +209,8 @@
                 <td>{grant.role}</td><td>Operator grant</td>
               {:else}
                 <td>
-                  <select aria-label={"Role on " + grant.scope} value={grant.role} disabled={busy}
-                    onchange={event => setRole(event, grant)}>
-                    {#each roles as role}<option value={role}>{role}</option>{/each}
-                  </select>
+                  <SearchSelect label={"Role on " + grant.scope} value={grant.role} options={roles} disabled={busy}
+                    onpick={role => save({ member: grant.member }, grant.scope, role)}/>
                 </td>
                 <td><button disabled={busy} onclick={() => revoke(grant)}>Revoke</button></td>
               {/if}
@@ -258,12 +244,12 @@
   [data-surface="permissions"] header { align-items: center; }
   [data-surface="permissions"] h1 { font: var(--weight-strong) 18px var(--font-display); margin: 0; }
   p, th { color: var(--muted); }
-  label { display: grid; gap: 4px; }
+  label, .field { display: grid; gap: 4px; }
   form { margin: 16px 0; }
   fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; min-width: 0; margin: 0; padding: 8px 12px; border: var(--border) solid var(--line); border-radius: var(--radius); }
-  fieldset select { max-width: 100%; }
+  .field { min-width: 0; max-width: 100%; }
   output { flex-basis: 100%; overflow-wrap: anywhere; color: var(--muted); }
-  input, select, button { font: inherit; padding: 5px 8px; background: var(--panel); color: var(--ink); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
+  input, button { font: inherit; padding: 5px 8px; background: var(--panel); color: var(--ink); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
   button { cursor: pointer; }
   .member { margin-block: 14px; padding: 14px; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--panel); }
   .member h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
@@ -273,7 +259,6 @@
   .member li { overflow-wrap: anywhere; }
   .member table { table-layout: fixed; margin: 12px 0; }
   .member th:first-child { width: 48%; }
-  .member select { max-width: 100%; }
   .member .key { margin-left: auto; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   @media (max-width: 600px) {

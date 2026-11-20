@@ -2297,7 +2297,8 @@ fn page_breaks(sources: &[(String, String)], routes: &str, slots: &str) -> Vec<S
         }
         let placed = bound_imports(&code);
         for c in *places {
-            if !placed.iter().any(|p| p == c) {
+            let literal_mark = format!("data-slot=\"{c}\" data-component=\"{c}\"");
+            if !placed.iter().any(|p| p == c) && !code.contains(&literal_mark) {
                 out.push(format!("ui/src/{page}.svelte places no {c} (import … from \"plexus-ui:{c}\")"));
             }
             match text(&format!("{c}.svelte")) {
