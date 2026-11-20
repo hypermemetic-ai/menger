@@ -118,9 +118,12 @@ export default async (ctx) => {
         await choose(form.getByLabel("Shortcode", { exact: true }), tree.address.slice(scope.length));
         await saveEdit.click();
         const codeRow = entry.getByRole("row").filter({ has: page.getByRole("combobox", { name: "Role on " + shortcode, exact: true }) });
-        await codeRow.getByRole("button", { name: "Edit", exact: true }).click();
+        const editScope = codeRow.getByRole("button", { name: "Edit scope " + shortcode, exact: true });
+        await editScope.focus();
+        await editScope.press("Enter");
         const codeForm = entry.getByRole("form", { name: "Edit permission on " + shortcode, exact: true });
         await eventually("shortcode prefilled", async () => await codeForm.getByLabel("Shortcode", { exact: true }).inputValue() === tree.address.slice(scope.length));
+        assert(await codeForm.getByLabel("Shortcode", { exact: true }).evaluate(el => el === document.activeElement), "scope opens on the current shortcode");
         await choose(codeForm.getByLabel("Applies to", { exact: true }), "Ticket and descendants");
         await codeForm.getByLabel("Find a ticket", { exact: true }).fill(tree.root);
         await codeForm.locator(`[data-pick="${tree.root}"]`).click();
