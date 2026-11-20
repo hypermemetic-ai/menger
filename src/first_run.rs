@@ -111,7 +111,7 @@ pub fn mode(providers: &[Provider], identity: bool, stdio: bool, bind: IpAddr, p
         return Err(format!(
             "can't be reached from other machines ({what}) without a way to sign in.\n\
              Add a login provider, for example:\n\
-             \x20 menger {what} --auth-provider workos=<client-id> --admin <your principal>\n\
+             \x20 menger start {what} --auth-provider workos=<client-id> --admin <your principal>\n\
              or leave out {} to run on this machine only (it then signs you in with a one-time link).",
             what.split(' ').next().unwrap_or("--bind")
         ));
@@ -572,6 +572,8 @@ mod tests {
 
         let bound = mode(&[], false, false, "0.0.0.0".parse().unwrap(), None).unwrap_err();
         assert!(bound.contains("--bind 0.0.0.0") && bound.contains("--auth-provider"), "{bound}");
+        // DIST-29: the line it suggests starts menger the one way it starts.
+        assert!(bound.contains("menger start --bind 0.0.0.0 --auth-provider"), "{bound}");
         let public = mode(&[], false, false, lo(), Some("https://tickets.example")).unwrap_err();
         assert!(public.contains("--public-url https://tickets.example") && public.contains("--auth-provider"), "{public}");
         let stdio = mode(&key, false, true, lo(), None).unwrap_err();
