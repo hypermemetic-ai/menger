@@ -756,6 +756,9 @@ impl Access {
             self.book.wait(principal.as_str(), name.clone(), ctx.get_metadata_string("provider"));
         } else {
             self.book.granted(principal.as_str());
+            if let (Some(store), Some(name)) = (self.book.store(), name.as_deref()) {
+                store.observe_member_name(principal.as_str(), name);
+            }
         }
         Ok(VerifiedUser::verified(principal, name, reach, ctx.clone()))
     }

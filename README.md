@@ -794,6 +794,9 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `members list` | `[--scope]` | the grants on the scopes you administer |
 | `members grant` | `--scope --role [--principal] [--team] [--everyone]` | a role on a scope |
 | `members revoke` | `--scope [--principal] [--team] [--everyone]` | take it away |
+| `members directory` | — | manageable grants with display names and opaque member IDs, used by `#/permissions` |
+| `members public_key` | `--member` | explicitly reveal one visible member’s public key |
+| `members set_access` | `--subject --scope [--role]` | set a grant by member ID or explicit new grantee, or revoke an existing member’s grant by omitting the role |
 | `members requests` | | who signed in holding nothing (admin of `*`) |
 | `members pairing` | `--code` | the machines waiting on a pairing code (TETHER-12; admin of `*`, KEEL-48) |
 | `members teams list` · `show` · `create` · `rename` · `delete` · `add` · `remove` | `[--org]` · `--team` · `--name [--org]` · `--team --to` · `--team` · `--team --principal` · `--team --principal` | teams (ACCESS-22): made, renamed and deleted by an admin of the team's organization; who is in one, by such an admin or, when it holds a grant, by an admin of every scope it holds (KEEL-48) |

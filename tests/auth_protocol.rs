@@ -306,6 +306,9 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     ("tickets.undelete", Today::Admin, Some("ids")),
     ("members.mine", Today::Anyone, None),
     ("members.list", Today::Admin, None),
+    ("members.directory", Today::Admin, None),
+    ("members.public_key", Today::Admin, None),
+    ("members.set_access", Today::Admin, Some("scope")),
     ("members.grant", Today::Admin, Some("scope")),
     ("members.revoke", Today::Admin, Some("scope")),
     ("members.requests", Today::Admin, None),
@@ -935,4 +938,38 @@ fn without_a_provider_menger_refuses_to_start_naming_the_flag() {
     let (code, err) = refused(&db, &["--auth-provider", "key", "--stdio"]);
     assert!(matches!(code, Some(c) if c != 0), "exited non-zero: {code:?} {err}");
     assert!(err.contains("--stdio"), "{err}");
+}
+
+#[tokio::test]
+async fn member_directory_aliases_reveal_and_changes_are_scoped() {
+    let dir = tmp();
+    let db = dir.path().join("directory.db");
+    let s = spawn(&db).await;
+    let boss = as_key(s.port, &BOSS, "owner").await;
+    tickets(&boss).await;
+    let key = principal(&AGENT);
+    assert_eq!(one(&boss,"members.set_access",json!({"scope":"B","role":"viewer","subject":{"new":key}})).await, json!({"type":"saved"}));
+    for name in ["builder","builder-secondary"] {
+        let agent = as_key(s.port, &AGENT, name).await;
+        call(&agent, "members.mine", json!({})).await;
+    }
+    let entry = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let rows = call(&boss, "members.directory", json!({})).await;
+            assert!(!json!(rows).to_string().contains(&key));
+            if let Some(row) = rows.into_iter().find(|r| r["names"] == json!(["builder","builder-secondary"])) { break row; }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    }).await.unwrap();
+    let member = &entry["member"];
+    assert_eq!(one(&boss,"members.public_key",json!({"member":member})).await["principal"],key);
+    one(&boss,"members.grant",json!({"principal":principal(&OTHER),"scope":"A","role":"admin"})).await;
+    let scoped=as_key(s.port,&OTHER,"builder").await;
+    assert_eq!(one(&scoped,"members.public_key",json!({"member":member})).await["type"],"error");
+    assert_eq!(one(&scoped,"members.set_access",json!({"subject":{"member":member},"scope":"A","role":"editor"})).await["type"],"error");
+    drop(s);
+    let restarted=spawn(&db).await;
+    let boss=as_key(restarted.port,&BOSS,"owner").await;
+    assert!(call(&boss,"members.directory",json!({})).await.iter().any(|r| r["member"] == *member && r["names"] == entry["names"]));
+    assert_eq!(one(&boss,"members.set_access",json!({"subject":{"member":member},"scope":"B"})).await,json!({"type":"removed","existed":true}));
 }
