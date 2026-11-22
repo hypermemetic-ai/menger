@@ -15,6 +15,11 @@ pub struct AcpMessage {
     pub json: String,
 }
 
+/// A host name in the signed-in principal's private agent directory.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct AgentName(String);
+
 #[derive(Clone)]
 pub struct AgentActivation {
     access: Access,
@@ -47,7 +52,7 @@ impl AgentActivation {
     }
 }
 
-#[plexus_macros::activation(namespace = "agent", version = "0.1.0", auth = "required", request = MengerRequest,
+#[plexus_macros::activation(namespace = "agent", version = "0.1.0", auth = "required", request = MengerRequest, typed_params,
     roles(agent_user = ["attach", "connect", "available", "whoami"]))]
 impl AgentActivation {
     /// Offer a local ACP agent under your signed-in Menger principal.
@@ -55,10 +60,10 @@ impl AgentActivation {
     pub async fn attach(
         &self,
         #[from_auth(self.access.verify)] user: VerifiedUser,
-        name: Option<String>,
+        name: Option<AgentName>,
         messages: Input<AcpMessage>,
     ) -> impl Stream<Item = AcpMessage> + Send + 'static {
-        self.exchange(true, user, name, messages)
+        self.exchange(true, user, name.map(|n| n.0), messages)
     }
 
     /// Connect to your named agent; an offline call waits until matched or cancelled.
@@ -66,10 +71,10 @@ impl AgentActivation {
     pub async fn connect(
         &self,
         #[from_auth(self.access.verify)] user: VerifiedUser,
-        name: Option<String>,
+        name: Option<AgentName>,
         messages: Input<AcpMessage>,
     ) -> impl Stream<Item = AcpMessage> + Send + 'static {
-        self.exchange(false, user, name, messages)
+        self.exchange(false, user, name.map(|n| n.0), messages)
     }
 
     /// Available agent names for this user, one item per name.
