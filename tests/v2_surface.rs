@@ -361,6 +361,7 @@ async fn private_agent_attachment_on_mengers_subscription() {
     let host = socket(port, &alice).await;
     let controller = socket(port, &alice).await;
     let foreign = socket(port, &bob).await;
+    let operator = socket(port, &support::ADMIN).await;
     let name = json!({"name":"work"});
     let prompt = json!({"json":r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#});
     let reply = json!({"json":r#"{"jsonrpc":"2.0","id":1,"result":{},"extension":42}"#});
@@ -376,9 +377,15 @@ async fn private_agent_attachment_on_mengers_subscription() {
         name.clone(),
         input(prompt.clone()),
     );
+    let mut admin_connect = operator.call_with_input(
+        MethodRef::named("agent", "connect"),
+        name.clone(),
+        input(prompt.clone()),
+    );
     let brief = Duration::from_millis(100);
     assert!(timeout(brief, attach.next()).await.is_err());
     assert!(timeout(brief, other.next()).await.is_err());
+    assert!(timeout(brief, admin_connect.next()).await.is_err());
     let listed = timeout(Duration::from_secs(4), async {
         loop {
             if call(&alice_ws, "agent.available", json!({})).await == [json!("work")] {
@@ -389,6 +396,7 @@ async fn private_agent_attachment_on_mengers_subscription() {
     })
     .await;
     assert!(listed.is_ok(), "owner sees the pending offer");
+    assert!(call(&admin, "agent.available", json!({})).await.is_empty());
     assert!(call(&bob_ws, "agent.available", json!({})).await.is_empty());
     let mut connect = controller.call_with_input(
         MethodRef::named("agent", "connect"),
@@ -409,4 +417,5 @@ async fn private_agent_attachment_on_mengers_subscription() {
         "controller disconnect closes the host stream"
     );
     assert!(timeout(brief, other.next()).await.is_err());
+    assert!(timeout(brief, admin_connect.next()).await.is_err());
 }
