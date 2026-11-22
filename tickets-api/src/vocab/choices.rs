@@ -36,7 +36,7 @@ closed_schema!(Kind, "What shape of work a ticket is — the owner's five, and d
     Kind::Scope, Kind::Execution, Kind::Build, Kind::Gap, Kind::Spike, Kind::Doc,
 ]);
 closed_schema!(Severity, "How bad a gap is (any case)", [Severity::Critical, Severity::High, Severity::Medium, Severity::Low]);
-closed_schema!(Role, "A role a grant gives (any case)", [Role::Chatter, Role::Viewer, Role::Deployer, Role::Editor, Role::Admin]);
+closed_schema!(Role, "A role a grant gives (any case)", [Role::Chatter, Role::AgentUser, Role::Viewer, Role::Deployer, Role::Editor, Role::Admin]);
 closed_schema!(CallerSource, "Where a write comes from: app, api (default) or pipeline (synapse is api, merge pipeline)", [
     CallerSource::App, CallerSource::Api, CallerSource::Pipeline,
 ]);

@@ -515,6 +515,7 @@ async fn a_permit_needs_a_role_its_mark_admits() {
     for (role, viewer, editor, admin) in [
         (Role::Viewer, true, false, false),
         (Role::Deployer, true, false, false),
+        (Role::AgentUser, false, false, false),
         (Role::Editor, true, true, false),
         (Role::Admin, true, true, true),
     ] {

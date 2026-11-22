@@ -1348,6 +1348,40 @@ The address is `/app/#/code/<owner>/<name>/<ref>/<view>`, `<view>` as
 "copy link" writes it — `dir=a,b;open=path#L<a>-L<b>,path` with each `/`
 as `%2F` and each `#` as `%23` (a `/` left as it is is read too).
 
+### `agent` (LCLIENT-8)
+
+A local ACP agent and its controller each open an outbound Menger WebSocket.
+Menger matches the two subscriptions by verified principal and agent name
+(default `default`). Both methods take `Input<AcpMessage>` and return a
+stream of `AcpMessage`. Each item carries one complete ACP JSON-RPC line
+in its `json` field, including requests from the agent and streamed updates.
+
+An admin can give a principal the built-in `agent_user` role on `*` with
+`menger auth grant --principal "$PRINCIPAL" --role agent_user --scope '*'`.
+Menger keeps one role per principal and scope. For a principal that already
+has a direct role on `*`, grant `agent_user` to a team on `*` and add that
+principal to the team to keep both grants. This role grants four methods. `agent.whoami` returns the principal
+used for matching. `agent.available` streams that principal's names with an
+idle offer. `agent.connect` waits if its name has no offer.
+
+With an Axon build that supports the published subscription protocol:
+
+```sh
+# On the machine with the agent executable, keep this process running.
+axon --key-file "$KEY_FILE" --url "$MENGER_WS" menger agent attach --name laptop -- claude-agent-acp
+
+# In an ACP client, configure this as its stdio agent command.
+axon --key-file "$KEY_FILE" --url "$MENGER_WS" menger agent connect --name laptop
+```
+
+The two clients must authenticate as the same Menger principal. Use a
+`wss://` endpoint for a remote Menger and `ws://127.0.0.1:PORT` for a
+local one. The executable and its arguments are configured on the host.
+Axon starts it when the controller sends its first envelope. Disconnecting
+the controller releases that process. The host keeps offering while its
+connection is alive. Offers and active sessions live in memory and end
+when the server restarts.
+
 ### `logs` (LOGS-2)
 
 The owner, 2026-11-16: "we give it a json schema and it builds a table for

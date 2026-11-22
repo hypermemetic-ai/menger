@@ -134,6 +134,10 @@ async fn list_children_is_not_served() {
 fn everywhere() -> Vec<(&'static str, Value)> {
     let someone = principal_of(&[0x42; 32]);
     vec![
+        ("agent.attach", json!({})),
+        ("agent.available", json!({})),
+        ("agent.connect", json!({})),
+        ("agent.whoami", json!({})),
         ("members.requests", json!({})),
         ("members.pairing", json!({ "code": "AAAA-AAAA" })),
         ("orgs.create", json!({ "name": "acme" })),
@@ -153,7 +157,7 @@ fn everywhere() -> Vec<(&'static str, Value)> {
 async fn marked(admin: &WsClient) -> Vec<String> {
     let paths = [
         "tickets", "tickets.commits", "tickets.filters", "tickets.inputs", "tickets.nav", "tickets.revisions", "tickets.subtasks", "tickets.work",
-        "members", "members.teams", "orgs", "session", "media", "notes", "quota", "code", "logs",
+        "members", "members.teams", "orgs", "session", "media", "notes", "quota", "code", "logs", "agent",
     ];
     let mut all = Vec::new();
     for path in paths {
@@ -208,7 +212,9 @@ async fn an_admin_of_one_ticket_or_shortcode_is_refused_each_whole_service_metho
     assert!(!orgs.iter().any(|o| o["org"]["name"] == "acme"), "{orgs:?}");
 
     // The operator, admin on `*`, is admitted to each (the method answers in its own words).
-    for (method, params) in everywhere() {
+    // The two rendezvous methods wait for a peer. Their admitted path is
+    // exercised on paired connections by v2_surface.
+    for (method, params) in everywhere().into_iter().filter(|(m, _)| !matches!(*m, "agent.attach" | "agent.connect")) {
         let r = call(&admin, method, params).await;
         assert!(!r.iter().any(|e| e["error_kind"] == "forbidden"), "{method}: the operator is admitted: {r:?}");
     }

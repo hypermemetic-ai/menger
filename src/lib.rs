@@ -11,6 +11,7 @@
 //! wiring, the shell, and the builder that opens the store and registers
 //! the activation.
 
+mod agent;
 mod builder;
 
 /// COMPS-5: every definition the store holds registered in plexus-ui as the server starts.
