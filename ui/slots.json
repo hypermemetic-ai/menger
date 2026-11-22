@@ -48,6 +48,10 @@
     "top": "app-top",
     "palette": "jump-palette-sv"
   },
+  "page-agent": {
+    "top": "app-top",
+    "palette": "jump-palette-sv"
+  },
   "page-orgs": {
     "top": "app-top",
     "palette": "jump-palette-sv"

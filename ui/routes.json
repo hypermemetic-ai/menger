@@ -42,6 +42,7 @@
   "#/doc/:doc": "page-editor",
   "#/form/:id": "page-edit",
   "#/actions/:id": "page-actions",
+  "#/agent": "page-agent",
   "#/permissions": "page-orgs",
   "#/orgs": "page-orgs",
   "#/releases": "page-releases",
