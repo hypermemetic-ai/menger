@@ -72,7 +72,7 @@ impl Tickets {
 
 fn rank(r: Role) -> u8 {
     match r {
-        Role::Chatter => 0,
+        Role::Chatter | Role::AgentUser => 0,
         Role::Viewer => 1,
         Role::Deployer => 2,
         Role::Editor => 3,
