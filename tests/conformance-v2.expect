@@ -12,9 +12,7 @@ call.malformed            POLYGLOT-11  a {ns}.call with unreadable params answer
 schema.unknown_method     POLYGLOT-11  {ns}.schema {method} naming no method answers -32603; the spec says -32602
 paging.walk               V2-46        the kit reads a summary item per row; v2's tickets.list answers rows { items } pages (PERF-15)
 limits.quota              V2-48        V2-31 counts a principal's connections at its first call (in band), not at the upgrade (429)
-input.credit_first        BIDIR-6      no method of this service declares `input`
-input.in_order            BIDIR-6      no method of this service declares `input`
-input.end_with_seq        BIDIR-6      no method of this service declares `input`
-input.past_credit         BIDIR-6      no method of this service declares `input`
-input.closed_before_done  BIDIR-6      no method of this service declares `input`
+input.in_order            BIDIR-6      the probe opens agent.attach without a controller; exercising request and response requires both peers
+input.end_with_seq        BIDIR-6      the probe opens agent.attach without a controller; exercising request and response requires both peers
+input.closed_before_done  BIDIR-6      the probe opens agent.attach without a controller; exercising request and response requires both peers
 ends.revoked              KEEL-59      the kit holds tickets.watch, which follows its own reach (KEEL-48: call::follows_its_reach); the probe keeps its own organization's role (V2-41), so the watch re-scopes to it and goes on
