@@ -154,10 +154,9 @@ pub enum Admin {}
 
 impl RoleMark for Viewer {
     const ROLE: Role = Role::Viewer;
-    /// Every role reads — but CHAT-16's `chatter`, which reads its chats
-    /// and nothing of the tickets.
+    /// Roles that carry a ticket read permit.
     fn admits(held: Role) -> bool {
-        held != Role::Chatter
+        matches!(held, Role::Viewer | Role::Editor | Role::Admin | Role::Deployer)
     }
 }
 
@@ -169,8 +168,8 @@ pub enum Chatter {}
 
 impl RoleMark for Chatter {
     const ROLE: Role = Role::Chatter;
-    fn admits(_: Role) -> bool {
-        true
+    fn admits(held: Role) -> bool {
+        held != Role::AgentUser
     }
 }
 

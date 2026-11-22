@@ -391,7 +391,7 @@ impl MembershipStore for Book {
         // deployer); a role an admin defined with auth.role_set is not a
         // membership menger keeps yet.
         let role: Role = m.role.as_str().parse().map_err(|_| {
-            GateStoreError::new(format!("menger keeps viewer, editor, admin and deployer memberships; {} is not one of them", m.role))
+            GateStoreError::new(format!("unknown Menger membership role {}", m.role))
         })?;
         // ORG-4: kept as the store keeps a scope — the org, the identity.
         let scope = store.scope_named(m.scope.as_str()).map_err(|e| GateStoreError::new(e.to_string()))?;

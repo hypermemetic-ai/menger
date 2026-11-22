@@ -77,6 +77,8 @@ export default async (ctx) => {
         await field.press("Enter");
       };
       await role.click();
+      await role.fill("agent_user");
+      assert(await entry.getByRole("option", { name: "agent_user", exact: true }).isVisible(), "private agent role is selectable");
       await role.fill("no such role");
       assert(await entry.getByText("No matches", { exact: true }).isVisible(), "empty search");
       await role.press("Escape");

@@ -43,7 +43,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use jsonrpsee::RpcModule;
-use plexus_rpc::core::plexus::{error_item, AuthContext, DynamicHub, PlexusContext, PlexusStreamItem, RemoteError, StreamMetadata};
+use plexus_rpc::core::plexus::{AuthContext, DynamicHub, PlexusContext, PlexusStreamItem, RemoteError, StreamMetadata};
 use plexus_rpc::transport::websocket::Connection;
 use serde_json::Value;
 
@@ -191,20 +191,14 @@ pub fn rpc_module_as(service: Arc<DynamicHub>, limits: CallLimits, unproved: Opt
                         }
                     }
                 }
-                let result = service.route(&p.method, p.params.unwrap_or_default(), auth).await;
-                let sink = pending.accept().await?;
-                let piped = match result {
-                    // PERF-7: plexus-core's pipe, as its own `{ns}.call`
-                    // pipes — each item encoded once, straight into the frame
-                    // the socket writes. Until the stream ends or the caller
-                    // lets go (an unsubscribe, the socket closed): a watch let
-                    // go of gives its place back at once, not at its next event.
-                    Ok(stream) => plexus_rpc::core::plexus::wire::pipe(sink, stream, &ext).await,
-                    Err(e) => {
-                        let _ = sink.send(serde_json::value::to_raw_value(&error_item(ns, &e))?).await;
-                        Ok(())
-                    }
-                };
+                // Carry the identity admitted above into the framework's subscription
+                // handler, which owns the input table, per-item gate and cancellation.
+                let fallback = if ext.get::<Arc<AuthContext>>().is_none() { auth.cloned() } else { None };
+                let mut ext = ext;
+                if let Some(auth) = fallback {
+                    ext.insert(Arc::new(auth));
+                }
+                let piped = service.serve_call(params, pending, ext, ns).await;
                 drop(place);
                 piped
             }
@@ -230,8 +224,6 @@ pub fn caller<'a>(service: &DynamicHub, proved: Option<&'a AuthContext>, anonymo
 #[derive(serde::Deserialize)]
 struct CallParams {
     method: String,
-    #[serde(default)]
-    params: Option<Value>,
 }
 
 /// The refusal past the limit: an error item, typed.

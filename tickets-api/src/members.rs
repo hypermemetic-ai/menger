@@ -36,6 +36,8 @@ use std::str::FromStr;
 pub enum Role {
     /// CHAT-16: chat only.
     Chatter,
+    /// Private ACP attachments, with no ticket permissions.
+    AgentUser,
     Viewer,
     Deployer,
     Editor,
@@ -45,6 +47,7 @@ pub enum Role {
 impl Role {
     pub const fn as_str(self) -> &'static str {
         match self {
+            Role::AgentUser => "agent_user",
             Role::Chatter => "chatter",
             Role::Viewer => "viewer",
             Role::Deployer => "deployer",
@@ -64,12 +67,13 @@ impl FromStr for Role {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_lowercase().as_str() {
+            "agent_user" => Ok(Role::AgentUser),
             "chatter" => Ok(Role::Chatter),
             "viewer" => Ok(Role::Viewer),
             "deployer" => Ok(Role::Deployer),
             "editor" => Ok(Role::Editor),
             "admin" => Ok(Role::Admin),
-            other => Err(format!("unknown role `{other}` — the roles are viewer, editor, admin, deployer, chatter")),
+            other => Err(format!("unknown role `{other}` — the roles are viewer, editor, admin, deployer, chatter, agent_user")),
         }
     }
 }

@@ -55,6 +55,8 @@ pub(super) fn may_stream(store: Arc<Store>, caller: VerifiedUser, id: String, ro
         }
         let held = match role {
             Role::Viewer => true,
+            // The agent role has no ticket operations.
+            Role::AgentUser => false,
             Role::Chatter => caller.permit::<Chatter>(&k, &store).is_ok(),
             Role::Deployer => caller.permit::<Deployer>(&k, &store).is_ok(),
             Role::Editor => caller.permit::<Editor>(&k, &store).is_ok(),
