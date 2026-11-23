@@ -28,7 +28,7 @@
   /** ARCHIVE-8: the archive's filter — every ticket, archived or not. */
   const EITHER = "archived or not archived";
   const LIMIT = 8;
-  export const uses = ["tickets.find", "tickets.search"];
+  export const uses = ["tickets.find", "tickets.search", "notes.search"];
   /** SHELL.176-6: a query that names tickets — digits (a number), or an id, its dash a space or not. */
   const NUMBER = /^\d+$/;
   const ID = /^[a-z][a-z0-9._-]*[\s-]+\d+(\.\d+)*$/i;
@@ -64,6 +64,10 @@
   const asked = $derived(`${q}\n${asks}`);
   let paged = $state({ asked: "", offset: 0 });
   const offset = $derived(paged.asked === asked ? paged.offset : 0);
+  let notePage = $state({ asked: "", offset: 0 });
+  const noteOffset = $derived(notePage.asked === asked ? notePage.offset : 0);
+  const notes = live({ snapshot: "notes.search", params: () => ({ query: q, org: organization.name || null, offset: noteOffset, limit: LIMIT + 1 }),
+                       on: { search_hit: "upsert:." }, key: "id", when: () => !!q?.trim() && !filter });
 
   const found = live({ snapshot: "tickets.find", params: () => ({ query: q ?? "", filter: asks, limit: 12, fields: FIELDS }), key: "id", when: () => !!q });
   // `key` is the spec's, unused here: a snapshot with no changes stream
@@ -96,14 +100,14 @@
 
 <article class="search-page" data-surface="search-page" data-q={q}>
   {#if !q}
-    <p class="sp-empty" data-empty>Type words to search: ids and titles on the left, bodies on the right.</p>
+    <p class="sp-empty" data-empty>Search ticket IDs, titles, and text in tickets and notes.</p>
   {:else}
     <div class="sp-head">
       <h1>search <q data-field="q">{q}</q></h1>
       {#if filter}
         <span class="sp-filter" data-field="filter">honours the route's filter <code>{filter}</code> <button data-action="everything" onclick={everything}>search everything</button></span>
       {:else}
-        <span class="sp-filter">every ticket</span>
+        <span class="sp-filter">tickets and notes</span>
       {/if}
       <label class="sp-arch" data-field="include">
         <input type="checkbox" data-action="archived" checked={archived} onchange={toggle}/>
@@ -164,11 +168,36 @@
           </div>
         {/if}
       </section>
+      {#if !filter && q.trim()}
+        <section class="panel sp-sec note-results" data-method="notes.search">
+          <h2>Notes</h2>
+          {#if notes.status === "error" || notes.status === "refused"}
+            <p class="sp-refused" role="alert">{notes.message ?? "Note search unavailable"}</p>
+          {:else if notes.status === "pending"}
+            <p class="sp-empty">Searching notes…</p>
+          {:else if notes.rows.length === 0}
+            <p class="sp-empty">No matching notes.</p>
+          {/if}
+          {#each notes.rows.slice(0, LIMIT) as n (n.id)}
+            <a class="res" data-result="note" data-id={n.id} href={"#/note/" + n.id}>
+              <span class="row-title">{n.title}</span><span class="snip">{n.snippet}</span>
+            </a>
+          {/each}
+          {#if noteOffset || notes.rows.length > LIMIT}
+            <div class="pager">
+              <button class="btn" disabled={!noteOffset} onclick={() => notePage = { asked, offset: noteOffset - LIMIT }}>Previous notes</button>
+              <button class="btn" disabled={notes.rows.length <= LIMIT} onclick={() => notePage = { asked, offset: noteOffset + LIMIT }}>Next notes</button>
+            </div>
+          {/if}
+        </section>
+      {/if}
     </div>
   {/if}
 </article>
 
 <style>
+  .note-results { grid-column: 1 / -1; }
+  .note-results .res > span { grid-column: 1 / -1; }
   .search-page { display: block; max-width: 1180px; margin: 0 auto; padding: 16px 20px 40px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
   .search-page .btn { padding: 3px 10px; font: inherit; font-size: 12px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: border-color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease); }
   .search-page .btn:hover:not(:disabled), .search-page .btn:global([data-sheet~=hover]):not(:disabled) { border-color: var(--muted); background: var(--hover); }

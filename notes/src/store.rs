@@ -291,9 +291,10 @@ impl NotesStore {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).map_err(|e| StoreError::Db(format!("{}: {e}", dir.display())))?;
         }
-        let conn = Connection::open(path)?;
+        let mut conn = Connection::open(path)?;
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
         conn.execute_batch(TABLES)?;
+        crate::search::install(&mut conn)?;
         conn.execute_batch(crate::threads::TABLES)?;
         conn.execute_batch(crate::slot::TABLES)?;
         conn.execute_batch(crate::marks::TABLES)?;

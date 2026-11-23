@@ -149,6 +149,23 @@ pub(crate) async fn list(store: Arc<NotesStore>, seam: Seam, user: Caller, query
     }
 }
 
+/// Search only organizations where the caller can both search and read bodies.
+pub(crate) async fn search(store: Arc<NotesStore>, seam: Seam, user: Caller, query: String, org: Option<String>, limit: u32, offset: u32) -> Vec<NotesEvent> {
+    let allowed = match orgs_holding(&seam, &user, "notes.search").await {
+        Ok(orgs) => orgs,
+        Err(error) => return vec![error],
+    };
+    let mut readable = Vec::new();
+    for name in allowed.into_iter().filter(|n| org.as_ref().is_none_or(|s| n == s)) {
+        match seam.holds(user.context(), "notes.get", &name) {
+            Ok(true) => readable.push(name),
+            Ok(false) => (),
+            Err(message) => return vec![NotesEvent::Error { message }],
+        }
+    }
+    store.search(query, readable, limit, offset).await.unwrap_or_else(|e| vec![failed(e)])
+}
+
 /// `notes.rename`.
 pub(crate) async fn rename(store: Arc<NotesStore>, seam: Seam, user: Caller, id: String, title: String) -> NotesEvent {
     if let Err(ev) = reached(&store, &seam, &user, &id, "notes.rename").await {

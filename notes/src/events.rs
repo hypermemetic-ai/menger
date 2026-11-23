@@ -311,6 +311,8 @@ pub enum WatchEnd {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum NotesEvent {
+    /// A matching live note and a short passage of its current markdown.
+    SearchHit { id: String, org: String, title: String, snippet: String },
     /// `create`'s answer, and a watch's word for a note made.
     Created { note: Note },
     /// `get`'s and `replay`'s answer: the note whole (as it stood then, for a replay).

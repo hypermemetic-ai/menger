@@ -22,6 +22,27 @@ fn b64(b: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(b)
 }
 
+#[tokio::test]
+async fn full_text_index_backfills_old_notes_and_follows_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(&dir);
+    let id = s.create("acme", "Kiln", "vermillion glaze", "a", "key:a").await.unwrap().id;
+    s.lock().execute_batch("DROP TRIGGER note_fts_insert; DROP TRIGGER note_fts_update;
+        DROP TRIGGER note_fts_delete; DROP TABLE note_fts").unwrap();
+    drop(s);
+    let s = open(&dir);
+    let find = |q: &str| s.search(q.to_owned(), vec!["acme".into()], 10, 0);
+    assert!(matches!(&find("kiln verm").await.unwrap()[..], [crate::NotesEvent::SearchHit { id: hit, snippet, .. }] if hit == &id && snippet.contains("vermillion")));
+    s.save(&id, "cobalt", None, "a", "key:a").await.unwrap();
+    s.rename(&id, "Firing", "a", "key:a").await.unwrap();
+    assert!(find("verm").await.unwrap().is_empty());
+    assert!(find("kiln").await.unwrap().is_empty());
+    assert_eq!(find("firing cobalt").await.unwrap().len(), 1);
+    assert!(find("!*)(:").await.unwrap().is_empty());
+    s.delete(&id, "a", "key:a").await.unwrap();
+    assert!(find("cobalt").await.unwrap().is_empty());
+}
+
 /// A browser's copy of `id`: a CRDT synced from the store.
 async fn client(s: &Arc<NotesStore>, id: &str) -> yrs::Doc {
     let d = yrs::Doc::new();

@@ -26,7 +26,7 @@ pub const TITLE_MAX: usize = 200;
 /// one WebSocket message (10 MiB).
 pub const BODY_MAX: usize = 2 * 1024 * 1024;
 
-/// The most a title search may be, in characters.
+/// The most a note search may be, in characters.
 pub const QUERY_MAX: usize = 200;
 
 macro_rules! text_type {
@@ -145,8 +145,8 @@ fn query(text: &str) -> Result<String, String> {
 }
 
 text_type!(
-    /// Words a title holds, case-blind (`kiln glaze` finds "The kiln's
-    /// glaze"); at most 200 characters.
+    /// A note search query, at most 200 characters. List matches titles,
+    /// and search matches prefixes in titles and markdown.
     NoteQuery,
     query
 );

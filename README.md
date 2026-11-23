@@ -926,6 +926,7 @@ agents and image references.
 | `get` | `--id` | `note { note }` — `{ id, org, title, body, bytes, revision, created_at, created_by, at, by }`; `not_found` for one you do not read |
 | `list` | `[--query] [--limit] [--after]` | the notes you read, newest made first, without bodies; `query` keeps titles holding every word: `rows { items: [note] }`, `page { next, remaining }` |
 | `update` | `--id --update [--session]` | a Yjs v1 update (base64) of the body — the editor's live typing — merged and kept: `applied { id, revision }` |
+| `search` | `--query [--org] [--limit] [--offset]` | searches word prefixes across current titles and markdown, weighting titles first. Each ranked `search_hit` carries the note id, organization, title and a short body excerpt. Requires permission to search and read the note in its organization. |
 | `save` | `--id --body [--base]` | a whole body (an agent's, a script's): diffed from the text it read (`base`, the revision read) and made into the CRDT's own edits, so it **merges** with live typing instead of overwriting it: `saved { id, revision, at, by, stale? }` |
 | `state` | `--id [--vector]` | what a copy whose state vector is `vector` lacks: `state { id, update, vector, revision }` |
 | `rename` | `--id --title` | `renamed { id, title, revision, at, by }` |

@@ -4,8 +4,8 @@
      under it for a ticket; nothing is drawn twice. V2-29: the notes are the
      notes service's (NOTES-3: the docs service renamed; the owner, 2026-11-15:
      "we need documents renamed to notes"). The list, a narrow column (a
-     drawer under 1024 px, `notes` in the bar): a search (`notes.list
-     { query }`, by title), the notes opened here lately
+     drawer under 1024 px, `notes` in the bar): a search (`notes.search`
+     over titles and bodies), the notes opened here lately
      (`menger.editor.recent`, this browser's) and the notes you read, newest
      first (`notes.list`, live by `notes.watch`). NOTES-9 (the owner,
      2026-11-17: "I want the notes viewer not to render tickets. I want it to
@@ -37,7 +37,7 @@
      what is on the surface is drawn it says `editor.ready { id }` (sticky)
      for page-editor's loading tile. -->
 <script module>
-  export const uses = ["tickets.get", "tickets.watch", "notes.list", "notes.watch", "notes.create"];
+  export const uses = ["tickets.get", "tickets.watch", "notes.list", "notes.watch", "notes.create", "notes.search"];
   export const LAST = "menger.editor.last";
   export const RECENT = "menger.editor.recent";
   /** What `menger.editor.last` names: `note:<id>` a note (`doc:<id>` before NOTES-3), anything else a ticket's id. */
@@ -110,7 +110,8 @@
     try { localStorage.setItem(RECENT, JSON.stringify(next)); } catch { /* a private window */ }
   });
   let q = $state("");
-  const found = live({ snapshot: "notes.list", params: () => ({ query: q.trim(), limit: 20 }), key: "id", when: () => q.trim().length > 0, debounce_ms: 150 });
+  const found = live({ snapshot: "notes.search", params: () => ({ query: q.trim(), org: organization.name || null, limit: 20 }),
+                       on: { search_hit: "upsert:." }, key: "id", when: () => q.trim().length > 0, debounce_ms: 150 });
   const hits = $derived(q.trim() ? found.rows.filter((r) => r.id && r.title != null && belongs(r)) : []);
   let drawer = $state(false);
   // NOTES-4: under 760 px the note and its slot are two tabs, the note first.
@@ -239,7 +240,7 @@
         {#each hits as r (r.id)}
           <button type="button" class="note" data-note={r.id} data-current={r.id === current ? "" : undefined} onclick={() => open({ kind: "note", id: r.id })}>{r.title}</button>
         {:else}
-          <p class="none">{found.status === "pending" ? "finding…" : "nothing found"}</p>
+          <p class="none">{found.status === "pending" ? "finding…" : found.status === "error" || found.status === "refused" ? found.message ?? "Note search unavailable" : "nothing found"}</p>
         {/each}
       {:else}
         {#if visibleRecent.length}
