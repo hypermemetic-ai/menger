@@ -62,7 +62,7 @@ export default async (ctx) => {
       await setup.getByRole("button", { name: "copy the code" }).click();
       const command = await page.evaluate(() => navigator.clipboard.readText());
       assert(command.startsWith("plexus-agents host ") && command.includes("--name work_mac")
-        && command.endsWith("--db ~/.plexus/agents-work_mac.db"), "copy produces the command for this machine");
+        && command.includes('--root "$PWD"') && command.endsWith("--db ~/.plexus/agents-work_mac.db"), "copy produces the command for this machine");
       assert(await setup.getByRole("link", { name: "Start a thread on work_mac" }).getAttribute("href") ===
         "https://agents-test.menger.sh/#/h/work_mac/new", "thread opens on the selected machine");
       await name.fill("bad;name");

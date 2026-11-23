@@ -13,7 +13,7 @@
 
   const validName = $derived(/^[a-z][a-z0-9_]{0,63}$/.test(machine)
     && !["placements", "schema", "list", "watch", "offer"].includes(machine));
-  const command = $derived(`plexus-agents host \\\n  --server wss://agents-test.menger.sh/ws \\\n  --app ${agents} \\\n  --name ${machine} \\\n  --db ~/.plexus/agents-${machine}.db`);
+  const command = $derived(`plexus-agents host \\\n  --server wss://agents-test.menger.sh/ws \\\n  --app ${agents} \\\n  --name ${machine} \\\n  --root "$PWD" \\\n  --db ~/.plexus/agents-${machine}.db`);
 
   // A terminal link opens a pending request. The signed-in owner confirms it on the Agents origin.
   const pairingLink = $derived.by(() => {
@@ -33,6 +33,7 @@
   <ol>
     <li>
       <h3>Run the host on your computer</h3>
+      <p>Open a terminal in the project folder you want to use for threads on this machine.</p>
       <label>Machine name <input bind:value={machine} spellcheck="false" autocomplete="off" /></label>
       {#if validName}
         <CodeCard code={command} info="sh" />
