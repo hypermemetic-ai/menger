@@ -43,6 +43,16 @@ fn rows(evs: &[Value]) -> Vec<Value> {
     evs.iter().filter(|e| e["type"] == "request").map(|e| e["request"].clone()).collect()
 }
 
+/// A row its requester reads: its own principal, and no other — the decider
+/// named by `decided_by_member` and `decided_by_name` alone.
+fn names_no_other_principal(row: &Value, requester: &[u8; 32], decider: &[u8; 32]) {
+    assert_eq!(row["principal"], json!(principal_of(requester)), "its own principal: {row}");
+    assert!(!row.to_string().contains(&principal_of(decider)), "no decider's principal: {row}");
+    assert!(row["decided_by"].is_null(), "decided_by is another's principal, so null: {row}");
+    assert!(row["decided_by_member"].as_str().is_some_and(|m| m.len() == 64), "the decider's member id: {row}");
+    assert!(row["decided_by_name"].as_str().is_some_and(|n| !n.is_empty()), "the decider's name: {row}");
+}
+
 fn in_band_error(e: &Value) -> String {
     assert_eq!(e["type"], "error", "an in-band error: {e}");
     assert!(e.get("error_kind").is_none(), "in band, not the gate's: {e}");
@@ -127,6 +137,7 @@ async fn a_request_is_made_kept_and_followed_by_its_requester() {
     // Its own: withdrawn, then decided once.
     let gone = one(&editor, "members.access.withdraw", json!({ "id": id })).await;
     assert_eq!((&gone["type"], &gone["request"]["state"]), (&json!("withdrawn"), &json!("withdrawn")), "{gone}");
+    assert_eq!(gone["request"]["decided_by"], json!(principal_of(&EVERYWHERE_EDITOR)), "its own withdrawal: its own principal, kept");
     let e = in_band_error(&one(&editor, "members.access.withdraw", json!({ "id": id })).await);
     assert!(e.contains("is withdrawn"), "{e}");
 
@@ -215,7 +226,9 @@ async fn an_organization_s_admins_decide_and_no_one_else() {
     assert!(request["decided_by_member"].as_str().is_some() && request["principal"].is_null(), "an admin's answer names by member: {request}");
     assert_eq!((&grant["scope"], &grant["role"], &grant["principal"]), (&json!("acme:"), &json!("agent_user"), &json!(principal_of(&EVERYWHERE_EDITOR))), "{grant}");
     let theirs = rows(&call(&editor, "members.access.mine", json!({})).await);
-    assert_eq!((&theirs[0]["state"], &theirs[0]["decided_by"]), (&json!("granted"), &json!(principal_of(&ACME_ADMIN))), "the requester reads who decided: {theirs:?}");
+    assert_eq!(theirs[0]["state"], "granted", "{theirs:?}");
+    names_no_other_principal(&theirs[0], &EVERYWHERE_EDITOR, &ACME_ADMIN);
+    assert_eq!(theirs[0]["decided_by_member"], request["decided_by_member"], "the same member id the admin's answer gave");
     let held = call(&editor, "members.mine", json!({})).await;
     assert!(held.iter().any(|e| e["type"] == "grant" && e["grant"]["scope"] == "acme:" && e["grant"]["role"] == "agent_user"), "members.mine lists it: {held:?}");
 
@@ -248,11 +261,12 @@ async fn an_organization_s_admins_decide_and_no_one_else() {
     let mine = rows(&call(&editor, "members.access.mine", json!({ "state": "declined" })).await);
     let row = &mine[0];
     assert_eq!(
-        (&row["id"], &row["state"], &row["decided_by"], &row["decision_note"]),
-        (&declined_id, &json!("declined"), &json!(principal_of(&ACME_ADMIN)), &json!("not this quarter")),
+        (&row["id"], &row["state"], &row["decision_note"]),
+        (&declined_id, &json!("declined"), &json!("not this quarter")),
         "{row}"
     );
-    assert!(row["decided_at"].as_i64().is_some() && row.get("decided_by_name").is_some(), "{row}");
+    assert!(row["decided_at"].as_i64().is_some(), "{row}");
+    names_no_other_principal(row, &EVERYWHERE_EDITOR, &ACME_ADMIN);
     // An admin of `*` reads it too, by state.
     let all = rows(&call(&admin, "members.access.list", json!({ "state": "declined" })).await);
     assert_eq!(all.iter().map(|r| r["id"].clone()).collect::<Vec<_>>(), [declined_id], "{all:?}");

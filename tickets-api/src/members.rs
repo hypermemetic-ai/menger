@@ -324,7 +324,8 @@ pub struct TeamMember {
 /// answers of `approve` and `decline`) name people as the directory does
 /// (ACCESS-65): by `member`, an opaque id, and `name` — never a principal
 /// ([`AccessRequest::for_admins`]); the requester's own (`mine`, `request`,
-/// `withdraw`) by `principal`.
+/// `withdraw`) by `principal`, the decider by `decided_by_member` and
+/// `decided_by_name` ([`AccessRequest::for_requester`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AccessRequest {
     pub id: RequestId,
@@ -345,10 +346,10 @@ pub struct AccessRequest {
     pub asked_at: i64,
     /// When it was decided or withdrawn, unix seconds.
     pub decided_at: Option<i64>,
-    /// Who decided it (the requester, for a withdrawal) — in an admin's
-    /// rows only when it is no principal (`--admin`).
+    /// Who decided it — only when it is no other person's principal: the
+    /// requester's own withdrawal, or `--admin`.
     pub decided_by: Option<GrantedBy>,
-    /// Who decided it, as `members.directory` names it — in an admin's rows.
+    /// Who decided it, as `members.directory` names it.
     pub decided_by_member: Option<crate::vocab::MemberId>,
     /// The decider's display name when it decided, when it had one.
     pub decided_by_name: Option<String>,
@@ -372,6 +373,24 @@ impl AccessRequest {
             principal: None,
             decided_by_member: decider.as_ref().map(&member_of),
             decided_by: if decider.is_some() { None } else { self.decided_by },
+            ..self
+        }
+    }
+
+    /// The row as its requester reads it: its own `principal` kept; the
+    /// decider named by `decided_by_member` and `decided_by_name`, and by
+    /// `decided_by` only when that is no other person's principal (its own
+    /// withdrawal, or `--admin`) — a requester is handed no admin's key, as
+    /// an admin is handed none of the requester's (ACCESS-65).
+    pub fn for_requester(self, member_of: impl Fn(&Principal) -> crate::vocab::MemberId) -> Self {
+        let decider = match &self.decided_by {
+            Some(GrantedBy::Principal(p)) => Some(p.clone()),
+            _ => None,
+        };
+        let another = decider.as_ref().is_some_and(|d| self.principal.as_ref() != Some(d));
+        Self {
+            decided_by_member: decider.as_ref().map(&member_of),
+            decided_by: if another { None } else { self.decided_by },
             ..self
         }
     }

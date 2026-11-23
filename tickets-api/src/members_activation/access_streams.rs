@@ -8,7 +8,8 @@
 //! answered word for word as one there is not, and so is an organization a
 //! requester holds no role in. An admin's rows (`list`, `approve`'s and
 //! `decline`'s answers) name people by the directory's opaque id
-//! (ACCESS-65), never by principal.
+//! (ACCESS-65), never by principal; a requester's own rows name the
+//! decider the same way.
 
 use crate::access::{Access, AdminOf, VerifiedUser};
 use crate::address::OrgId;
@@ -32,6 +33,11 @@ fn no_org(org: &OrgId) -> AccessEvent {
 /// directory's opaque id ([`super::directory::id`]), never by principal.
 fn for_admins(request: AccessRequest) -> AccessRequest {
     request.for_admins(|p: &Principal| -> MemberId { super::directory::id(&Grantee::Principal(p.clone())) })
+}
+
+/// The same rule for the requester's own rows: no other person's principal.
+fn for_requester(request: AccessRequest) -> AccessRequest {
+    request.for_requester(|p: &Principal| -> MemberId { super::directory::id(&Grantee::Principal(p.clone())) })
 }
 
 /// Who signs a decision: the caller, and its display name.
@@ -77,7 +83,7 @@ pub(super) async fn request(store: Arc<Store>, user: VerifiedUser, org: OrgId, r
         return no_org(&org);
     };
     match store.request_access(user.principal(), user.name().map(str::to_string), &now, role, note.and_then(RequestNote::given)).await {
-        Ok(request) => AccessEvent::Requested { request },
+        Ok(request) => AccessEvent::Requested { request: for_requester(request) },
         Err(StoreError::NoOrg(_)) => no_org(&org),
         Err(e) => error(e.to_string()),
     }
@@ -85,13 +91,13 @@ pub(super) async fn request(store: Arc<Store>, user: VerifiedUser, org: OrgId, r
 
 /// `access.mine`: the caller's own, newest first.
 pub(super) fn mine(store: &Store, user: &VerifiedUser, state: Option<RequestState>, after: Option<RequestId>, limit: Option<u32>) -> Vec<AccessEvent> {
-    paged(store.access_requests_of(user.principal(), state, after, take(limit)), |r| r)
+    paged(store.access_requests_of(user.principal(), state, after, take(limit)), for_requester)
 }
 
 /// `access.withdraw`: the store closes the caller's own, or answers as for none.
 pub(super) async fn withdraw(store: Arc<Store>, user: VerifiedUser, id: RequestId) -> AccessEvent {
     let name = user.name().map(str::to_string);
-    said(store.withdraw_access(user.principal(), name, id).await.map(|request| AccessEvent::Withdrawn { request }))
+    said(store.withdraw_access(user.principal(), name, id).await.map(|request| AccessEvent::Withdrawn { request: for_requester(request) }))
 }
 
 /// `access.list`: the requests to the organizations the caller administers;
