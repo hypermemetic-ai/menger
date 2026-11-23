@@ -6,7 +6,6 @@
   import { onMount, tick } from "svelte";
   import { bus } from "plexus-ui/host";
   import CodeCard from "./code-card.svelte";
-  import MachineSetup from "./agent-machine-setup.svelte";
   import SearchSelect from "./search-select.svelte";
 
   const b = bus();
@@ -184,11 +183,10 @@
   <div data-slot="top" data-here="agent"></div>
   <main>
     <h1>Agents</h1>
-    <MachineSetup />
     <header><h2>Agent chat</h2><span role="status">{phase === "offline" ? "Disconnected" : phase === "connecting" ? "Connecting…" : phase === "replying" ? "Replying…" : "Connected"}</span></header>
-    <p>This chat lists ACP agents attached with your Menger identity. A machine paired in Menger Agents appears in that app’s thread list.</p>
+    <p>This chat lists ACP agents attached with your Menger identity.</p>
     {#if phase === "offline"}
-      <p>To attach an agent here, set <code>KEY_FILE</code> to the local key file for your Menger identity, run this on the agent computer, then select <strong>Refresh</strong>.</p>
+      <p>To attach an agent here, set <code>KEY_FILE</code> to the local key file for your Menger identity, run this on the agent computer, then select <strong>Refresh</strong>. <a href="https://menger.sh/guide/connect-an-agent.md">Axon setup instructions</a></p>
       <CodeCard code={attachCommand} info="sh" />
       <div class="controls">
         <SearchSelect label="Attached agent" options={names} bind:value={name} disabled={!names.length || loading} />

@@ -1,55 +1,8 @@
 # Connect this machine to Menger Agents
 
-If the owner asks you to connect their machine to Menger Agents, run the host on the computer where Claude and the project files live. The owner confirms the pairing in their browser. The current pairing service is https://agents-test.menger.sh/.
+To offer a local agent in Menger, use Axon on the agent machine and open the [Agents page on Menger test](https://app-test.menger.sh/app/#/agent) as the same Menger principal.
 
-## 1. Install the commands
-
-Check what is already available in the account that will run the host.
-
-```sh
-command -v plexus-agents
-command -v claude
-```
-
-If Claude is missing, install Claude Code for your platform using [Anthropic's setup instructions](https://code.claude.com/docs/en/setup). Run `claude --version` and `claude auth status`. If sign-in is required, have the owner complete `claude auth login` on this machine.
-
-Install the signed host on x86-64 Linux with glibc 2.34 or later. Check the platform with `uname -sm` and `getconf GNU_LIBC_VERSION`. If Cargo is missing, follow [Rust's installation instructions](https://rustup.rs/) and load the Cargo environment in your shell. Run the following as the local user:
-
-```sh
-command -v cargo-binstall >/dev/null || cargo install cargo-binstall --locked
-cargo binstall --git https://github.com/hypermemetic-ai/plexus-agents.git \
-  --version 0.1.0 --only-signed --strategies crate-meta-data --no-confirm plexus-agents
-command -v plexus-agents
-```
-
-Binstall reads the public package manifest and verifies the GitHub release archive with its Minisign key. The [release](https://github.com/hypermemetic-ai/plexus-agents/releases/tag/v0.1.0) also contains OpenPGP-signed checksums. This release includes the Linux x86-64 GNU binary. On another platform, use an existing compatible host or report the missing target to the owner.
-
-## 2. Start the host
-
-Choose a short machine name, such as `laptop`. From the project directory the owner wants to use, start the host in a terminal that will stay open. With a terminal multiplexer, use a dedicated session you can return to.
-
-```sh
-machine=laptop
-mkdir -p "$HOME/.plexus"
-plexus-agents host \
-  --server wss://agents-test.menger.sh/ws \
-  --app https://agents-test.menger.sh \
-  --name "$machine" \
-  --root "$PWD" \
-  --db "$HOME/.plexus/agents-$machine.db"
-```
-
-The first run prints a pairing link and a short code. Send those to the owner in your current private conversation. Leave the host running while they confirm.
-
-## 3. Have the owner confirm and verify
-
-Ask the owner to open the printed link, sign in with the account that should own this machine, compare the machine name and code with your message, and select **Pair**. They can also enter the code at https://agents-test.menger.sh/#/pair.
-
-Open https://agents-test.menger.sh/#/h/laptop/new (replace `laptop` with the chosen name), select the project folder, and send a short prompt. A reply in that thread verifies the connection through to the local Claude process. To reconnect later, start the same host command under the same OS account with its existing key and database.
-
-## If the owner means the chat inside Menger
-
-The ACP chat at https://app-test.menger.sh/app/#/agent uses Axon and an ACP adapter. A host paired above appears in Menger Agents. For the in-app chat, use an Axon build with signed subscription support (source revision `1302bf80a101001f2a237e08844b929f15c2cb32` supports it). The signed public Axon 0.1.0 release predates this feature. If a compatible binary is unavailable, report that prerequisite.
+Use an Axon build with signed subscription support. Source revision `1302bf80a101001f2a237e08844b929f15c2cb32` supports this flow. The public signed 0.1.0 release predates it. If you need a compatible build or a key for the browser identity, report that prerequisite to the owner before continuing.
 
 With Node.js and npm, install the Claude ACP adapter under the local user account:
 
@@ -66,4 +19,4 @@ axon --key-file "${KEY_FILE:?set KEY_FILE to your Menger identity file}" \
   --url wss://app-test.menger.sh/ws menger agent attach --name laptop -- claude-agent-acp
 ```
 
-Keep Axon running. In the Menger chat select **Refresh**, choose **laptop**, connect, and send a prompt. If the host and the browser use different principals, the browser will not list the host. Keep the key file on the device.
+Keep Axon running. On the [Agents page](https://app-test.menger.sh/app/#/agent), select **Refresh** and choose **laptop**. If the page supports duplex connections, select **Connect** and send a prompt. A reply verifies the full path. If the host and the browser use different principals, the browser will not list the host. Keep the key file on the device.
