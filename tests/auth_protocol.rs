@@ -550,17 +550,26 @@ async fn a_caller_s_view_lists_only_what_it_holds_and_refusals_are_typed() {
     tickets(&boss).await;
 
     // Nothing held: the signed-in door — whoami, its own grants, sessions;
-    // V2-31: and its own usage; V2-70: and its history.
+    // V2-31: and its own usage; V2-70: and its history; ACCESS-66: and its
+    // requests for a role (`members.access`, its three of six).
     let agent = as_key(s.port, &AGENT, "worker-1").await;
     assert_eq!(
         view(&agent).await,
         BTreeMap::from([
             ("auth".to_string(), names(&["providers", "login", "signup", "whoami", "logout", "requires"])),
-            ("members".to_string(), names(&["mine"])),
+            ("members".to_string(), names(&["mine", "access"])),
             ("quota".to_string(), names(&["usage", "history"])),
             ("session".to_string(), names(&["whoami", "login", "logout", "providers"])),
         ])
     );
+    let asks = one(&agent, "members.access.schema", json!({})).await;
+    let asks: BTreeSet<String> = asks["methods"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap().to_string()).filter(|m| m != "schema").collect();
+    let teams = one(&agent, "members.teams.schema", json!({})).await;
+    println!("a child's schema to a caller holding nothing — members.access: {asks:?}; members.teams: {:?}", teams["methods"].as_array().map(|m| m.iter().map(|m| m["name"].clone()).collect::<Vec<_>>()));
+    assert!(names(&["request", "mine", "withdraw"]).is_subset(&asks), "ACCESS-66: a requester's three: {asks:?}");
+    // The three are held; an admin's is the gate's to refuse.
+    assert_eq!(call(&agent, "members.access.mine", json!({})).await.last().map(|e| e["type"].clone()), Some(json!("page")));
+    assert_eq!(one(&agent, "members.access.list", json!({})).await["error_kind"], "forbidden", "an admin's method");
     let no = one(&agent, "tickets.list", json!({})).await;
     assert_eq!(
         (no["error_kind"].as_str(), no["grant"].as_str(), no["scope"].as_str(), no["roles"].clone(), no["held_on"].clone()),
@@ -575,7 +584,7 @@ async fn a_caller_s_view_lists_only_what_it_holds_and_refusals_are_typed() {
     one(&boss, "members.grant", json!({ "principal": principal(&AGENT), "scope": "A", "role": "viewer" })).await;
     let v = view(&agent).await;
     assert!(v["tickets"].contains("list") && v["tickets"].contains("watch") && !v["tickets"].contains("set_status"), "{v:?}");
-    assert_eq!(v["members"], names(&["mine"]), "no admin method");
+    assert_eq!(v["members"], names(&["mine", "access"]), "no admin method");
     let schema = one(&agent, "tickets.schema", json!({})).await;
     let get = schema["methods"].as_array().unwrap().iter().find(|m| m["name"] == "list").unwrap();
     assert_eq!((get["grant"].as_str(), get["held_on"].clone()), (Some("tickets.list"), json!(["hypermemetic:A"])), "{get}");

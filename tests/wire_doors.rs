@@ -157,7 +157,7 @@ fn everywhere() -> Vec<(&'static str, Value)> {
 async fn marked(admin: &WsClient) -> Vec<String> {
     let paths = [
         "tickets", "tickets.commits", "tickets.filters", "tickets.inputs", "tickets.nav", "tickets.revisions", "tickets.subtasks", "tickets.work",
-        "members", "members.teams", "orgs", "session", "media", "notes", "quota", "code", "logs", "agent",
+        "members", "members.teams", "members.access", "orgs", "session", "media", "notes", "quota", "code", "logs", "agent",
     ];
     let mut all = Vec::new();
     for path in paths {

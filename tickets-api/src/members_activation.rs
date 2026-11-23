@@ -22,7 +22,8 @@
 //!
 //! ACCESS-22: `teams` is its child, `members_activation/teams.rs` —
 //! `members.teams.<method>` on the wire — and `grant` / `revoke` take a
-//! `team` in place of a `principal`.
+//! `team` in place of a `principal`. ACCESS-66: `access`, its other child —
+//! a principal asks an organization for a role.
 
 use crate::members::{DirectoryEvent, DirectorySubject, MembersEvent, Role};
 use crate::vocab::MemberId;
@@ -50,6 +51,10 @@ mod teams;
 pub use teams::TeamsClient;
 #[cfg(feature = "server")]
 mod team_streams;
+mod access;
+pub use access::AccessClient;
+#[cfg(feature = "server")]
+mod access_streams;
 
 /// The activation. Server-only: it holds the store and the rule.
 #[cfg(feature = "server")]
@@ -214,5 +219,11 @@ impl MembersActivation {
     #[plexus_macros::child]
     fn teams(&self) -> teams::TeamsActivation {
         teams::TeamsActivation { store: Arc::clone(&self.store), access: self.access.clone() }
+    }
+
+    /// Requests for a role in an organization (ACCESS-66): `members.access.*`.
+    #[plexus_macros::child]
+    fn access(&self) -> access::AccessActivation {
+        access::AccessActivation { store: Arc::clone(&self.store), access: self.access.clone() }
     }
 }

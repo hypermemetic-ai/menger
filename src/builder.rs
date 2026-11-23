@@ -31,7 +31,19 @@ use crate::auth_backend::MengerAuth;
 /// sessions (an agent's key holds nothing until an admin grants it).
 /// V2-31: and their own usage (`quota.usage`) — a person with no grant yet
 /// still sees what they store; V2-70: and its history (`quota.history`).
-pub const SIGNED_IN_GRANTS: [&str; 7] = ["session.whoami", "session.login", "session.logout", "session.providers", "members.mine", "quota.usage", "quota.history"];
+/// ACCESS-66: and its requests for a role — made, read and taken back.
+pub const SIGNED_IN_GRANTS: [&str; 10] = [
+    "session.whoami",
+    "session.login",
+    "session.logout",
+    "session.providers",
+    "members.mine",
+    "members.access.request",
+    "members.access.mine",
+    "members.access.withdraw",
+    "quota.usage",
+    "quota.history",
+];
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;

@@ -25,7 +25,10 @@ const BUDGETS: &[(&str, usize)] = &[
     // each, in members_activation/.
     // TETHER-12: members.pairing — one method's docs; its logic in streams.rs.
     // ACCESS-65: three public directory declarations; their implementation lives in directory.rs.
-    ("tickets-api/src/members_activation.rs", 218),
+    // ACCESS-66: and `access`, its second child — one declaration.
+    ("tickets-api/src/members_activation.rs", 232),
+    // ACCESS-66: members.access — six methods' docs; their logic in access_streams.rs.
+    ("tickets-api/src/members_activation/access.rs", 170),
     ("tickets-api/src/orgs_activation.rs", 240),
     ("tickets-api/src/session_activation.rs", 250),
     // Not an activation, held all the same: the store's write path.
@@ -169,10 +172,11 @@ fn the_tickets_activation_is_declarations() {
 }
 
 /// ACCESS-19: `members` and `session` take the same frame (V2-4: the
-/// comments', chats' and media's went with their services).
+/// comments', chats' and media's went with their services); ACCESS-66: and
+/// `members.access`.
 #[test]
 fn members_and_session_are_declarations() {
-    for file in ["tickets-api/src/members_activation.rs", "tickets-api/src/session_activation.rs"] {
+    for file in ["tickets-api/src/members_activation.rs", "tickets-api/src/session_activation.rs", "tickets-api/src/members_activation/access.rs"] {
         let text = std::fs::read_to_string(root().join(file)).unwrap();
         let found = off_the_frame(&text);
         assert!(found.is_empty(), "{file} is off the frame (ACCESS-19): {}\n{}", advice(file), found.join("\n"));

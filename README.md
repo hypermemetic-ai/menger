@@ -799,6 +799,8 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `members set_access` | `--subject --scope [--role]` | set a grant by member ID or explicit new grantee, or revoke an existing member’s grant by omitting the role |
 | `members requests` | | who signed in holding nothing (admin of `*`) |
 | `members pairing` | `--code` | the machines waiting on a pairing code (TETHER-12; admin of `*`, KEEL-48) |
+| `members access request` · `mine` · `withdraw` | `--org --role [--note]` · `[--state] [--after] [--limit]` · `--id` | ask an organization you hold a role in for a role (ACCESS-66; never admin, one open request a role, 16 at most), follow your requests, take one back — any signed-in caller's |
+| `members access list` · `approve` · `decline` | `[--org] [--state] [--after] [--limit]` · `--id [--scope] [--replace true]` · `--id [--note]` | the requests to the organizations you administer (open unless `--state`), named by the directory's member id, never a principal (ACCESS-65); grant one on its organization or a scope inside it — `held { request, role, scope }` when that would replace another role held there, unless `--replace true`; decline one |
 | `members teams list` · `show` · `create` · `rename` · `delete` · `add` · `remove` | `[--org]` · `--team` · `--name [--org]` · `--team --to` · `--team` · `--team --principal` · `--team --principal` | teams (ACCESS-22): made, renamed and deleted by an admin of the team's organization; who is in one, by such an admin or, when it holds a grant, by an admin of every scope it holds (KEEL-48) |
 | `orgs list` · `create` · `rename` · `delete` | — · `--name [--admin]` · `--name --to` · `--name` | organizations (ORG-4); each person's own, its `owner` (V2-41) |
 | `session whoami` · `providers` · `login` · `logout` | — · — · `[--ttl-secs] [--scope]` · — | the connection's identity; an agent's session |
@@ -1938,7 +1940,9 @@ scope; every read answers under the caller's filter **and** its scopes.
 | `member` | `auth.whoami`, `auth.logout`, `auth.requires` |
 
 Any signed-in caller holds `session.*` and `members.mine` beside its
-roles. `synapse -P 4460 menger auth roles` lists
+roles — ACCESS-66: and `members.access.request`, `mine` and `withdraw`, so a
+principal can ask an organization it holds a role in for another (one it
+holds none in is answered as one there is not). `synapse -P 4460 menger auth roles` lists
 each role's grants as the running server holds them; `auth role_set`
 (admin on `*`) changes one.
 
