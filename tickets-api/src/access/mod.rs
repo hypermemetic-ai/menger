@@ -796,6 +796,17 @@ impl Access {
         Ok(user.for_call(reach.grant().cloned()).following(reach))
     }
 
+    /// LCLIENT-10: [`Access::verify`] for a method bound to an organization
+    /// (`#[from_auth(self.access.verify_on_an_org)]`): the gate admitted the
+    /// call wherever its grant is held; this holds it to `*` or an
+    /// organization itself ([`VerifiedUser::on_an_org`]), and its refusal is
+    /// the gate's own, typed, before the method's parameters are read.
+    pub async fn verify_on_an_org(&self, ctx: &AuthContext) -> Result<VerifiedUser, plexus_rpc::core::plexus::PlexusError> {
+        let user = self.verify(ctx).await?;
+        user.on_an_org()?;
+        Ok(user)
+    }
+
     /// The grants generation now ([`Store::grants_generation`]) — `0`
     /// before a store is attached.
     pub fn generation(&self) -> u64 {

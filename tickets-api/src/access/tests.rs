@@ -999,3 +999,56 @@ async fn everyone_s_grant_moves_the_generation_is_revoked_and_is_never_admin() {
     assert!(s.revoke(SYS, crate::vocab::Grantee::Everyone, kept_scope("OUGHT")).await.unwrap());
     assert!(permitted(&a.verify_now(&me).unwrap(), &s).is_empty(), "revoked");
 }
+
+// ── LCLIENT-10: a grant held on an organization, or wider ─────────
+
+/// Owner, 2026-11-22: "agent user is bound to the org". A method bound to
+/// an organization asks, after the gate admitted it as held somewhere,
+/// whether its grant is held on `*` or on an organization itself: a role on
+/// a shortcode, a ticket or a subtree does not answer, and a session capped
+/// below its organization does not either. The refusal is the gate's, typed,
+/// and names the organization the role is in — never the caller's personal
+/// one, where everyone is an editor (V2-41) and an admin's grant is not held.
+#[tokio::test]
+async fn a_grant_on_a_shortcode_or_a_ticket_is_not_one_on_its_organization() {
+    use crate::members::Scope;
+    use plexus_rpc::core::plexus::{AuthzDenyReason, PlexusError};
+    const BOB: &str = "idp:0b0b0b0b-60aa-4534-b2e3-83634591fee1";
+    let a = login(vec![]);
+    let s = store().await;
+    a.attach(s.clone());
+    // A grant no declared role lists: an admin's alone, as `agent.*` is
+    // beside `agent_user`.
+    let only_admin = "members.grant";
+    let asked = |who: &str, meta: serde_json::Value| {
+        let me = ctx_of(who, meta);
+        let admitted = a.gate().check(Some(&me), &GateGrant::new(only_admin), None).expect("held somewhere: the gate admits the call");
+        a.verify_call(Some(&me), &admitted).unwrap().on_an_org()
+    };
+    let admin_on = |who: &str, scope: &str| Grant { scope: Scope::stored(scope).unwrap(), ..grant(who, "*", Role::Admin) };
+    // Narrower than the organization, each kind of scope.
+    for narrow in ["hypermemetic:IDENTITY", "under IDENTITY-1", "IDENTITY-2"] {
+        s.grant(SYS, admin_on(BOB, narrow)).await.unwrap();
+        match asked(BOB, json!({})) {
+            Err(PlexusError::Forbidden { reason: AuthzDenyReason::MissingGrant { grant: g, scope, held_on, .. } }) => {
+                assert_eq!((g.as_str(), scope.to_string().as_str()), (only_admin, "hypermemetic:"), "{narrow}: needed on the organization it is in");
+                assert_eq!(held_on.iter().map(ToString::to_string).collect::<Vec<_>>(), [narrow], "{narrow}: and says where it is held");
+            }
+            other => panic!("{narrow}: refused by the gate, typed: {other:?}"),
+        }
+        assert!(s.revoke(SYS, BOB.parse().unwrap(), Scope::stored(narrow).unwrap()).await.unwrap());
+    }
+    // On the organization itself.
+    s.grant(SYS, admin_on(BOB, "hypermemetic:")).await.unwrap();
+    assert!(asked(BOB, json!({})).is_ok(), "held on the organization");
+    // A session capped below its organization holds it on none.
+    assert!(asked(BOB, json!({ CEILING_KEY: ceiling(&[&["admin@IDENTITY"]]) })).is_err(), "capped at a shortcode");
+    assert!(asked(BOB, json!({ CEILING_KEY: ceiling(&[&["admin@hypermemetic:"]]) })).is_ok(), "capped at the organization");
+    // On `*`, beside a role on the organization that does not list the grant.
+    s.grant(SYS, grant(ALICE, "hypermemetic:", Role::Viewer)).await.unwrap();
+    s.grant(SYS, grant(ALICE, "*", Role::Admin)).await.unwrap();
+    assert!(asked(ALICE, json!({})).is_ok(), "held on `*`");
+    // No grant known for the call: nothing to ask, so nothing admitted.
+    let me = ctx(json!({}));
+    assert!(a.verify_call(Some(&me), &GateReach::everywhere()).unwrap().on_an_org().is_err(), "fails closed");
+}

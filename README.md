@@ -1348,7 +1348,7 @@ The address is `/app/#/code/<owner>/<name>/<ref>/<view>`, `<view>` as
 "copy link" writes it — `dir=a,b;open=path#L<a>-L<b>,path` with each `/`
 as `%2F` and each `#` as `%23` (a `/` left as it is is read too).
 
-### `agent` (LCLIENT-8)
+### `agent` (LCLIENT-8, LCLIENT-10)
 
 A local ACP agent and its controller each open an outbound Menger WebSocket.
 Menger matches the two subscriptions by verified principal and agent name
@@ -1356,11 +1356,23 @@ Menger matches the two subscriptions by verified principal and agent name
 stream of `AcpMessage`. Each item carries one complete ACP JSON-RPC line
 in its `json` field, including requests from the agent and streamed updates.
 
-An admin can give a principal the built-in `agent_user` role on `*` with
-`menger auth grant --principal "$PRINCIPAL" --role agent_user --scope '*'`.
-Menger keeps one role per principal and scope. For a principal that already
-has a direct role on `*`, grant `agent_user` to a team on `*` and add that
-principal to the team to keep both grants. This role grants four methods. `agent.whoami` returns the principal
+**The role is an organization's** (LCLIENT-10; owner, 2026-11-22: "agent
+user is bound to the org"). An admin of an organization gives a principal
+the built-in `agent_user` role there, on the permissions page or with
+`members grant --principal "$PRINCIPAL" --role agent_user --scope acme:`;
+an admin of `*` may give it on `*`. A principal keeps one
+role per scope, so one that is an `editor` on `*` holds `agent_user` on its
+organization beside it. No `agent` method is marked `everywhere`: the gate
+admits a caller that holds the grant somewhere, and the activation's
+resolver (`Access::verify_on_an_org`) holds it to `*` or an organization
+itself, within the session's ceiling. A role on a shortcode, a ticket or a
+subtree, an admin's too, is refused `forbidden`, naming the organization it
+is in (`needs agent.connect on acme:`) and where the caller holds it.
+The organization decides who may use the service and nothing of whom an
+agent belongs to: two members of one organization never see each other's
+attachments.
+
+The role grants four methods. `agent.whoami` returns the principal
 used for matching. `agent.available` streams that principal's names with an
 idle offer. `agent.connect` waits if its name has no offer.
 

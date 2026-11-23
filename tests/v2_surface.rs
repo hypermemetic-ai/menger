@@ -320,6 +320,8 @@ async fn the_summary_row_is_its_fields() {
 
 // An authorized controller can see and drive only a host signed in as itself.
 // Run the duplex calls on separate sockets through the same gate as ordinary RPCs.
+// LCLIENT-10: the role is held on an organization — two of its members, each
+// an `agent_user` there, neither seeing the other's attachment.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn private_agent_attachment_on_mengers_subscription() {
     use futures::{stream, StreamExt};
@@ -334,13 +336,16 @@ async fn private_agent_attachment_on_mengers_subscription() {
         call(&alice_ws, "agent.whoami", json!({})).await[0]["type"],
         "error"
     );
+    let made = call(&admin, "orgs.create", json!({"name": "acme"})).await;
+    assert!(made.iter().all(|e| e["type"] != "error"), "{made:?}");
     for key in [&alice, &bob] {
-        one(
+        let g = call(
             &admin,
-            "auth.grant",
-            json!({"principal": support::principal_of(key), "role":"agent_user", "scope":"*"}),
+            "members.grant",
+            json!({"principal": support::principal_of(key), "role":"agent_user", "scope":"acme:"}),
         )
         .await;
+        assert_eq!(g[0]["type"], "grant", "{g:?}");
     }
     let bob_ws = support::connect_as(&bob, port).await;
     assert_eq!(

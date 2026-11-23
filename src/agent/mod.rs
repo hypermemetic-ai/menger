@@ -52,14 +52,19 @@ impl AgentActivation {
     }
 }
 
+// LCLIENT-10: the role is an organization's (owner, 2026-11-22: "agent user
+// is bound to the org"). No method is marked `everywhere`, so the gate
+// admits a caller that holds the grant somewhere, and the resolver holds it
+// to `*` or an organization itself: a role on a shortcode or a ticket is
+// refused, typed, naming the organization. Pairing stays by principal.
 #[plexus_macros::activation(namespace = "agent", version = "0.1.0", auth = "required", request = MengerRequest, typed_params,
     roles(agent_user = ["attach", "connect", "available", "whoami"]))]
 impl AgentActivation {
     /// Offer a local ACP agent under your signed-in Menger principal.
-    #[plexus_macros::method(everywhere, input_window = 8)]
+    #[plexus_macros::method(input_window = 8)]
     pub async fn attach(
         &self,
-        #[from_auth(self.access.verify)] user: VerifiedUser,
+        #[from_auth(self.access.verify_on_an_org)] user: VerifiedUser,
         name: Option<AgentName>,
         messages: Input<AcpMessage>,
     ) -> impl Stream<Item = AcpMessage> + Send + 'static {
@@ -67,10 +72,10 @@ impl AgentActivation {
     }
 
     /// Connect to your named agent; an offline call waits until matched or cancelled.
-    #[plexus_macros::method(everywhere, input_window = 8)]
+    #[plexus_macros::method(input_window = 8)]
     pub async fn connect(
         &self,
-        #[from_auth(self.access.verify)] user: VerifiedUser,
+        #[from_auth(self.access.verify_on_an_org)] user: VerifiedUser,
         name: Option<AgentName>,
         messages: Input<AcpMessage>,
     ) -> impl Stream<Item = AcpMessage> + Send + 'static {
@@ -78,19 +83,19 @@ impl AgentActivation {
     }
 
     /// Available agent names for this user, one item per name.
-    #[plexus_macros::method(everywhere)]
+    #[plexus_macros::method]
     pub async fn available(
         &self,
-        #[from_auth(self.access.verify)] user: VerifiedUser,
+        #[from_auth(self.access.verify_on_an_org)] user: VerifiedUser,
     ) -> impl Stream<Item = String> + Send + 'static {
         futures::stream::iter(self.broker.available(&user.principal_text()))
     }
 
     /// The verified Menger principal used to match this connection.
-    #[plexus_macros::method(everywhere)]
+    #[plexus_macros::method]
     pub async fn whoami(
         &self,
-        #[from_auth(self.access.verify)] user: VerifiedUser,
+        #[from_auth(self.access.verify_on_an_org)] user: VerifiedUser,
     ) -> impl Stream<Item = String> + Send + 'static {
         futures::stream::iter([user.principal_text()])
     }
