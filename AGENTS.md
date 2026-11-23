@@ -764,7 +764,14 @@ shortcode (ORG-5). Every ticket is in one organization (ORG-4) and one epic
 whole set, and an epic is named only in an address). A grant's scope is `*`, `org:`, a shortcode, a ticket
 alone or `under` a ticket (ACCESS-21); a team holds grants for its members
 (ACCESS-22); `--everyone true` grants every signed-in principal
-(ACCESS-57). README "Addresses", "Organizations", "Members and roles":
+(ACCESS-57). A principal asks an organization it holds a role in for a
+role (ACCESS-66, `members access`: never admin; one open request a role,
+16 at most): `request`, `mine` and `withdraw --id` are any signed-in
+caller's; `list`, `approve --id [--scope] [--replace true]` and `decline
+--id [--note]` an admin's of that organization or of `*` — an approval that
+would replace another role held there answers `held` instead, and an
+admin's rows name people by the directory's member id, never a principal.
+README "Addresses", "Organizations", "Members and roles":
 
 ```sh
 synapse -P 4460 menger tickets create --epic PLEXUS/THEME --title "a build in PLEXUS's THEME"
@@ -789,6 +796,12 @@ synapse -P 4460 menger members teams show --team release-crew
 synapse -P 4460 menger members teams remove --team release-crew --principal key:54a9677a62e4289ee5a2d0a4751a6f188abafd8b1f2b2d4019ec0768eb3b0d28
 synapse -P 4460 menger members teams rename --team release-crew --to ship-crew
 synapse -P 4460 menger members teams delete --team ship-crew
+synapse -P 4460 menger members access request --org hypermemetic --role viewer --note 'to read the docs'
+synapse -P 4460 menger members access mine
+synapse -P 4460 menger members access list --state open
+synapse -P 4460 menger members access decline --id 1 --note 'not this quarter'
+synapse -P 4460 menger members access approve --id 1 --scope hypermemetic:DOCS
+synapse -P 4460 menger members access withdraw --id 1
 ```
 
 ### Login and the AUTH protocol

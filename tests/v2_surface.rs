@@ -147,8 +147,8 @@ async fn the_service_registers_tickets_members_orgs_session_and_nothing_else() {
     );
     assert_eq!(methods(&one(&c, "agent.schema", json!({})).await), set(&["attach", "connect", "available", "whoami", "schema"]));
     // `members` comes back with `teams`, and without `profiles` (the
-    // profiles service's).
-    assert_eq!(children(&one(&c, "members.schema", json!({})).await), set(&["teams"]), "members' children");
+    // profiles service's); ACCESS-66: and with `access`.
+    assert_eq!(children(&one(&c, "members.schema", json!({})).await), set(&["teams", "access"]), "members' children");
 
     // V2-20: the queue's methods are back…
     let have = methods(&tickets_schema);

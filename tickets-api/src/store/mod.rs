@@ -1782,6 +1782,9 @@ struct Cache {
     /// TICKETS-35: each uid → its ticket's key, live or deleted
     /// ([`uids::Uids`]) — built at open, a birth adds one.
     uids: uids::Uids,
+    /// ACCESS-66: every request for a role ([`requests::Requests`]) — read
+    /// from its table at open, moved by `members.access`' writes.
+    requests: requests::Requests,
     written: u64,
 }
 
@@ -2143,6 +2146,7 @@ impl Cache {
             saved: Default::default(),
             // TICKETS-35: indexed beside the tombstones ([`Store::load_cache`]).
             uids: Default::default(),
+            requests: Default::default(),
             written: 0,
         }
     }
@@ -2220,6 +2224,7 @@ impl Cache {
             saved: Default::default(),
             // TICKETS-35: indexed beside the tombstones ([`Store::load_cache`]).
             uids: Default::default(),
+            requests: Default::default(),
             written: 0,
         }
     }
@@ -3014,6 +3019,8 @@ impl Store {
         search::migrate(&mut conn)?;
         // FILTER-46: and the saved filters' table.
         filters::migrate(&mut conn)?;
+        // ACCESS-66: and the requests for a role.
+        requests::migrate(&mut conn)?;
         // MENGER-13: and one without the transition log gains it, empty,
         // with the moment it began — no ticket gets a history it never had.
         history::migrate(&mut conn)?;
@@ -3141,6 +3148,8 @@ impl Store {
         personal::load(conn, &mut cache.shortcodes)?;
         // ACCESS-22: the teams and who is in each, beside the grants.
         teams::load(conn, &mut cache.members)?;
+        // ACCESS-66: the requests for a role, as stored.
+        cache.requests = requests::load(conn)?;
         // FILTER-46: the saved filters, as stored.
         cache.saved = filters::load(conn)?;
         // INPUT-3: the inputs and their histories, as stored — ACT-5: of the
@@ -4989,6 +4998,11 @@ mod member_names;
 /// ACCESS-22: the teams — a named set of principals holding grants as one.
 mod teams;
 pub use teams::OnTeam;
+/// ACCESS-66: the requests for a role in an organization.
+mod requests;
+pub use requests::{no_request, Approval, OPEN_MAX};
+#[cfg(test)]
+mod tests_requests;
 /// ACCESS-24: what open mode planted, purged once.
 mod open_purge;
 mod personal;

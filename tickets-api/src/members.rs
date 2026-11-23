@@ -17,7 +17,7 @@
 //! | `deployer` | read under the scope, and record its deployments — a CI's key (DEPLOY-14) |
 
 use crate::address::{Address, OrgId, ShortcodeId, TicketId};
-use crate::vocab::{GrantedBy, Grantee, Principal, TeamName};
+use crate::vocab::{GrantedBy, Grantee, Principal, RequestId, RequestState, TeamName};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;
@@ -314,6 +314,119 @@ pub struct TeamMember {
     pub added_by: GrantedBy,
     /// When, unix seconds.
     pub at: i64,
+}
+
+/// ACCESS-66: a principal's request for a role in an organization — made
+/// by any signed-in principal (`members.access.request`), decided by an
+/// admin of the organization or of `*` (`approve`, `decline`), or taken
+/// back (`withdraw`). One open request per principal, organization and
+/// role; the absent fields are `null`. An admin's rows (`list`, and the
+/// answers of `approve` and `decline`) name people as the directory does
+/// (ACCESS-65): by `member`, an opaque id, and `name` — never a principal
+/// ([`AccessRequest::for_admins`]); the requester's own (`mine`, `request`,
+/// `withdraw`) by `principal`, the decider by `decided_by_member` and
+/// `decided_by_name` ([`AccessRequest::for_requester`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct AccessRequest {
+    pub id: RequestId,
+    /// Who asks — in the requester's own rows; `null` in an admin's.
+    pub principal: Option<Principal>,
+    /// Who asks, as `members.directory` names it — in an admin's rows; `null` in the requester's.
+    pub member: Option<crate::vocab::MemberId>,
+    /// Its display name when it asked, when it had one.
+    pub name: Option<String>,
+    /// The organization asked, by its name now.
+    pub org: OrgId,
+    /// The role asked for — never admin.
+    pub role: Role,
+    /// Why, in the requester's words.
+    pub note: Option<String>,
+    pub state: RequestState,
+    /// When it was asked (the last time, for one asked again while open), unix seconds.
+    pub asked_at: i64,
+    /// When it was decided or withdrawn, unix seconds.
+    pub decided_at: Option<i64>,
+    /// Who decided it — only when it is no other person's principal: the
+    /// requester's own withdrawal, or `--admin`.
+    pub decided_by: Option<GrantedBy>,
+    /// Who decided it, as `members.directory` names it.
+    pub decided_by_member: Option<crate::vocab::MemberId>,
+    /// The decider's display name when it decided, when it had one.
+    pub decided_by_name: Option<String>,
+    /// Why, in the deciding admin's words.
+    pub decision_note: Option<String>,
+    /// Where the role was granted, when it was: the organization, or a scope inside it.
+    pub granted_scope: Option<Scope>,
+}
+
+impl AccessRequest {
+    /// The row as an admin reads it: each principal in it replaced by its
+    /// directory id, `member_of`'s (ACCESS-65's rule: an admin is handed
+    /// opaque ids and a key only on `members.public_key`).
+    pub fn for_admins(self, member_of: impl Fn(&Principal) -> crate::vocab::MemberId) -> Self {
+        let decider = match &self.decided_by {
+            Some(GrantedBy::Principal(p)) => Some(p.clone()),
+            _ => None,
+        };
+        Self {
+            member: self.principal.as_ref().map(&member_of),
+            principal: None,
+            decided_by_member: decider.as_ref().map(&member_of),
+            decided_by: if decider.is_some() { None } else { self.decided_by },
+            ..self
+        }
+    }
+
+    /// The row as its requester reads it: its own `principal` kept; the
+    /// decider named by `decided_by_member` and `decided_by_name`, and by
+    /// `decided_by` only when that is no other person's principal (its own
+    /// withdrawal, or `--admin`) — a requester is handed no admin's key, as
+    /// an admin is handed none of the requester's (ACCESS-65).
+    pub fn for_requester(self, member_of: impl Fn(&Principal) -> crate::vocab::MemberId) -> Self {
+        let decider = match &self.decided_by {
+            Some(GrantedBy::Principal(p)) => Some(p.clone()),
+            _ => None,
+        };
+        let another = decider.as_ref().is_some_and(|d| self.principal.as_ref() != Some(d));
+        Self {
+            decided_by_member: decider.as_ref().map(&member_of),
+            decided_by: if another { None } else { self.decided_by },
+            ..self
+        }
+    }
+}
+
+/// ACCESS-66: what `members.access`'s methods yield.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AccessEvent {
+    /// `request`'s answer: the request as kept (the same one, its note the
+    /// later, when it was open already).
+    Requested { request: AccessRequest },
+    /// One request — a row of `mine` and of `list`.
+    Request { request: AccessRequest },
+    /// The end of a `mine` or `list` page: `next` is the `after` that reads
+    /// on, `remaining` how many are beyond this page.
+    Page { next: Option<RequestId>, remaining: u64 },
+    /// `withdraw`'s answer.
+    Withdrawn { request: AccessRequest },
+    /// `approve`'s answer: the request closed as granted, and the grant as kept.
+    Approved { request: AccessRequest, grant: Grant },
+    /// `approve`'s answer when the requester holds another `role` on the
+    /// `scope` it would grant on and `replace` was not true: nothing
+    /// granted, the request still open. Approved with `replace: true`, the
+    /// grant replaces it.
+    Held { request: AccessRequest, role: Role, scope: Scope },
+    /// `decline`'s answer.
+    Declined { request: AccessRequest },
+    /// A refusal, naming the problem; nothing was changed.
+    Error { message: String },
+}
+
+impl plexus_client::FromClientError for AccessEvent {
+    fn from_client_error(error: plexus_client::ClientError) -> Self {
+        AccessEvent::Error { message: error.to_string() }
+    }
 }
 
 /// What the `members` activation's methods yield.

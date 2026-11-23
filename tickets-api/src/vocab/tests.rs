@@ -351,3 +351,21 @@ fn a_saved_filter_is_named_and_its_source_is_kept_unread() {
     holds::<FilterName>(&["Open builds", " Plexus-Ready ", "Über"], &["", "  ", "--", &"a".repeat(crate::saved_filters::NAME_MAX + 1)]);
     holds::<FilterSource>(&["", "kind build", "kind wobbly", "status ("], &[&"a".repeat(crate::limits::FILTER_MAX + 1)]);
 }
+
+/// ACCESS-66: a request's note and state read as their text; its id is the
+/// number it is, 1 and up — refused at the wire, before the method runs.
+#[test]
+fn a_request_s_id_note_and_state_are_types() {
+    holds::<RequestNote>(&["to attach my laptop", "", "two\nlines", &"n".repeat(REQUEST_NOTE_MAX)], &["\u{7}bell", &"n".repeat(REQUEST_NOTE_MAX + 1)]);
+    assert_eq!("  why  ".parse::<RequestNote>().unwrap().given().as_deref(), Some("why"));
+    assert_eq!("   ".parse::<RequestNote>().unwrap().given(), None, "blank is no note");
+    holds::<RequestState>(&["open", "granted", "declined", "withdrawn"], &["", "closed", "approved"]);
+    assert_eq!("Open".parse::<RequestState>(), Ok(RequestState::Open));
+    let id: RequestId = serde_json::from_value(json!(12)).unwrap();
+    assert_eq!((id.get(), serde_json::to_value(id).unwrap()), (12, json!(12)), "an integer on the wire");
+    for bad in [json!(0), json!(-1), json!("12"), json!(1.5)] {
+        assert!(serde_json::from_value::<RequestId>(bad.clone()).is_err(), "{bad} accepted");
+    }
+    assert_eq!("7".parse::<RequestId>().map(RequestId::get), Ok(7));
+    assert!("0".parse::<RequestId>().is_err() && "x".parse::<RequestId>().is_err());
+}

@@ -3,7 +3,9 @@ use crate::members::Grant;
 use crate::vocab::{GrantedBy, Grantee};
 use sha2::{Digest, Sha256};
 
-fn id(subject: &Grantee) -> MemberId {
+/// ACCESS-65: a grantee's opaque member id. ACCESS-66: also how an admin's
+/// rows of `members.access` name a requester and a decider.
+pub(super) fn id(subject: &Grantee) -> MemberId {
     MemberId::stored(format!(
         "{:x}",
         Sha256::digest(format!("menger/member/{}", subject))

@@ -327,7 +327,8 @@ impl Store {
     /// shortcode (a ticket, or a deleted ticket's tombstone, which
     /// `undelete` brings back), and for the first organization, which every
     /// shortcode nobody placed is in. Its grants and its old names go with
-    /// it. The organization's name, and how many grants went.
+    /// it — ACCESS-66: and every request made to it. The organization's
+    /// name, and how many grants went.
     ///
     /// ACCESS-11: by `by`, as [`Store::rename_org`].
     pub async fn delete_org(&self, by: impl Into<Authority>, name: &str) -> Result<(OrgId, u32), StoreError> {
@@ -379,6 +380,8 @@ impl Store {
                 // ORG-13: and its epics, and every choice of one.
                 tx.execute("DELETE FROM era_choices WHERE org = ?1", [row])?;
                 tx.execute("DELETE FROM eras WHERE org = ?1", [row])?;
+                // ACCESS-66: and every request made to it.
+                tx.execute("DELETE FROM access_requests WHERE org = ?1", [row])?;
                 tx.execute("DELETE FROM orgs WHERE id = ?1", [row])?;
                 Ok(())
             },
@@ -387,6 +390,7 @@ impl Store {
                 cache.shortcodes.aliases.retain(|_, r| *r != row);
                 cache.shortcodes.eras.retain(|_, e| e.org != row);
                 cache.shortcodes.choices.retain(|(_, o), _| *o != row);
+                cache.requests.by_id.retain(|_, r| r.org != row);
                 for g in gone {
                     cache.members.remove(&g.principal, &g.scope);
                 }
