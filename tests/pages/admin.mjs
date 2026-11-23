@@ -52,6 +52,10 @@ export default async (ctx) => {
     try {
       await page.getByRole("heading", { name: "Agent chat" }).waitFor();
       const setup = page.getByRole("region", { name: "Connect a machine to your account" });
+      assert(await setup.getByRole("link", { name: "installation and pairing instructions" }).getAttribute("href") ===
+        "https://menger.sh/guide/connect-an-agent.md", "the agent can read the guide before pairing");
+      assert(await setup.getByRole("link", { name: "menger.sh/llms.txt" }).getAttribute("href") ===
+        "https://menger.sh/llms.txt", "the discovery index is on the page");
       const name = setup.getByLabel("Machine name");
       await name.fill("work_mac");
       await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: server.origin });

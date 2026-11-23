@@ -28,6 +28,7 @@
 <section aria-labelledby="machine-setup" class="setup">
   <h2 id="machine-setup">Connect a machine to your account</h2>
   <p>Claude runs on your computer. Sign in to Menger Agents with the account that should own the machine and its threads.</p>
+  <p>Give your local agent the <a href="https://menger.sh/guide/connect-an-agent.md" target="_blank" rel="noopener noreferrer">installation and pairing instructions</a>. It can also find this public document in <a href="https://menger.sh/llms.txt" target="_blank" rel="noopener noreferrer">menger.sh/llms.txt</a>. You confirm the code when the host is ready.</p>
   <a href={signIn} target="_blank" rel="noopener noreferrer">Sign in to Menger Agents</a>
   <ol>
     <li>

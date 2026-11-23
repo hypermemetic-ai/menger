@@ -485,6 +485,23 @@ removes logs older than 60 days and never a marked run's.
 
 ### The landing page (DEPLOY-17)
 
+The public agent setup guide at `/guide/connect-an-agent.md` is a published
+revision of the [Menger note](https://app.menger.sh/app/#/note/ysmm7jqb).
+Edit the note in Menger. To publish an edit, export its body as a reader of
+the note, review the diff, and deploy the landing revision as below. The
+export includes only the Markdown body.
+
+```sh
+(
+  set -eo pipefail
+  body=$(mktemp)
+  trap 'rm -f "$body"' EXIT
+  synapse -j --url wss://app.menger.sh/ws --as builder menger notes get --id ysmm7jqb |
+    jq -je 'select(.content.type == "note") | .content.note.body | strings | select(length > 0)' > "$body"
+  cp "$body" landing/guide/connect-an-agent.md
+)
+```
+
 menger.sh is `landing/` at one commit, pinned in hypermemetic-infra
 (`menger_landing_commit` in `inventory/group_vars/all/main.yml`) and read by
 the edge role from this checkout with `git show` and `git archive` — never a
