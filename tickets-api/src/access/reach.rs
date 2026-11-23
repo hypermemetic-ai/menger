@@ -169,6 +169,9 @@ pub struct Reach {
     /// ACCESS-21: the organizations its ticket scopes are in, as the store
     /// placed each ticket when it was resolved.
     ticket_orgs: Vec<OrgId>,
+    /// LCLIENT-10: beside `held`, the organization each grant is on or in
+    /// (a shortcode's; a ticket's, as the store placed it) — `None` for `*`.
+    held_in: Vec<Option<OrgId>>,
     ceiling: Vec<Layer>,
     call: Option<GateGrant>,
     /// `None`: login is off — everything, as menger always answered.
@@ -195,11 +198,12 @@ impl Reach {
         // ACCESS-48: every grant's scope is a kept form — one written before
         // ORG-4 is rewritten at the store's open, or held nowhere.
         let mut ticket_orgs: Vec<OrgId> = Vec::new();
+        let mut held_in: Vec<Option<OrgId>> = Vec::new();
         for g in book.grants_of(who) {
             // ACCESS-21: a ticket's scope is in its ticket's organization.
-            if let (Some(t), Some(store)) = (g.scope.ticket(), book.store()) {
-                ticket_orgs.extend(store.org_of(t.as_str()));
-            }
+            let placed = g.scope.ticket().and_then(|t| book.store()?.org_of(t.as_str()));
+            ticket_orgs.extend(placed.clone());
+            held_in.push(g.scope.org().cloned().or(placed));
             held.push((Held::of_scope(&g.scope), g.role));
             grants.push((g.scope, g.role));
         }
@@ -208,7 +212,7 @@ impl Reach {
             .into_iter()
             .map(|l| Layer { text: l.text(), entries: l.0.iter().filter_map(|(rg, s)| Some((rg.clone(), Held::of_ceiling(s)?))).collect() })
             .collect();
-        Ok(Self { grants, held, ticket_orgs, ceiling, call: None, gate: Some(gate.clone()), generation, who: who.to_string() })
+        Ok(Self { grants, held, ticket_orgs, held_in, ceiling, call: None, gate: Some(gate.clone()), generation, who: who.to_string() })
     }
 
     /// CHAT-3: `who`'s reach from its grants alone (direct, its teams',
@@ -221,7 +225,8 @@ impl Reach {
             held.push((Held::of_scope(&g.scope), g.role));
             grants.push((g.scope, g.role));
         }
-        Self { grants, held, ticket_orgs: Vec::new(), ceiling: Vec::new(), call: None, gate: Some(gate.clone()), generation: 0, who: who.to_string() }
+        let held_in = grants.iter().map(|(s, _)| s.org().cloned()).collect();
+        Self { grants, held, ticket_orgs: Vec::new(), held_in, ceiling: Vec::new(), call: None, gate: Some(gate.clone()), generation: 0, who: who.to_string() }
     }
 
     /// The reach for the call admitted for `grant`.
@@ -245,7 +250,14 @@ impl Reach {
                 Held::Named(_) => None,
             })
             .collect();
-        Self { grants: scopes, held: grants, ticket_orgs: Vec::new(), ceiling: Vec::new(), call: None, gate: Some(gate), generation: 0, who: who.to_string() }
+        let held_in = grants
+            .iter()
+            .map(|(h, _)| match h {
+                Held::Org(org) | Held::Shortcode { org, .. } => Some(org.clone()),
+                _ => None,
+            })
+            .collect();
+        Self { grants: scopes, held: grants, ticket_orgs: Vec::new(), held_in, ceiling: Vec::new(), call: None, gate: Some(gate), generation: 0, who: who.to_string() }
     }
 
     /// The grants it holds, as kept.
@@ -362,5 +374,22 @@ impl Reach {
         out.sort();
         out.dedup();
         Some(out)
+    }
+
+    /// LCLIENT-10: the organizations `grant` is held in — on the
+    /// organization itself, or on a shortcode or a ticket inside it — by a
+    /// role that lists it, each once, as held. Unlike [`Reach::orgs`] a role
+    /// on `*` hides none, and a role that does not list the grant (everyone's
+    /// own `editor` on a personal organization, for an admin's method) names
+    /// none: these are what a method bound to an organization asks the gate
+    /// about, one at a time ([`super::VerifiedUser::on_an_org`]).
+    pub fn orgs_holding(&self, grant: &GateGrant) -> Vec<OrgId> {
+        let mut out: Vec<OrgId> = Vec::new();
+        for ((_, role), org) in self.held.iter().zip(&self.held_in) {
+            if let Some(org) = org.as_ref().filter(|o| self.lists(role.as_str(), grant) && !out.contains(o)) {
+                out.push(org.clone());
+            }
+        }
+        out
     }
 }

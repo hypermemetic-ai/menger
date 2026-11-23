@@ -684,6 +684,32 @@ impl VerifiedUser {
         gate.check(self.ctx.as_ref(), grant, Some(target)).map(|_| ()).map_err(|r| r.to_string())
     }
 
+    /// LCLIENT-10: the gate's word that the call's grant is held on `*` or
+    /// on an organization itself (`acme:`), within the ceiling — what a
+    /// method bound to an organization asks once the gate has admitted it
+    /// as "held somewhere" (owner, 2026-11-22: "agent user is bound to the
+    /// org"). An organization's chain is itself and `*`, so a role on a
+    /// shortcode or a ticket in it does not answer. `Err` is the gate's own
+    /// refusal, typed: for the first organization the grant is held inside
+    /// (`needs agent.connect on acme:`, and where it is held), or `*`'s when
+    /// it is held in none. Login off: always; a user verified for no call's
+    /// grant has nothing to ask, and is refused.
+    pub fn on_an_org(&self) -> Result<(), plexus_rpc::core::plexus::PlexusError> {
+        let Some(gate) = self.reach.gate() else { return Ok(()) };
+        let grant = self.grant().ok_or_else(|| Refusal::Lacks(format!("{} was verified for no call: nothing to hold on an organization", self.who())))?;
+        let orgs = self.reach.orgs_holding(grant).into_iter().map(|o| Scope::Org(o).text());
+        let mut refused = Vec::new();
+        for target in std::iter::once(EVERYWHERE.to_string()).chain(orgs) {
+            match gate.check(self.ctx.as_ref(), grant, Some(&target)) {
+                Ok(_) => return Ok(()),
+                Err(r) => refused.push(r),
+            }
+        }
+        // `*`'s is first; an organization's, when there is one, says more.
+        let at = usize::from(refused.len() > 1);
+        Err(refused.swap_remove(at).into())
+    }
+
     /// Whether this user is admin on `target` (`*`: everywhere), within
     /// its ceiling ([`ADMINISTER`]).
     pub fn administers(&self, target: &str) -> bool {
