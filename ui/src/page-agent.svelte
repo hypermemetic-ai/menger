@@ -5,9 +5,14 @@
 <script>
   import { onMount, tick } from "svelte";
   import { bus } from "plexus-ui/host";
+  import CodeCard from "./code-card.svelte";
+  import MachineSetup from "./agent-machine-setup.svelte";
   import SearchSelect from "./search-select.svelte";
 
   const b = bus();
+  const socket = new URL("/ws", location.origin);
+  socket.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const attachCommand = `axon --key-file "$KEY_FILE" --url "${socket.href}" menger agent attach --name laptop -- claude-agent-acp`;
   const duplexAvailable = typeof b.duplex === "function";
   let names = $state([]);
   let name = $state("");
@@ -178,8 +183,13 @@
 <section class="page-agent">
   <div data-slot="top" data-here="agent"></div>
   <main>
-    <header><h1>Agent chat</h1><span role="status">{phase === "offline" ? "Disconnected" : phase === "connecting" ? "Connecting…" : phase === "replying" ? "Replying…" : "Connected"}</span></header>
+    <h1>Agents</h1>
+    <MachineSetup />
+    <header><h2>Agent chat</h2><span role="status">{phase === "offline" ? "Disconnected" : phase === "connecting" ? "Connecting…" : phase === "replying" ? "Replying…" : "Connected"}</span></header>
+    <p>This chat lists ACP agents attached with your Menger identity. A machine paired in Menger Agents appears in that app’s thread list.</p>
     {#if phase === "offline"}
+      <p>To attach an agent here, set <code>KEY_FILE</code> to the local key file for your Menger identity, run this on the agent computer, then select <strong>Refresh</strong>.</p>
+      <CodeCard code={attachCommand} info="sh" />
       <div class="controls">
         <SearchSelect label="Attached agent" options={names} bind:value={name} disabled={!names.length || loading} />
         <button onclick={refresh} disabled={loading}>{loading ? "Looking…" : "Refresh"}</button>

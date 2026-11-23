@@ -51,6 +51,23 @@ export default async (ctx) => {
     const { page, context } = await openPage("#/agent");
     try {
       await page.getByRole("heading", { name: "Agent chat" }).waitFor();
+      const setup = page.getByRole("region", { name: "Connect a machine to your account" });
+      const name = setup.getByLabel("Machine name");
+      await name.fill("work_mac");
+      assert((await setup.locator("pre").textContent()).includes("--name work_mac"), "command uses the chosen machine");
+      assert(await setup.getByRole("link", { name: "Start a thread on work_mac" }).getAttribute("href") ===
+        "https://agents-test.menger.sh/#/h/work_mac/new", "thread opens on the selected machine");
+      await name.fill("bad;name");
+      assert(await setup.getByRole("button", { name: "copy the code" }).count() === 0, "invalid host names are excluded from shell commands");
+      await name.fill("laptop");
+      const terminal = setup.getByLabel("Pairing link from your terminal");
+      await terminal.fill("https://example.com/#/pair/1234");
+      assert(await setup.getByRole("link", { name: "Review this machine" }).count() === 0, "a foreign link cannot become the confirmation target");
+      await terminal.fill("https://agents-test.menger.sh/#/pair/1234");
+      assert(await setup.getByRole("link", { name: "Review this machine" }).getAttribute("href") ===
+        "https://agents-test.menger.sh/#/pair/1234", "terminal link opens the specific request");
+      assert(await setup.getByRole("link", { name: "Enter a short code in Menger Agents" }).getAttribute("href") ===
+        "https://agents-test.menger.sh/#/pair", "short codes open the authenticated pairing form");
       await page.getByText("No agents are attached to your Menger account.").waitFor();
       assert(await page.getByRole("button", { name: "Connect", exact: true }).isDisabled(), "no host to connect to");
       assert(await page.getByRole("button", { name: "Send", exact: true }).isDisabled(), "a prompt requires a session");
