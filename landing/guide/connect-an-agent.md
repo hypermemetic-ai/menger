@@ -13,21 +13,16 @@ command -v claude
 
 If Claude is missing, install Claude Code for your platform using [Anthropic's setup instructions](https://code.claude.com/docs/en/setup). Run `claude --version` and `claude auth status`. If sign-in is required, have the owner complete `claude auth login` on this machine.
 
-If you already have `plexus-agents`, continue to step 2. For a source install on Linux, use Rust 1.97, Cargo, a native C build toolchain and three sibling source directories. The host's [build manifest](https://github.com/hypermemetic-ai/plexus-agents/blob/55e6cf9a856f7f979e0830651af53a2d98be7912/deploy/Dockerfile) pins its dependencies. Use these checkouts in the same parent directory:
-
-| Directory | Git revision |
-| --- | --- |
-| [plexus-agents](https://github.com/hypermemetic-ai/plexus-agents) | `55e6cf9a856f7f979e0830651af53a2d98be7912` |
-| plexus-harness | `7f42216f8aa1868fc2969563d72b9fe9e36855a4` |
-| [plexus-login](https://github.com/hypermemetic-ai/plexus-login) | `05a0efe575471e2506e497ff9b4abd3a03b40fef` |
-
-The harness dependency currently requires a maintainer-provided checkout. On a clean machine without it, ask the maintainer for that revision or a supported host binary for this OS and architecture. Resume once you have it. With the three checkouts in place, run from their parent:
+Install the signed host on x86-64 Linux with glibc 2.34 or later. Check the platform with `uname -sm` and `getconf GNU_LIBC_VERSION`. If Cargo is missing, follow [Rust's installation instructions](https://rustup.rs/) and load the Cargo environment in your shell. Run the following as the local user:
 
 ```sh
-cargo install --locked --path ./plexus-agents --root "$HOME/.local"
-export PATH="$HOME/.local/bin:$PATH"
+command -v cargo-binstall >/dev/null || cargo install cargo-binstall --locked
+cargo binstall --git https://github.com/hypermemetic-ai/plexus-agents.git \
+  --version 0.1.0 --only-signed --strategies crate-meta-data --no-confirm plexus-agents
 command -v plexus-agents
 ```
+
+Binstall reads the public package manifest and verifies the GitHub release archive with its Minisign key. The [release](https://github.com/hypermemetic-ai/plexus-agents/releases/tag/v0.1.0) also contains OpenPGP-signed checksums. This release includes the Linux x86-64 GNU binary. On another platform, use an existing compatible host or report the missing target to the owner.
 
 ## 2. Start the host
 
