@@ -339,6 +339,7 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     // target: the method asks the gate again on the note's organization.
     ("notes.get", Today::Viewer, None),
     ("notes.list", Today::Viewer, None),
+    ("notes.search", Today::Viewer, None),
     ("notes.state", Today::Viewer, None),
     ("notes.history", Today::Viewer, None),
     ("notes.replay", Today::Viewer, None),

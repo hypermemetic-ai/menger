@@ -72,6 +72,21 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
   const titled = make("the qorvex kettle", "a kettle for the tea room");
   const bodied = make("a firing note", "the glaze ran where the qorvex wash was thin, so the shelf needs grinding");
 
+  await test("a_note_body_is_searchable_from_the_page_and_keyboard_palette", async () => {
+    const note = sy("notes", "create", "--title", "Firing chart", "--body", "The ceruleankiln needs more time.")[0].note;
+    const { page, context } = await openPage("#/search/ceruleankiln");
+    try {
+      const link = sp(page).locator(`[data-result=note][data-id="${note.id}"]`);
+      await link.waitFor();
+      assert((await link.textContent()).includes("ceruleankiln"), "search displays the matching passage");
+      await page.keyboard.press("Control+k");
+      await palInput(page).fill("ceruleankiln");
+      await pal(page).locator(`[data-note-hit="${note.id}"][data-selected]`).waitFor();
+      await palInput(page).press("Enter");
+      await eventually("the note opened", async () => await hash(page) === "#/note/" + note.id);
+    } finally { await context.close(); }
+  });
+
   await test("find_and_search_both_answer", async () => {
     const found = findIds("qorvex");
     const { ids, hits } = searchOf("qorvex");
