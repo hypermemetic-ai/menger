@@ -413,18 +413,36 @@ export default async (ctx) => {
       assert(JSON.stringify(await pf.locator("[data-action=page]").evaluateAll((b) => b.map((e) => e.dataset.page))) === '["home","about"]', "a button a page");
       const here = async () => { const outer = await inner(page, S, 0); const f = outer?.childFrames()[0]; return f ? await f.locator("#here").textContent({ timeout: 500 }).catch(() => null) : null; };
       await eventually("it opens on the first page", async () => (await here()) === "home", 8_000);
+      const current = () => pf.locator("[data-action=page][aria-pressed=true]").getAttribute("data-page");
+      assert((await current()) === "home", "first page is selected");
       const shown = await pf.locator("iframe[data-buffer=shown]").elementHandle();
       await (await inner(page, S, 0)).childFrames()[0].locator("#go").click();
-      await eventually("the link turned the page", async () => (await here()) === "about", 8_000);
+      await eventually("the link turned the page", async () => (await here()) === "about" && (await current()) === "about", 8_000);
       assert((await pf.locator("iframe[data-buffer=shown]").evaluate((e, was) => e === was, shown)), "in the same frame");
       assert((await (await inner(page, S, 0)).childFrames()[0].evaluate(() => document.body.dataset.ran)) === "yes", "the page's script ran");
       await (await inner(page, S, 0)).childFrames()[0].locator("#go").click();
       await eventually("and back", async () => (await here()) === "home", 8_000);
       await pf.locator("[data-action=page][data-page=about]").click();
-      await eventually("the head opens a page", async () => (await here()) === "about", 8_000);
+      await eventually("the head opens a page", async () => (await here()) === "about" && (await current()) === "about", 8_000);
     } finally {
       await context.close();
     }
+  });
+
+  await test("a_selected_mockup_variant_is_marked_and_drawn_in_both_devices", async () => {
+    const body = '<m-mockup variants widths="390,1280">\n<!-- page: Tray -->\n<h1>Tray</h1>\n<!-- page: Pill -->\n<h1>Pill</h1>\n</m-mockup>';
+    const id = made("two dock variants", body, root);
+    const { context, page } = await openPage(`#/ticket/${id}`);
+    try {
+      const group = page.getByRole("group", { name: "Variant", exact: true });
+      const frame = page.locator("[data-field=side] iframe[data-buffer=shown]");
+      for (const name of ["Tray", "Pill"]) {
+        if (name === "Pill") await group.getByRole("button", { name, exact: true }).click();
+        assert(await group.getByRole("button", { pressed: true }).getAttribute("data-page") === name, "selected variant");
+        await eventually("both devices show " + name, async () => (await frame.count()) === 2 &&
+          (await Promise.all([0, 1].map(i => frame.nth(i).contentFrame().getByRole("heading", { name, exact: true }).isVisible()))).every(Boolean));
+      }
+    } finally { await context.close(); }
   });
 
   await test("a_whole_page_body_is_one_frame", async () => {
