@@ -26,9 +26,8 @@ export default async ({ test, assert, openPage, sy, server, session, fs, path, v
     await page.getByRole("link", { name: "Open page components in Studio" }).waitFor({ state: "visible" });
   });
 
-  if (process.env.STUDIO_TAR) await test("open_page_components_in_installed_studio", async () => {
+  function install(tar) {
     const work = path.dirname(session);
-    const tar = process.env.STUDIO_TAR;
     const manifest = path.join(work, "studio-manifest.json");
     const bundle = path.join(work, "studio.b64");
     fs.writeFileSync(manifest, execFileSync("tar", ["-xOf", tar, "manifest.json"]));
@@ -36,6 +35,36 @@ export default async ({ test, assert, openPage, sy, server, session, fs, path, v
     const signature = execFileSync("scripts/plexus-ui", ["sign", path.join(work, "signer.key"), tar], { encoding: "utf8" }).trim();
     const [push] = sy("ui", "push", "--bundle", "@" + bundle, "--manifest", "@" + manifest, "--signature", signature, "--live", "false");
     assert(push.type === "pushed", JSON.stringify(push));
+    return push;
+  }
+
+  if (process.env.STUDIO_NOTE_TAR) await test("a_note_hosts_a_shared_bare_studio", async () => {
+    const push = install(process.env.STUDIO_NOTE_TAR);
+    const [{ note }] = sy("notes", "create", "--title", "Studio sketchbook", "--body", "Try this canvas.");
+    const [fill] = sy("notes", "fill", "--id", note.id, "--component", "studio-note-surface", "--version", push.version);
+    assert(fill.type === "filled", JSON.stringify(fill));
+    const [{ page }, { page: peer }] = await Promise.all([openPage("#/note/" + note.id), openPage("#/note/" + note.id)]);
+    const surface = page.locator(".studio-canvas.embedded");
+    const canvas = surface.locator("[data-canvas]");
+    await canvas.waitFor();
+    const bounds = await canvas.boundingBox();
+    assert(bounds.width > 240 && bounds.height >= 300, "the bare canvas occupies the note slot");
+    assert(!await surface.locator("[data-palette]").count(), "the palette starts collapsed");
+    await surface.getByRole("button", { name: "Add component" }).click();
+    await surface.locator("[data-palette-search]").fill("ticket-chip-sv");
+    await surface.locator('[data-entry="ticket-chip-sv"]').click();
+    await surface.locator('[data-place="ticket-chip-sv"]').click();
+    const pane = '.embedded .frame [data-component="ticket-chip-sv"]';
+    await page.locator(pane).waitFor();
+    await peer.locator(pane).waitFor();
+    const id = await peer.locator(".embedded .frame").getAttribute("data-frame");
+    sy("notes", "props", "--id", note.id, "--patch", JSON.stringify({ ["pane_" + id]: null }));
+    await peer.locator(pane).waitFor({ state: "detached" });
+    await page.locator(pane).waitFor({ state: "detached" });
+  });
+
+  if (process.env.STUDIO_TAR) await test("open_page_components_in_installed_studio", async () => {
+    const push = install(process.env.STUDIO_TAR);
     const [assignment] = sy("ui", "slots", "set", "--layout", "board-frame", "--slot", "main", "--component", "board-rows-sv", "--version", v1.version);
     assert(assignment.type === "set", JSON.stringify(assignment));
     try {
