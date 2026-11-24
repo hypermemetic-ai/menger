@@ -366,6 +366,10 @@
   $effect(() => { if (!stage && f) { f.destroy(); f = null; } });
 </script>
 
+{#snippet resizeGrip()}
+  <button type="button" class="pf-grip" data-action="resize" aria-label="Resize the viewport (arrow keys move it by 20)" onpointerdown={grab} onkeydown={nudge}></button>
+{/snippet}
+
 {#if spec && spec.kind !== "live"}
 <figure class="pf" bind:clientWidth={available} data-surface="page-frame" data-kind={spec.kind} data-state={framed ? visiblePhase : "note"} data-width={size?.w ?? undefined} data-device={device ?? undefined}>
   {#if only == null && (label || about || sizes.length > 1 || pages.length)}
@@ -399,10 +403,11 @@
           <div class="pf-frames" bind:this={stage} style:width={sized ? `${Wv}px` : "100%"} style:height={`${Hv}px`}></div>
         </div>
         {#if full}<button type="button" class="pf-close pf-again" data-action="reload" onclick={reload}>reload</button><button type="button" class="pf-close" data-action="close-full" onclick={closeFull}>close</button>{/if}
-        {#if framed && !full}<button type="button" class="pf-grip" data-action="resize" aria-label="Resize the viewport (arrow keys move it by 20)" onpointerdown={grab} onkeydown={nudge}></button>{/if}
+        {#if framed && !full && only == null}{@render resizeGrip()}{/if}
       </div>
       {#if framed}
         <div class="pf-win" data-field="window" class:held={!!drag}>
+          {#if only != null && !full}{@render resizeGrip()}{/if}
           <label>w <input type="number" data-field="w" min="200" max="2560" step="10" value={Wv} onchange={(e) => setSize(e.currentTarget.value, H)}/></label>
           <label>h <input type="number" data-field="h" min="120" max={LIMIT} step="10" value={Hv} onchange={(e) => setSize(W, e.currentTarget.value)}/></label>
           {#if scale < 1}<span data-field="scale">{Math.round(scale * 100)}%</span>{/if}
@@ -453,6 +458,7 @@
   .pf-win button:hover { color: var(--ink); }
   .pf-grip { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-sm) 0 0 0; background: var(--accent); cursor: nwse-resize; opacity: 0; touch-action: none; }
   .pf:hover .pf-win, .pf:focus-within .pf-win, .pf-win.held, .pf:hover .pf-grip, .pf-grip:focus-visible, .pf-box.held .pf-grip { opacity: 1; }
+  .pf-win .pf-grip { position: static; flex: none; padding: 0; background: var(--accent); border: 0; }
   .pf-grip:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus); }
   .pf-box.held :global(iframe) { pointer-events: none; }
   @media (hover: none) { .pf-win, .pf-grip { opacity: 1; } }

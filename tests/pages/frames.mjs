@@ -442,6 +442,8 @@ export default async (ctx) => {
         await eventually("both devices show " + name, async () => (await frame.count()) === 2 &&
           (await Promise.all([0, 1].map(i => frame.nth(i).contentFrame().getByRole("heading", { name, exact: true }).isVisible()))).every(Boolean));
       }
+      assert((await page.locator("[data-field=side] .pf-win [data-action=resize]").count()) === 2 &&
+        (await page.locator("[data-field=side] .pf-box [data-action=resize]").count()) === 0, "resize controls sit outside both preview screens");
     } finally { await context.close(); }
   });
 
