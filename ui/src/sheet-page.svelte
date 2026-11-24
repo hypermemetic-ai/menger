@@ -67,6 +67,7 @@
   // V2-70: consumption over time.
   import QuotaHistory from "plexus-ui:quota-history";
   import PageReady from "plexus-ui:page-ready";
+  import PageAgent from "plexus-ui:page-agent";
   import PageComponents from "plexus-ui:page-components";
   import StudioOpen from "plexus-ui:studio-open";
   import PageStudio from "plexus-ui:page-studio";
@@ -375,6 +376,7 @@
       ["page-orgs", PageOrgs, F, [], {}, true],
       ["page-usage", PageUsage, F, [], {}, true],
       ["page-quota", PageQuota, F, [], {}, true],
+      ["page-agent", PageAgent, F, [], {}, true],
       ["page-components", PageComponents, () => ({ sheet: "loading" }), [], {}, true],
       ["studio-open", StudioOpen, F, [], {}],
       ["page-studio", PageStudio, () => ({ sheet: "loading" }), [], {}, true],
