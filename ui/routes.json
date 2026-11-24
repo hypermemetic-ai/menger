@@ -59,5 +59,11 @@
   "#/media": "page-media",
   "#/code/:owner/:name": "page-code",
   "#/code/:owner/:name/:ref": "page-code",
-  "#/code/:owner/:name/:ref/:view": "page-code"
+  "#/code/:owner/:name/:ref/:view": "page-code",
+  "#/components": "page-components",
+  "#/studio": "page-studio",
+  "#/studio/:screen": "page-studio",
+  "#/studio/c/:name": "page-studio",
+  "#/studio/page/:route": "page-studio",
+  "#/studio/new/:base": "page-studio"
 }

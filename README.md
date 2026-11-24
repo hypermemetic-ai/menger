@@ -301,10 +301,19 @@ of the ui service's live version (`index.html` of its bundle, stamped with
 `Cache-Control: no-store`) — a session previewing a version gets that one —
 and, with no version live, a placeholder page naming the socket.
 `/app/<hash>/<file>` is that version's file, `immutable` for a year. `/` is
-the placeholder too (or the entrypoint of an `--app-dist` build). `/studio/` (STUDIO-2) is the framework's studio — the version a push of
-plexus-ui's `studio/` built `--name studio` and pushed `--no-live` keeps as
-`bundle:studio` (a deploy pushes it after the app's) — to a session the gate
-says holds `ui.author` on `*` — admin, an `editor` on `*` (403 otherwise), with `--ui-compiler`'s module at
+the placeholder too (or the entrypoint of an `--app-dist` build).
+
+**Pages → Components** (`#/components`) lists the live app's sources, named
+bundles and personal author namespaces. Search by component name, source
+path, bundle or author. A bundled row opens its versioned source file. A
+personal definition shows the source returned by `ui.components`.
+
+**Pages → Studio** (`#/studio`) opens the canvas inside Menger. On a page,
+choose **Studio** or press **Ctrl+E** to open the page and one pane per mounted
+component definition, including section overrides and personal components in
+their sandbox. The standalone `/studio/` address still serves the named
+`studio` bundle from plexus-studio. Both entry points require a browser
+session with `ui.author` on `*`. The shell supplies the studio with `--ui-compiler`'s module at
 `/studio/ui-compiler.wasm`, which it compiles a new page in, and
 `--ui-svelte-compiler`'s at `/studio/svelte-compiler.wasm`, which it
 compiles `svelte/1` in (NOTES-2; 404 on a server started without it). The

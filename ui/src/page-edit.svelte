@@ -13,6 +13,7 @@
 </script>
 
 <section class="page page-edit">
+  <span data-slot="studio" data-component="studio-open" data-standalone="true"></span>
   <TicketEdit id={id}/>
 </section>
 

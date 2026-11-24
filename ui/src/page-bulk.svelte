@@ -13,6 +13,7 @@
 </script>
 
 <section class="page page-bulk">
+  <span data-slot="studio" data-component="studio-open" data-standalone="true"></span>
   <BulkBar ids={ids}/>
 </section>
 

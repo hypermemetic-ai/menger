@@ -76,5 +76,17 @@
   "page-quota": {
     "top": "app-top",
     "palette": "jump-palette-sv"
+  },
+  "page-media": {
+    "top": "app-top",
+    "palette": "jump-palette-sv"
+  },
+  "page-components": {
+    "top": "app-top",
+    "palette": "jump-palette-sv"
+  },
+  "page-studio": {
+    "top": "app-top",
+    "palette": "jump-palette-sv"
   }
 }
