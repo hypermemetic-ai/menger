@@ -590,7 +590,10 @@
     const v = viewNow();
     untrack(() => {
       const h = addressOf(v);
-      if (location.hash !== h) history.replaceState(history.state, "", h);
+      if (location.hash !== h) {
+        history.replaceState(history.state, "", h);
+        dispatchEvent(new Event("menger.address"));
+      }
       wrote = { ...(wrote ?? {}), key: JSON.stringify([repo, v.commit || v.ref || "", viewText(v)]) };
     });
   });

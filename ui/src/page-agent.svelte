@@ -222,6 +222,8 @@
   <div data-slot="palette"></div>
 </section>
 
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
+
 <style>
   .page-agent { min-height: 100dvh; color: var(--ink); background: var(--bg); font-family: var(--font-text); }
   main { margin: 1rem auto; padding: 0 1rem; max-width: 48rem; }

@@ -9,6 +9,8 @@
 <header class="shell"><span>menger</span> <span data-slot="studio" data-component="studio-open" data-standalone="true"></span></header>
 <div data-slot="main"></div>
 
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
+
 <style>
   .shell { padding: 8px 14px; background: var(--panel); border-bottom: var(--border) solid var(--line); font-weight: var(--weight-bold); }
 </style>

@@ -56,6 +56,8 @@
   <div data-slot="palette"></div>
 </div>
 
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
+
 <style>
   .board-layout { display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: var(--bg); color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
   .board-body { position: relative; flex: 1; min-height: 0; display: flex; }

@@ -349,6 +349,8 @@
 </section>
 {/if}
 
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
+
 <style>
   [data-surface="permissions"] { max-width: 1180px; margin: 0 auto; padding: 24px 24px 40px; }
   header, form { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }

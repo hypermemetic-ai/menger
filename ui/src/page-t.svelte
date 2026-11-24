@@ -57,6 +57,8 @@
   {/if}
 </section>
 
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
+
 <style>
   .wait { min-height: 100vh; min-height: 100dvh; background: var(--bg); }
   .empty { margin: 0; padding: 28px; min-height: 100vh; color: var(--muted); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }

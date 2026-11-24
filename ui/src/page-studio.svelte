@@ -54,6 +54,8 @@
   <div data-slot="palette"></div>
 </section>
 
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
+
 <style>
   .studio-page { display: flex; flex-direction: column; height: 100dvh; background: var(--bg); }
   .studio-page > p { margin: 2rem; }
