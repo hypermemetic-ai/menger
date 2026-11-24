@@ -403,7 +403,7 @@ export default async (ctx) => {
       // The address follows: README.md opened, three files named; no history entry for it.
       const length = await page.evaluate(() => history.length);
       await c.locator("[data-file='README.md']").click();
-      const want = `#/code/hypermemetic-ai/menger/v2/dir=ui/src;open=ui%2Froutes.json,src%2Fshell.rs%23L183-L187,README.md`;
+      const want = `#/code/hypermemetic-ai/menger/v2/dir=ui/src,src;open=ui%2Froutes.json,src%2Fshell.rs%23L183-L187,README.md`;
       await eventually("the address names three files", async () => decodeURIComponent(new URL(page.url()).hash) === decodeURIComponent(want), 3_000).catch(() => { throw new Error(`the address: ${page.url()}`); });
       assert((await page.evaluate(() => history.length)) === length, "replaced, not pushed");
       await page.reload();
