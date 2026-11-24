@@ -111,6 +111,7 @@ open-bin = []
 scale = ["menger-tickets-api/scale"]
 
 [dependencies]
+syn = { version = "2", default-features = false, features = ["parsing", "derive"] }
 # MFE-9/MFE-11: the tickets activation — vocabulary, store, the activation
 # and its generated client, from one declaration — shared with the browser
 # app (frontend/), which takes it with `default-features = false`. Default
