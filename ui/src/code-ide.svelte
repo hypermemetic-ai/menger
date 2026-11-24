@@ -464,8 +464,9 @@
     if (why === "start") {
       dirs = open;
       const first = named.find((d) => isDir(tree.kinds.get(d))) ?? open.at(-1);
-      if (first) reveal = { dir: first, n: (reveal?.n ?? 0) + 1 };
+      if (first) reveal = { dir: first };
     }
+    showFile(shown);
     crumb = lacks.length ? `${lacks.join(", ")} ${lacks.length > 1 ? "are" : "is"} not in the tree at ${short(at.commit)}` : why === "start" && named.length ? `starts in ${named[0]}/` : "";
     const files = `${tree.files.length} file${tree.files.length === 1 ? "" : "s"}`;
     if (why === "refresh") status = before?.commit === at.commit ? `asked GitHub: ${at.ref} is still at ${short(at.commit)} (its answer is kept a minute). Nothing fetched.` : `${at.ref} moved from ${short(before?.commit)} to ${short(at.commit)}; the tabs stay, and a file the tree lacks says so.`;
@@ -500,18 +501,31 @@
   function toggle(d) {
     dirs = dirs.includes(d) ? dirs.filter((x) => x !== d) : [...dirs, d];
   }
+  // Every selection, including a second click on the active tab, reveals its row.
+  function showFile(path) {
+    shown = path;
+    query = "";
+    if (!path || !tree?.kinds.has(path) || isDir(tree.kinds.get(path))) return;
+    const parents = [];
+    for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) {
+      const parent = path.slice(0, i);
+      if (!dirs.includes(parent)) parents.push(parent);
+    }
+    if (parents.length) dirs = [...dirs, ...parents];
+    reveal = { file: path };
+  }
+
   function openFile(path) {
     if (!tabs.some((t) => t.path === path)) tabs = [...tabs, { path, mark: null }];
-    shown = path;
+    showFile(path);
     drawer = false;
-    if (query) query = "";
     status = `opened ${path} at ${short(at?.commit)}`;
   }
   function close(path) {
     const i = tabs.findIndex((t) => t.path === path);
     if (i < 0) return;
     const rest = tabs.filter((t) => t.path !== path);
-    if (shown === path) shown = (rest[i] ?? rest[i - 1])?.path ?? "";
+    if (shown === path) showFile((rest[i] ?? rest[i - 1])?.path ?? "");
     tabs = rest;
   }
   function mark(m) {
@@ -525,6 +539,7 @@
     const m = markOf(`L${ev.currentTarget.value.trim().replace(/^L/i, "")}`);
     if (!m) { status = "a line is a number, or two: 12, or 12-20"; return; }
     mark(m);
+    showFile(shown);
     jump = { mark: m, n: (jump?.n ?? 0) + 1 };
     ev.currentTarget.value = "";
   }
@@ -684,10 +699,9 @@
     const opened = [...dirs];
     const add = (d) => { const parts = d.split("/"); for (let i = 1; i <= parts.length; i++) { const p = parts.slice(0, i).join("/"); if (p && !opened.includes(p)) opened.push(p); } };
     for (const d of ds) add(d);
-    if (first?.path.includes("/")) add(first.path.slice(0, first.path.lastIndexOf("/")));
     dirs = opened;
-    if (ds[0]) reveal = { dir: ds[0], n: (reveal?.n ?? 0) + 1 };
-    if (first) { shown = first.path; pend = first.mark ? { path: first.path, mark: first.mark } : null; }
+    if (ds[0]) reveal = { dir: ds[0] };
+    if (first) { showFile(first.path); pend = first.mark ? { path: first.path, mark: first.mark } : null; }
     drawer = false;
     // Another ref or commit: taken as the ref control takes one (a hash the listing lacks is read as a commit).
     const want = String(addr.ref ?? "").trim();
@@ -811,7 +825,7 @@
     </div>
     {#if drawer}<button type="button" class="scrim" aria-label="close the files" onclick={() => (drawer = false)}></button>{/if}
     <div class="pane">
-      <Tabs {tabs} {shown} {gone} onshow={(p) => (shown = p)} onclose={close} />
+      <Tabs {tabs} {shown} {gone} onshow={showFile} onclose={close} />
       <div class="path" data-field="path">
         {#if shown}
           <span class="where">{shown.split("/").join(" / ")}</span>
