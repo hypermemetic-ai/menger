@@ -173,7 +173,7 @@
   /* NOTES-11: the slot is the column's height at least; the component's card takes what the head, the build
      and the list of fills leave, and the list is four rows tall, scrolling inside itself under its head. */
   .note-slot { display: flex; flex-direction: column; flex: 1; gap: 10px; min-height: 100%; box-sizing: border-box; padding: 16px 20px 24px; color: var(--ink); background: var(--bg); font-family: var(--sans); font-size: var(--text-size); min-width: 0; }
-  .head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-bottom: 8px; border-bottom: var(--border) solid var(--line); min-height: 30px; /* NOTES-11: as tall with ‹ › as without, so a second fill moves nothing */ font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-bottom: 8px; border-bottom: var(--border) solid var(--line); min-height: 38px; /* NOTES-11: as tall with ‹ › as without, so a second fill moves nothing */ font-family: var(--mono); font-size: 12px; color: var(--muted); }
   .label { font: 400 21px/1.15 var(--editorial); color: var(--ink); letter-spacing: -.035em; }
   .name { color: var(--accent); }
   .name, .meta, .steps .say { overflow-wrap: anywhere; min-width: 0; }
