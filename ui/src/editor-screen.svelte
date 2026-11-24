@@ -282,9 +282,14 @@
         </div>
       {:else}
         <div class="welcome" data-welcome>
-          <p class="lead">Write a note here. It saves as you type.</p>
-          <p class="muted">Open one from the list, or make a new one.</p>
-          <button type="button" class="btn primary" data-action="new" disabled={making || organization.name === undefined} onclick={create}>+ new note <kbd>n</kbd></button>
+          <div class="welcome-copy">
+            <h1 class="lead">Your <em>notebook.</em></h1>
+            <p class="muted">Open a note or start a new one. Your writing saves as you type.</p>
+            <button type="button" class="btn primary" data-action="new" disabled={making || organization.name === undefined} onclick={create}>New note <kbd>n</kbd></button>
+          </div>
+          <div class="still-life" aria-hidden="true">
+            <div class="notebook"><div class="cover"><i></i><i></i><i></i></div></div>
+          </div>
         </div>
       {/if}
     </div>
@@ -312,26 +317,42 @@
   .btn:hover, .btn:global([data-sheet~=hover]) { background: var(--hover); border-color: var(--muted); }
   .btn:focus-visible, .btn:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .btn:disabled, .btn:global([data-sheet~=disabled]) { color: var(--disabled); background: var(--card); border-color: var(--line); cursor: not-allowed; }
-  .btn.primary { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+  .btn.primary { gap: 10px; min-height: 34px; padding-inline: 14px; font-family: var(--sans); color: var(--panel); background: var(--ink); border-color: var(--ink); border-radius: var(--radius-pill); }
+  .btn.primary:hover:enabled { background: var(--accent); border-color: var(--accent); }
+  .btn.primary kbd { color: inherit; background: transparent; border: 1px solid currentColor; }
   .btn.primary:disabled, .btn.primary:global([data-sheet~=disabled]) { color: var(--disabled); background: var(--card); border-color: var(--line); }
   .notes { display: none; }
   .refused { flex-basis: 100%; margin: 0; color: var(--warn); }
   .main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 232px minmax(0, 1fr); }
-  .list { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: auto; padding: 12px 10px 24px; background: var(--panel); border-right: var(--border) solid var(--line); }
+  .list { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: auto; padding: 18px 14px 24px; background: var(--panel); border-right: var(--border) solid var(--line); }
   .new { justify-content: center; margin-bottom: 8px; }
   .find { margin-bottom: 6px; padding: 4px 8px; font: inherit; font-size: 12px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .find:focus-visible, .find:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 0; }
-  .head { margin: 10px 4px 2px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-  .note { display: block; width: 100%; padding: 4px 6px; overflow: hidden; font: inherit; font-size: 12px; line-height: 1.35; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
+  .head { margin: 18px 4px 5px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .note { display: block; width: 100%; padding: 7px 6px; overflow: hidden; font: 14px var(--sans); line-height: 1.35; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
   .note:hover, .note:global([data-sheet~=hover]) { background: var(--hover); }
   .note:focus-visible, .note:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
   .note[data-current], .note:global([data-sheet~=selected]) { background: var(--row-sel); }
   .scrim { display: none; }
   .page { min-width: 0; min-height: 0; overflow: auto; }
   .sheet { max-width: 760px; margin: 0 auto; padding: 24px 28px 64px; }
-  .welcome { padding: 40px 20px; text-align: center; }
-  .lead { margin: 0 0 6px; font: var(--weight-strong) 18px var(--font-display); }
-  .muted { margin: 0 0 14px; color: var(--muted); }
+  .welcome { display: grid; grid-template-columns: 1fr 1fr; max-width: 1120px; margin: clamp(20px, 5vw, 76px) auto; padding-inline: clamp(16px, 3vw, 48px); font-family: var(--sans); }
+  .welcome-copy { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: clamp(24px, 4vw, 64px); background: var(--panel); border: 1px solid var(--line); }
+  .still-life { display: grid; place-items: center; min-height: clamp(230px, 28vw, 390px); overflow: hidden; background: linear-gradient(130deg, var(--book-paper), var(--book-table) 85%); }
+  .notebook { position: relative; width: 41%; max-width: 172px; aspect-ratio: .72; transform: rotate(-16deg) skewY(-3deg); border-radius: 3% 7% 6% 3%; background: var(--book-paper); box-shadow: 2px 3px 0 var(--book-cover), 8px 14px 16px var(--shadow); }
+  .cover { position: absolute; inset: -5px 3px 5px -3px; overflow: hidden; background: var(--book-cover); border-radius: inherit; box-shadow: inset 5px 0 4px var(--shadow); }
+  .cover::before { content: ""; position: absolute; inset: 0 auto 0 8%; width: 1px; background: var(--book-foil); opacity: .35; }
+  .cover i { position: absolute; width: 85%; aspect-ratio: 1; top: 21%; left: 24%; border: 1px solid var(--book-foil); border-radius: 50%; }
+  .cover i:nth-child(2) { top: 31%; }
+  .cover i:nth-child(3) { top: 41%; }
+  @media (max-width: 680px) {
+    .welcome { grid-template-columns: 1fr; max-width: 480px; }
+    .still-life { grid-row: 1; min-height: 155px; }
+    .notebook { width: 86px; }
+  }
+  .lead { margin: 0; font: normal clamp(40px, 4.7vw, 76px)/.98 var(--editorial); letter-spacing: -.055em; }
+  .lead em { color: var(--accent); }
+  .muted { max-width: 32ch; margin: 20px 0 24px; font-size: 15px; line-height: 1.55; color: var(--muted); }
   .none { margin: 2px 6px; font-size: 12px; color: var(--muted); }
   kbd { display: inline-block; min-width: 16px; padding: 0 4px; font-family: var(--font-text); font-size: 10px; line-height: 15px; text-align: center; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-bottom-width: 2px; border-radius: var(--radius-sm); }
   @media (max-width: 1023px) {
@@ -350,7 +371,10 @@
     .sheet { padding-left: 12px; padding-right: 12px; }
   }
   /* NOTES-4: a note's page — the note on --panel, its slot on --bg, each scrolling alone; the list a drawer at every width. */
-  .editor-screen[data-kind=note] .notes { display: inline-flex; }
+  .editor-screen[data-kind=note] .notes { display: inline-flex; min-height: 30px; padding-inline: 14px; border-radius: var(--radius-pill); font: 13px var(--sans); }
+  .editor-screen[data-kind=note] .bar { column-gap: 12px; background: var(--bg); }
+  .editor-screen[data-kind=note] .bar .id { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 11px var(--mono); }
+  .editor-screen[data-kind=note] .kind { font-family: var(--sans); }
   .editor-screen[data-kind=note] .main { grid-template-columns: minmax(0, 1fr); }
   .editor-screen[data-kind=note] .list { position: absolute; z-index: 4; top: 0; bottom: 0; left: 0; width: min(280px, 82vw); transform: translateX(-100%); transition: transform var(--motion-fast) var(--ease); box-shadow: none; border-right: var(--border) solid var(--line); }
   .editor-screen[data-kind=note][data-drawer=open] .list { transform: none; }
@@ -362,7 +386,7 @@
   /* NOTES-11: the slot's mark a column the column's height at least, so the slot's card can take the height left. */
   .slot-col > :global([data-slot=note-slot]) { display: flex; flex-direction: column; min-height: 100%; }
   .slot-col > :global([data-slot=note-slot] > note-slot) { display: flex; flex: 1; flex-direction: column; }
-  .page[data-two] .sheet { max-width: 720px; }
+  .page[data-two] .sheet { max-width: 720px; padding: clamp(20px, 4cqi, 46px) clamp(18px, 5cqi, 56px) 64px; }
   /* NOTES-17: the divider — 9 px to grab, centred on the note's hairline; the line stronger under the pointer and while dragged. */
   .page[data-two] { position: relative; }
   .page[data-dragging] { cursor: col-resize; user-select: none; -webkit-user-select: none; }
@@ -374,9 +398,9 @@
   .tabs { display: none; }
   @media (max-width: 759px) {
     .page[data-two] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-    .tabs { display: flex; gap: 0; margin: 8px 12px; padding: 2px; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); }
-    .tab { flex: 1; padding: 3px 0; font: inherit; font-family: var(--mono); font-size: 13px; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
-    .tab[aria-selected=true] { color: var(--ink); background: var(--bg); }
+    .tabs { display: flex; justify-self: center; width: min(240px, 90%); gap: 2px; margin: 8px 12px; padding: 3px; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-pill); }
+    .tab { flex: 1; min-height: 32px; padding: 3px 8px; font: 14px var(--sans); color: var(--muted); background: none; border: 0; border-radius: var(--radius-pill); cursor: pointer; }
+    .tab[aria-selected=true] { color: var(--panel); background: var(--ink); }
     .tab:focus-visible, .tab:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
     .page[data-tab=note] .slot-col, .page[data-tab=slot] .note-col { display: none; }
     .note-col { border-right: 0; }

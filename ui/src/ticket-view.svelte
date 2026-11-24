@@ -429,7 +429,7 @@
   .ticket-view { color: var(--ink); font-size: 14px; }
   .head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
   .title { margin: 0; min-width: 0; flex: 1; font-family: var(--font-display); font-size: 14px; font-weight: var(--weight-strong); overflow-wrap: anywhere; }
-  [data-editing] .title { font-size: 20px; line-height: 1.3; }
+  [data-editing] .title { font: normal clamp(27px, 3vw, 42px)/1.15 var(--editorial); letter-spacing: -.035em; }
   .title[contenteditable] { padding: 2px 4px; margin-left: -5px; border: var(--border) solid transparent; border-radius: var(--radius); outline: none; }
   .title[contenteditable]:hover, .title[contenteditable]:global([data-sheet~=hover]) { border-color: var(--line); }
   .title[contenteditable]:focus, .title[contenteditable]:global([data-sheet~=focus]) { border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
