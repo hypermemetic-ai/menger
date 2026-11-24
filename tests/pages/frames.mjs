@@ -185,6 +185,13 @@ export default async (ctx) => {
     const el = await page.locator(`${scope} ${PF}[data-kind=page] iframe`).nth(k).elementHandle();
     return el.contentFrame();
   };
+  // Select a single device for cases that inspect its viewport or edit its controls.
+  async function phoneOnly(page, scope) {
+    const pf = page.locator(scope + " " + PF + "[data-kind=page]").first();
+    await pf.locator("[data-action=width][data-width='390']").click();
+    await eventually("single phone drawn", async () => (await pf.locator("[data-field=side]").count()) === 0 &&
+      await pf.getAttribute("data-state") === "drawn" && (await pf.locator("iframe[data-buffer=shown]").count()) === 1);
+  }
   const BODYSEL = "[data-surface=editor-body] [data-field=body]";
   const noSideways = async (page, what) => {
     const o = await page.evaluate(() => ({ page: document.scrollingElement.scrollWidth, vw: document.documentElement.clientWidth,
@@ -198,6 +205,7 @@ export default async (ctx) => {
     const S = "[data-surface=ticket-page]";
     try {
       await drawn(page, S, 3);
+      await phoneOnly(page, S);
       const frames = await page.locator(`${S} ${PF}`).evaluateAll((els) => els.map((e) => ({
         kind: e.dataset.kind, state: e.dataset.state, width: e.dataset.width ?? null,
         label: e.querySelector("[data-field=label]")?.textContent ?? null, about: e.querySelector("[data-field=description]")?.textContent ?? null,
@@ -316,8 +324,10 @@ export default async (ctx) => {
     try {
       const S = "[data-surface=ticket-page]";
       await drawn(page, S, 3);
+      await phoneOnly(page, S);
       const pf = page.locator(`${S} ${PF}[data-kind=page]`).first();
       const win = pf.locator("[data-field=window]");
+      await pf.locator("[data-action=width][data-width='390']").blur();
       await page.mouse.move(2, 2);
       assert((await win.evaluate((e) => getComputedStyle(e).opacity)) === "0", "the window's bar is not drawn at rest");
       await pf.hover();
@@ -348,6 +358,7 @@ export default async (ctx) => {
     try {
       const S = "[data-surface=ticket-page]";
       await drawn(page, S, 3);
+      await phoneOnly(page, S);
       const pf = page.locator(`${S} ${PF}[data-kind=page]`).first();
       await (await inner(page, S, 0)).evaluate(() => { window.__before = true; });
       await pf.hover();
@@ -367,7 +378,7 @@ export default async (ctx) => {
       const S = "[data-surface=ticket-page]";
       await drawn(page, S, 3);
       const pf = page.locator(`${S} ${PF}[data-kind=page]`).first();
-      await pf.locator("[data-action=side]").click();
+      await eventually("comparison opens by default", async () => (await pf.locator("[data-action=side]").getAttribute("aria-pressed")) === "true");
       await eventually("a pane a size, each drawn", async () => (await pf.locator(`[data-field=side] ${PF}[data-state=drawn]`).count()) === 2, 8_000);
       const panes = await pf.locator(`[data-field=side] ${PF}`).evaluateAll((els) => els.map((e) => { const b = e.querySelector(".pf-box").getBoundingClientRect(), f = e.querySelector("iframe"); return { dev: e.dataset.device, w: b.width, h: b.height, k: f.getBoundingClientRect().width / f.offsetWidth }; }));
       const row = await pf.locator("[data-field=side]").evaluate((e) => e.getBoundingClientRect().width);
@@ -421,6 +432,7 @@ export default async (ctx) => {
     const S = "[data-surface=ticket-page]";
     try {
       await drawn(page, S, 1);
+      await phoneOnly(page, S);
       const f = await page.locator(`${S} ${PF}`).evaluateAll((els) => els.map((e) => ({ label: e.querySelector("[data-field=label]")?.textContent, widths: [...e.querySelectorAll("[data-action=width]")].map((b) => b.dataset.width), h: e.querySelector("iframe").getBoundingClientRect().height })));
       assert(f.length === 1 && f[0].label === "A whole page" && JSON.stringify(f[0].widths) === '["390","768","1440"]', `one frame, its title and widths: ${JSON.stringify(f)}`);
       const fr = await inner(page, S, 0);

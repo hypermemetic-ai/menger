@@ -223,17 +223,22 @@
   /** `source`: the piece's markdown. `doc`: a body framed whole (m-page built it), its kind `body`;
    *  `prepare(html, within)` → a promise of the html to hand over (m-page draws its diagrams, in `within`). */
   /** COMPS-20: `only`: the one of its sizes this instance draws, with no head — a pane of its side-by-side row. */
-  let { source = "", doc = null, prepare = null, only = null } = $props();
+  let { source = "", doc = null, prepare = null, only = null, pageName = null, onPhase = null } = $props();
   const spec = $derived(doc != null ? { kind: "body", attrs: {}, html: doc } : pageSpec(source));
-  const all = $derived(widthsOf(spec?.attrs ?? {}));
+  const all = $derived.by(() => {
+    const widths = widthsOf(spec?.attrs ?? {});
+    if (widths.length || spec?.kind !== "page" || spec.whole || spec.attrs.height) return widths;
+    return [{ w: 390, h: 844 }, { w: 1280, h: 800 }];
+  });
   const sizes = $derived(only != null ? all.slice(only, only + 1) : all);
-  let pick = $state(0);
-  const size = $derived(sizes[Math.min(pick, Math.max(0, sizes.length - 1))] ?? null);
+  let pick = $state(null);
+  const selected = $derived(pick ?? (available > 0 && available < 500 ? Math.max(0, sizes.findIndex(s => deviceOf(s.w) === "phone")) : 0));
+  const size = $derived(sizes[Math.min(selected, Math.max(0, sizes.length - 1))] ?? null);
   const label = $derived(spec?.attrs?.label || spec?.attrs?.title || "");
   // COMPS-21: several pages in one mockup — the frame is handed them all, opened at `at`.
   const pages = $derived(spec?.kind === "page" ? pagesOf(spec.html) : []);
   let at = $state(null);
-  const html0 = $derived(pages.length ? pagesDoc(pages, pages.some((x) => x.name === at) ? at : pages[0].name) : spec?.html);
+  const html0 = $derived(pages.length ? pagesDoc(pages, pages.some((x) => x.name === (pageName ?? at)) ? (pageName ?? at) : pages[0].name) : spec?.html);
   const about = $derived(spec?.attrs?.description || "");
   let col = $state(0);
   let phase = $state("loading"); // loading · drawn · failed
@@ -249,7 +254,14 @@
   // preserved. and … open them up like they are real sites. full screen"): `side` draws every size at once, a
   // pane each, their columns in the proportion of their widths so one scale holds them all; `full` is the
   // screen's own size while the page fills it, with no device around it.
-  let side = $state(false);
+  let available = $state(0);
+  let compare = $state(null);
+  const side = $derived(only == null && all.length > 1 && (compare ?? (available >= 500 &&
+    all.some(s => deviceOf(s.w) === "phone") && all.some(s => deviceOf(s.w) === "screen"))));
+  let panePhases = $state([]);
+  const visiblePhase = $derived(!side ? phase : panePhases.includes("failed") ? "failed" :
+    all.every((_, i) => panePhases[i] === "drawn") ? "drawn" : "loading");
+  $effect(() => { onPhase?.(phase); });
   let full = $state(null);
   let box = $state(null);
   let wasFs = false;
@@ -330,15 +342,15 @@
 </script>
 
 {#if spec && spec.kind !== "live"}
-<figure class="pf" data-surface="page-frame" data-kind={spec.kind} data-state={framed ? phase : "note"} data-width={size?.w ?? undefined} data-device={device ?? undefined}>
+<figure class="pf" bind:clientWidth={available} data-surface="page-frame" data-kind={spec.kind} data-state={framed ? visiblePhase : "note"} data-width={size?.w ?? undefined} data-device={device ?? undefined}>
   {#if only == null && (label || about || sizes.length > 1 || pages.length)}
     <figcaption class="pf-head">
       {#if label}<span class="pf-label" data-field="label">{label}</span>{/if}
       {#if sizes.length > 1}
         <span class="pf-widths" role="group" aria-label="width">
-          {#each sizes as s, i (i)}<button type="button" data-action="width" data-width={s.w} aria-pressed={i === pick && !own} onclick={() => { pick = i; own = null; }}>{s.w}{s.h ? `×${s.h}` : ""}</button>{/each}
+          {#each sizes as s, i (i)}<button type="button" data-action="width" data-width={s.w} aria-pressed={!side && i === selected && !own} onclick={() => { compare = false; pick = i; own = null; }}>{deviceOf(s.w) === "phone" ? "Phone" : deviceOf(s.w) === "screen" ? "Desktop" : "Tablet"} · {s.w}{s.h ? `×${s.h}` : ""}</button>{/each}
         </span>
-        <button type="button" class="pf-side" data-action="side" aria-pressed={side} onclick={() => { side = !side; own = null; }}>side by side</button>
+        <button type="button" class="pf-side" data-action="side" aria-pressed={side} onclick={() => { compare = !side; own = null; }}>side by side</button>
       {/if}
       {#if pages.length}
         <span class="pf-widths" role="group" aria-label="page" data-field="pages">
@@ -352,7 +364,7 @@
     <p class="pf-note" data-field="note">The page is <a href={ticketHref({ id: encodeURIComponent(spec.attrs.ref) })}>{spec.attrs.ref}</a>'s body; open it there.</p>
   {:else if side && only == null && all.length > 1}
     <div class="pf-row" data-field="side">
-      {#each all as s, i (i)}<div class="pf-pane" style:flex={`${s.w + 2 * EDGE[deviceOf(s.w)]} 1 0`}><Self {source} {doc} {prepare} only={i}/></div>{/each}
+      {#each all as s, i (i)}<div class="pf-pane" style:flex={`${s.w + 2 * EDGE[deviceOf(s.w)]} 1 0`}><Self {source} {doc} {prepare} only={i} pageName={at} onPhase={value => { panePhases[i] = value; }}/></div>{/each}
     </div>
   {:else}
     <div class="pf-stage" bind:clientWidth={col}>
@@ -388,7 +400,7 @@
   .pf-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 6px; font-family: var(--font-text); font-size: 12px; color: var(--muted); }
   .pf-label { color: var(--ink); font-weight: var(--weight-strong); overflow-wrap: anywhere; }
   .pf-about { flex-basis: 100%; overflow-wrap: anywhere; }
-  .pf-widths { display: inline-flex; gap: 4px; }
+  .pf-widths { display: inline-flex; flex-wrap: wrap; gap: 4px; }
   .pf-widths button { padding: 0 7px; font: inherit; font-size: 11px; line-height: 18px; color: var(--muted); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
   .pf-widths button[aria-pressed=true], .pf-widths button:global([data-sheet~=checked]) { color: var(--ink); border-color: var(--muted); background: var(--panel); }
   .pf-stage { width: 100%; min-width: 0; }
@@ -399,7 +411,7 @@
      control of it has the focus, or its corner is held; always where there is no pointer to hover with. */
   /* COMPS-20: side by side — a pane a size, their columns in the proportion of their widths; and the page alone, filling the screen. */
   .pf-row { display: flex; gap: 14px; align-items: flex-start; min-width: 0; }
-  .pf-pane { min-width: 0; }
+  .pf-pane { min-width: 0; overflow-wrap: anywhere; }
   .pf-pane > :global(.pf) { margin: 0; }
   .pf-side { padding: 0 7px; font: inherit; font-size: 11px; line-height: 18px; color: var(--muted); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
   .pf-side[aria-pressed=true] { color: var(--ink); border-color: var(--muted); background: var(--panel); }
@@ -407,7 +419,7 @@
   .pf-close { position: fixed; top: 10px; right: 10px; z-index: 2147483001; padding: 2px 10px; font-family: var(--font-text); font-size: 12px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; opacity: .35; }
   .pf-close:hover, .pf-close:focus-visible { opacity: 1; }
   .pf-again { right: 72px; }
-  .pf-win { display: flex; gap: 10px; align-items: center; height: 26px; font-family: var(--font-text); font-size: 11px; color: var(--muted); opacity: 0; }
+  .pf-win { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; min-height: 26px; font-family: var(--font-text); font-size: 11px; color: var(--muted); opacity: 0; }
   .pf-win label { display: inline-flex; gap: 4px; align-items: center; }
   .pf-win input { width: 7ch; padding: 1px 4px; font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
   .pf-win button { padding: 0 7px; font: inherit; line-height: 18px; color: var(--muted); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
