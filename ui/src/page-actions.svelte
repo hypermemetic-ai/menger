@@ -13,6 +13,7 @@
 </script>
 
 <section class="page page-actions">
+  <span data-slot="studio" data-component="studio-open" data-standalone="true"></span>
   <TicketActions id={id}/>
 </section>
 

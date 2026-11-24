@@ -13,6 +13,7 @@
 </script>
 
 <section class="page page-blockers">
+  <span data-slot="studio" data-component="studio-open" data-standalone="true"></span>
   <WorkBlockers id={id}/>
 </section>
 

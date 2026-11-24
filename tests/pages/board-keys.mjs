@@ -136,10 +136,11 @@ export default async (ctx) => {
     const routes = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "../../ui/routes.json"), "utf8"));
     const FIRST = ["board", "queue", "ready", "waves", "filters", "search", "new", "bulk"];
     const nameOf = (p) => p.replace(/^#\//, "").replace(/\/$/, "") || "home";
-    const free = Object.entries(routes).filter(([p]) => !p.includes("/:") && !/^#\/(rhx|sv)\//.test(p));
+    // The permissions page also has the orgs address. The menu lists its first name.
+    const free = Object.entries(routes).filter(([p]) => !p.includes("/:") && !/^#\/(rhx|sv)\//.test(p) && p !== "#/permissions");
     const rest = free.map(([p]) => nameOf(p)).filter((n) => !FIRST.includes(n)).sort();
     const want = [...FIRST, ...rest];
-    assert(new Set(free.map(([, c]) => c)).size === free.length, `today's argument-free routes are one per component: ${JSON.stringify(free)}`);
+    assert(new Set(free.map(([, c]) => c)).size === free.length, `the non-alias routes are one per component: ${JSON.stringify(free)}`);
     const hrefOf = Object.fromEntries(free.map(([p]) => [nameOf(p), p]));
     const listed = (t) => t.locator("[data-page]").evaluateAll((els) => els.map((e) => [e.getAttribute("data-page"), e.getAttribute("href")]));
 
@@ -369,7 +370,7 @@ export default async (ctx) => {
     const { page } = await board("#/f/ready");
     const pencil = top(page).locator('[data-action="page.edit"]');
     await eventually("the pencil is lit for an editor", async () => (await pencil.count()) === 1, 5_000);
-    const want = "/studio/#/page/" + encodeURIComponent("#/f/ready");
+    const want = "#/studio/page/" + encodeURIComponent("#/f/ready");
     assert(((await pencil.getAttribute("href")) ?? "") === want, `the pencil goes to ${want}: ${await pencil.getAttribute("href")}`);
     assert(((await pencil.textContent()) ?? "").includes(want.replace("/studio/", "")) || ((await pencil.getAttribute("title")) ?? "").includes("#/f/ready"), "its tooltip names where it goes");
     // The host's overlay lists it under the global keys.
@@ -384,8 +385,13 @@ export default async (ctx) => {
     await page.keyboard.press("Control+e");
     await eventually(`ctrl+e goes to ${want}`, async () => {
       const u = new URL(page.url());
-      return u.pathname + u.hash === want;
+      return u.pathname === "/app/" && u.hash === want;
     }, 5_000);
+    const captured = await page.evaluate(() => JSON.parse(sessionStorage.getItem("menger.studio.page")));
+    assert(captured.route === "#/f/ready", "the selection belongs to the page just left");
+    const names = captured.items.map(item => item.name);
+    for (const name of ["app-top", "board-rows-sv", "keys-global"]) assert(names.includes(name), `${name} is on the canvas handoff`);
+    assert(names.length === new Set(names).size, "one entry per component definition");
   });
 
   await test("ctrl_e_does_nothing_for_a_viewer", async () => {

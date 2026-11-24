@@ -282,6 +282,8 @@
         } else {
           // Someone else's: framed — never in the page — its calls the viewer's, held to its uses.
           host.style.position = "relative";
+          host.setAttribute("data-tag-version", row.version);
+          host.setAttribute("data-tag-props", JSON.stringify(props));
           host.setAttribute("data-author", row.by ?? row.author ?? "");
           // COMPS-5: v1's custom element is plexus-ui's to draw (element/1).
           const opts = row.profile === "element/1"

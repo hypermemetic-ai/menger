@@ -76,7 +76,7 @@
     const r = await b.call("tickets.get", { id });
     fresh = r.ok ? (r.events.find((e) => e?.type === "ticket")?.ticket ?? null) : null;
   }
-  const archived = $derived(fresh?.id === id ? fresh.archived != null : t?.archived != null);
+  const archived = $derived(fresh && fresh.id === id ? fresh.archived != null : t?.archived != null);
 
   // Who may: the grants that cover this ticket, and the roles each class of action needs.
   const mine = live({ snapshot: "members.mine", params: {}, key: "principal", on: { me: "upsert:.", grant: "upsert:grant" } });

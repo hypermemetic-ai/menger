@@ -6,7 +6,7 @@
   export const uses = [];
 </script>
 
-<header class="shell"><span>menger</span></header>
+<header class="shell"><span>menger</span> <span data-slot="studio" data-component="studio-open" data-standalone="true"></span></header>
 <div data-slot="main"></div>
 
 <style>

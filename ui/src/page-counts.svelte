@@ -13,6 +13,7 @@
 </script>
 
 <section class="page page-counts">
+  <span data-slot="studio" data-component="studio-open" data-standalone="true"></span>
   <NavCounts filter={filter}/>
 </section>
 

@@ -15,6 +15,7 @@
 </script>
 
 <section class="page page-code" data-surface="page-code">
+  <span data-slot="studio" data-component="studio-open" data-standalone="true"></span>
   <CodeIde {repo} {ref} {view} page="true" {sheet}/>
 </section>
 

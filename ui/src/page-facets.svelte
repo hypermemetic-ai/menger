@@ -13,6 +13,7 @@
 </script>
 
 <section class="page page-facets">
+  <span data-slot="studio" data-component="studio-open" data-standalone="true"></span>
   <NavFacets filter={filter}/>
 </section>
 

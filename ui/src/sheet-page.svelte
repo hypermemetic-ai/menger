@@ -67,6 +67,9 @@
   // V2-70: consumption over time.
   import QuotaHistory from "plexus-ui:quota-history";
   import PageReady from "plexus-ui:page-ready";
+  import PageComponents from "plexus-ui:page-components";
+  import StudioOpen from "plexus-ui:studio-open";
+  import PageStudio from "plexus-ui:page-studio";
   import PageReleases from "plexus-ui:page-releases";
   // EDITOR-32: every kept file, and where it is used.
   import PageMedia from "plexus-ui:page-media";
@@ -372,6 +375,9 @@
       ["page-orgs", PageOrgs, F, [], {}, true],
       ["page-usage", PageUsage, F, [], {}, true],
       ["page-quota", PageQuota, F, [], {}, true],
+      ["page-components", PageComponents, () => ({ sheet: "loading" }), [], {}, true],
+      ["studio-open", StudioOpen, F, [], {}],
+      ["page-studio", PageStudio, () => ({ sheet: "loading" }), [], {}, true],
       ["page-releases", PageReleases, F, [], {}, true],
       ["page-media", PageMedia, F, [], { loading: { sheet: "loading" } }, true],
       ["page-code", PageCode, () => ({ owner: "hypermemetic-ai", name: "kiln", sheet: "sample" }), [], { loading: { sheet: "loading" } }, true],
