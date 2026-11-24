@@ -58,6 +58,39 @@ export default async (ctx) => {
   const clip = (page) => page.evaluate(() => navigator.clipboard.readText());
   const grantClip = (context) => context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: server.origin });
 
+  await test("code_ide_reveals_the_displayed_file_in_the_tree", async () => {
+    const nested = "ui/src/firing-log.svelte";
+    const id = withTag("a file inside two directories", `<code-ide repo="${KILN}" open="${nested},src/log.rs"></code-ide>`);
+    const { context, page, seen } = await openPage(`#/ticket/${id}`);
+    try {
+      const c = ide(page);
+      await ready(page, c, seen);
+      const revealed = (path) => eventually(`tree reveals ${path}`, async () =>
+        c.locator(`[data-file="${path}"][aria-current=true]:not([data-match])`).evaluate((row) => {
+          const list = row.closest("[role=group]").getBoundingClientRect(), file = row.getBoundingClientRect();
+          return file.top >= list.top - 1 && file.bottom <= list.bottom + 1;
+        }, undefined, { timeout: 300 }).catch(() => false));
+      await revealed(nested);
+      await c.locator("[data-dir=ui]").click();
+      const tab = c.locator(`[data-tab="${nested}"]`);
+      await tab.press("Enter");
+      await revealed(nested);
+
+      await c.locator("[data-surface=code-ide-tree] [role=group]").evaluate((el) => { el.style.height = "60px"; });
+      await c.locator("[data-tab='src/log.rs']").click();
+      await revealed("src/log.rs");
+      await c.locator("[data-dir=ui]").click();
+      await c.locator("[data-close='src/log.rs']").click();
+      await revealed(nested);
+
+      await c.locator("[data-dir=src]").click();
+      const finder = c.locator("[data-finder]");
+      await finder.fill("store.rs");
+      await finder.press("Enter");
+      await revealed("src/store.rs");
+    } finally { await context.close(); }
+  });
+
   // ── a viewer, and a commit nobody fetched ───────────────────────────────
   await test("code_ide_a_viewer_is_told_someone_must_fetch_it", async () => {
     const id = withTag("menger's main, read by a viewer", `<code-ide repo="hypermemetic-ai/menger" ref="main" open="README.md"></code-ide>`);
