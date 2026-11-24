@@ -111,6 +111,8 @@
   <div data-slot="palette"></div>
 </section>
 
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
+
 <style>
   main { max-width: 56rem; margin: 0 auto; padding: 1.5rem clamp(1rem, 4vw, 3rem) 4rem; }
   h1, h2 { font-family: var(--font-display); }

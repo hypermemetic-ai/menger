@@ -14,6 +14,8 @@
   <div data-slot="palette"></div>
 </section>
 
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
+
 <style>
   .page-quota { min-height: 100vh; min-height: 100dvh; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
   .page-title { max-width: 1280px; margin: 0 auto; padding: 16px 24px 0; }

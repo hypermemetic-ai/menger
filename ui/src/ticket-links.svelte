@@ -184,7 +184,10 @@
   export function settle(t) {
     if (typeof location === "undefined") return;
     const want = settled(location.hash, t);
-    if (want) history.replaceState(history.state, "", want);
+    if (want) {
+      history.replaceState(history.state, "", want);
+      dispatchEvent(new Event("menger.address"));
+    }
   }
 </script>
 

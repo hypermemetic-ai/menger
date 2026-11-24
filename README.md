@@ -303,6 +303,15 @@ and, with no version live, a placeholder page naming the socket.
 `/app/<hash>/<file>` is that version's file, `immutable` for a year. `/` is
 the placeholder too (or the entrypoint of an `--app-dist` build).
 
+**Follow agent** in the lower-right corner of any Menger page lets an agent open
+pages in that tab. Enter the agent’s sign-in name (for example, `builder`) or its
+key principal and choose **Follow**. The tab remembers the choice through
+navigation and reload. Open **Following …** to change agents or **Stop following**.
+The agent uses `ui.sessions` to see the current route and `ui.show` to open a
+ticket (`/app/#/ticket/KILN-4`), a note (`/app/#/note/7k3mq2xa`), or another
+app route. Pass `--only` with the reader’s name to address that person’s sessions.
+The code viewer’s own follow control still opens files in place.
+
 **Pages → Components** (`#/components`) lists the live app's sources, named
 bundles and personal author namespaces. Search by component name, source
 path, bundle or author. A bundled row opens its versioned source file. A

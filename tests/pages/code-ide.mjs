@@ -398,6 +398,35 @@ export default async (ctx) => {
   const agent = (...a) => synapse(server, agentSession, ...a);
   const sessionsOf = () => agent("ui", "sessions").filter((e) => e.type === "session");
   const show = (to, ...more) => agent("ui", "show", "--to", to, ...more);
+  await test("follow_an_agent_across_menger", async () => {
+    const id = make("A ticket the agent opens");
+    const [{ note }] = sy("notes", "create", "--title", "A note the agent opens", "--body", "Sketch here.");
+    const { context, page } = await openPage("#/hello");
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const control = page.locator("[data-surface=agent-follow]:visible");
+      const origin = await markPage(page);
+      await control.getByRole("button", { name: "Follow agent" }).click();
+      await control.getByRole("button", { name: "Follow", exact: true }).click();
+      await eventually("builder sees the current page", () => sessionsOf().some(s => s.route === "/app/#/hello"));
+      const shown = show("/app/#/ticket/" + id, "--say", "Open the ticket");
+      assert(shown.some(e => e.type === "shown" && e.sessions === 1), JSON.stringify(shown));
+      await page.locator(".page-ticket").first().waitFor();
+      await eventually("the uid address reaches the agent", () => sessionsOf().some(s => s.route?.includes("/#/t/")));
+      show("/app/#/note/" + note.id);
+      await eventually("the note is open", () => page.evaluate(id => location.hash === "#/note/" + id, note.id));
+      await page.locator("[data-surface=editor-body] .cm-content").waitFor();
+      await sameDocument(page, origin, "ticket and note follow in the same document");
+      await page.reload();
+      await control.getByRole("button", { name: "Following builder" }).click();
+      await control.getByRole("button", { name: "Stop following" }).click();
+      await eventually("stopping releases the session", () => !sessionsOf().length);
+      const refused = show("/app/#/ticket/" + id);
+      assert(refused.some(e => e.reason === "nobody_follows"), JSON.stringify(refused));
+      assert(await page.evaluate(id => location.hash === "#/note/" + id, note.id), "the note stays open");
+    } finally { await context.close(); }
+  });
+
   const kilnAt = (ref, view) => `/app/#/code/${KILN}/${encodeURIComponent(ref)}/${encodeURIComponent(view).replace(/%3D/g, "=").replace(/%2C/g, ",").replace(/%3B/g, ";")}`;
   const followBox = (c) => c.locator("input[data-action=follow]");
   const watchesWithSession = async (page) => (await sentCalls(page)).filter((x) => x.method === "ui.watch" && x.params?.session);

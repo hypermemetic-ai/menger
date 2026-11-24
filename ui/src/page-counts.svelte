@@ -17,6 +17,8 @@
   <NavCounts filter={filter}/>
 </section>
 
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
+
 <style>
   .page-counts { color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
 </style>

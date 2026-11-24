@@ -17,6 +17,8 @@
   <BulkBar ids={ids}/>
 </section>
 
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
+
 <style>
   .page-bulk { color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
 </style>
