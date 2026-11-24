@@ -1389,13 +1389,40 @@ resolver (`Access::verify_on_an_org`) holds it to `*` or an organization
 itself, within the session's ceiling. A role on a shortcode, a ticket or a
 subtree, an admin's too, is refused `forbidden`, naming the organization it
 is in (`needs agent.connect on acme:`) and where the caller holds it.
-The organization decides who may use the service and nothing of whom an
-agent belongs to: two members of one organization never see each other's
-attachments.
+Organization membership admits the method. Attachments are private to their
+verified owner by default.
 
 The role grants four methods. `agent.whoami` returns the principal
 used for matching. `agent.available` streams that principal's names with an
 idle offer. `agent.connect` waits if its name has no offer.
+
+To let builder drive only the agent named `notes`, set `MENGER_GRANTS` to
+the path of an operator-managed file before starting Menger. Bind each
+alias to the **public principal ID** reported by that user's
+`agent.whoami`. Replace the example IDs below with the real ones.
+
+```text
+principal(builder = "key:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+principal(hypermemetic = "key:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+grant(principal = builder, method = agent.connect,
+      target = { org: "hypermemetic:", owner: hypermemetic, agent: "notes" })
+```
+
+The owner attaches with `--name notes` as usual. Builder connects with
+its own key and the owner's public ID:
+
+```sh
+axon --key-file "$BUILDER_KEY_FILE" --url "$MENGER_WS" menger agent connect --owner "$OWNER_PRINCIPAL" --name notes
+```
+
+The owner must hold `agent.attach` and the delegate must hold
+`agent.connect` in `hypermemetic:`, within their respective session
+ceilings. The file adds a connection to that exact owner and agent name.
+Listing and attachment stay private. A slot can have several delegates in
+one organization. Use the organization's current name followed by a colon.
+With the variable unset or an empty file, all slots are private. Menger
+reads the file on startup and refuses to start on invalid declarations.
+Restart to change or revoke a file grant.
 
 With an Axon build that supports the published subscription protocol:
 
@@ -1407,7 +1434,7 @@ axon --key-file "$KEY_FILE" --url "$MENGER_WS" menger agent attach --name laptop
 axon --key-file "$KEY_FILE" --url "$MENGER_WS" menger agent connect --name laptop
 ```
 
-The two clients must authenticate as the same Menger principal. Use a
+Without a configured delegation, both clients sign in as the same principal. Use a
 `wss://` endpoint for a remote Menger and `ws://127.0.0.1:PORT` for a
 local one. The executable and its arguments are configured on the host.
 Axon starts it when the controller sends its first envelope. Disconnecting

@@ -1,6 +1,12 @@
 //! The Menger wire adapter for plexus-agent. rendezvous.rs is shared verbatim
 //! with axon@1302bf8, agent/src/rendezvous.rs. Authentication and RPC types
 //! belong to their respective Plexus protocol versions.
+// grant.rs is shared verbatim with the native Plexus facade. Menger's
+// published RPC dependency predates its startup grant loader.
+mod dispatch;
+mod grant;
+pub use dispatch::AgentService;
+mod policy;
 mod rendezvous;
 
 use futures::{Stream, StreamExt};
@@ -20,32 +26,39 @@ pub struct AcpMessage {
 #[serde(transparent)]
 pub struct AgentName(String);
 
+/// Stable principal ID of the agent's owner.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct AgentOwner(String);
+
 #[derive(Clone)]
 pub struct AgentActivation {
     access: Access,
     broker: rendezvous::Rendezvous,
+    policy: std::sync::Arc<policy::Policy>,
 }
 
 impl AgentActivation {
-    pub fn new(access: Access) -> Self {
-        Self {
+    fn from_store(access: Access, store: &menger_tickets_api::Store) -> anyhow::Result<Self> {
+        Ok(Self {
+            policy: std::sync::Arc::new(policy::Policy::load(store)?),
             access,
             broker: Default::default(),
-        }
+        })
     }
 
     fn exchange(
         &self,
         attach: bool,
-        user: VerifiedUser,
-        name: Option<String>,
+        owner: String,
+        name: Option<AgentName>,
         messages: Input<AcpMessage>,
     ) -> impl Stream<Item = AcpMessage> + Send + 'static {
         self.broker
             .exchange(
                 attach,
-                user.principal_text(),
-                name,
+                owner,
+                name.map(|n| n.0),
                 messages.map(|m| m.json).boxed(),
             )
             .map(|json| AcpMessage { json })
@@ -68,18 +81,24 @@ impl AgentActivation {
         name: Option<AgentName>,
         messages: Input<AcpMessage>,
     ) -> impl Stream<Item = AcpMessage> + Send + 'static {
-        self.exchange(true, user, name.map(|n| n.0), messages)
+        self.exchange(true, user.principal_text(), name, messages)
     }
 
-    /// Connect to your named agent; an offline call waits until matched or cancelled.
+    /// Connect to your named agent or an explicitly shared one by owner ID; an offline call waits until matched or cancelled.
     #[plexus_macros::method(input_window = 8)]
     pub async fn connect(
         &self,
         #[from_auth(self.access.verify_on_an_org)] user: VerifiedUser,
         name: Option<AgentName>,
+        owner: Option<AgentOwner>,
         messages: Input<AcpMessage>,
     ) -> impl Stream<Item = AcpMessage> + Send + 'static {
-        self.exchange(false, user, name.map(|n| n.0), messages)
+        self.exchange(
+            false,
+            owner.map_or_else(|| user.principal_text(), |p| p.0),
+            name,
+            messages,
+        )
     }
 
     /// Available agent names for this user, one item per name.
