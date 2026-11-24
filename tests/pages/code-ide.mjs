@@ -398,6 +398,27 @@ export default async (ctx) => {
   const agent = (...a) => synapse(server, agentSession, ...a);
   const sessionsOf = () => agent("ui", "sessions").filter((e) => e.type === "session");
   const show = (to, ...more) => agent("ui", "show", "--to", to, ...more);
+  await test("bottom_dock_navigates_at_phone_and_desktop_sizes", async () => {
+    const { context, page } = await openPage("#/hello");
+    try {
+      for (const width of [320, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        const nav = page.getByRole("navigation", { name: "Menger", exact: true });
+        for (const name of ["Tickets", "Search", "Notes"]) {
+          const link = nav.getByRole("link", { name, exact: true });
+          await link.click();
+          await eventually("current destination " + name, async () => await link.getAttribute("aria-current") === "location");
+          const bounds = await link.boundingBox();
+          assert(bounds && bounds.width >= 44 && bounds.height >= 44 && bounds.x >= 0 &&
+            bounds.x + bounds.width <= width && bounds.y + bounds.height <= 800, name + " has a visible touch target");
+        }
+        const editor = await page.locator(".page-editor").boundingBox();
+        const dock = await nav.boundingBox();
+        assert(editor && dock && editor.y + editor.height <= dock.y, "the editor ends above the dock");
+      }
+    } finally { await context.close(); }
+  });
+
   await test("follow_an_agent_across_menger", async () => {
     const id = make("A ticket the agent opens");
     const [{ note }] = sy("notes", "create", "--title", "A note the agent opens", "--body", "Sketch here.");

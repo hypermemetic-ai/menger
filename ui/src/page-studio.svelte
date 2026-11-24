@@ -57,7 +57,7 @@
 <span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
 
 <style>
-  .studio-page { display: flex; flex-direction: column; height: 100dvh; background: var(--bg); }
+  .studio-page { display: flex; flex-direction: column; height: calc(100dvh - var(--menger-dock-height, 0px)); background: var(--bg); }
   .studio-page > p { margin: 2rem; }
   .workspace { flex: 1; min-height: 0; }
   .workspace :global(.app) { height: 100%; }

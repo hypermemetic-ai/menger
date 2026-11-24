@@ -59,7 +59,7 @@
 <span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
 
 <style>
-  .board-layout { display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: var(--bg); color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
+  .board-layout { display: flex; flex-direction: column; height: 100vh; height: calc(100dvh - var(--menger-dock-height, 0px)); background: var(--bg); color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
   .board-body { position: relative; flex: 1; min-height: 0; display: flex; }
   /* UI-20: the loading tile over the board's body until the rows and the nav are drawn. */
   .tile { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
