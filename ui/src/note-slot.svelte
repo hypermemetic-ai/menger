@@ -100,13 +100,11 @@
 
 <section class="note-slot" data-field="slot" data-note={note} data-state={building?.failed ? "failed" : building ? "building" : shown ? "filled" : slotOf.status === "pending" ? "pending" : "empty"} aria-label="the note's slot">
   <header class="head">
-    <b class="label">slot</b>
+    <b class="label">Component slot</b>
     {#if shown}
       <span class="name" data-field="component">{shown.component}</span>
       <span class="meta" data-field="which">v{shown.n} of {fills.length} · built {hm(shown.at)} by {shown.by}</span>
       {#if picked != null}<span class="pill" data-field="mine">this page only</span>{/if}
-    {:else if slotOf.status !== "pending"}
-      <span class="meta">empty</span>
     {/if}
     {#if building}
       <span class="pill" data-field="building" data-failed={building.failed ? "" : undefined}>{building.failed ? `v${next} did not compile` : `building v${next}`}</span>
@@ -145,15 +143,16 @@
   {:else if slotOf.status !== "pending"}
     <div class="empty" data-empty>
       {#if building?.failed}<p class="refusal-line" data-field="refusal" role="alert">{building.say ?? "the build failed"}</p>{/if}
-      <p class="lead">Nothing is built here yet.</p>
-      <p class="muted">An agent that listens to this note builds a component into this slot, and builds it again as the note changes.</p>
-      <p class="chips"><span class="chip" data-field="note-id">note {note}</span><button type="button" class="chip" data-action="copy" onclick={copy}>{copied ? "copied" : "copy for an agent"}</button></p>
+      <div class="imprint" aria-hidden="true"><i></i></div>
+      <h2 class="lead">{building?.failed ? "Build interrupted" : building ? "Building the first version" : "Build from this note"}</h2>
+      <p class="muted">{building ? "The first component will appear here when a build succeeds." : "Give an agent this note ID to build a component here and update it as you write."}</p>
+      <p class="chips"><span class="chip" data-field="note-id" title="Note ID">note {note}</span><button type="button" class="chip" data-action="copy" onclick={copy} aria-live="polite">{copied ? "Copied" : "Copy for an agent"}</button></p>
     </div>
   {/if}
 
   {#if fills.length || building}
     <div class="list" data-field="fills">
-      <p class="list-head"><b>built here</b> {shown?.component ?? building?.component} · {fills.length} {fills.length === 1 ? "version" : "versions"}{fills.length > 1 ? " · pick one to draw it" : ""}</p>
+      <p class="list-head"><b>Version history</b> {shown?.component ?? building?.component} · {fills.length} {fills.length === 1 ? "version" : "versions"}{fills.length > 1 ? " · pick one to draw it" : ""}</p>
       <div class="rows" data-field="fill-rows" use:inView={shown?.n}>
         {#if building}
           <div class="row building" data-row="building" data-failed={building.failed ? "" : undefined}>
@@ -173,14 +172,15 @@
 <style>
   /* NOTES-11: the slot is the column's height at least; the component's card takes what the head, the build
      and the list of fills leave, and the list is four rows tall, scrolling inside itself under its head. */
-  .note-slot { display: flex; flex-direction: column; flex: 1; gap: 10px; min-height: 100%; box-sizing: border-box; padding: 16px 20px 24px; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
-  .head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; min-height: 22px; /* NOTES-11: as tall with ‹ › as without, so a second fill moves nothing */ font-family: var(--mono); font-size: 12px; color: var(--muted); }
-  .label { font-family: var(--font-text); font-weight: var(--weight-strong); color: var(--ink); }
-  .name { color: var(--ink); }
-  .pill { padding: 0 6px; font-size: 11px; line-height: 17px; color: var(--ink); border: var(--border) dashed var(--line); border-radius: var(--radius-sm); }
-  .pill[data-failed] { color: var(--err-fg); border-style: solid; border-color: var(--err-fg); }
+  .note-slot { display: flex; flex-direction: column; flex: 1; gap: 10px; min-height: 100%; box-sizing: border-box; padding: 16px 20px 24px; color: var(--ink); background: var(--bg); font-family: var(--sans); font-size: var(--text-size); min-width: 0; }
+  .head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-bottom: 8px; border-bottom: var(--border) solid var(--line); min-height: 30px; /* NOTES-11: as tall with ‹ › as without, so a second fill moves nothing */ font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .label { font: 400 21px/1.15 var(--editorial); color: var(--ink); letter-spacing: -.035em; }
+  .name { color: var(--accent); }
+  .name, .meta, .steps .say { overflow-wrap: anywhere; min-width: 0; }
+  .pill { padding: 0 6px; font-size: 11px; line-height: 17px; color: var(--accent); background: var(--sel); border: var(--border) solid var(--line); border-radius: var(--radius-pill); }
+  .pill[data-failed] { color: var(--err-fg); background: var(--panel); border-color: var(--err-fg); }
   .nav { display: inline-flex; gap: 6px; margin-left: auto; }
-  .btn { min-width: 26px; padding: 0 8px; line-height: 18px; font: inherit; color: var(--ink); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
+  .btn { min-width: 28px; height: 28px; padding: 0 8px; font: 18px/1 var(--sans); color: var(--ink); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
   .btn:hover, .btn:global([data-sheet~=hover]) { background: var(--hover); }
   .btn:focus-visible, .btn:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .btn:disabled, .btn:global([data-sheet~=disabled]) { color: var(--disabled); cursor: not-allowed; }
@@ -188,7 +188,7 @@
   .steps li { display: inline-flex; gap: 6px; align-items: center; }
   .steps i { display: inline-block; width: 7px; height: 7px; border: var(--border) solid var(--muted); border-radius: 50%; }
   .steps li[data-state=reached] { color: var(--ink); }
-  .steps li[data-state=reached] i { background: var(--ink); border-color: var(--ink); }
+  .steps li[data-state=reached] i { background: var(--accent); border-color: var(--accent); }
   .steps li[data-state=failed] { color: var(--err-fg); }
   .steps li[data-state=failed] i { background: var(--err-fg); border-color: var(--err-fg); }
   .steps .say { color: var(--ink); font-family: var(--font-text); font-size: 12px; }
@@ -200,19 +200,25 @@
   .refusal { padding: 10px 12px; font-family: var(--mono); font-size: 11px; border-top: var(--border) solid var(--err-fg); }
   .why, .refusal-line { margin: 0 0 4px; color: var(--err-fg); white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 11px; }
   .stays { margin: 0; color: var(--muted); }
-  .empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; min-height: 320px; padding: 24px; text-align: center; background: var(--panel); border: var(--border) dashed var(--line); border-radius: var(--radius-lg); }
-  .lead { margin: 0 0 6px; font-size: 15px; }
-  .muted { max-width: 34ch; margin: 0 0 14px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 0; }
-  .chip { padding: 2px 9px; font-family: var(--mono); font-size: 12px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); }
-  button.chip { cursor: pointer; }
-  button.chip:hover, button.chip:global([data-sheet~=hover]) { background: var(--hover); }
+  .empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; min-height: 320px; padding: 28px 18px; text-align: center; background: var(--panel); border: var(--border) solid var(--line); }
+  .imprint { position: relative; width: 72px; height: 60px; margin-bottom: 18px; }
+  .imprint::before, .imprint i { content: ""; position: absolute; inset: 8px 5px 6px 12px; border: var(--border) solid var(--book-cover); border-radius: 3px; }
+  .imprint::before { transform: rotate(-12deg) translate(-6px, -2px); background: var(--book-paper); }
+  .imprint i { transform: rotate(5deg); background: var(--book-cover); box-shadow: 0 3px 6px var(--shadow); }
+  .imprint i::before { content: ""; position: absolute; inset: 7px; border: var(--border) solid var(--book-foil); border-radius: 1px; }
+  .imprint i::after { content: ""; position: absolute; left: 13px; bottom: 15px; width: 18px; height: 8px; border-block: var(--border) solid var(--book-foil); }
+  .lead { margin: 0; font: 400 clamp(26px, 2.6vw, 38px)/1.12 var(--editorial); letter-spacing: -.045em; }
+  .muted { max-width: 34ch; margin: 10px 0 20px; font: 14px/1.5 var(--sans); color: var(--muted); }
+  .chips { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; max-width: 100%; margin: 0; }
+  .chip { max-width: 100%; overflow-wrap: anywhere; font: 11px/1.45 var(--mono); color: var(--muted); }
+  button.chip { min-height: 34px; padding: 5px 16px; font: var(--weight-medium) 13px/1.4 var(--sans); color: var(--panel); background: var(--ink); border: var(--border) solid var(--ink); border-radius: var(--radius-pill); cursor: pointer; }
+  button.chip:hover, button.chip:global([data-sheet~=hover]) { background: var(--accent); border-color: var(--accent); }
   button.chip:focus-visible, button.chip:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .list { --row-h: 33px; display: flex; flex: none; flex-direction: column; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
   .list-head { margin: 0; padding: 8px 12px; font-family: var(--mono); font-size: 11px; color: var(--muted); border-bottom: var(--border) solid var(--line); }
-  .list-head b { font-family: var(--font-text); color: var(--ink); }
+  .list-head b { font-family: var(--sans); font-size: 13px; color: var(--ink); }
   .rows { position: relative; height: calc(4 * var(--row-h)); overflow-y: auto; overscroll-behavior: contain; }
-  .row { box-sizing: border-box; height: var(--row-h); display: grid; grid-template-columns: 48px 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; padding: 0 12px; font: inherit; font-size: 13px; text-align: left; color: var(--ink); background: none; border: 0; border-top: var(--border) solid var(--line); cursor: pointer; }
+  .row { box-sizing: border-box; height: var(--row-h); display: grid; grid-template-columns: 48px 32px minmax(0, 1fr) minmax(0, max-content); gap: 12px; align-items: center; width: 100%; padding: 0 12px; font: inherit; font-size: 13px; text-align: left; color: var(--ink); background: none; border: 0; border-top: var(--border) solid var(--line); cursor: pointer; }
   .rows > .row:first-child { border-top: 0; }
   .row:hover, .row:global([data-sheet~=hover]) { background: var(--hover); }
   .row:focus-visible, .row:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -221,11 +227,12 @@
   .row.building:hover { background: none; }
   .t, .v, .by { font-family: var(--mono); font-size: 12px; color: var(--muted); }
   .v { color: var(--ink); }
+  .by { max-width: 13ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .s { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row[data-failed] .v, .row[data-failed] .by { color: var(--err-fg); }
   @media (max-width: 759px) {
     .note-slot { padding: 12px; }
     .nav { margin-left: 0; }
-    .row { grid-template-columns: 44px 26px minmax(0, 1fr) auto; gap: 8px; }
+    .row { grid-template-columns: 44px 26px minmax(0, 1fr) minmax(0, max-content); gap: 8px; }
   }
 </style>

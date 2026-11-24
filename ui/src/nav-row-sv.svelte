@@ -125,6 +125,10 @@
   @media (max-width: 720px) {
     .nav-row { grid-template-columns: 28px 14px minmax(0, 1fr) auto auto auto; }
     .toggle { width: 28px; font-size: 13px; }
+    .link { flex-wrap: wrap; align-content: center; gap: 1px 4px; }
+    .title { flex-basis: 100%; font: 14px/1.15 var(--sans); }
+    .id { font-size: 10px; }
+    .tag { width: auto; padding-inline: 7px; border-radius: var(--radius-pill); }
   }
   @media (prefers-reduced-motion: reduce) {
     .nav-row { transition: none; }

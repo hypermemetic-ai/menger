@@ -11,27 +11,27 @@
 # Every state the tokens paint is drawn at #/sheet (sheet-page), both schemes.
 
 [colour.paper]
-"--bg"       = ['#f8fafd', '#121417', 'the page']
-"--panel"    = ['#ffffff', '#191b1e', 'the nav, the top bar, a panel head']
-"--card"     = ['#ffffff', '#1f2124', 'a control face, a menu, the palette']
-"--hover"    = ['#eceff3', '#222529', 'a row or control under the pointer']
-"--sel"      = ['#eef1fc', '#1d2235', 'a flash, a pressed toggle']
-"--row-sel"  = ['#e2e8fb', '#232b45', 'the selected row']
-"--skeleton" = ['#e6e9ec', '#26292d', 'a row still loading']
+"--bg"       = ['#f7f5ef', '#1a1b17', 'the page']
+"--panel"    = ['#fdfbf5', '#21221c', 'the nav, the top bar, a panel head']
+"--card"     = ['#fffef9', '#292b24', 'a control face, a menu, the palette']
+"--hover"    = ['#eeede2', '#33352b', 'a row or control under the pointer']
+"--sel"      = ['#e8ecd9', '#343a2b', 'a flash, a pressed toggle']
+"--row-sel"  = ['#dfe7cb', '#3a422f', 'the selected row']
+"--skeleton" = ['#e8e6dc', '#33352d', 'a row still loading']
 "--shadow"   = ['#191b1f24', '#00000080', 'the lift under a menu or the palette']
 
 [colour.ink]
-"--ink"      = ['#191b1f', '#eaecef', 'text']
-"--muted"    = ['#62676d', '#9399a0', 'labels, counts, hints']
+"--ink"      = ['#292b22', '#f2efdf', 'text']
+"--muted"    = ['#636456', '#b1b2a3', 'labels, counts, hints']
 "--disabled" = ['#989da2', '#64696f', 'a control that will not act']
 
 [colour.line]
-"--line"      = ['#dfe1e5', '#2a2d31', 'hairlines']
-"--tree-line" = ['#ccd0d4', '#36393e', "the tree's connectors"]
+"--line"      = ['#d8d8c9', '#44473b', 'hairlines']
+"--tree-line" = ['#c9cbb9', '#545849', "the tree's connectors"]
 
 [colour.accent]
-"--accent" = ['#3b5bdb', '#8ea6ff', 'ids, links, the selected bar']
-"--focus"  = ['#3b5bdb', '#8ea6ff', 'the keyboard ring (the accent, until a theme splits them)']
+"--accent" = ['#4c6139', '#bdd69d', 'ids, links, the selected bar']
+"--focus"  = ['#526c35', '#c5e79b', 'the keyboard ring (the accent, until a theme splits them)']
 
 [colour.signal]
 "--warn" = ['#b3261e', '#ff8a80', 'offline, a refusal, a filter that matches nothing, an unknown word']
@@ -39,10 +39,10 @@
 "--err-fg" = ['#b3261e', '#ff8a80', "COMPS-5: v1's name for --warn, which v1's components (element/1) paint errors with"]
 
 [colour.chip]
-"--chip-bg"    = ['#eef0f4', '#23252b', 'a ticket chip, a count']
-"--chip-fg"    = ['#55606e', '#aab4c2', "the chip's text"]
-"--chip-line"  = ['#dde1e8', '#30333b', "the chip's edge"]
-"--chip-hover" = ['#dfe3ea', '#2d3038', 'a chip under the pointer: a step from --chip-bg']
+"--chip-bg"    = ['#efeee5', '#303229', 'a ticket chip, a count']
+"--chip-fg"    = ['#555948', '#c0c5ae', "the chip's text"]
+"--chip-line"  = ['#d9dbcb', '#4a4d40', "the chip's edge"]
+"--chip-hover" = ['#e5e6da', '#3b3f33', 'a chip under the pointer: a step from --chip-bg']
 
 [colour.status]   # one pair per status, each over 4.5:1 in both modes
 "--st-draft-bg"      = ['#e5eaf2', '#23282f', 'Draft']
@@ -116,7 +116,14 @@
 "--tile-drop"   = ['#1d1c1a24', '#00000099', "the flat lens's shadow"]
 "--tile-veil"   = ['#ffffff8c', '#0b0b0a99', "the flat lens's light falling off toward its rim"]
 
+[colour.notebook]
+"--book-cover" = ['#515e3d', '#727d55', 'cloth cover of the notebook illustration']
+"--book-foil"  = ['#dad6ac', '#f0e6be', 'foil stamped on the cover']
+"--book-paper" = ['#ebe3d0', '#d9cfb7', 'paper edges of the closed notebook']
+"--book-table" = ['#ded7c3', '#474637', 'surface beneath the notebook']
+
 [type]
+"--editorial" = ['Georgia, "Times New Roman", serif', 'Georgia, "Times New Roman", serif', 'editorial headings and wordmark']
 "--font-text"     = ['"Geist Mono", ui-monospace, monospace', '"Geist Mono", ui-monospace, monospace', 'the app']
 "--font-display"  = ['"Geist", system-ui, sans-serif', '"Geist", system-ui, sans-serif', "a ticket's title"]
 "--sans"          = ['"Geist", system-ui, sans-serif', '"Geist", system-ui, sans-serif', 'a body']

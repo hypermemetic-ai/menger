@@ -220,7 +220,7 @@
     {/if}
   </nav>
   <div class="top-search" data-form="search" role="search">
-    <input type="search" name="q" placeholder="search titles and bodies" aria-label="search" spellcheck="false" autocomplete="off" onkeydown={searched}/>
+    <input type="search" name="q" placeholder="Search…" aria-label="search" title="Search titles and bodies" spellcheck="false" autocomplete="off" onkeydown={searched}/>
   </div>
   <button class="top-jump" type="button" data-action="note.open" title={"write a note (" + capsOf("note.open").join("+") + ")"} onclick={() => b.emit("note.open", {})}>note {#each capsOf("note.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
   <button class="top-jump" type="button" data-action="palette.open" onclick={() => b.emit("palette.open", {})}>jump {#each capsOf("palette.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
@@ -232,10 +232,10 @@
 </header>
 
 <style>
-  .app-top { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 max(14px, env(safe-area-inset-left)); background: var(--panel); border-bottom: var(--border) solid var(--line); white-space: nowrap; }
-  .brand { font-family: var(--font-display); font-weight: var(--weight-bold); color: var(--ink); text-decoration: none; padding: 2px 4px; border-radius: var(--radius); transition: color var(--motion-fast) var(--ease); }
+  .app-top { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px max(16px, env(safe-area-inset-left)); font-family: var(--sans); background: var(--panel); border-bottom: var(--border) solid var(--line); white-space: nowrap; }
+  .brand { font: italic 32px/1 var(--editorial); letter-spacing: -.07em; color: var(--ink); text-decoration: none; padding: 2px 4px; border-radius: var(--radius); transition: color var(--motion-fast) var(--ease); }
   .top-org { width: 13em; min-width: 5em; }
-  @media (max-width: 720px) { .app-top { flex-wrap: wrap; height: auto; min-height: 44px; padding-block: 4px; } }
+  @media (max-width: 1040px) { .app-top { flex-wrap: wrap; height: auto; min-height: 44px; padding-block: 4px; } }
   .brand:hover, .brand:global([data-sheet~=hover]) { color: var(--accent); }
   .top-health { display: inline-flex; gap: 5px; align-items: baseline; padding: 2px 4px; font-size: 12px; color: var(--muted); text-decoration: none; border-radius: var(--radius); transition: color var(--motion-fast) var(--ease); }
   .top-health:hover, .top-health:global([data-sheet~=hover]) { color: var(--ink); }
@@ -263,10 +263,11 @@
   .top-pages-none { margin: 4px 8px; font-size: 12px; color: var(--muted); }
   .top-pages-toggle:focus-visible, .brand:focus-visible, .top-health:focus-visible, .top-jump:focus-visible, .top-pages-toggle:global([data-sheet~=focus]), .brand:global([data-sheet~=focus]), .top-health:global([data-sheet~=focus]), .top-jump:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .top-search { margin-left: auto; display: flex; }
-  .top-search input { width: 260px; padding: 4px 10px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); transition: border-color var(--motion-fast) var(--ease); }
+  .top-search input { width: clamp(140px, 18vw, 260px); padding: 7px 12px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); transition: border-color var(--motion-fast) var(--ease); }
   .top-search input:hover, .top-search input:global([data-sheet~=hover]) { border-color: var(--muted); }
   .top-search input:focus-visible, .top-search input:global([data-sheet~=focus]) { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
   .top-jump { display: inline-flex; gap: 6px; align-items: center; padding: 3px 8px; font-size: 12px; color: var(--muted); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
+  .top-search input, .top-pages-toggle, .top-jump { border-radius: var(--radius-pill); }
   .app-top > :global([data-slot=note-quick]), .app-top > :global([data-slot=keys-global]), .app-top > :global([data-slot=image-zoom]), .app-top > :global([data-slot=ticket-menu]) { display: contents; }
   .top-jump:hover, .top-jump:global([data-sheet~=hover]) { color: var(--ink); border-color: var(--muted); }
   .top-kbd { display: inline-block; min-width: 18px; padding: 0 5px; font: 11px/17px var(--font-text); text-align: center; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-bottom-width: 2px; border-radius: var(--radius-sm); }

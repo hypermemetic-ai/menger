@@ -106,12 +106,12 @@
 </header>
 
 <style>
-  .ticket-head { padding-bottom: 12px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
+  .ticket-head { padding-bottom: 18px; border-bottom: var(--border) solid var(--line); color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
   .ticket-head .top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
   .ticket-head .code { color: var(--accent); font-weight: var(--weight-medium); }
   .ticket-head .address { color: var(--muted); }
   .ticket-head .address::before { content: "·"; margin-right: 8px; }
-  .ticket-head .title { margin: 6px 0 10px; font-family: var(--font-display); font-size: 24px; line-height: 1.25; font-weight: var(--weight-strong); overflow-wrap: anywhere; }
+  .ticket-head .title { margin: 15px 0; font: normal clamp(30px, 3.5vw, 52px)/1.08 var(--editorial); letter-spacing: -.04em; overflow-wrap: anywhere; }
   .ticket-head .meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
   .ticket-head .status { display: inline-block; padding: 0 7px; font-size: 11px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .ticket-head .status[data-status=Pending] { background: var(--st-pending-bg); color: var(--st-pending-fg); }

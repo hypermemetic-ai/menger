@@ -1168,7 +1168,7 @@
           drawn,
           media.extension,
           look,
-          placeholder("Write here — # a heading, - a list, **bold**; it saves as you type"),
+          placeholder(isNote ? "Start writing…" : "Write here — # a heading, - a list, **bold**; it saves as you type"),
           EditorView.updateListener.of((u) => {
             if (u.selectionSet) hasSelection = !u.state.selection.main.empty;
             if (u.focusChanged && u.view.hasFocus !== u.state.field(focused)) queueMicrotask(() => view?.dispatch({ effects: focusFx.of(view.hasFocus) }));
@@ -1358,6 +1358,52 @@
   .editor-body :global(.eb-h) { font-family: var(--font-display); font-weight: var(--weight-strong); line-height: 1.3; }
   .editor-body :global(.eb-h1) { font-size: 20px; }
   .editor-body :global(.eb-h2) { font-size: 16px; }
+  /* A note reads as one manuscript while the caret moves between a drawn block and its source. */
+  .editor-body[data-kind=note] {
+    --manuscript-h1: clamp(26px, 4.8cqi, 34px);
+    --manuscript-h2: clamp(22px, 3.8cqi, 28px);
+  }
+  .editor-body[data-kind=note] :global(.ticket-view > .head) {
+    padding-bottom: clamp(14px, 3cqi, 24px);
+    margin-bottom: clamp(16px, 3cqi, 24px);
+    border-bottom: var(--border) solid var(--line);
+  }
+  .editor-body[data-kind=note] :global(.cm-content) {
+    min-height: 8em;
+    font: normal clamp(17px, 2.6cqi, 19px)/1.64 var(--editorial);
+  }
+  .editor-body[data-kind=note] :global(.eb-h),
+  .editor-body[data-kind=note] :global(.blk-in > :is(h1, h2, h3, h4)) {
+    font-family: var(--editorial);
+    font-weight: var(--weight-medium);
+    letter-spacing: -.025em;
+    line-height: 1.22;
+  }
+  .editor-body[data-kind=note] :global(.blk-in > h1),
+  .editor-body[data-kind=note] :global(.eb-h1) { font-size: var(--manuscript-h1); }
+  .editor-body[data-kind=note] :global(.blk-in > h2),
+  .editor-body[data-kind=note] :global(.eb-h2) { font-size: var(--manuscript-h2); }
+  .editor-body[data-kind=note] :global(.blk-in > :is(h3, h4)),
+  .editor-body[data-kind=note] :global(.eb-h:not(.eb-h1, .eb-h2)) {
+    font-size: 1.08em; font-weight: var(--weight-strong);
+  }
+  .editor-body[data-kind=note] :global(.cm-placeholder) { font-style: italic; }
+  .editor-body[data-kind=note] .here {
+    gap: 4px 12px; margin-bottom: 14px; font: 12px/1.4 var(--sans);
+  }
+  .editor-body[data-kind=note] .state {
+    gap: 6px; padding-block: 12px; font: 12px/1.4 var(--sans);
+  }
+  .editor-body[data-kind=note] .pick {
+    min-height: 32px; padding: 4px 12px; border-radius: var(--radius-pill);
+  }
+  .editor-body[data-kind=note] .pick[aria-pressed=true] {
+    color: var(--bg); background: var(--ink); border-color: var(--ink);
+  }
+  @container note-col (max-width: 450px) {
+    .editor-body[data-kind=note] .state .pick { min-height: 36px; }
+    .editor-body[data-kind=note] .state kbd { display: none; }
+  }
   .editor-body :global(.eb-em) { font-style: italic; }
   .editor-body :global(.eb-strong) { font-weight: var(--weight-strong); }
   .editor-body :global(.eb-strike) { text-decoration: line-through; color: var(--muted); }
