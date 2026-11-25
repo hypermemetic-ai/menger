@@ -25,7 +25,9 @@
         .map(a => [a.name.slice(5), a.value]));
       add(name, version || "live", props);
     }
-    for (const host of body.querySelectorAll('[data-tag-host][data-mode="framed"]')) {
+    // Ticket-owned sources are edited on the origin ticket. Their source
+    // digest is not a version of a component in the UI store.
+    for (const host of body.querySelectorAll('[data-tag-host][data-mode="framed"]:not([data-origin])')) {
       add(host.dataset.name, host.dataset.tagVersion, JSON.parse(host.dataset.tagProps || "{}"), true);
     }
     return items;

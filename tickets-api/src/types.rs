@@ -1544,6 +1544,16 @@ impl Row {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ScopedComponent {
+    pub name: String,
+    pub profile: String,
+    pub source: String,
+    pub origin: Uid,
+    pub scope: String,
+    pub version: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TicketsEvent {
@@ -1982,6 +1992,8 @@ pub enum TicketsEvent {
     /// keeps images, before it keeps one for a ticket). A ticket the caller
     /// cannot see is `not_found`, as everywhere.
     May { id: TicketId, role: crate::members::Role, held: bool },
+    /// Ticket-scoped definitions available at this placement. A shared-name collision has no winner.
+    Components { components: Vec<ScopedComponent>, ambiguous: Vec<String> },
     /// COMP-16: `frame_reach`'s answer — what a frame of the ticket's body
     /// may read for the caller: the caller's reach ∩ the reach of who last
     /// wrote the body ∩ what the body asks (`reach-read:`).

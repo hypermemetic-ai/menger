@@ -76,6 +76,33 @@ export default async (ctx) => {
     assert(!looped.length, `${where}: no effect loops (${looped.length} effect_update_depth_exceeded)`);
   };
 
+  await test("ticket_component_placement", async () => {
+    const use = "<x-placement>waiting</x-placement>\n";
+    const definition = rule => "Report\n\n```component x-placement html " + rule + "\n<p>Local report</p>\n```\n\n" + use;
+    const a = make("owns report", definition("local-only"));
+    const b = make("reads report", use);
+    const opened = await ticketPage(b);
+    const tag = opened.page.locator('[data-tag-name="x-placement"]');
+    await eventually("local-only hides a sibling definition", () => tag.evaluate(e => e.hasAttribute("data-unknown")));
+    const written = await writeInEditor(a, definition('needed-by="sibling-of origin"'));
+    await defSays(written.page, "x-placement", "scoped");
+    await eventually("the sibling follows a scope-only edit", () => tag.locator("iframe").count().then(n => n === 1));
+    assert(!sy("ui", "components", "--names", 'x-placement').some(e => e.name === "x-placement"), "no global author publication");
+    sy("tickets", "set_parent", "--id", b, "--parent", a);
+    await eventually("moving away drops the mounted frame", () => tag.evaluate(e => e.hasAttribute("data-unknown") && !e.querySelector("iframe")));
+    const privateBody = definition("local-only").replace("Local report", "Own revision");
+    const editB = await writeInEditor(b, privateBody);
+    await eventually("a local definition on the using ticket wins", () => tag.locator("iframe").count().then(n => n === 1));
+    const catalog = await openPage("#/components/" + b);
+    const row = catalog.page.locator(".origin li").filter({ hasText: "x-placement" });
+    await row.locator("summary").click();
+    assert((await row.locator("pre").innerText()).includes("Own revision"), "catalogue resolves this ticket's source");
+    await catalog.context.close();
+    await editB.context.close();
+    await written.context.close();
+    await opened.context.close();
+  });
+
   const hello = (w) => "```component x-hello\n<script>\n  prop(\"words\");\n</script>\n<p class=\"x-hello\">{\"" + w + " \" + words}</p>\n```\n";
 
   await test("a_definition_in_one_ticket_draws_in_another_and_redraws_when_edited", async () => {

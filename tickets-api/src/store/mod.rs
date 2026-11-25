@@ -3005,6 +3005,7 @@ impl Store {
         // MENGER-12: a database written before MENGER-12 gains `labels` here,
         // once, durably — every ticket with none. No row is rewritten.
         db::migrate_add_labels(&mut conn)?;
+        component_scope::index(&conn)?;
         // ARCHIVE-2: and `archived` — every ticket live. No row is rewritten.
         db::migrate_add_archived(&mut conn)?;
         // TICKETS-9: and the assignees beside them, `[]` for every ticket.
@@ -3084,7 +3085,7 @@ impl Store {
         if body.len() > self.body_max {
             return Err(StoreError::BodyTooLarge { id: id.map(str::to_string), bytes: body.len(), max: self.body_max });
         }
-        Ok(())
+        component_scope::validate(self, body)
     }
 
     /// ACCESS-29: refuse a title past [`crate::limits::TITLE_MAX`], as a body.
@@ -5182,6 +5183,7 @@ mod tests_uid;
 mod stored;
 // COMPS-5: every ```component definition the store holds, for the backfill into plexus-ui.
 pub mod carried;
+mod component_scope;
 // PERF-24: bulk writes for the scale harness — measurement only.
 #[cfg(feature = "scale")]
 pub mod scale;

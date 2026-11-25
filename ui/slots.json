@@ -18,7 +18,8 @@
     "top": "app-top",
     "nav": "nav-tree-sv",
     "palette": "jump-palette-sv",
-    "tile": "menger-tile"
+    "tile": "menger-tile",
+    "ticket-questions": "ticket-questions"
   },
   "page-named": {
     "top": "app-top",
@@ -88,5 +89,19 @@
   "page-studio": {
     "top": "app-top",
     "palette": "jump-palette-sv"
+  },
+  "editor-screen": {
+    "ticket-questions": "ticket-questions"
+  },
+  "sheet-page": {
+    "page-code": "page-code",
+    "code-ide-follow": "code-ide-follow",
+    "code-ide-tabs": "code-ide-tabs",
+    "code-ide-tree": "code-ide-tree",
+    "code-ide-view": "code-ide-view",
+    "code-ide": "code-ide",
+    "page-queue": "page-queue",
+    "queue-page": "queue-page",
+    "ticket-questions": "ticket-questions"
   }
 }

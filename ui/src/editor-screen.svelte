@@ -57,7 +57,6 @@
   import { bus, live } from "plexus-ui/host";
   import { ticketHref, settle, activeOrg } from "./ticket-links.svelte";
   import Editor from "plexus-ui:editor-body";
-  import Questions from "plexus-ui:ticket-questions";
   import NoteSlot from "plexus-ui:note-slot";
 
   let { id = null, note = null, uid = null, sheet = null } = $props();
@@ -278,7 +277,7 @@
       {:else if current}
         <div class="sheet">
           {#key `${cur.kind}:${current}`}<Editor id={current} kind={cur.kind} {sheet}/>{/key}
-          {#key current}<Questions id={current}/>{/key}
+          {#key current}<div data-slot="ticket-questions" data-id={current}></div>{/key}
         </div>
       {:else}
         <div class="welcome" data-welcome>

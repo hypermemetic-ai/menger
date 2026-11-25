@@ -230,7 +230,7 @@ pub use revisions::RevisionsClient;
     typed_params,
     roles(
         viewer = [
-            "health", "get", "list", "find", "search", "watch", "history",
+            "health", "get", "components", "list", "find", "search", "watch", "history",
             "queued", "await_reply", "may", "frame_reach"
         ],
         editor = [
@@ -343,6 +343,19 @@ impl TicketsActivation {
     ) -> impl Stream<Item = TicketsEvent> + Send + 'static {
         let (access, frame) = (self.access.clone(), frame.map(TicketRef::into_string));
         dressing(self.store.clone(), crate::store::reading_as(user.principal_text(), get_stream(self.store.clone(), access, user, id.into_string(), frame)))
+    }
+
+    /// Scoped component definitions usable in this ticket; watch follows definitions, ticket moves and the caller's reach.
+    #[plexus_macros::method(group = "read")]
+    pub async fn components(
+        &self,
+        #[from_auth(self.access.verify)] user: VerifiedUser,
+        /// Ticket containing the tag, by ID, address or UID.
+        id: TicketRef,
+        /// Stream a replacement set whenever eligibility or source changes.
+        watch: Option<bool>,
+    ) -> impl Stream<Item = TicketsEvent> + Send + 'static {
+        reads::component_stream(self.store.clone(), self.access.clone(), user, id.into_string(), watch.unwrap_or(false))
     }
 
     /// Whether you hold a role on one ticket — viewer | editor | admin — as the gate and the kept tree say now; yields may { id, role, held }, or not_found for a ticket you cannot see.

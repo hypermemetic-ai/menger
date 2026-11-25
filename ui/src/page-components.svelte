@@ -1,5 +1,5 @@
 <script module>
-  export const uses = ["ui.components", "ui.versions", "ui.history", "ui.watch"];
+  export const uses = ["tickets.components", "ui.components", "ui.versions", "ui.history", "ui.watch"];
 
   function sourcePath(name, profile) {
     if (profile === "svelte/1") return "src/" + name + ".svelte";
@@ -10,7 +10,7 @@
 
 <script>
   import { bus, live } from "plexus-ui/host";
-  let { sheet = null } = $props();
+  let { sheet = null, id = "" } = $props();
   const b = bus();
   let query = $state("");
   let rows = $state([]);
@@ -19,18 +19,41 @@
   let retry = $state(0);
   const manifests = new Map();
 
+  async function entriesFor(version) {
+    if (!manifests.has(version)) {
+      const res = await fetch("/app/" + version + "/manifest.json");
+      if (!res.ok) throw new Error("Could not read component manifest (" + res.status + ").");
+      manifests.set(version, (await res.json()).components ?? {});
+    }
+    return manifests.get(version);
+  }
+
+  let scoped = $state([]);
+  let ambiguous = $state([]);
+  let scopeError = $state("");
+  let scopeReady = $state(false);
+  $effect(() => {
+    scoped = []; ambiguous = []; scopeError = ""; scopeReady = false;
+    if (!id || sheet) return;
+    let active = true;
+    const stream = b.stream("tickets.components", { id, watch: true }, item => {
+      if (!active || item.type === "progress") return;
+      const e = item.content;
+      scopeReady = e?.type === "components";
+      scoped = (e?.components ?? []).map(r => ({ ...r, origin: "Ticket · " + r.origin, from: "ticket", path: r.scope }));
+      ambiguous = e?.ambiguous ?? [];
+      scopeError = e?.type === "components" ? "" : e?.message || "Ticket component lookup closed.";
+    });
+    return () => { active = false; stream.stop(); };
+  });
+
   async function namedRows(name) {
     const line = await b.call("ui.history", { bundle: name, limit: 1 });
     if (!line.ok) throw new Error(line.message);
     const version = line.events.find(r => r.type === "move")?.version;
     if (!version) return [];
-    if (!manifests.has(version)) {
-      const res = await fetch("/app/" + version + "/manifest.json");
-      if (!res.ok) throw new Error("Could not read bundle " + name + " (" + res.status + ").");
-      manifests.set(version, (await res.json()).components ?? {});
-    }
-    return Object.entries(manifests.get(version)).map(([component, entry]) => ({
-      name: component, origin: "Bundle · " + name, version, profile: entry.profile ?? "rhx/1"
+    return Object.entries(await entriesFor(version)).map(([component, entry]) => ({
+      name: component, namedBundle: true, origin: "Bundle · " + name, version, profile: entry.profile ?? "rhx/1", suite: entry.suite
     }));
   }
 
@@ -50,8 +73,10 @@
         if (!resolved.ok || !versions.ok) throw new Error(resolved.message || versions.message);
         const names = new Set(versions.events.filter(v => v.name).map(v => v.name));
         const bundles = await Promise.all([...names].map(namedRows));
+        const liveVersion = versions.events.find(v => v.live)?.hash;
+        const entries = liveVersion ? await entriesFor(liveVersion) : {};
         const items = resolved.events.filter(r => r.type === "component").map(r => ({
-          ...r, origin: r.native ? "Menger · ui/src" : "Author · " + (r.by || r.author)
+          ...r, suite: r.native ? entries[r.name]?.suite ?? "core" : null, origin: r.native ? "Menger · ui/src" : "Author · " + (r.by || r.author)
         }));
         if (request !== generation) return;
         rows = [...items, ...bundles.flat()].map(r => ({ ...r, path: r.from === "authored" ? r.author : sourcePath(r.name, r.profile) }))
@@ -68,8 +93,10 @@
   const groups = $derived.by(() => {
     const q = query.trim().toLowerCase();
     const byOrigin = new Map();
-    for (const row of rows) {
-      if (![row.name, row.origin, row.path, row.native ? "ui/" + row.path : "", row.profile].some(s => s?.toLowerCase().includes(q))) continue;
+    const shadowed = new Set([...scoped.map(r => r.name), ...ambiguous]);
+    const visible = id ? scopeReady ? [...scoped, ...rows.filter(r => !r.namedBundle && !shadowed.has(r.name))] : [] : rows;
+    for (const row of visible) {
+      if (![row.name, row.origin, row.path, row.suite, row.native ? "ui/" + row.path : "", row.profile].some(s => s?.toLowerCase().includes(q))) continue;
       if (!byOrigin.has(row.origin)) byOrigin.set(row.origin, []);
       byOrigin.get(row.origin).push(row);
     }
@@ -83,6 +110,9 @@
     <h1>Components</h1>
     <label for="component-search">Search by name or definition location</label>
     <input id="component-search" type="search" bind:value={query} placeholder="Component, file, bundle or author" />
+    {#if id}<p>Usable in ticket {id}</p>{/if}
+    {#if scopeError}<p role="alert">{scopeError}</p>{/if}
+    {#if ambiguous.length}<p>Multiple tickets share these names here · {ambiguous.join(", ")}</p>{/if}
     {#if error}
       <p role="alert">{error} <button onclick={() => retry++}>Retry</button></p>
     {:else if pending}
@@ -94,8 +124,8 @@
         <ul>
           {#each entries as row (row.name)}
             <li>
-              <div><strong>{row.name}</strong><span>{row.profile}</span></div>
-              {#if row.from === "authored"}
+              <div><strong>{row.name}</strong><span>{row.profile}</span>{#if row.suite}<span>{row.suite}</span>{/if}</div>
+              {#if row.from === "authored" || row.from === "ticket"}
                 <details><summary>{row.path}</summary><pre>{row.source}</pre></details>
               {:else}
                 <a href={"/app/" + row.version + "/" + row.path}>{row.path}</a>

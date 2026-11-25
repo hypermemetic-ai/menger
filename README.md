@@ -320,6 +320,56 @@ personal definition shows the source returned by `ui.components`.
 To save that component set to Git and load it on another Menger instance,
 see [Snapshot a channel's UI](#snapshot-a-channels-ui).
 
+**Component suites and ticket scope.** A Svelte component declares its
+suite in its own module, alongside `uses`:
+
+```svelte
+<script module>
+  export const suite = "ide";
+  export const uses = [];
+</script>
+```
+
+The application defaults to `core`. A normal build includes every suite.
+To install a smaller UI, select suites when building the source checkout.
+Each selection includes core, drops routes and slot defaults for omitted
+components, and records the suite beside each component in the manifest.
+
+```sh
+scripts/plexus-ui build ui --engine dist/engine --suite core -o dist/core.tar
+scripts/plexus-ui build ui --engine dist/engine --suite questions --suite ide -o dist/extended.tar
+```
+
+On a ticket, put the scope on the definition's opening fence. The same
+tag can mean something different on another ticket.
+
+````markdown
+```component x-report html local-only
+<p>Report for the current ticket</p>
+```
+
+<x-report></x-report>
+````
+
+Use `needed-by="parent-of origin or sibling-of origin"` to share with
+the immediate parent and siblings, or `needed-by="under CODE-1 and kind build"`
+to match tickets by filter. The origin always qualifies. Sharing requires
+both tickets to be readable and in the same organization. A definition
+on the using ticket wins. If two other tickets share the same name there,
+the tag reports the ambiguity. Changes to the source, filter, ticket tree
+and reader's access update an open tag. Ticket-scoped HTML and element
+templates render in a frame. An unannotated fence retains its original
+global authoring behavior. A previously published global component has
+its own version history.
+
+`tickets.components { id, watch? }` answers with the usable definitions,
+their origin UIDs, scope and source hashes, plus any ambiguous names.
+`#/components/TICKET-ID` shows the same lookup in the catalogue. From the
+[menger-ui repository](https://github.com/hypermemetic-ai/menger-ui), run
+`scripts/pull-components --ticket TICKET-ID` to save each opening line,
+source and closing fence at `tickets/<uid>/<name>.md`. Paste a saved fence
+into a destination ticket to load it with that ticket as its origin.
+
 **Pages → Studio** (`#/studio`) opens the canvas inside Menger. On a page,
 choose **Studio** or press **Ctrl+E** to open the page and one pane per mounted
 component definition, including section overrides and personal components in

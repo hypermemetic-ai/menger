@@ -286,7 +286,7 @@
 
 <script>
   import { mount, unmount } from "svelte";
-  import { markdown } from "plexus-ui/host";
+  import { bus, markdown } from "plexus-ui/host";
   import Diagram from "plexus-ui:mermaid-diagram";
   import CodeCard from "./code-card.svelte";
   import MMockup from "./m-mockup.svelte";
@@ -319,6 +319,7 @@
   // field — the tag's own name when it holds no words at all; inline among words, a caption beside them.
   // COMPS-16: the body this draws sits in — `{ kind: ticket | note, id, editor }`, from the context ticket-body
   // and editor-body give (none elsewhere: a preview, a revision); handed to a drawn tag with its own source.
+  const tagBus = bus();
   const bodyOf = getContext("menger:body-of") ?? null;
   function enhance(node, given) {
     let placed = [];
@@ -328,7 +329,7 @@
     const clear = () => { pills?.destroy(); pills = null; tags?.destroy(); tags = null; for (const p of placed) { unmount(p.app); p.at.remove(); } placed = []; };
     // The piece (`{ text, src? }`): drawn again only when its text or its tag's place moves.
     const place = (q) => {
-      const k = `${q.src?.n ?? ""}\u0000${pieceSource(q)}\u0000${q.text}`;
+      const k = `${q.of?.kind ?? ""}/${q.of?.id ?? ""}\u0000${q.src?.n ?? ""}\u0000${pieceSource(q)}\u0000${q.text}`;
       if (k === key) return;
       // COMPS-23: the tag's own save — what is drawn wrote this text, and stays as it is.
       if (key !== null && q.src && isOwn(q.text)) { key = k; return; }
@@ -374,8 +375,8 @@
       }
       // COMPS-4: each ```component fence's save, said under its card; each tag drawn by its component.
       // COMPS-8: the card is closed; its line names the component and opens its source.
-      placed.push(...defLines(node, text, (at, d, card) => mount(DefLine, { target: at, props: { name: d.name, source: d.source, html: d.html, v1: d.v1, card } })));
-      tags = drawTags(node, { src, of: bodyOf?.() ?? null });
+      placed.push(...defLines(node, text, (at, d, card) => mount(DefLine, { target: at, props: { ...d, card, ticket: q.of?.kind === "ticket" ? q.of.id : null } })));
+      tags = drawTags(node, { src, of: q.of, bus: tagBus });
       // EDITOR-22: each `<m-details summary>` a line that opens; before the pills, so its sentence's ids are.
       for (const d of foldDetails(node)) placed.push({ at: d.at, app: mount(MDetails, { target: d.at, props: d.props }) });
       // EDITOR-20: last, so a code card, a diagram and a drawn tag are already what they are (none holds a pill).
@@ -405,7 +406,7 @@
   const defs = $derived(block ? given ?? "" : edit ? "" : refDefs(body));
 </script>
 
-{#snippet drawn(p)}{#if p.page}{@const Tag = TAGS[pageTag(p)]}<div class="blk-in"><Tag source={p.text} pieces={p.raw ? rawPieces(p.text) : null}/></div>{:else}<div class="blk-in" use:enhance={p}>{@html markdown(mediaLinks(pieceSource(p)) + defs)}</div>{/if}{/snippet}
+{#snippet drawn(p)}{#if p.page}{@const Tag = TAGS[pageTag(p)]}<div class="blk-in"><Tag source={p.text} pieces={p.raw ? rawPieces(p.text) : null}/></div>{:else}<div class="blk-in" use:enhance={{ ...p, of: bodyOf?.() }}>{@html markdown(mediaLinks(pieceSource(p)) + defs)}</div>{/if}{/snippet}
 
 <TagTable/>{#if block}{@render drawn(piece ?? { text: body })}{:else}
 <article class="ticket-view" data-surface="ticket-view" data-editing={edit ? "" : undefined}>

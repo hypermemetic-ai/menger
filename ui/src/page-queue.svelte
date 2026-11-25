@@ -4,6 +4,7 @@
      the list scrolls in its own box under its head. #/queue: queue-page.
      SV-4: real Svelte (svelte/1), page-queue.rhx's port (ui/retired-rhx/). -->
 <script module>
+  export const suite = "questions";
   export const uses = [];
 </script>
 

@@ -104,12 +104,6 @@
   import CodeCss from "plexus-ui:code-css";
   import CodeLegacy from "plexus-ui:code-legacy";
   // CODE-3: a repository in a body, its parts, and its page.
-  import CodeIde from "plexus-ui:code-ide";
-  import CodeIdeTree from "plexus-ui:code-ide-tree";
-  import CodeIdeTabs from "plexus-ui:code-ide-tabs";
-  import CodeIdeView from "plexus-ui:code-ide-view";
-  import CodeIdeFollow from "plexus-ui:code-ide-follow";
-  import PageCode from "plexus-ui:page-code";
   // LAYERS-20: the kiln in a worker — its component, and its generated part (a module with no view).
   import KilnLive from "plexus-ui:kiln-live";
   import MengerTile from "plexus-ui:menger-tile";
@@ -144,9 +138,6 @@
   import TicketRelations from "plexus-ui:ticket-relations";
   import TicketRevisions from "plexus-ui:ticket-revisions";
   import RevisionLabel from "plexus-ui:revision-label";
-  import TicketQuestions from "plexus-ui:ticket-questions";
-  import QueuePage from "plexus-ui:queue-page";
-  import PageQueue from "plexus-ui:page-queue";
   import TicketSubtasks from "plexus-ui:ticket-subtasks";
   import UiVersions from "plexus-ui:ui-versions";
   import UiVariants from "plexus-ui:ui-variants";
@@ -218,6 +209,9 @@
   ];
   const HOLD_Q = { hover: [".tq-opt"], focus: [".tq-opt"], selected: [".tq-opt"], checked: [".tq-opt"] };
   const HOLD_ROW = { hover: [".q-row"], focus: [".q-id"], selected: [".q-row"] };
+  const slotProps = props => Object.fromEntries(Object.entries(props).filter(([,v]) => v != null)
+    .map(([key, value]) => ["data-" + key, typeof value === "string" ? value : JSON.stringify(value)]));
+
   const SHEET = [
     ["the board", [
       ["board-rows-sv", BoardRowsSv, F, ["hover", "focus", "selected", "checked"], fil],
@@ -293,16 +287,16 @@
       ["code-css", CodeCss, (t) => ({ code: ".x { color: red; }" }), [], {}],
       ["code-legacy", CodeLegacy, (t) => ({ code: "cargo test -p menger --test apart  # a selection", lang: "shell" }), [], {}],
       // CODE-3: a repository in a body — the sheet's own, drawn with no call — and its parts alone.
-      ["code-ide", CodeIde, () => ({ sheet: "sample", repo: "hypermemetic-ai/kiln", ref: "main", dir: "src", open: "src/cones.rs#L5-L10, src/log.rs", height: "360px" }), ["hover", "focus"], { loading: { sheet: "loading" } }, false, { hover: [".row", ".ctl"], focus: [".row", "input[data-finder]"] }],
-      ["code-ide-tree", CodeIdeTree, () => ({ tree: CODE_TREE, open: ["src"], shown: "src/cones.rs", tabs: ["src/cones.rs", "src/log.rs"], crumb: "starts in src/" }), ["hover", "focus"], { loading: { sheet: "loading" }, empty: { query: "zzqq" } }, false, { hover: [".row"], focus: [".row"] }],
-      ["code-ide-tabs", CodeIdeTabs, () => ({ tabs: [{ path: "src/cones.rs", mark: [5, 10] }, { path: "src/log.rs", mark: null }], shown: "src/cones.rs", gone: [] }), ["hover", "focus", "selected"], {}, false, { hover: [".tab"], focus: [".tab"], selected: ["[role=tab][aria-selected=false]"] }],
-      ["code-ide-follow", CodeIdeFollow, () => ({ sheet: "sample" }), ["focus", "disabled"], {}, false, { focus: ["input[data-field=follow-who]"], disabled: ["input[data-action=follow]"] }],
+      ["code-ide", null, () => ({ sheet: "sample", repo: "hypermemetic-ai/kiln", ref: "main", dir: "src", open: "src/cones.rs#L5-L10, src/log.rs", height: "360px" }), ["hover", "focus"], { loading: { sheet: "loading" } }, false, { hover: [".row", ".ctl"], focus: [".row", "input[data-finder]"] }],
+      ["code-ide-tree", null, () => ({ tree: CODE_TREE, open: ["src"], shown: "src/cones.rs", tabs: ["src/cones.rs", "src/log.rs"], crumb: "starts in src/" }), ["hover", "focus"], { loading: { sheet: "loading" }, empty: { query: "zzqq" } }, false, { hover: [".row"], focus: [".row"] }],
+      ["code-ide-tabs", null, () => ({ tabs: [{ path: "src/cones.rs", mark: [5, 10] }, { path: "src/log.rs", mark: null }], shown: "src/cones.rs", gone: [] }), ["hover", "focus", "selected"], {}, false, { hover: [".tab"], focus: [".tab"], selected: ["[role=tab][aria-selected=false]"] }],
+      ["code-ide-follow", null, () => ({ sheet: "sample" }), ["focus", "disabled"], {}, false, { focus: ["input[data-field=follow-who]"], disabled: ["input[data-action=follow]"] }],
       // LAYERS-20: the kiln — the sheet's own firing, refusal and heat, no kiln started; its generated part draws nothing.
       ["kiln-live", KilnLive, () => ({ sheet: "sample" }), ["hover", "focus", "disabled"], { loading: { sheet: "loading" } }, false, { hover: ["[data-action=fire]"], focus: ["[data-action=fire]"], disabled: ["[data-action=heat]"] }],
       ["kiln-activation", KilnActivation, F, [], {}],
       // LAYERS-31: the kinds of held child — the built one, and a sketch as `sketch`.
       ["held-kinds", HeldKinds, () => ({}), ["hover", "selected"], { sketch: { kind: "keyed" } }, false, { hover: ["[data-kind-tab=interface]"], selected: ["[data-kind-tab=interface]"] }],
-      ["code-ide-view", CodeIdeView, () => ({ text: "fn main() {\n    let cone = \"6\";\n    println!(\"{}\", cone);\n}\n", key: "sheet:src/main.rs", path: "src/main.rs", mark: [2, 2] }), [], {}],
+      ["code-ide-view", null, () => ({ text: "fn main() {\n    let cone = \"6\";\n    println!(\"{}\", cone);\n}\n", key: "sheet:src/main.rs", path: "src/main.rs", mark: [2, 2] }), [], {}],
       ["ticket-relations", TicketRelations, ID, ["hover", "focus"], { loading: { sheet: "loading" } }],
       ["ticket-subtasks", TicketSubtasks, ID, ["hover", "focus"], { loading: { sheet: "loading" } }],
       ["ticket-commits", TicketCommits, ID, ["hover", "focus"], {}],
@@ -345,8 +339,8 @@
       ["ticket-picker", TicketPicker, (t) => ({ name: "sheet", label: "a ticket" }), ["hover", "focus"], {}],
     ]],
     ["the queue", [
-      ["ticket-questions", TicketQuestions, (t) => ({ id: t, sample: JSON.stringify(QUESTIONS(t)) }), ["hover", "focus", "selected", "checked"], { loading: { sheet: "loading", sample: null }, empty: { id: NONE, sample: null } }, false, HOLD_Q],
-      ["queue-page", QueuePage, () => ({ sample: JSON.stringify(QUEUED) }), ["hover", "focus", "selected"], { loading: { sheet: "loading", sample: "[]" }, empty: { sample: "[]" } }, true, HOLD_ROW],
+      ["ticket-questions", null, (t) => ({ id: t, sample: JSON.stringify(QUESTIONS(t)) }), ["hover", "focus", "selected", "checked"], { loading: { sheet: "loading", sample: null }, empty: { id: NONE, sample: null } }, false, HOLD_Q],
+      ["queue-page", null, () => ({ sample: JSON.stringify(QUEUED) }), ["hover", "focus", "selected"], { loading: { sheet: "loading", sample: "[]" }, empty: { sample: "[]" } }, true, HOLD_ROW],
     ]],
     ["the order of work", [
       ["work-ready", WorkReady, F, ["hover", "focus"], { loading: { sheet: "loading" }, ...fil }],
@@ -369,7 +363,7 @@
       // V2-50: the key's page under page-t, and a name of several segments (#/sheet's own address names none: not found).
       ["page-t-key", PageTKey, (t) => ({ key: t }), [], {}, true],
       ["page-named", PageNamed, ID, [], {}, true],
-      ["page-queue", PageQueue, F, [], {}, true],
+      ["page-queue", null, F, [], {}, true],
       ["page-new", PageNew, (t) => ({ parent: t }), [], {}, true],
       ["page-search", PageSearch, (t) => ({ q: t }), [], { empty: { q: "zzqqxxjj" } }, true],
       ["page-ready", PageReady, F, [], fil, true],
@@ -386,7 +380,7 @@
       ["page-studio", PageStudio, () => ({ sheet: "loading" }), [], {}, true],
       ["page-releases", PageReleases, F, [], {}, true],
       ["page-media", PageMedia, F, [], { loading: { sheet: "loading" } }, true],
-      ["page-code", PageCode, () => ({ owner: "hypermemetic-ai", name: "kiln", sheet: "sample" }), [], { loading: { sheet: "loading" } }, true],
+      ["page-code", null, () => ({ owner: "hypermemetic-ai", name: "kiln", sheet: "sample" }), [], { loading: { sheet: "loading" } }, true],
       ["page-bulk", PageBulk, (t) => ({ ids: t }), [], {}, true],
       ["page-blockers", PageBlockers, ID, [], {}, true],
       ["page-edit", PageEdit, ID, [], {}, true],
@@ -464,7 +458,9 @@
                     <figure class="tile" data-sheet-state={tile.state}>
                       <figcaption>{tile.state}</figcaption>
                       <div class="frame" data-sheet-hold={tile.hold}>
-                        <C {...tile.props}/>
+                        {#if C}<C {...tile.props}/>{:else}
+                          <div data-slot={entry[0]} {...slotProps(tile.props)}></div>
+                        {/if}
                       </div>
                     </figure>
                   {/each}
