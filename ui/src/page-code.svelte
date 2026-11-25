@@ -5,6 +5,7 @@
      them; the router decodes each segment). code-ide keeps the address following what is on screen, in
      place. Marks: `[data-surface=page-code]`. `sheet` is handed on (the sheet draws it with no call). -->
 <script module>
+  export const suite = "ide";
   export const uses = [];
 </script>
 

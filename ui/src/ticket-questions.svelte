@@ -10,6 +10,7 @@
      queue's form. A refusal is the service's words, `data-refused`.
      `sample` draws given inputs, for the sheet: every kind in every state. -->
 <script module>
+  export const suite = "questions";
   export const uses = ["tickets.inputs.list", "tickets.inputs.ask", "tickets.inputs.answer", "tickets.inputs.clear", "tickets.inputs.close",
                        "tickets.inputs.reopen", "tickets.queued", "tickets.queue", "tickets.unqueue", "tickets.watch"];
   const URGENCIES = ["whenever", "today", "now", "blocking"];

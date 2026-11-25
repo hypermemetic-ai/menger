@@ -465,3 +465,47 @@ pub(super) fn inputs_events(store: &Store, caller: &VerifiedUser, ask: InputsLis
         Err(e) => vec![veiled(store, caller, e)],
     }
 }
+
+/// Subscribe before the snapshot. Re-check the caller on every wake, including
+/// grant changes without a ticket write and clock-relative filter boundaries.
+pub(super) fn component_stream(store: Arc<Store>, access: Access, caller: VerifiedUser, id: String, watch: bool) -> impl Stream<Item = TicketsEvent> + Send + 'static {
+    let mut rx = store.subscribe();
+    let opened = Sight::open(&store, &access, caller);
+    stream! {
+        let mut sight = match opened {
+            Ok(s) => s,
+            Err(message) => { yield TicketsEvent::Error { message }; return; }
+        };
+        let mut last = None;
+        loop {
+            if let Err(closed) = sight.again(&store) {
+                yield TicketsEvent::WatchClosed { reason: closed.reason, message: closed.message };
+                break;
+            }
+            let caller = sight.caller();
+            let key = named_in(&store, caller, id.clone());
+            let result = store.scoped_components(caller, &key).await;
+            // A grant may move while the database reader waits.
+            match sight.again(&store) {
+                Ok(Some(_)) => continue,
+                Ok(None) => {}
+                Err(closed) => { yield TicketsEvent::WatchClosed { reason: closed.reason, message: closed.message }; break; }
+            }
+            match result {
+                Ok(set) if last.as_ref() != Some(&set) => {
+                    let (components, ambiguous) = set.clone();
+                    last = Some(set);
+                    yield TicketsEvent::Components { components, ambiguous };
+                }
+                Ok(_) => {}
+                Err(e) => { yield veiled(&store, sight.caller(), e); break; }
+            }
+            if !watch { break; }
+            tokio::select! {
+                _ = sight.changed() => {},
+                event = rx.recv() => if matches!(event, Err(tokio::sync::broadcast::error::RecvError::Closed)) { break; },
+                _ = tokio::time::sleep(std::time::Duration::from_secs(60)) => {},
+            }
+        }
+    }
+}

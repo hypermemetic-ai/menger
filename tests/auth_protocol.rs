@@ -244,6 +244,7 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     ("tickets.history", Today::Viewer, None),
     // V2-24: the permit question another service asks through the seam.
     ("tickets.may", Today::Viewer, None),
+    ("tickets.components", Today::Viewer, None),
     // COMP-16: what a body's frame may read (its row came with KEEL-48's run of the suite).
     ("tickets.frame_reach", Today::Viewer, None),
     ("tickets.create", Today::Editor, None),

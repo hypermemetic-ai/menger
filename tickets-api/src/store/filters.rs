@@ -77,7 +77,7 @@ impl SavedFilters {
         self.by_key.insert((org.to_string(), slug(&f.name)), f);
     }
 
-    fn get(&self, org: &str, name: &str) -> Option<&SavedFilter> {
+    pub(super) fn get(&self, org: &str, name: &str) -> Option<&SavedFilter> {
         self.by_key.get(&(org.to_string(), slug(name)))
     }
 
