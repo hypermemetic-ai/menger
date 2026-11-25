@@ -186,7 +186,7 @@
   import { bus, live } from "plexus-ui/host";
   import { ticketHref } from "./ticket-links.svelte";
   import TicketView, { blocks, pageTag, pieceClass, refDefs } from "./ticket-view.svelte";
-  import Margin, { threadMarks, noteMarks, setNoteMarks, marksIn, drawMarks, stateLine, followMark, placedCard, markPressed } from "./note-margin.svelte";
+  import Margin, { markPreview, threadMarks, noteMarks, setNoteMarks, marksIn, drawMarks, stateLine, followMark, placedCard, markPressed } from "./note-margin.svelte";
   import PillTable, { providePills } from "./ticket-pills.svelte";
   import { ingest } from "./media-ingest.svelte";
   import { drawAll } from "./media-draw.svelte";
@@ -492,7 +492,7 @@
 
   /** A block away from the caret: ticket-view's drawing of it. A click enters it at the clicked place. */
   class Drawn extends WidgetType {
-    constructor(piece, defs, hand, marks = [], n = 0) { super(); this.piece = piece; this.text = piece.text; this.defs = defs; this.hand = hand; this.marks = marks; this.n = n; this.marked = marks.length ? JSON.stringify([n, marks.map((m) => [m.mark, m.link, m.label, m.by, m.a, m.z])]) : ""; }
+    constructor(piece, defs, hand, marks = [], n = 0) { super(); this.piece = piece; this.text = piece.text; this.defs = defs; this.hand = hand; this.marks = marks; this.n = n; this.marked = marks.length ? JSON.stringify([n, marks.map((m) => [m.mark, m.link, m.label, m.by, m.a, m.z, m.preview])]) : ""; }
     eq(o) { return o.text === this.text && o.defs === this.defs && o.hand === this.hand && o.marked === this.marked && pieceClass(o.piece) === pieceClass(this.piece) && o.piece.wrap?.open === this.piece.wrap?.open && o.piece.wrap?.close === this.piece.wrap?.close && o.piece.src?.n === this.piece.src?.n; }
     toDOM(v) {
       const d = document.createElement("div");
@@ -1364,7 +1364,7 @@
   });
 </script>
 
-<PillTable/><section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isNote ? "note" : "ticket"} bind:this={wrap} onmousedowncapture={isNote ? (ev) => markPressed(b, doc_id, ev) : undefined}>
+<PillTable/><section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isNote ? "note" : "ticket"} bind:this={wrap} use:markPreview={isNote ? { cards:placedCards, bus:b } : null} onmousedowncapture={isNote ? (ev) => markPressed(b, doc_id, ev) : undefined}>
   <NoteFoldMenu bind:this={foldMenu}/>
   {#if isNote && present.length}
     <p class="here" data-field="present" aria-label="who is here">
@@ -1552,6 +1552,14 @@
      in the accent when linked; its block's dot in the margin; its line of state in the mono face under the block. */
   .editor-body :global(.nm-u) { text-decoration: underline; text-decoration-color: var(--ink); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
   .editor-body :global(.nm-u.nm-linked) { color: var(--accent); text-decoration-color: var(--accent); cursor: pointer; }
+  .editor-body :global(.nm-u[data-preview-mark]:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .editor-body :global(.nm-placed[data-mark-preview]:popover-open) {
+    position: fixed; inset: auto; left: var(--preview-left); top: var(--preview-top);
+    margin: 0; width: min(28rem, calc(100vw - 16px)); max-height: var(--preview-height);
+    overflow: auto; overscroll-behavior: contain; box-sizing: border-box; padding: 0;
+    color: var(--ink); background: var(--panel); border: var(--border) solid var(--line);
+    border-radius: var(--radius); box-shadow: 0 8px 24px var(--shadow);
+  }
   .editor-body :global(.nm-u.nm-linked:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
   .editor-body :global([data-marked]), .editor-body :global(.cm-line.nm-dot) { position: relative; }
   .editor-body :global([data-marked] > .nm-mdot), .editor-body :global(.cm-line.nm-dot::before) { content: ""; position: absolute; left: -16px; top: .8em; width: 8px; height: 8px; background: var(--ink); border-radius: 50%; transform: translateY(-50%); }
@@ -1572,7 +1580,7 @@
   .editor-body :global(.nm-fill) { min-height: 24px; }
   /* NOTES-14: a placed component whose root says `data-placement="bare"` is drawn without the card — no box,
      its head out of sight and kept for a reader that does not see. The component says so; the page draws it. */
-  .editor-body :global(.nm-placed:has(> .nm-zoom > .nm-fill > [data-placement="bare"], > .nm-zoom > .nm-fill > * > [data-placement="bare"])) { overflow: visible; background: none; border: 0; border-radius: 0; }
+  .editor-body :global(.nm-placed:not([data-mark-preview]):has(> .nm-zoom > .nm-fill > [data-placement="bare"], > .nm-zoom > .nm-fill > * > [data-placement="bare"])) { overflow: visible; background: none; border: 0; border-radius: 0; }
   .editor-body :global(.nm-placed:has(> .nm-zoom > .nm-fill > [data-placement="bare"], > .nm-zoom > .nm-fill > * > [data-placement="bare"]) > .nm-cap) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); border: 0; }
   @media (max-width: 640px) {
     .editor-body :global([data-marked] > .nm-mdot), .editor-body :global(.cm-line.nm-dot::before) { left: -10px; width: 6px; height: 6px; }
