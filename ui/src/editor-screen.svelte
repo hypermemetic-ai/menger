@@ -115,7 +115,16 @@
   let drawer = $state(false);
   // NOTES-4: under 760 px the note and its slot are two tabs, the note first.
   let tab = $state("note");
-  $effect(() => { void current; tab = "note"; });
+  $effect(() => {
+    const target = current;
+    tab = "note";
+    if (!target || !isNote || sheet) return;
+    try { if (sessionStorage.getItem("menger.session.work.open") === target) tab = "slot"; }
+    catch { /* Storage is optional. */ }
+    const reveal = event => { if (event.detail?.note === target) tab = "slot"; };
+    window.addEventListener("menger.open-work", reveal);
+    return () => window.removeEventListener("menger.open-work", reveal);
+  });
   let searchBox = $state(null);
 
   // NOTES-17: the divider between the note and its slot. The page sets its own columns inline, so a rule a
