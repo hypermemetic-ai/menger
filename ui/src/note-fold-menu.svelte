@@ -24,8 +24,11 @@
   function save(ev) {
     ev.preventDefault();
     if (!title.trim()) return;
-    if (apply(title.trim())) menu.hidePopover();
-    else issue = "The selected passage was removed.";
+    menu.hidePopover();
+    if (!apply(title.trim())) {
+      issue = "The selected passage was removed.";
+      menu.showPopover();
+    }
   }
 </script>
 
