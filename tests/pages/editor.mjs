@@ -645,6 +645,9 @@ graph TD
       await caretAt(page, "above".length);
       await pasteFile(page, PNG_2X1, "image/png", "the curve.png");
       await eventually("the doc names the image", async () => /!\[the curve\]\(media:[0-9a-f]{64}\)/.test(docOf(id).body), 8_000);
+      await page.keyboard.type("The next paragraph.");
+      await eventually("typing continues below the pasted image without moving the caret", async () =>
+        /!\[the curve\]\(media:[0-9a-f]{64}\)\n\nThe next paragraph\./.test(docOf(id).body), 5_000);
       const put = (await sentCalls(page)).find((c) => c.method === "media.put");
       assert(put.params.note === id && put.params.ticket === undefined, `put for the doc: ${JSON.stringify(Object.keys(put.params))}`);
       await caretAt(page, 0);
