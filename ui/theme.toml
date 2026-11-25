@@ -135,6 +135,7 @@
 "--text-scale"    = ['1', '1', "COMPS-5: v1's text scale, which v1's components (element/1) size their type by (calc(13px * var(--text-scale)))"]
 
 [space]
+"--menger-dock-height" = ['0px', '0px', 'space occupied by the mounted app dock']
 "--pitch"  = ['28px', '28px', 'a row']
 "--border" = ['1px', '1px', 'every hairline']
 "--ind"    = ['0', '0', 'EDITOR-12: the indent of a code line in columns, set on the line; wrapped, its rows hang past it']

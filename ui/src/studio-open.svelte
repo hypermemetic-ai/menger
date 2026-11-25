@@ -103,8 +103,8 @@
   .top-edit svg { width: 13px; height: 13px; flex: none; }
   .top-edit .top-kbd { color: var(--accent); border-color: var(--accent); }
   .top-tip { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; display: none; padding: 5px 9px; font-size: 11px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 18px var(--shadow); white-space: nowrap; text-align: left; pointer-events: none; }
-  .top-edit:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .top-edit:hover .top-tip, .top-edit:focus-visible .top-tip { display: block; }
+  .top-edit:focus-visible, .top-edit:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .top-edit:hover .top-tip, .top-edit:focus-visible .top-tip, .top-edit:global([data-sheet~=focus]) .top-tip, .top-edit:global([data-sheet~=hover]) .top-tip { display: block; }
   .top-kbd { font: 11px/17px var(--font-text); border: var(--border) solid var(--accent); border-radius: var(--radius-sm); padding: 0 3px; }
   @media (max-width: 720px) { .top-kbd { display: none; } }
 </style>

@@ -121,12 +121,12 @@
 <style>
   .picker { position: relative; min-width: 0; }
   input { box-sizing: border-box; width: 100%; min-width: 0; padding: 5px 24px 5px 8px; font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); text-overflow: ellipsis; }
-  input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  input:disabled, .empty, .caret { color: var(--muted); }
+  input:focus-visible, input:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
+  input:disabled, input:global([data-sheet~=disabled]), .empty, .caret { color: var(--muted); }
   .caret { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); pointer-events: none; }
   .menu { position: fixed; z-index: 45; inset: auto; margin: 0; box-sizing: border-box; width: max-content; max-width: min(24rem, calc(100vw - 8px)); overflow: auto; padding: 3px; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 12px var(--shadow); }
   button, .empty { display: block; width: 100%; padding: 5px 8px; font: inherit; text-align: left; overflow-wrap: anywhere; white-space: normal; }
   button { border: 0; color: var(--ink); background: transparent; cursor: pointer; }
-  button.active, button:hover { background: var(--sel); }
-  button[aria-selected=true] { font-weight: var(--weight-bold); }
+  button.active, button:hover, button:global([data-sheet~=hover]) { background: var(--sel); }
+  button[aria-selected=true], button:global([data-sheet~=selected]) { font-weight: var(--weight-bold); }
 </style>

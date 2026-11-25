@@ -1,6 +1,17 @@
 # CI-9: the suite's runner (deploy/pipeline's gate, `cargo nextest run --workspace`). Every
 # test is a process of its own and runs beside every other; what must not is said here.
 
+# The wire and durability tests each start multithreaded servers. Running a server per
+# logical CPU delays the readiness probe beyond the five-second startup budget.
+[profile.default]
+test-threads = 8
+
+# This test measures a two-second response deadline. Give the measurement the runner
+# to itself so other tests compiling Wasm cannot consume the deadline.
+[[profile.default.overrides]]
+filter = 'binary(wire_ui_compile) & test(=a_compiler_that_never_answers_fails_the_push_within_2s)'
+threads-required = "num-test-threads"
+
 # tests/scripts.rs holds its scripts one at a time under cargo test (a lock in the binary);
 # here each is a process, and they run beside each other: each has its own TMPDIR and its own
 # root under /tmp/claude-UID (run21, ci2-disk, …), and ran green side by side (CI-9).

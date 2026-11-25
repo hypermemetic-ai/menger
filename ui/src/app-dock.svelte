@@ -56,9 +56,9 @@
   .bar.sample { position: relative; inset: auto; }
   nav { display: flex; align-items: stretch; justify-content: center; gap: 4px; max-width: 32rem; margin: auto; }
   a { display: flex; align-items: center; justify-content: center; gap: 7px; flex: 1 1 0; min-width: 0; min-height: 44px; color: var(--muted); border-radius: var(--radius); font: 600 13px/1.15 var(--font-text); }
-  a:hover { background: var(--bg); color: var(--ink); }
+  a:hover, a:global([data-sheet~=hover]) { background: var(--bg); color: var(--ink); }
   a[aria-current] { color: var(--accent); background: var(--bg); box-shadow: inset 0 -2px var(--accent); }
-  a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  a:focus-visible, a:global([data-sheet~=focus]) { outline: 2px solid var(--accent); outline-offset: -2px; }
   @media (max-width: 600px) {
     a { flex-direction: column; gap: 3px; min-height: 48px; font-size: 12px; }
   }

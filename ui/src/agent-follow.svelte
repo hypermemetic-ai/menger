@@ -28,7 +28,7 @@
 
 <script>
   import Dock from "./app-dock.svelte";
-  import { untrack } from "svelte";
+  import { tick } from "svelte";
   import { bus } from "plexus-ui/host";
 
   let { sheet = null } = $props();
@@ -40,46 +40,52 @@
   let trigger;
   function atRoot(node) {
     // A bound component is instantiated before its host is inserted.
-    const frame = requestAnimationFrame(() => {
+    let mounted = true;
+    tick().then(() => {
+      if (!mounted) return;
       const mark = node.closest("[data-slot]");
       active = !sheet && window.parent === window && location.pathname === "/app/" &&
         mark?.parentElement?.parentElement === document.body;
     });
-    return { destroy: () => cancelAnimationFrame(frame) };
+    return { destroy: () => { mounted = false; } };
   }
-  const watch = b.live({ snapshot: "ui.versions", params: { live: true }, changes: "ui.watch", key: "seq",
-    changes_params: () => ({ session, follows: [choice.who] }), on: { shown: "upsert:." }, when: () => active && choice.on });
+
+  // The snapshot goes live again on reconnect. Each connection owns one follow session.
+  const connection = b.live({ snapshot: "ui.versions", params: { live: true }, key: "version",
+    when: () => active && choice.on });
   $effect(() => {
-    const rows = watch.rows, who = choice.who;
-    if (!active || !choice.on) return;
-    untrack(() => {
-      for (const row of rows) {
-        if (!("everyone" in row) || (row.by !== who && row.principal !== who)) continue;
-        const target = destination(row.to);
-        if (!target || heard.has(row.seq)) continue;
-        heard.add(row.seq);
-        const from = location.hash || "#/";
-        last = { from, target, say: row.say || "", who };
-        if (target !== from) b.navigate(target);
-      }
-    });
-  });
-  $effect(() => {
-    const status = watch.status;
-    if (!active || !choice.on || status === "error") return;
-    let timer, stopped = false;
-    async function here(attempt = 0) {
-      if (stopped) return;
-      clearTimeout(timer);
-      const result = await b.call("ui.here", { session, route: "/app/" + (location.hash || "#/") });
-      if (!stopped && !result.events?.some(e => e.type === "here") && attempt < 5)
-        timer = setTimeout(() => here(attempt + 1), 250 * (attempt + 1));
+    if (!active || !choice.on || connection.status !== "live") return;
+    const who = choice.who;
+    let open = false, stopped = false, reported;
+    function moved() {
+      const route = "/app/" + (location.hash || "#/");
+      if (!open || stopped || reported === route) return;
+      reported = route;
+      b.call("ui.here", { session, route }).then(result => {
+        if (!result.ok && reported === route) reported = undefined;
+      });
     }
-    const moved = () => { clearTimeout(timer); timer = setTimeout(() => here(), 50); };
-    moved();
+    const stream = b.stream("ui.watch", { session, follows: [who] }, item => {
+      if (stopped || item.type !== "data") return;
+      const row = item.content;
+      // The opening live event acknowledges registration, so ui.here can be sent immediately.
+      if (row.type === "live") { open = true; moved(); return; }
+      if (row.type !== "shown" || (row.by !== who && row.principal !== who)) return;
+      const target = destination(row.to);
+      if (!target || heard.has(row.seq)) return;
+      heard.add(row.seq);
+      const from = location.hash || "#/";
+      last = { from, target, say: row.say || "", who };
+      if (target !== from) b.navigate(target);
+    });
     addEventListener("hashchange", moved);
     addEventListener("menger.address", moved);
-    return () => { stopped = true; clearTimeout(timer); removeEventListener("hashchange", moved); removeEventListener("menger.address", moved); };
+    return () => {
+      stopped = true;
+      stream.stop();
+      removeEventListener("hashchange", moved);
+      removeEventListener("menger.address", moved);
+    };
   });
   function change(on) {
     const who = on ? name.trim() : choice.who;
@@ -128,7 +134,7 @@
   .switch { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 44px; border: 0; color: var(--muted); font-weight: 600; }
   .switch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .switch svg { flex: none; }
-  .switch:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .switch:focus-visible, .switch:global([data-sheet~=focus]) { outline: 2px solid var(--accent); outline-offset: -2px; }
   form { position: absolute; bottom: calc(100% + 8px); right: 0; width: min(260px, 88vw); padding: 12px; box-shadow: 0 4px 16px var(--shadow); }
   @media (max-width: 600px) { .switch { flex-direction: column; gap: 3px; min-height: 48px; padding: 2px; font-size: 12px; } }
   label { display: grid; gap: 4px; }

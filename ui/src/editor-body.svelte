@@ -1398,7 +1398,7 @@
   .editor-body[data-kind=note] .pick {
     min-height: 32px; padding: 4px 12px; border-radius: var(--radius-pill);
   }
-  .editor-body[data-kind=note] .pick[aria-pressed=true] {
+  .editor-body[data-kind=note] .pick[aria-pressed=true], .editor-body[data-kind=note] .pick:global([data-sheet~=checked]) {
     color: var(--bg); background: var(--ink); border-color: var(--ink);
   }
   @container note-col (max-width: 450px) {
