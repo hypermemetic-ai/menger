@@ -28,7 +28,7 @@
        v1's bodies held were registered by the server at start (`src/v1_components.rs`). -->
 <script module>
   import { tick } from "svelte";
-  import { expandableCard } from "./image-zoom.svelte";
+  import { expandableCard } from "./editor-place.svelte";
   import { childrenOf } from "./tag-source.svelte";
   export const uses = ["ui.components", "ui.watch", "ui.history", "ui.author"];
 

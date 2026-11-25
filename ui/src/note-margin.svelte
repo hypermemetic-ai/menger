@@ -36,7 +36,7 @@
 <script module>
   import { StateEffect, StateField } from "@codemirror/state";
   import { Decoration, EditorView } from "@codemirror/view";
-  import { expandableCard } from "./image-zoom.svelte";
+  import { expandableCard } from "./editor-place.svelte";
   import { ticketHref } from "./ticket-links.svelte";
 
   export const uses = ["notes.threads", "notes.watch", "notes.reply", "notes.resolve", "media.put", "notes.marks"];
