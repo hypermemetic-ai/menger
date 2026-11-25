@@ -3085,7 +3085,14 @@ impl Store {
         if body.len() > self.body_max {
             return Err(StoreError::BodyTooLarge { id: id.map(str::to_string), bytes: body.len(), max: self.body_max });
         }
-        component_scope::validate(self, body)
+        // A create validates once its new shortcode's organization is known.
+        if let Some(id) = id.filter(|_| body.contains("local-only") || body.contains("needed-by")) {
+            let cache = self.tickets.read().expect("store lock poisoned");
+            let key = cache.resolve(id)?;
+            let org = cache.get(&key).and_then(|row| cache.shortcodes.org(&row.shortcode));
+            component_scope::validate(&cache, org, body)?;
+        }
+        Ok(())
     }
 
     /// ACCESS-29: refuse a title past [`crate::limits::TITLE_MAX`], as a body.

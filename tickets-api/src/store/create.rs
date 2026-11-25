@@ -173,6 +173,7 @@ impl Store {
             // it waits on — the ticket checked is the ticket written.
             let org = minted.as_ref().map(|m| m.ns.org.clone()).or_else(|| tickets.shortcodes.org(&sc).cloned());
             at.check(tickets, parent.as_deref(), org.as_ref(), &blocked_by)?;
+            component_scope::validate(tickets, org.as_ref(), &new.body)?;
 
             // WAVE-10: a `_MENGER/` document lives directly under its
             // shortcode's scope root — which it cannot be itself (`seq == 1`)
