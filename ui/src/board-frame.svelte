@@ -15,21 +15,21 @@
      as `data-filter`. FRAME-50: the facets and the saved filters wait for
      `board.drawn` (`after`): a section cannot assume the board beside it is
      mounted yet. SHELL.176-3: the route with no filter is the Recent view —
-     `changed within 7d · order changed`, the board's default (owner,
+     `changed within 24h · order changed`, the board's default (owner,
      2026-11-13: "give me a recent tickets page, or filter on the board. make
      that the default board view") — and every section gets that text, so it
      is shown, changed and cleared as any filter is. The All view,
      `#/f/· order code` (every ticket in the store's order), is the board with
      no filter, as `#/board` was: its sections get none. The top (its search
      carries the board's filter) gets only a filter the route names, so a
-     search from the default board is not cut to the last seven days.
+     search from the default board is not cut to the last 24 hours.
      UI-20: `tile`, over the board's body, the loading tile (menger-tile by
      ui/slots.json) until the rows say `board.drawn` and the nav `nav.drawn`
      (both sticky; on a phone the body is the nav). -->
 <script module>
   export const uses = [];
   /** SHELL.176-3: the board's filter when the route names none (filter-chips' RECENT). */
-  const RECENT = "changed within 7d · order changed";
+  const RECENT = "changed within 24h · order changed";
 </script>
 
 <script>
@@ -42,7 +42,7 @@
   <div data-slot="bar" data-filter={filter}></div>
   <div class="board-body">
     <div class="board-side">
-      <div class="nav" data-slot="nav" data-filter={filter}></div>
+      <div class="nav" data-slot="nav" data-filter={routed ?? RECENT}></div>
       <div data-slot="facets" data-filter={filter} data-after="board.drawn"></div>
       <div data-slot="saved" data-filter={filter} data-compact="true" data-after="board.drawn"></div>
       <div data-slot="keys"></div>

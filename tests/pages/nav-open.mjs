@@ -45,7 +45,9 @@ export default async (ctx) => {
     return r.top >= b.top - 1 && r.bottom <= b.bottom + 1;
   });
   async function openTicket(id) {
-    const o = await openPage(`#/ticket/${id}`);
+    const o = await openPage("#/board");
+    await o.page.locator("[data-nav]").getByRole("combobox", { name: "Ticket filter" }).selectOption("all");
+    await o.page.evaluate(id => { location.hash = "#/ticket/" + id; }, id);
     await eventually("the nav is drawn beside the ticket", async () => (await navOf(o.page).locator("[data-nav-mode]").count()) > 0, 20_000);
     return o;
   }
@@ -63,7 +65,7 @@ export default async (ctx) => {
       assert((await navOf(page).locator("[data-nav] [data-nav-current]").count()) === 1, "one row is marked");
       const opened = await page.evaluate(() => JSON.parse(localStorage.getItem("menger.nav.open") || "[]"));
       assert(opened.includes(g.shortcode) && opened.includes(a) && opened.includes(bb), `the shortcode and both ancestors are open: ${opened}`);
-      assert(await inView(page, c), "the row is in the nav's view");
+      await eventually("the row is in the nav's view", () => inView(page, c), 5000);
       await shoot(page, "deep");
     } finally { await context.close(); }
   });
@@ -112,7 +114,7 @@ export default async (ctx) => {
     assert(far, "a root with 300 children in the seed");
     // The node's second page (`limit: 400`, asked only on the way to the row) held back 1.5 s in the page, so
     // the person's wheel comes before the row, every run.
-    const { page, context } = await openPage(`#/ticket/${far}`);
+    const { page, context } = await openTicket(far);
     try {
       await context.addInitScript(() => {
         const send = WebSocket.prototype.send;

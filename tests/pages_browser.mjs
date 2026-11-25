@@ -87,7 +87,7 @@ const ROW_PITCH = 28; // board-rows-sv's `data-row-height`: the board scrolls at
 // fetches for the board's rows from another version.
 const BOARDS = {
   sv: {
-    // SHELL.176-3: `#/board` opens on Recent (`changed within 7d · order changed`); `all` is the
+    // SHELL.176-3: `#/board` opens on Recent (`changed within 24h · order changed`); `all` is the
     // unfiltered board — every ticket in the store's order, `#/f/· order code` — which the tests of
     // the board's own mechanics (extents, scroll, live rows, the nav) open.
     name: "sv", tag: "_sv", route: "#/board", all: `#/f/${encodeURIComponent("· order code")}`, filterRoute: "#/f/", ticketRoute: "#/ticket/",
@@ -577,7 +577,7 @@ async function main() {
 
       await onBoard(B, "the_nav_opens_a_shortcode_to_one_page", async () => {
         const groups = groupsNow();
-        const { page } = await openPage(B.route);
+        const { page } = await openPage(B.all);
         const tree = nav(page, B).locator("[data-nav-group]");
         await eventually("Tree draws a row per shortcode", async () => (await tree.count()) === groups.length);
         for (const g of groups) {
@@ -604,7 +604,7 @@ async function main() {
 
       await onBoard(B, "the_nav_roll_ups_follow_group_changed", async () => {
         const g = groupsNow().filter((x) => x.root && !x.shortcode.startsWith("AAA"))[0];
-        const { page } = await openPage(B.route);
+        const { page } = await openPage(B.all);
         const total = nav(page, B).locator(`[data-nav-group="${g.shortcode}"] [data-rollup-total]`).first();
         await eventually(`${g.shortcode}'s roll-up is drawn`, async () => digits(await total.textContent({ timeout: 1000 })) === g.total);
         await nav(page, B).locator(`[data-nav-group="${g.shortcode}"] [data-nav-toggle]`).first().click({ timeout: 2000 });

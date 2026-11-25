@@ -11,8 +11,8 @@
 //       with `input[data-menu-input]` and `[data-option=<id>]` (`[data-count]` its count,
 //       `[data-on]` ticked); `[data-clear-all]`
 export default async (ctx) => {
-  const { test, assert, eventually, openPage, sy, summaries } = ctx;
-  const RECENT = "changed within 7d · order changed";
+  const { test, assert, eventually, openPage, sy, summaries, groupsNow, sleep } = ctx;
+  const RECENT = "changed within 24h · order changed";
   const trimmed = (t) => String(t ?? "").trim();
   const hash = (page) => page.evaluate(() => decodeURIComponent(location.hash));
   const chips = (page) => page.locator("[data-surface=filter-chips]");
@@ -21,14 +21,14 @@ export default async (ctx) => {
   const rowIds = (page) => page.locator(".board-row[data-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-id")));
 
   await test("the_board_opens_on_recent", async () => {
-    // A seed's tickets are months old: touch three, so the last seven days hold some.
+    // A seed's tickets are months old: touch three, so the last 24 hours hold some.
     for (const t of summaries("--limit", "3")) sy("tickets", "update", "--id", t.id, "--title", `${t.title} (touched)`);
     const { page, context } = await openPage("#/board");
     try {
       await eventually("the board is in the Recent order", async () => (await page.locator("[data-board][data-order=changed][data-drawn]").count()) === 1, 10_000);
       assert((await page.locator("input[data-filter-input]").inputValue()) === RECENT, `the line shows the default: ${await page.locator("input[data-filter-input]").inputValue()}`);
       assert((await chips(page).locator("[data-view=recent]").getAttribute("aria-pressed")) === "true", "Recent is pressed");
-      assert((await chips(page).locator('[data-chip=changed][data-rule="changed within 7d"]').count()) === 1, "its one chip: changed within 7d");
+      assert((await chips(page).locator('[data-chip=changed][data-rule="changed within 24h"]').count()) === 1, "its one chip: changed within 24h");
       const want = summaries("--filter", RECENT, "--limit", "5").map((s) => s.id);
       await eventually("the rows are the service's newest first", async () => JSON.stringify((await rowIds(page)).slice(0, 5)) === JSON.stringify(want), 5000);
       assert((await count(page)) === held(RECENT), "the count is the filter's");
@@ -42,6 +42,45 @@ export default async (ctx) => {
       await page.reload();
       await eventually(`${last} is first after a reload`, async () => (await rowIds(page))[0] === last, 10_000);
       assert((await hash(page)) === "#/board", "the route stays #/board");
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test("saved_nav_filter_orders_siblings_and_flat_results", async () => {
+    const group = groupsNow().find(g => g.root && !g.host);
+    const make = (parent, title) => sy("tickets", "create", "--epic", group.epic, "--parent", parent, "--title", title)[0].ticket.id;
+    const folder = make(group.root, "Filter test parent");
+    const older = make(folder, "Older sibling");
+    await sleep(1100);
+    const other = make(group.root, "Outside sibling group");
+    await sleep(1100);
+    const newest = make(folder, "Newest sibling");
+    const name = "Navigation test";
+    sy("tickets", "filters", "save", "--name", name, "--filter", `(ticket ${older} or ticket ${other} or ticket ${newest}) · order changed`);
+    const { page, context } = await openPage("#/board");
+    try {
+      const nav = page.locator("[data-nav]").first();
+      const picker = nav.getByRole("combobox", { name: "Ticket filter" });
+      await eventually("the 24-hour default is selected", async () => (await picker.inputValue()) === "recent", 10000);
+      await picker.selectOption({ label: name });
+      await nav.locator(`[data-nav-toggle="${group.root}"]`).click();
+      await nav.locator(`[data-nav-toggle="${folder}"]`).click();
+      const children = nav.locator(`[data-nav-children="${folder}"] [data-nav-row]`);
+      await eventually("a nonmatching parent holds its matching children, newest first", async () =>
+        JSON.stringify(await children.evaluateAll(els => els.map(el => el.dataset.navRow))) === JSON.stringify([newest, older]), 5000);
+      await nav.getByRole("button", { name: "Flat", exact: true }).click();
+      const flat = nav.locator("[data-nav-flat-row]");
+      await eventually("flat interleaves both parents in global time order", async () =>
+        JSON.stringify(await flat.evaluateAll(els => els.map(el => el.dataset.navFlatRow))) === JSON.stringify([newest, other, older]), 5000);
+      await nav.getByRole("combobox", { name: "Sort tickets" }).selectOption("code");
+      await eventually("the flat sort can change independently of membership", async () =>
+        JSON.stringify(await flat.evaluateAll(els => els.map(el => el.dataset.navFlatRow))) === JSON.stringify([older, other, newest]), 5000);
+      await page.reload();
+      await eventually("the saved tree filter survives reload", async () => (await picker.inputValue()) === "saved:" + name, 10000);
+      await nav.getByRole("button", { name: "Flat", exact: true }).click();
+      await picker.selectOption({ label: "All tickets" });
+      await eventually("All clears the saved filter", async () => await flat.count() > 3, 5000);
     } finally {
       await context.close();
     }
@@ -64,7 +103,7 @@ export default async (ctx) => {
       const q = (v) => (v.includes(" ") ? `"${v}"` : v);
 
       await menu.locator(`[data-option="${a}"]`).click();
-      const one = `changed within 7d and status ${q(a)} · order changed`;
+      const one = `changed within 24h and status ${q(a)} · order changed`;
       await eventually("the chip's rule is in the route", async () => (await hash(page)) === `#/f/${one}`, 3000);
       const chip = chips(page).locator("[data-chip=status]");
       assert((await chip.getAttribute("data-rule")) === `status ${q(a)}`, "a chip status · is · A");
@@ -75,13 +114,13 @@ export default async (ctx) => {
       if (b) {
         await eventually("the menu stays on the chip", async () => (await menu.count()) === 1 && (await menu.locator(`[data-option="${b}"]`).count()) === 1, 3000);
         await menu.locator(`[data-option="${b}"]`).click();
-        const two = `changed within 7d and status in (${q(a)}, ${q(b)}) · order changed`;
+        const two = `changed within 24h and status in (${q(a)}, ${q(b)}) · order changed`;
         await eventually("two values are `in (…)`", async () => (await hash(page)) === `#/f/${two}`, 3000);
         await eventually("and the chip says is any of", async () => trimmed(await chip.locator("[data-op]").textContent({ timeout: 500 })) === "is any of", 3000);
         await page.keyboard.press("Escape");
         await eventually("escape closes the menu", async () => (await menu.count()) === 0, 2000);
         await chip.locator("[data-op]").click();
-        await eventually("the operator negates the rule", async () => (await hash(page)) === `#/f/changed within 7d and not status in (${q(a)}, ${q(b)}) · order changed`, 3000);
+        await eventually("the operator negates the rule", async () => (await hash(page)) === `#/f/changed within 24h and not status in (${q(a)}, ${q(b)}) · order changed`, 3000);
       }
 
       await chips(page).locator("[data-chip=status] [data-remove]").click();

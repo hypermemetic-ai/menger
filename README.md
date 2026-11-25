@@ -1739,8 +1739,8 @@ answered from the kept cells, never by testing a ticket:
 - **Groups**: `in (A, B)`, `not …`, `(a or (b and c))` to any depth
   (FILTER-36); a display part after `·` (`tree`, `flat`, `columns a, b`,
   `order code`; SHELL.176-3: `order changed`, a filtered `list` newest last
-  touch first — the board's default view, Recent, is `changed within 7d ·
-  order changed`, and its All view `· order code`).
+  touch first — the board and ticket tree default to `changed within 24h ·
+  order changed`). The navigation picker also offers All tickets and saved filters. Tree keeps the parents of matches and sorts siblings within each parent. Flat sorts all matches together.
 - **Saved filters** (FILTER-46): `tickets filters save --name N --filter F`,
   read back as `saved "N"`, expanded by the server.
 
