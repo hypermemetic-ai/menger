@@ -1,5 +1,5 @@
 <script module>
-  export const uses = ["ui.versions", "ui.watch", "ui.follow", "ui.here"];
+  export const uses = ["session.whoami", "ui.versions", "ui.watch", "ui.follow", "ui.here"];
 
   const storageKey = "menger.app.follow";
   const valid = (name) => /^[A-Za-z0-9._:@-]{1,256}$/.test(name);
@@ -49,6 +49,13 @@
     });
     return { destroy: () => { mounted = false; } };
   }
+
+  const identity = b.live({ snapshot: "session.whoami", key: "principal", when: () => active });
+  $effect(() => {
+    if (!active) return;
+    window.mengerWorkPrincipal = identity.rows.find(row => row.principal)?.principal ?? "";
+    window.dispatchEvent(new Event("menger.work-session"));
+  });
 
   // The snapshot goes live again on reconnect. Each connection owns one follow session.
   const connection = b.live({ snapshot: "ui.versions", params: { live: true }, key: "version",

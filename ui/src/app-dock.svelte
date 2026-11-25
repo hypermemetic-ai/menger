@@ -16,16 +16,40 @@
 
 <script>
   import { onMount } from "svelte";
-  let { sheet = null, children } = $props();
+  let { sheet = null, children = null } = $props();
+  let workNote = $state("");
+  function updateWork() {
+    if (sheet) { workNote = typeof sheet === "string" && sheet.startsWith("work:") ? sheet.slice(5) : ""; return; }
+    const principal = window.mengerWorkPrincipal;
+    workNote = "";
+    if (!principal) return;
+    try {
+      const registry = JSON.parse(sessionStorage.getItem("menger.session.work." + principal));
+      if (!registry || Array.isArray(registry) || typeof registry !== "object") return;
+      const notes = Object.values(registry).filter(id => typeof id === "string" && id);
+      const current = location.hash.match(/^#\/(?:note|doc)\/([^/?]+)$/)?.[1];
+      workNote = notes.includes(current) ? current : notes.at(-1) || "";
+    } catch { /* Storage is optional. */ }
+  }
+  $effect(updateWork);
+  function openWork(event) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    try { sessionStorage.setItem("menger.session.work.open", workNote); } catch { /* same-page activation still works */ }
+    window.dispatchEvent(new CustomEvent("menger.open-work", { detail: { note: workNote } }));
+  }
   let selected = $state(null);
   let height = $state(0);
   let bar = $state(null);
   onMount(() => {
-    const moved = () => { selected = section(location.hash || "#/"); };
+    const moved = () => { selected = section(location.hash || "#/"); updateWork(); };
     moved();
+    window.addEventListener("menger.work-session", updateWork);
+    window.addEventListener("menger.work-changed", updateWork);
     window.addEventListener("hashchange", moved);
     window.addEventListener("menger.address", moved);
     return () => {
+      window.removeEventListener("menger.work-session", updateWork);
+      window.removeEventListener("menger.work-changed", updateWork);
       window.removeEventListener("hashchange", moved);
       window.removeEventListener("menger.address", moved);
     };
@@ -47,6 +71,12 @@
         <span>{item.label}</span>
       </a>
     {/each}
+    {#if workNote}
+      <a href={"#/note/" + encodeURIComponent(workNote)} onclick={openWork}>
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2 M3 12a24 24 0 0 0 18 0 M10 13v2h4v-2"/></svg>
+        <span>Work</span>
+      </a>
+    {/if}
     {@render children?.()}
   </nav>
 </div>
