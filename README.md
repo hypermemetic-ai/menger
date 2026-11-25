@@ -320,10 +320,10 @@ personal definition shows the source returned by `ui.components`.
 To save that component set to Git and load it on another Menger instance,
 see [Snapshot a channel's UI](#snapshot-a-channels-ui).
 
-**Component suites and ticket scope.** A Svelte component declares its
+**Component suites and ticket scope.** A `svelte/1` component declares its
 suite in its own module, alongside `uses`:
 
-```svelte
+```html
 <script module>
   export const suite = "ide";
   export const uses = [];
@@ -531,11 +531,11 @@ with a hyphen). SV-6: an rhx definition's save is refused `rhx_disabled`
 (said on its line) unless the server runs `--ui-allow-rhx`; an `html` one,
 and v1's, are framed and saved as before. The ticket's save is its definitions' — the editor's amend,
 the edit form's body, a doc at a pause (`ui/src/tag-components.svelte`,
-real Svelte, svelte/1: `authorChanged`): each definition whose text changed is `ui.author`ed, into
+real Svelte, svelte/1: `authorChanged`): each unscoped definition whose text changed is `ui.author`ed, into
 the live bundle for a saver holding `ui.author` on `*`, else into their own
 namespace (`own: true`: stored, versioned, signed by the service, never in
 the bundle); the answer (saved, or the refusal with its line) is said on the
-definition's line. The definition's source is hidden wherever a body is
+definition's line. A scoped definition stays in the ticket body and is resolved by `tickets.components`, a viewer grant. A customized viewer role can add this grant through `auth role_set`. The definition's source is hidden wherever a body is
 drawn (COMPS-8): one line stands in its place — `<x-name> · component`, its
 save — and its `source` opens the code card and closes it again, closed on
 every load (`ui/src/component-def.svelte`, real Svelte, svelte/1); in the editor the block under
@@ -2292,7 +2292,7 @@ interface, sections, and the sanitizer's allow-list.
 
 For a line-by-line component diff, use the dedicated
 [menger-ui source repository](https://github.com/hypermemetic-ai/menger-ui).
-In that clone, run `./scripts/pull-components`, then
+For a `svelte/1` source in that clone, run `./scripts/pull-components`, then
 `git diff -- src/<component>.svelte`. A live edit updates the same source
 path on the next pull. With an export already on disk, use
 `./scripts/pull-components --snapshot /path/to/export`; add
