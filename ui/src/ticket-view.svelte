@@ -302,9 +302,9 @@
   // COMPS-4: TAGS's general case — any other tag in a body drawn by the component it names (ours natively,
   // anyone else's framed), and a ```component definition's save said under its block; tag-components'
   // table (no markup) reads what names resolve to, once a tag or a definition asks.
-  import TagTable, { drawTags, defLines, houseOwns } from "./tag-components.svelte";
+  import TagTable, { drawTags, defLines, houseOwns, drawComparison } from "./tag-components.svelte";
   import DefLine from "./component-def.svelte";
-  houseOwns([...CARDS, ...INLINE, ...Object.keys(TAGS)]);
+  houseOwns([...CARDS, ...INLINE, ...Object.keys(TAGS), "design-compare"]);
   // EDITOR-20: each ticket id in the drawn text a pill, made from the text after the sanitizer, never as HTML —
   // the pass ticket-pills provides (`providePills`) to what a reader of tickets places this in; with none
   // (this file alone in a bundle, SURFACE-16: no call of menger's) the text is drawn as it is.
@@ -324,9 +324,10 @@
   function enhance(node, given) {
     let placed = [];
     let tags = null;
+    let comparisons = [];
     let pills = null;
     let key = null;
-    const clear = () => { pills?.destroy(); pills = null; tags?.destroy(); tags = null; for (const p of placed) { unmount(p.app); p.at.remove(); } placed = []; };
+    const clear = () => { for (const dispose of comparisons) dispose(); comparisons = []; pills?.destroy(); pills = null; tags?.destroy(); tags = null; for (const p of placed) { unmount(p.app); p.at.remove(); } placed = []; };
     // The piece (`{ text, src? }`): drawn again only when its text or its tag's place moves.
     const place = (q) => {
       const k = `${q.of?.kind ?? ""}/${q.of?.id ?? ""}\u0000${q.src?.n ?? ""}\u0000${pieceSource(q)}\u0000${q.text}`;
@@ -376,6 +377,10 @@
       // COMPS-4: each ```component fence's save, said under its card; each tag drawn by its component.
       // COMPS-8: the card is closed; its line names the component and opens its source.
       placed.push(...defLines(node, text, (at, d, card) => mount(DefLine, { target: at, props: { ...d, card, ticket: q.of?.kind === "ticket" ? q.of.id : null } })));
+      const owner = bodyOf?.();
+      for (const el of node.querySelectorAll('m-el[data-tag="design-compare"]')) {
+        comparisons.push(drawComparison(el, owner?.kind === "ticket" ? owner.id : null));
+      }
       tags = drawTags(node, { src, of: q.of, bus: tagBus });
       // EDITOR-22: each `<m-details summary>` a line that opens; before the pills, so its sentence's ids are.
       for (const d of foldDetails(node)) placed.push({ at: d.at, app: mount(MDetails, { target: d.at, props: d.props }) });
@@ -606,4 +611,16 @@
     .md :global(.mx-card img) { width: 88px; }
     .md :global(m-stat) { margin-right: 14px; }
   }
+  .blk-in :global([data-surface="design-compare"]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr)); gap:10px; margin-block:10px; }
+  .blk-in :global([data-surface="design-compare"] > section) { min-width:0; overflow:hidden; border:1px solid var(--line); border-radius:var(--radius); background:var(--bg); }
+  .blk-in :global([data-surface="design-compare"] > section > header) { display:flex; align-items:center; justify-content:space-between; padding:6px 9px; font:13px var(--font-text); color:var(--ink); background:var(--panel); border-bottom:1px solid var(--line); }
+  .blk-in :global([data-surface="design-compare"] > section > header code) { color:var(--muted); font:11px var(--font-mono); }
+  .blk-in :global(.dc-canvas) { position:relative; isolation:isolate; height:clamp(240px,50vh,460px); min-width:0; overflow:auto; overscroll-behavior:contain; contain:layout paint; }
+  .blk-in :global(.dc-canvas > [data-slot]) { min-width:0; min-height:100%; }
+  .blk-in :global(.dc-canvas > [data-slot] > *) { display:block; }
+  .blk-in :global(.dc-canvas.dc-compact) { height:auto; }
+  .blk-in :global(.dc-canvas.dc-compact > [data-slot]) { min-height:0; }
+  .blk-in :global([data-surface="design-compare"] > section > p), .blk-in :global(.dc-canvas > p) { margin:0; padding:12px; font:13px/1.45 var(--font-text); color:var(--muted); }
+  .blk-in :global(.dc-canvas > p > a) { display:block; color:var(--accent); }
+  .blk-in :global(.dc-canvas:not(.dc-compact) > p) { position:absolute; top:0; left:0; pointer-events:none; }
 </style>
