@@ -201,9 +201,17 @@ export default async (ctx) => {
     const t = made("the kiln, every field", "--severity", "High", "--blocked-by", blocker.id, "--body", body("The **glaze** fires at cone 6.\n\n- bisque\n- glaze\n"));
     sy("tickets", "set_parent", "--id", t.id, "--parent", parent.id);
     sy("tickets", "label", "--id", t.id, "--add", "needs-you");
+    const sibling = sy("tickets", "create", "--epic", parent.epic, "--parent", parent.id, "--title", "the kiln next door")[0].ticket;
+    const child = sy("tickets", "create", "--epic", t.epic, "--parent", t.id, "--title", "the kiln shelf")[0].ticket;
     const { page, tp, context } = await open(t.id);
     try {
       const head = tp.locator("[data-surface=ticket-head]");
+      const family = head.locator("[data-ticket-family]");
+      for (const [group, related] of [["Siblings", sibling], ["Children", child]]) {
+        const link = family.locator(`[data-family-group="${group}"] a[data-menu-ticket="${related.id}"]`);
+        await eventually(group + " links by uid", async () => (await link.getAttribute("href", { timeout: 1000 })).includes("/" + related.uid + "/"), 5000);
+      }
+      assert(await family.locator(`[data-family-group=Siblings] a[data-menu-ticket="${t.id}"]`).count() === 0);
       const f = (name) => head.locator(`[data-field=${name}]`);
       assert((await text(f("id"))) === t.id, `id ${t.id}`);
       assert((await text(f("title"))) === t.title, `title ${t.title}`);

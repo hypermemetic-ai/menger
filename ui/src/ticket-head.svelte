@@ -16,7 +16,7 @@
   import SearchSelect from "./search-select.svelte";
   import { bus, live } from "plexus-ui/host";
   import { ticketHref, settle, permalink, copyText } from "./ticket-links.svelte";
-  import Chip from "./ticket-chip-sv.svelte";
+  import TicketFamily from "./ticket-family.svelte";
 
   let { id } = $props();
   const b = bus();
@@ -95,13 +95,11 @@
       <span class="labels" data-field="labels">
         {#each t.labels ?? [] as l (l)}<span class="label" data-label={l}>{l}</span>{/each}
       </span>
-      <span data-field="parent">
-        {#if t.parent != null}<Chip id={t.parent} kind="parent"/>{:else}<span class="none">a root</span>{/if}
-      </span>
       <div class="status-menu">set status
         <SearchSelect label="Set status" options={STATUSES} value={t.status} onpick={setStatus}/>
       </div>
     </div>
+    {#key JSON.stringify([t.uid, t.parent])}<TicketFamily id={t.id} parent={t.parent} parentuid={t.uid_of?.[t.parent]}/>{/key}
   {/if}
 </header>
 
