@@ -211,6 +211,7 @@
   // Yjs CRDT, live). Fixed at mount, as the document is.
   const isNote = untrack(() => kind === "note");
   const b = bus();
+  setContext("menger:tag-bus", b);
   // COMPS-2: the blocks it mounts draw their pages through the bus (page-frame), so they get its context.
   // EDITOR-20: every block drawn here gives its ticket ids as pills (ticket-pills), the blocks it mounts too.
   providePills();

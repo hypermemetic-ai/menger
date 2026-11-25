@@ -28,6 +28,7 @@
                               commits_linked: "upsert:ticket", commits_unlinked: "upsert:ticket", revision_restored: "upsert:ticket", deleted: "upsert:." } });
   const t = $derived(ticket.rows.find((r) => r.title != null));
   const b = bus();
+  setContext("menger:tag-bus", b);
   // UI-20: drawn for this id (answered, not resyncing to it), it says `ticket.drawn { id }` — sticky
   // (FRAME-53), so the page's loading tile hears it whenever it mounted.
   let drawnFor = null;
