@@ -585,7 +585,7 @@
   function enter(v, dom, text, ev) {
     let base;
     try { base = v.posAtDOM(dom); } catch { return; }
-    let off = 0, y = ev.clientY;
+    let off = 0, y = ev.clientY, onLine = false;
     const pt = document.caretPositionFromPoint ? document.caretPositionFromPoint(ev.clientX, ev.clientY)
       : document.caretRangeFromPoint ? ((r) => r && { offsetNode: r.startContainer, offset: r.startOffset })(document.caretRangeFromPoint(ev.clientX, ev.clientY)) : null;
     if (pt && dom.contains(pt.offsetNode) && !pt.offsetNode.parentElement?.closest?.(".diagram")) {
@@ -595,12 +595,18 @@
         r.setStart(pt.offsetNode, pt.offset);
         r.collapse(true);
         const box = r.getClientRects()[0] ?? r.getBoundingClientRect();
-        if (box && box.height) y = box.top;
+        if (box && box.height) {
+          y = box.top;
+          onLine = ev.clientY >= box.top && ev.clientY <= box.bottom;
+        }
       } catch { /* the pointer's own height */ }
     }
     const pos = Math.min(base + off, v.state.doc.length);
+    // The margin between note blocks has no printed character to hold under the pointer.
+    const scroll = isNote && !onLine ? scrollerOf(v.dom) : null;
+    const pin = scroll ? { scroll, top: scroll.scrollTop } : { pos, side: 1, edge: "top", y };
     v.focus();
-    v.dispatch({ selection: { anchor: pos }, effects: focusFx.of(true), scrollIntoView: false, annotations: Pin.of({ pos, side: 1, edge: "top", y }) });
+    v.dispatch({ selection: { anchor: pos }, effects: focusFx.of(true), scrollIntoView: false, annotations: Pin.of(pin) });
   }
   /** What is shown as markdown in `state`: the units the caret is in (a key, to tell a change). */
   const shownKey = (state) => {
@@ -630,6 +636,10 @@
   }
   /** After the update: the pinned position back where it was, then the caret in sight. */
   function hold(v, pin) {
+    if (pin.scroll) {
+      v.requestMeasure({ key: "editor-pin", read: () => pin.top, write: (top) => { pin.scroll.scrollTop = top; } });
+      return;
+    }
     v.requestMeasure({
       key: "editor-pin",
       read: (view) => {
@@ -657,7 +667,11 @@
     let pin = trs.map((t) => t.annotation(Pin)).find(Boolean) ?? null;
     if (!pin && !trs.some((t) => t.docChanged) && shownKey(v.state) !== shownKey(last.state)) {
       const was = v.state.selection.main.head, now = last.state.selection.main.head;
-      pin = autoPin(v, last.state, was, last.state.field(focused) ? now : was);
+      if (isNote && !last.state.field(focused)) {
+        // Blurring an off-screen caret to use an inline control keeps the reader at that control.
+        const scroll = scrollerOf(v.dom);
+        pin = { scroll, top: scroll.scrollTop };
+      } else pin = autoPin(v, last.state, was, last.state.field(focused) ? now : was);
     }
     if (pin && trs.some((t) => t.scrollIntoView) && !trs.some((t) => t.docChanged)) {
       // The same move, without CodeMirror's scroll into view: the pin decides where the page goes.
@@ -698,7 +712,14 @@
     constructor(m, item = false) { super(); this.m = m; this.item = item; this.key = JSON.stringify([m.mark, m.component, m.version, m.props, m.by, item]); }
     eq(o) { return o.key === this.key; }
     // NOTES-15: under a list's item the card starts where the item's words do (`item`), not at the column's edge.
-    toDOM() { const d = document.createElement("div"); d.className = this.item ? "nm-under item" : "nm-under"; d.append(placedCard(placedCards, this.m, doc_id)); return d; }
+    toDOM() {
+      const d = document.createElement("div");
+      d.className = this.item ? "nm-under item" : "nm-under";
+      // A press on the card's margin focuses it locally instead of the editor's old caret.
+      d.tabIndex = -1;
+      d.append(placedCard(placedCards, this.m, doc_id));
+      return d;
+    }
     updateDOM(dom) { if (dom.firstChild?.dataset?.placed !== this.m.mark) return false; dom.className = this.item ? "nm-under item" : "nm-under"; placedCard(placedCards, this.m, doc_id); return true; }
     ignoreEvent() { return true; }
     get estimatedHeight() { return 160; }
@@ -745,13 +766,11 @@
     const add = Math.max(0, (k + 1 < all.length ? 4 : 2) - n);
     const changes = add ? { from: T + (n ? 1 : 0), insert: "\n".repeat(add) } : [];
     const caret = v.state.changes(changes).apply(doc).line(doc.lineAt(T).number + 2).from;
-    // The component held where it is: the top of what is drawn above it (the passage's last line, its lines of state).
-    let top = u;
-    while (top.previousElementSibling?.matches(".nm-under, .nm-states")) top = top.previousElementSibling;
-    const y = top.getBoundingClientRect().top;
+    // Keep the clicked gap visible while the caret enters the blank line.
+    const scroll = scrollerOf(v.dom), top = scroll.scrollTop;
     v.focus();
     yUndoMgr?.stopCapturing();
-    v.dispatch({ changes, selection: { anchor: caret }, effects: focusFx.of(true), scrollIntoView: false, annotations: Pin.of({ pos: T, side: -1, edge: "bottom", y }) });
+    v.dispatch({ changes, selection: { anchor: caret }, effects: focusFx.of(true), scrollIntoView: false, annotations: Pin.of({ scroll, top }) });
     yUndoMgr?.stopCapturing(); // what is typed next is its own step
   }
 
