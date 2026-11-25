@@ -1,5 +1,5 @@
 <script module>
-  export const uses = ["session.whoami"];
+  export const uses = [];
   const destinations = [
     { label: "Tickets", href: "#/board", icon: "M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4z M15 7.5v2m0 2v2m0 2v1" },
     { label: "Notes", href: "#/", icon: "M5 3h10l4 4v14H5z M14 3v5h5 M8.5 12h7m-7 4h5" },
@@ -16,13 +16,11 @@
 
 <script>
   import { onMount } from "svelte";
-  import { live } from "plexus-ui/host";
-  let { sheet = null, sampleWorkNote = "", children } = $props();
-  const identity = live({ snapshot: "session.whoami", params: {}, key: "principal", when: () => !sheet });
-  const principal = $derived(identity.rows.find(row => row.principal)?.principal ?? "");
+  let { sheet = null, children = null } = $props();
   let workNote = $state("");
   function updateWork() {
-    if (sheet) { workNote = sampleWorkNote; return; }
+    if (sheet) { workNote = typeof sheet === "string" && sheet.startsWith("work:") ? sheet.slice(5) : ""; return; }
+    const principal = window.mengerWorkPrincipal;
     workNote = "";
     if (!principal) return;
     try {
@@ -34,11 +32,6 @@
     } catch { /* Storage is optional. */ }
   }
   $effect(updateWork);
-  $effect(() => {
-    if (sheet) return;
-    window.mengerWorkPrincipal = principal;
-    window.dispatchEvent(new Event("menger.work-session"));
-  });
   function openWork(event) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     try { sessionStorage.setItem("menger.session.work.open", workNote); } catch { /* same-page activation still works */ }
@@ -50,10 +43,12 @@
   onMount(() => {
     const moved = () => { selected = section(location.hash || "#/"); updateWork(); };
     moved();
+    window.addEventListener("menger.work-session", updateWork);
     window.addEventListener("menger.work-changed", updateWork);
     window.addEventListener("hashchange", moved);
     window.addEventListener("menger.address", moved);
     return () => {
+      window.removeEventListener("menger.work-session", updateWork);
       window.removeEventListener("menger.work-changed", updateWork);
       window.removeEventListener("hashchange", moved);
       window.removeEventListener("menger.address", moved);
