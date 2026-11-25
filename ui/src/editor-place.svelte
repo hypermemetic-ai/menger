@@ -1,4 +1,5 @@
 <script module>
+  export const uses = [];
   // UI modules change URL on a push. A bookmark lives in this browser window
   // just long enough for the replacement of that particular editor to take it.
   const places = globalThis[Symbol.for("menger.editor-places")] ??= new Map();
