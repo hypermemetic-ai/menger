@@ -261,6 +261,44 @@ After the folds.
     }
   });
 
+  await test("a_note_selection_becomes_a_shared_fold_with_one_undo", async () => {
+    const passage = "Fold the signatures.\n\nSew the **spine**.";
+    const body = "Supplies\n\n" + passage + "\n\nFinish";
+    const id = sy("notes", "create", "--title", "Binding", "--body", bodyFile("selection", body))[0].note.id;
+    const { context, page } = await openPage(`#/note/${id}`);
+    try {
+      const editor = page.locator(`${scopeD} [data-field=body]`);
+      await eventually("editable note mounted", () => editor.evaluate(el => !!el.editorView), 5000);
+      const point = await editor.evaluate(async (el, passage) => {
+        const v = el.editorView;
+        const from = v.state.doc.toString().indexOf(passage);
+        v.focus();
+        v.dispatch({ selection: { anchor: from, head: from + passage.length } });
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const pos = v.domAtPos(from + 2), range = document.createRange();
+        range.setStart(pos.node, pos.offset);
+        range.collapse(true);
+        const r = range.getBoundingClientRect();
+        return { x: r.left, y: (r.top + r.bottom) / 2 };
+      }, passage);
+      await page.mouse.click(point.x, point.y, { button: "right" });
+      const menu = page.getByRole("dialog", { name: "Collapse selected passage" });
+      const summary = menu.getByRole("textbox", { name: "Summary" });
+      assert(await summary.inputValue() === "Fold the signatures.", "first sentence offered");
+      await summary.fill("Prepare the binding");
+      await menu.getByRole("button", { name: "Collapse selection" }).click();
+      const mark = page.locator(`${scopeD} .det-mark`);
+      await eventually("the selected passage folded", async () => await mark.count() === 1 && await mark.getAttribute("aria-expanded") === "false");
+      await mark.click();
+      assert(await page.locator(`${scopeD} .det-body strong`).innerText() === "spine", "the original formatting is preserved");
+      await eventually("fold written to note", () => sy("notes", "get", "--id", id)[0]?.note?.body.includes('<m-details summary="Prepare the binding">'));
+      await page.keyboard.press("Control+z");
+      await eventually("one undo restores the original note", () => editor.evaluate((el, body) => el.editorView.state.doc.toString() === body, body));
+    } finally {
+      await context.close();
+    }
+  });
+
   await test("a_ticket_and_a_doc_draw_the_folds_the_same", async () => {
     const docId = sy("notes", "create", "--title", "the same folds", "--body", bodyFile("same", BODY)).find((e) => e.type === "created")?.note.id;
     /** Each drawn block's HTML, Svelte's anchors and a bound mark's fill aside. */

@@ -180,6 +180,7 @@
 
 <script>
   import SearchSelect from "./search-select.svelte";
+  import NoteFoldMenu from "./note-fold-menu.svelte";
   import { getAllContexts, mount, setContext, tick, unmount, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import { ticketHref } from "./ticket-links.svelte";
@@ -1167,6 +1168,57 @@
   }
 
   let yUndoMgr = null; // a note's CRDT undo (NOTES-16: a click's line is a step of its own)
+  let foldMenu;
+  // ticket-menu handles plain context menus at window capture. Listen at that same level so
+  // a selected note passage can offer its own command, even after propagation stops.
+  $effect(() => {
+    if (!isNote) return;
+    window.addEventListener("contextmenu", foldSelection, true);
+    return () => window.removeEventListener("contextmenu", foldSelection, true);
+  });
+  function foldSelection(ev) {
+    if (!isNote || !view || ev.altKey || (ev.shiftKey && ev.button === 2) || !view.contentDOM.contains(ev.target)) return;
+    const { from, to } = view.state.selection.main;
+    const text = view.state.sliceDoc(from, to).trim();
+    if (!text) return;
+    const keyboard = ev.clientX === 0 && ev.clientY === 0;
+    const hit = keyboard ? from : view.posAtCoords({ x: ev.clientX, y: ev.clientY });
+    if (hit == null || hit < from || hit > to) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const box = view.coordsAtPos(from);
+    // Relative positions keep the selected characters anchored while the summary is being named.
+    const start = Y.createRelativePositionFromTypeIndex(ytext, from, 0);
+    const end = Y.createRelativePositionFromTypeIndex(ytext, to, -1);
+    foldMenu.open(text, keyboard ? box?.left ?? 0 : ev.clientX, keyboard ? box?.bottom ?? 0 : ev.clientY, (summary) => {
+      const a = Y.createAbsolutePositionFromRelativePosition(start, ydoc)?.index;
+      const z = Y.createAbsolutePositionFromRelativePosition(end, ydoc)?.index;
+      if (a == null || z == null || a >= z || !view) return false;
+      const escape = (value) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+      const before = view.state.sliceDoc(Math.max(0, a - 2), a);
+      const after = view.state.sliceDoc(z, Math.min(z + 2, view.state.doc.length));
+      const lead = !before || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+      const tail = !after || after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";
+      const opening = lead + '<m-details summary="' + escape(summary) + '">\n\n';
+      const closing = "\n\n</m-details>" + tail;
+      // Closing the popover restores the editor's focus. Leave edit mode to show the disclosure.
+      view.contentDOM.blur();
+      yUndoMgr?.stopCapturing();
+      view.dispatch({ changes: [{ from: a, insert: opening }, { from: z, insert: closing }],
+        selection: { anchor: a }, effects: focusFx.of(false), userEvent: "input.fold" });
+      yUndoMgr?.stopCapturing();
+      requestAnimationFrame(() => {
+        if (!view || view.hasFocus) return;
+        for (const block of view.dom.querySelectorAll(".blk.det")) {
+          if (view.posAtDOM(block) === a + lead.length) {
+            block.querySelector(".det-mark")?.focus({ preventScroll: true });
+            break;
+          }
+        }
+      });
+      return true;
+    });
+  }
   function init(tk) {
     acked = isNote ? null : tk.body;
     view = new EditorView({
@@ -1275,6 +1327,7 @@
 </script>
 
 <PillTable/><section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isNote ? "note" : "ticket"} bind:this={wrap} onmousedowncapture={isNote ? (ev) => markPressed(b, doc_id, ev) : undefined}>
+  {#if isNote}<NoteFoldMenu bind:this={foldMenu}/>{/if}
   {#if isNote && present.length}
     <p class="here" data-field="present" aria-label="who is here">
       {#each present as p (p.session)}<span class="who" data-present={p.session} data-me={p.session === SESSION ? "" : undefined} data-agent={p.agent ? "" : undefined}><i class="dot" style={`background-color: ${p.colour}`} aria-hidden="true"></i>{p.name}{p.session === SESSION ? " (you)" : ""}</span>{/each}
