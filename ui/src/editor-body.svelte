@@ -180,6 +180,7 @@
 
 <script>
   import SearchSelect from "./search-select.svelte";
+  import { editorPlace } from "./editor-place.svelte";
   import NoteFoldMenu from "./note-fold-menu.svelte";
   import { getAllContexts, mount, setContext, tick, unmount, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
@@ -361,6 +362,7 @@
   let host = null;
   let wrap = $state(null);
   let view = null;
+  let place = null;
   // The write model, outside Svelte's reactivity: the body the service holds as far as we know
   // (`acked`), the one in flight (`sent`), whether the document differs from `acked` (`dirty`),
   // an outside body waiting for the pause (`pending`), and the pause's timer.
@@ -1246,6 +1248,7 @@
           look,
           placeholder("Write here — # a heading, - a list, **bold**; it saves as you type"),
           EditorView.updateListener.of((u) => {
+            if (u.selectionSet || u.focusChanged || u.geometryChanged || u.docChanged) place?.changed();
             if (u.selectionSet) hasSelection = !u.state.selection.main.empty;
             if (u.focusChanged && u.view.hasFocus !== u.state.field(focused)) queueMicrotask(() => view?.dispatch({ effects: focusFx.of(view.hasFocus) }));
             if (u.focusChanged && u.view.hasFocus) undoHere.used(); // EDITOR-26: the editor an undo off the text is for
@@ -1266,6 +1269,10 @@
     const v = view;
     v.dom.addEventListener("mousedown", (ev) => { const u = underPlaced(v, ev); if (!u) return; ev.preventDefault(); ev.stopPropagation(); lineUnder(v, u); }, true);
     drawWhole(view);
+    place = editorPlace(v, isNote ? "note" : "ticket", doc_id, scrollerOf, (ranges, main) => {
+      const selection = EditorSelection.create(ranges.map(([anchor, head]) => EditorSelection.range(anchor, head)), main);
+      v.dispatch({ selection, scrollIntoView: false });
+    });
     if (isNote) moved();
   }
   /** Whether the surface can be drawn: the document read — and, for a note, its CRDT synced. */
@@ -1320,6 +1327,7 @@
       aware?.destroy();
       if (marginFrame) cancelAnimationFrame(marginFrame);
     }
+    place?.destroy();
     if (view) { if (!isNote && dirty && pending === null) { const text = doc(); if (text !== acked) b.call("tickets.amend", { id: doc_id, body: text }); } view.destroy(); view = null; }
     ydoc?.destroy();
   });
