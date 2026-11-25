@@ -201,8 +201,8 @@ export default async (ctx) => {
     const t = made("the kiln, every field", "--severity", "High", "--blocked-by", blocker.id, "--body", body("The **glaze** fires at cone 6.\n\n- bisque\n- glaze\n"));
     sy("tickets", "set_parent", "--id", t.id, "--parent", parent.id);
     sy("tickets", "label", "--id", t.id, "--add", "needs-you");
-    const sibling = made("the kiln next door", "--parent", parent.id);
-    const child = made("the kiln shelf", "--parent", t.id);
+    const sibling = sy("tickets", "create", "--epic", parent.epic, "--parent", parent.id, "--title", "the kiln next door")[0].ticket;
+    const child = sy("tickets", "create", "--epic", t.epic, "--parent", t.id, "--title", "the kiln shelf")[0].ticket;
     const { page, tp, context } = await open(t.id);
     try {
       const head = tp.locator("[data-surface=ticket-head]");
