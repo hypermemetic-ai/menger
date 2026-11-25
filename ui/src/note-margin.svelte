@@ -36,6 +36,7 @@
 <script module>
   import { StateEffect, StateField } from "@codemirror/state";
   import { Decoration, EditorView } from "@codemirror/view";
+  import { expandableCard } from "./image-zoom.svelte";
   import { ticketHref } from "./ticket-links.svelte";
 
   export const uses = ["notes.threads", "notes.watch", "notes.reply", "notes.resolve", "media.put", "notes.marks"];
@@ -192,7 +193,7 @@
    *  the note (`data-note`), the mark (`data-mark`, so a component that keeps state patches its own props by
    *  `notes.mark_props`) and its props as JSON text (`data-props`) — new props reach the mounted component
    *  in place (`update(props)`), as the slot's do. */
-  export function placedCard(cards, m, note) {
+  export function placedCard(cards, m, note, bus) {
     let card = cards.get(m.mark);
     if (!card) {
       card = document.createElement("div");
@@ -208,11 +209,11 @@
       const fill = document.createElement("div");
       fill.className = "nm-fill";
       fill.dataset.slot = `mark-${m.mark}`;
-      card.append(cap, fill);
+      card.labelComponent = expandableCard(card, cap, fill, bus);
       cards.set(m.mark, card);
     }
-    const [name, meta] = card.firstChild.children, fill = card.lastChild;
-    if (name.textContent !== m.component) name.textContent = m.component;
+    const [name, meta] = card.firstChild.children, fill = card.lastElementChild.lastElementChild;
+    if (name.textContent !== m.component) { name.textContent = m.component; card.labelComponent(m.component); }
     const said = `${String(m.version).slice(0, 7)} · placed under this passage by ${m.by}`;
     if (meta.textContent !== said) meta.textContent = said;
     setIf(fill, "data-component", m.component);
