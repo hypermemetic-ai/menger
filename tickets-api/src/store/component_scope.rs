@@ -135,12 +135,26 @@ fn definitions(body: &str) -> Result<Vec<ScopedComponent>, StoreError> {
     Ok(defs)
 }
 
-pub(super) fn validate(store: &Store, body: &str) -> Result<(), StoreError> {
+fn scope_lens(cache: &Cache, org: Option<&crate::address::OrgId>, text: &str, parent: bool, sibling: bool) -> Result<Lens, StoreError> {
+    let f = Filter::parse(&relative(text, parent, sibling)).map_err(|e| problem(e.to_string()))?;
+    if f.groups.is_empty() {
+        return Err(problem("needed-by requires a ticket predicate"));
+    }
+    let f = f
+        .resolve(&mut |name| {
+            org.and_then(|org| cache.saved.get(org.as_str(), name))
+                .map(|row| row.filter.clone())
+                .or_else(|| crate::saved_filters::default_text(name).map(str::to_owned))
+        })
+        .map_err(|e| problem(e.to_string()))?;
+    Lens::reach(&f)
+}
+
+pub(super) fn validate(cache: &Cache, org: Option<&crate::address::OrgId>, body: &str) -> Result<(), StoreError> {
     for d in definitions(body)? {
         if let Some(text) = d.scope.strip_prefix("needed-by=") {
             crate::limits::check_filter(text).map_err(problem)?;
-            let f = Filter::parse(&relative(text, false, false)).map_err(|e| problem(format!("{}: {e}", d.name)))?;
-            Lens::reach(&store.resolve_saved(&f)?)?;
+            scope_lens(cache, org, text, false, false).map_err(|e| problem(format!("{}: {e}", d.name)))?;
         }
     }
     Ok(())
@@ -188,19 +202,10 @@ impl Store {
                     continue;
                 }
                 let parent = origin.parent.as_deref();
-                let expr = relative(text, parent == Some(target.as_str()), parent.is_some() && parent == placed.parent.as_deref());
-                let Ok(f) = Filter::parse(&expr).and_then(|f| {
-                    f.resolve(&mut |name| {
-                        cache
-                            .saved
-                            .get(org.as_str(), name)
-                            .map(|row| row.filter.clone())
-                            .or_else(|| crate::saved_filters::default_text(name).map(str::to_owned))
-                    })
-                }) else {
+                let Ok(lens) = scope_lens(&cache, Some(org), text, parent == Some(target.as_str()), parent.is_some() && parent == placed.parent.as_deref())
+                else {
                     continue;
                 };
-                let Ok(lens) = Lens::reach(&f) else { continue };
                 let Ok(view) = lensed::lens_view(&cache, &lens) else { continue };
                 if !view.contains(&placed.shortcode, placed.seq) {
                     continue;
@@ -225,6 +230,26 @@ mod tests {
 
     fn fence(rule: &str, text: &str) -> String {
         format!("```component x-report html {rule}\n{text}\n```")
+    }
+
+    #[tokio::test]
+    async fn saved_filters_belong_to_the_definitions_organization() {
+        use crate::access::{Editor, On};
+        use crate::address::OrgId;
+        use crate::members::Scope;
+        let s = Store::new();
+        s.create_org(SYS, "acme", None).await.unwrap();
+        let other = OrgId::new("acme").unwrap();
+        s.save_filter(On::<Editor>::for_tests(Scope::Org(other.clone())), &other, "Reports", "kind build", "key:test".into()).await.unwrap();
+        let scoped = fence("needed-by='saved \"Reports\"'", "chart");
+        s.create(SYS, new("DEF", Kind::Scope, None, &[], "")).await.unwrap();
+        assert!(s.create(SYS, new("DEF", Kind::Build, Some("DEF-1"), &[], &scoped)).await.is_err());
+        assert!(s.amend(SYS.permit("DEF-1"), None, Some(scoped.clone())).await.is_err());
+        let home = OrgId::hypermemetic();
+        s.save_filter(On::<Editor>::for_tests(Scope::Org(home.clone())), &home, "Reports", "kind build", "key:test".into()).await.unwrap();
+        s.amend(SYS.permit("DEF-1"), None, Some(scoped)).await.unwrap();
+        s.create(SYS, new("DEF", Kind::Build, Some("DEF-1"), &[], "")).await.unwrap();
+        assert_eq!(s.scoped_components(SYS, "DEF-2").await.unwrap().0[0].source, "chart\n");
     }
 
     #[tokio::test]
