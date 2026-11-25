@@ -1148,7 +1148,7 @@
   let yUndoMgr = null; // a note's CRDT undo (NOTES-16: a click's line is a step of its own)
   let foldMenu;
   function foldSelection(ev) {
-    if (!isNote || !view || !view.contentDOM.contains(ev.target)) return;
+    if (!isNote || !view || ev.altKey || (ev.shiftKey && ev.button === 2) || !view.contentDOM.contains(ev.target)) return;
     const { from, to } = view.state.selection.main;
     const text = view.state.sliceDoc(from, to).trim();
     if (!text) return;
@@ -1286,7 +1286,8 @@
   });
 </script>
 
-<PillTable/><section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isNote ? "note" : "ticket"} bind:this={wrap} oncontextmenucapture={foldSelection} onmousedowncapture={isNote ? (ev) => markPressed(b, doc_id, ev) : undefined}>
+<svelte:window oncontextmenucapture={foldSelection}/>
+<PillTable/><section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isNote ? "note" : "ticket"} bind:this={wrap} onmousedowncapture={isNote ? (ev) => markPressed(b, doc_id, ev) : undefined}>
   {#if isNote}<NoteFoldMenu bind:this={foldMenu}/>{/if}
   {#if isNote && present.length}
     <p class="here" data-field="present" aria-label="who is here">
