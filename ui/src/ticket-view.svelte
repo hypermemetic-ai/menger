@@ -286,7 +286,7 @@
 
 <script>
   import { mount, unmount } from "svelte";
-  import { bus, markdown } from "plexus-ui/host";
+  import { markdown } from "plexus-ui/host";
   import Diagram from "plexus-ui:mermaid-diagram";
   import CodeCard from "./code-card.svelte";
   import MMockup from "./m-mockup.svelte";
@@ -319,7 +319,7 @@
   // field — the tag's own name when it holds no words at all; inline among words, a caption beside them.
   // COMPS-16: the body this draws sits in — `{ kind: ticket | note, id, editor }`, from the context ticket-body
   // and editor-body give (none elsewhere: a preview, a revision); handed to a drawn tag with its own source.
-  const tagBus = bus();
+  const tagBus = getContext("menger:tag-bus");
   const bodyOf = getContext("menger:body-of") ?? null;
   function enhance(node, given) {
     let placed = [];
