@@ -1257,7 +1257,12 @@
             if (isNote && (u.docChanged || u.geometryChanged || u.viewportChanged)) moved();
           }),
           EditorView.domEventHandlers({
-            blur: () => { if (dirty || pending !== null) flush(); return false; },
+            blur: () => {
+              // Removing the focused editor during a swap also blurs it. Its teardown
+              // flushes outstanding text; a normal blur flushes after the DOM update.
+              if (dirty || pending !== null) queueMicrotask(() => { if (view && (dirty || pending !== null)) flush(); });
+              return false;
+            },
             click: (ev) => { if (ev.target?.closest?.(".eb-hand")) accept(); return false; },
           }),
           EditorView.contentAttributes.of({ "data-field": "body-source", "aria-label": "the body" }),
