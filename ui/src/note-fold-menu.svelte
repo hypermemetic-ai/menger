@@ -21,6 +21,24 @@
     input.focus({preventScroll:true});
     input.select();
   }
+  $effect(() => {
+    const outside = ev => {
+      if (menu?.matches(":popover-open") && !menu.contains(ev.target)) menu.hidePopover();
+    };
+    const escape = ev => {
+      if (ev.key === "Escape" && menu?.matches(":popover-open")) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        menu.hidePopover();
+      }
+    };
+    window.addEventListener("pointerdown", outside, true);
+    window.addEventListener("keydown", escape, true);
+    return () => {
+      window.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("keydown", escape, true);
+    };
+  });
   function save(ev) {
     ev.preventDefault();
     if (!title.trim()) return;
@@ -32,7 +50,7 @@
   }
 </script>
 
-<div bind:this={menu} popover="auto" role="dialog" aria-label="Collapse selected passage" class="fold-menu">
+<div bind:this={menu} popover="manual" role="dialog" aria-label="Collapse selected passage" class="fold-menu">
   <form onsubmit={save}>
     <label>Summary<input bind:this={input} bind:value={title} maxlength="240" autocomplete="off" required /></label>
     {#if issue}<p role="status">{issue}</p>{/if}
