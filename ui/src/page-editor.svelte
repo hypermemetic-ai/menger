@@ -17,7 +17,6 @@
 
 <script>
   import { bus } from "plexus-ui/host";
-  import EditorScreen from "plexus-ui:editor-screen";
   let { id = null, note = null, doc = null, uid = null } = $props();
   const b = bus();
   // UI-20: ready once editor-screen says what it opened is drawn (`editor.ready { id }`, sticky) for the
@@ -31,13 +30,15 @@
 
 <section class="page page-editor">
   <div data-slot="top" data-here="editor" bind:clientHeight={topH}></div>
-  <EditorScreen {id} note={note ?? doc} {uid}/>
+  <div data-slot="editor-screen" data-component="editor-screen" data-id={id} data-note={note ?? doc} data-uid={uid}></div>
   <div class="pe-tile" data-slot="tile" data-ready={ready ? "true" : "false"} style:top={`${topH}px`}></div>
   <div data-slot="palette"></div>
 </section>
 
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
+
 <style>
-  .page-editor { position: relative; display: flex; flex-direction: column; height: 100vh; height: 100dvh; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
+  .page-editor { position: relative; display: flex; flex-direction: column; height: 100vh; height: calc(100dvh - var(--menger-dock-height, 0px)); color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
   .page-editor > [data-slot=top] { flex: none; }
   .page-editor > :global([data-slot=editor-screen]) { flex: 1; min-height: 0; min-width: 0; display: flex; }
   .page-editor > :global([data-slot=editor-screen]) > :global(*) { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }

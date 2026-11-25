@@ -67,6 +67,11 @@
   // V2-70: consumption over time.
   import QuotaHistory from "plexus-ui:quota-history";
   import PageReady from "plexus-ui:page-ready";
+  import PageComponents from "plexus-ui:page-components";
+  import AppDock from "plexus-ui:app-dock";
+  import AgentFollow from "plexus-ui:agent-follow";
+  import StudioOpen from "plexus-ui:studio-open";
+  import PageStudio from "plexus-ui:page-studio";
   import PageReleases from "plexus-ui:page-releases";
   // EDITOR-32: every kept file, and where it is used.
   import PageMedia from "plexus-ui:page-media";
@@ -133,6 +138,7 @@
   import PageEditor from "plexus-ui:page-editor";
   import TicketHead from "plexus-ui:ticket-head";
   import TicketHistory from "plexus-ui:ticket-history";
+  import SearchSelect from "plexus-ui:search-select";
   import TicketPicker from "plexus-ui:ticket-picker";
   import TicketRelations from "plexus-ui:ticket-relations";
   import TicketRevisions from "plexus-ui:ticket-revisions";
@@ -334,6 +340,7 @@
     ]],
     ["the writes", [
       ["ticket-create", TicketCreate, (t) => ({ parent: t }), ["hover", "focus", "disabled", "checked"], { loading: { sheet: "loading" } }, true, { checked: [".tab"], disabled: [".go"] }],
+      ["search-select", SearchSelect, () => ({ label: "Role", options: ["viewer", "editor", "admin"], value: "viewer" }), ["focus"], {}],
       ["ticket-picker", TicketPicker, (t) => ({ name: "sheet", label: "a ticket" }), ["hover", "focus"], {}],
     ]],
     ["the queue", [
@@ -370,6 +377,11 @@
       ["page-orgs", PageOrgs, F, [], {}, true],
       ["page-usage", PageUsage, F, [], {}, true],
       ["page-quota", PageQuota, F, [], {}, true],
+      ["page-components", PageComponents, () => ({ sheet: "loading" }), [], {}, true],
+      ["app-dock", AppDock, () => ({ sheet: "sample" }), [], {}],
+      ["agent-follow", AgentFollow, () => ({ sheet: "sample" }), [], {}],
+      ["studio-open", StudioOpen, F, [], {}],
+      ["page-studio", PageStudio, () => ({ sheet: "loading" }), [], {}, true],
       ["page-releases", PageReleases, F, [], {}, true],
       ["page-media", PageMedia, F, [], { loading: { sheet: "loading" } }, true],
       ["page-code", PageCode, () => ({ owner: "hypermemetic-ai", name: "kiln", sheet: "sample" }), [], { loading: { sheet: "loading" } }, true],

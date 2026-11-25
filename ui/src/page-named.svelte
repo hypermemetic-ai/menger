@@ -20,6 +20,8 @@
   <div data-slot="palette"></div>
 </section>
 
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
+
 <style>
   .page-named { min-height: 100vh; min-height: 100dvh; background: var(--bg); }
   .page-named > [data-slot=top] { position: sticky; top: 0; z-index: 4; }

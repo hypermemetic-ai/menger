@@ -59,7 +59,8 @@
      (`[data-action=close-full]`, or Escape); COMPS-21: several pages in one
      mockup — a whole document each under a comment line `page: NAME`, the
      first shown; a link to `page:NAME` turns to another inside the same frame,
-     and `[data-action=page]` opens one from the head; the label and the description above the frame, never inside
+     and `[data-action=page]` opens one from the head. With the bare attribute
+     `variants` the same named documents are independent designs in the device frame; the label and the description above the frame, never inside
      it; a frame that never says it is up (an older server) a note and the
      source. -->
 <script module>
@@ -79,7 +80,7 @@
     return out;
   }
 
-  const PAGE_ATTRS = ["label", "title", "description", "width", "height", "widths", "page"];
+  const PAGE_ATTRS = ["label", "title", "description", "width", "height", "widths", "page", "variants"];
   /** A fence's info string as a page — ```mockup, ```page, ```live, or ```html with a page's attributes — else null. */
   export function fencePage(info) {
     const m = /^\s*([\w-]+)(.*)$/.exec(String(info ?? ""));
@@ -203,7 +204,7 @@
       + '<style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}</style></head><body><iframe id="p" title="page"></iframe>'
       + '<script>var P=' + json + ',f=document.getElementById("p"),H=' + JSON.stringify(hook).replace(/</g, "\\u003c") + ';'
       + 'function show(n){if(Object.prototype.hasOwnProperty.call(P,n)){f.setAttribute("data-page",n);f.srcdoc=P[n]+H;}}'
-      + 'addEventListener("message",function(e){if(e.source===f.contentWindow&&e.data&&typeof e.data.plexusPage==="string")show(e.data.plexusPage);});'
+      + 'addEventListener("message",function(e){if(e.source===f.contentWindow&&e.data&&Object.prototype.hasOwnProperty.call(P,e.data.plexusPage)){show(e.data.plexusPage);parent.postMessage({type:"menger:mockup-page",name:e.data.plexusPage},"*");}});'
       + 'show(' + JSON.stringify(start).replace(/</g, "\\u003c") + ');<\/script></body></html>';
   }
   /** COMPS-17: the device a named width is drawn in — its body around the frame. */
@@ -223,17 +224,32 @@
   /** `source`: the piece's markdown. `doc`: a body framed whole (m-page built it), its kind `body`;
    *  `prepare(html, within)` → a promise of the html to hand over (m-page draws its diagrams, in `within`). */
   /** COMPS-20: `only`: the one of its sizes this instance draws, with no head — a pane of its side-by-side row. */
-  let { source = "", doc = null, prepare = null, only = null } = $props();
+  let { source = "", doc = null, prepare = null, only = null, pageName = null, onPhase = null, onNavigate = null } = $props();
   const spec = $derived(doc != null ? { kind: "body", attrs: {}, html: doc } : pageSpec(source));
-  const all = $derived(widthsOf(spec?.attrs ?? {}));
+  const all = $derived.by(() => {
+    const widths = widthsOf(spec?.attrs ?? {});
+    if (widths.length || spec?.kind !== "page" || spec.whole || spec.attrs.height) return widths;
+    return [{ w: 390, h: 844 }, { w: 1280, h: 800 }];
+  });
   const sizes = $derived(only != null ? all.slice(only, only + 1) : all);
-  let pick = $state(0);
-  const size = $derived(sizes[Math.min(pick, Math.max(0, sizes.length - 1))] ?? null);
+  let pick = $state(null);
+  const selected = $derived(pick ?? (available > 0 && available < 500 ? Math.max(0, sizes.findIndex(s => deviceOf(s.w) === "phone")) : 0));
+  const size = $derived(sizes[Math.min(selected, Math.max(0, sizes.length - 1))] ?? null);
   const label = $derived(spec?.attrs?.label || spec?.attrs?.title || "");
   // COMPS-21: several pages in one mockup — the frame is handed them all, opened at `at`.
   const pages = $derived(spec?.kind === "page" ? pagesOf(spec.html) : []);
   let at = $state(null);
-  const html0 = $derived(pages.length ? pagesDoc(pages, pages.some((x) => x.name === at) ? at : pages[0].name) : spec?.html);
+  // Independent designs use the device frame directly. Linked page flows keep their in-frame navigation.
+  const variants = $derived("variants" in (spec?.attrs ?? {}));
+  const selectedPage = $derived(pages.find(pg => pg.name === (pageName ?? at)) ?? pages[0]);
+  const html0 = $derived(!selectedPage ? spec?.html : variants ? selectedPage.html : pagesDoc(pages, selectedPage.name));
+  let linkedPage = $state(null);
+  const displayedName = $derived(!variants && pages.some(pg => pg.name === linkedPage) ? linkedPage : selectedPage?.name);
+  function selectPage(name) {
+    if (!variants && !side && name === selectedPage?.name && name !== displayedName) reload();
+    linkedPage = null;
+    at = name;
+  }
   const about = $derived(spec?.attrs?.description || "");
   let col = $state(0);
   let phase = $state("loading"); // loading · drawn · failed
@@ -249,7 +265,14 @@
   // preserved. and … open them up like they are real sites. full screen"): `side` draws every size at once, a
   // pane each, their columns in the proportion of their widths so one scale holds them all; `full` is the
   // screen's own size while the page fills it, with no device around it.
-  let side = $state(false);
+  let available = $state(0);
+  let compare = $state(null);
+  const side = $derived(only == null && all.length > 1 && (compare ?? (available >= 500 &&
+    all.some(s => deviceOf(s.w) === "phone") && all.some(s => deviceOf(s.w) === "screen"))));
+  let panePhases = $state([]);
+  const visiblePhase = $derived(!side ? phase : panePhases.includes("failed") ? "failed" :
+    all.every((_, i) => panePhases[i] === "drawn") ? "drawn" : "loading");
+  $effect(() => { onPhase?.(phase); });
   let full = $state(null);
   let box = $state(null);
   let wasFs = false;
@@ -302,6 +325,19 @@
 
   // COMPS-2: the frame, the engine's — made once its stage is drawn, handed every new page after.
   let stage = $state(null);
+  $effect(() => {
+    if (variants || !pages.length || !stage) return;
+    function moved(event) {
+      const frame = stage?.querySelector('iframe[data-buffer="shown"]');
+      const data = event.data;
+      if (!frame || event.source !== frame.contentWindow || data?.type !== "menger:mockup-page" ||
+          !pages.some(pg => pg.name === data.name)) return;
+      linkedPage = data.name;
+      onNavigate?.(data.name);
+    }
+    window.addEventListener("message", moved);
+    return () => window.removeEventListener("message", moved);
+  });
   let f = null, asked = 0;
   // COMPS-24 (the owner: "I need a button in the component which lets me reload"): `turn` counts the reloads —
   // the frame is thrown away and the same page drawn in a new one, from its first moment, at the size it had.
@@ -312,6 +348,7 @@
     void turn;
     const html = html0, body = spec.kind === "body", width = sized ? W : undefined, height = fixed ?? undefined, start = startHeight(W, !!size), title = label || (body ? "the body" : "a page");
     untrack(() => {
+      linkedPage = null;
       const n = ++asked;
       const hand = (page) => {
         if (n !== asked) return;
@@ -329,20 +366,24 @@
   $effect(() => { if (!stage && f) { f.destroy(); f = null; } });
 </script>
 
+{#snippet resizeGrip()}
+  <button type="button" class="pf-grip" data-action="resize" aria-label="Resize the viewport (arrow keys move it by 20)" onpointerdown={grab} onkeydown={nudge}></button>
+{/snippet}
+
 {#if spec && spec.kind !== "live"}
-<figure class="pf" data-surface="page-frame" data-kind={spec.kind} data-state={framed ? phase : "note"} data-width={size?.w ?? undefined} data-device={device ?? undefined}>
+<figure class="pf" bind:clientWidth={available} data-surface="page-frame" data-kind={spec.kind} data-state={framed ? visiblePhase : "note"} data-width={size?.w ?? undefined} data-device={device ?? undefined}>
   {#if only == null && (label || about || sizes.length > 1 || pages.length)}
     <figcaption class="pf-head">
       {#if label}<span class="pf-label" data-field="label">{label}</span>{/if}
       {#if sizes.length > 1}
         <span class="pf-widths" role="group" aria-label="width">
-          {#each sizes as s, i (i)}<button type="button" data-action="width" data-width={s.w} aria-pressed={i === pick && !own} onclick={() => { pick = i; own = null; }}>{s.w}{s.h ? `×${s.h}` : ""}</button>{/each}
+          {#each sizes as s, i (i)}<button type="button" data-action="width" data-width={s.w} aria-pressed={!side && i === selected && !own} onclick={() => { compare = false; pick = i; own = null; }}>{deviceOf(s.w) === "phone" ? "Phone" : deviceOf(s.w) === "screen" ? "Desktop" : "Tablet"} · {s.w}{s.h ? `×${s.h}` : ""}</button>{/each}
         </span>
-        <button type="button" class="pf-side" data-action="side" aria-pressed={side} onclick={() => { side = !side; own = null; }}>side by side</button>
+        <button type="button" class="pf-side" data-action="side" aria-pressed={side} onclick={() => { compare = !side; own = null; }}>side by side</button>
       {/if}
       {#if pages.length}
-        <span class="pf-widths" role="group" aria-label="page" data-field="pages">
-          {#each pages as pg (pg.name)}<button type="button" data-action="page" data-page={pg.name} onclick={() => { at = null; queueMicrotask(() => (at = pg.name)); }}>{pg.name}</button>{/each}
+        <span class="pf-widths" role="group" aria-label={variants ? "Variant" : "page"} data-field="pages">
+          {#each pages as pg (pg.name)}<button type="button" data-action="page" data-page={pg.name} aria-pressed={pg.name === displayedName} onclick={() => selectPage(pg.name)}>{#if pg.name === displayedName}<span aria-hidden="true">✓ </span>{/if}{pg.name}</button>{/each}
         </span>
       {/if}
       {#if about}<span class="pf-about" data-field="description">{about}</span>{/if}
@@ -352,7 +393,7 @@
     <p class="pf-note" data-field="note">The page is <a href={ticketHref({ id: encodeURIComponent(spec.attrs.ref) })}>{spec.attrs.ref}</a>'s body; open it there.</p>
   {:else if side && only == null && all.length > 1}
     <div class="pf-row" data-field="side">
-      {#each all as s, i (i)}<div class="pf-pane" style:flex={`${s.w + 2 * EDGE[deviceOf(s.w)]} 1 0`}><Self {source} {doc} {prepare} only={i}/></div>{/each}
+      {#each all as s, i (i)}<div class="pf-pane" style:flex={`${s.w + 2 * EDGE[deviceOf(s.w)]} 1 0`}><Self {source} {doc} {prepare} only={i} pageName={displayedName} onNavigate={selectPage} onPhase={value => { panePhases[i] = value; }}/></div>{/each}
     </div>
   {:else}
     <div class="pf-stage" bind:clientWidth={col}>
@@ -362,10 +403,11 @@
           <div class="pf-frames" bind:this={stage} style:width={sized ? `${Wv}px` : "100%"} style:height={`${Hv}px`}></div>
         </div>
         {#if full}<button type="button" class="pf-close pf-again" data-action="reload" onclick={reload}>reload</button><button type="button" class="pf-close" data-action="close-full" onclick={closeFull}>close</button>{/if}
-        {#if framed && !full}<button type="button" class="pf-grip" data-action="resize" aria-label="Resize the viewport (arrow keys move it by 20)" onpointerdown={grab} onkeydown={nudge}></button>{/if}
+        {#if framed && !full && only == null}{@render resizeGrip()}{/if}
       </div>
       {#if framed}
         <div class="pf-win" data-field="window" class:held={!!drag}>
+          {#if only != null && !full}{@render resizeGrip()}{/if}
           <label>w <input type="number" data-field="w" min="200" max="2560" step="10" value={Wv} onchange={(e) => setSize(e.currentTarget.value, H)}/></label>
           <label>h <input type="number" data-field="h" min="120" max={LIMIT} step="10" value={Hv} onchange={(e) => setSize(W, e.currentTarget.value)}/></label>
           {#if scale < 1}<span data-field="scale">{Math.round(scale * 100)}%</span>{/if}
@@ -388,9 +430,11 @@
   .pf-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 6px; font-family: var(--font-text); font-size: 12px; color: var(--muted); }
   .pf-label { color: var(--ink); font-weight: var(--weight-strong); overflow-wrap: anywhere; }
   .pf-about { flex-basis: 100%; overflow-wrap: anywhere; }
-  .pf-widths { display: inline-flex; gap: 4px; }
+  .pf-widths { display: inline-flex; flex-wrap: wrap; gap: 4px; }
   .pf-widths button { padding: 0 7px; font: inherit; font-size: 11px; line-height: 18px; color: var(--muted); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
   .pf-widths button[aria-pressed=true], .pf-widths button:global([data-sheet~=checked]) { color: var(--ink); border-color: var(--muted); background: var(--panel); }
+  .pf-widths button[data-action=page][aria-pressed=true] { color: var(--bg); background: var(--ink); border-color: var(--ink); font-weight: var(--weight-strong); }
+  .pf-widths button[data-action=page]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .pf-stage { width: 100%; min-width: 0; }
   .pf-box { position: relative; max-width: 100%; overflow: hidden; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--panel); }
   .pf-box.bare { border: 0; border-radius: 0; background: none; }
@@ -399,7 +443,7 @@
      control of it has the focus, or its corner is held; always where there is no pointer to hover with. */
   /* COMPS-20: side by side — a pane a size, their columns in the proportion of their widths; and the page alone, filling the screen. */
   .pf-row { display: flex; gap: 14px; align-items: flex-start; min-width: 0; }
-  .pf-pane { min-width: 0; }
+  .pf-pane { min-width: 0; overflow-wrap: anywhere; }
   .pf-pane > :global(.pf) { margin: 0; }
   .pf-side { padding: 0 7px; font: inherit; font-size: 11px; line-height: 18px; color: var(--muted); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
   .pf-side[aria-pressed=true] { color: var(--ink); border-color: var(--muted); background: var(--panel); }
@@ -407,13 +451,14 @@
   .pf-close { position: fixed; top: 10px; right: 10px; z-index: 2147483001; padding: 2px 10px; font-family: var(--font-text); font-size: 12px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; opacity: .35; }
   .pf-close:hover, .pf-close:focus-visible { opacity: 1; }
   .pf-again { right: 72px; }
-  .pf-win { display: flex; gap: 10px; align-items: center; height: 26px; font-family: var(--font-text); font-size: 11px; color: var(--muted); opacity: 0; }
+  .pf-win { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; min-height: 26px; font-family: var(--font-text); font-size: 11px; color: var(--muted); opacity: 0; }
   .pf-win label { display: inline-flex; gap: 4px; align-items: center; }
   .pf-win input { width: 7ch; padding: 1px 4px; font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
   .pf-win button { padding: 0 7px; font: inherit; line-height: 18px; color: var(--muted); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
   .pf-win button:hover { color: var(--ink); }
   .pf-grip { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-sm) 0 0 0; background: var(--accent); cursor: nwse-resize; opacity: 0; touch-action: none; }
   .pf:hover .pf-win, .pf:focus-within .pf-win, .pf-win.held, .pf:hover .pf-grip, .pf-grip:focus-visible, .pf-box.held .pf-grip { opacity: 1; }
+  .pf-win .pf-grip { position: static; flex: none; padding: 0; background: var(--accent); border: 0; }
   .pf-grip:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus); }
   .pf-box.held :global(iframe) { pointer-events: none; }
   @media (hover: none) { .pf-win, .pf-grip { opacity: 1; } }

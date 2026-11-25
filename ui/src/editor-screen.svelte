@@ -12,7 +12,7 @@
      show only docs"): the list holds notes and nothing else — a ticket
      opened here is not kept among the recent, and one a browser kept before
      is not listed. `+ new` makes a note
-     (`notes.create { title: "Untitled" }`) and opens it at `#/note/<id>`.
+     (`notes.create`) and opens it at `#/note/<id>`.
      `#/note/:note` opens a note on the surface (`#/doc/:doc`, its link before
      NOTES-3, the same), `#/edit/:id` a ticket, as before. Switching keeps
      autosave: the editor is keyed by what it edits, and the one left sends
@@ -55,13 +55,14 @@
 <script>
   import { tick, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
-  import { ticketHref, settle } from "./ticket-links.svelte";
+  import { ticketHref, settle, activeOrg } from "./ticket-links.svelte";
   import Editor from "plexus-ui:editor-body";
   import Questions from "plexus-ui:ticket-questions";
   import NoteSlot from "plexus-ui:note-slot";
 
   let { id = null, note = null, uid = null, sheet = null } = $props();
   const b = bus();
+  const organization = activeOrg(b);
   // V2-42: `#/t/<uid>/<ID>-<slug>/edit` names the ticket by its uid — `get`
   // takes it and answers the ticket whatever its id is now; the surface is
   // then the ticket by the key it answered, as `#/edit/<id>` is.
@@ -71,12 +72,18 @@
   const remember = (v) => { try { localStorage.setItem(LAST, v); } catch { /* a private window */ } };
   // NOTES-9: the recent are notes alone — a ticket a browser kept there before is left out.
   const readRecent = () => { try { const r = JSON.parse(localStorage.getItem(RECENT) || "[]"); return Array.isArray(r) ? r.filter((x) => x && typeof x.id === "string" && kindOf(x.kind) === "note") : []; } catch { return []; } };
+  const notes = live({ snapshot: "notes.list", params: { limit: 200 }, changes: "notes.watch", changes_params: {}, key: "id",
+                      on: { created: "upsert:note", updated: "upsert:note", renamed: "upsert:note", deleted: "remove:id" } });
+  const belongs = (row) => !organization.name || row.org === organization.name;
+  const theirs = $derived(notes.rows.filter((r) => r.id && r.title != null && belongs(r)).slice().sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0)));
   // What is on screen: the route's (a note, or a ticket), else the last opened here.
   let last = $state(remembered());
   const route = $derived(note ? { kind: "note", id: note } : id ? { kind: "ticket", id } : resolved ? { kind: "ticket", id: resolved } : null);
   // NOTES-9: with no route, the note last opened here — never a ticket.
   const lastNote = $derived.by(() => { const l = lastOf(last); return l?.kind === "note" ? l : null; });
-  const cur = $derived(route ?? (uid != null && id == null && note == null ? null : lastNote));
+  const rememberedInOrg = $derived(lastNote && organization.name !== undefined &&
+    (!organization.name || theirs.some(n => n.id === lastNote.id)) ? lastNote : null);
+  const cur = $derived(route ?? (uid != null && id == null && note == null ? null : rememberedInOrg));
   const current = $derived(cur?.id ?? null);
   const isNote = $derived(cur?.kind === "note");
   $effect(() => { if (route?.kind === "note") { const v = "note:" + route.id; remember(v); last = v; } });
@@ -89,11 +96,9 @@
   $effect(() => { if (route && t?.uid) settle(t); });
 
   // ── the notes ────────────────────────────────────────────────────────────
-  const notes = live({ snapshot: "notes.list", params: { limit: 200 }, changes: "notes.watch", changes_params: {}, key: "id",
-                      on: { created: "upsert:note", updated: "upsert:note", renamed: "upsert:note", deleted: "remove:id" } });
-  const theirs = $derived(notes.rows.filter((r) => r.id && r.title != null).slice().sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0)));
   const titled = $derived(new Map(notes.rows.filter((r) => r.id && r.title != null).map((r) => [r.id, r.title])));
   let recent = $state(readRecent());
+  const visibleRecent = $derived(recent.filter(r => !organization.name || theirs.some(n => n.id === r.id)));
   /** The note on the surface goes first in recent, by its title now (NOTES-9: a ticket is not kept there). */
   $effect(() => {
     const title = isNote ? titled.get(current) : null;
@@ -106,7 +111,7 @@
   });
   let q = $state("");
   const found = live({ snapshot: "notes.list", params: () => ({ query: q.trim(), limit: 20 }), key: "id", when: () => q.trim().length > 0, debounce_ms: 150 });
-  const hits = $derived(q.trim() ? found.rows.filter((r) => r.id && r.title != null) : []);
+  const hits = $derived(q.trim() ? found.rows.filter((r) => r.id && r.title != null && belongs(r)) : []);
   let drawer = $state(false);
   // NOTES-4: under 760 px the note and its slot are two tabs, the note first.
   let tab = $state("note");
@@ -183,10 +188,10 @@
   let making = $state(false);
   let refused = $state("");
   async function create() {
-    if (making) return;
+    if (making || organization.name === undefined) return;
     making = true;
     refused = "";
-    const r = await b.call("notes.create", { title: "Untitled" });
+    const r = await b.call("notes.create", { title: "Untitled", org: organization.name || null });
     making = false;
     const made = r.events?.find((e) => e.type === "created")?.note;
     if (r.ok && made) { remember("note:" + made.id); drawer = false; b.navigate("#/note/" + made.id); }
@@ -227,7 +232,7 @@
   </div>
   <div class="main">
     <nav class="list" data-field="notes" aria-label="notes">
-      <button type="button" class="btn primary new" data-action="new" disabled={making || sheet === "loading"} onclick={create}>+ new note <kbd>n</kbd></button>
+      <button type="button" class="btn primary new" data-action="new" disabled={making || organization.name === undefined || sheet === "loading"} onclick={create}>+ new note <kbd>n</kbd></button>
       <input class="find" data-field="find" type="search" placeholder="find a note…" aria-label="find a note" autocomplete="off" spellcheck="false" bind:value={q} bind:this={searchBox}/>
       {#if q.trim()}
         <p class="head">found</p>
@@ -237,9 +242,9 @@
           <p class="none">{found.status === "pending" ? "finding…" : "nothing found"}</p>
         {/each}
       {:else}
-        {#if recent.length}
+        {#if visibleRecent.length}
           <p class="head">recent</p>
-          {#each recent as r (r.id)}
+          {#each visibleRecent as r (r.id)}
             <button type="button" class="note" data-note={r.id} data-recent data-current={r.id === current && isNote ? "" : undefined} onclick={() => open({ kind: "note", id: r.id })}>{r.title}</button>
           {/each}
         {/if}
@@ -278,7 +283,7 @@
         <div class="welcome" data-welcome>
           <p class="lead">Write a note here. It saves as you type.</p>
           <p class="muted">Open one from the list, or make a new one.</p>
-          <button type="button" class="btn primary" data-action="new" disabled={making} onclick={create}>+ new note <kbd>n</kbd></button>
+          <button type="button" class="btn primary" data-action="new" disabled={making || organization.name === undefined} onclick={create}>+ new note <kbd>n</kbd></button>
         </div>
       {/if}
     </div>

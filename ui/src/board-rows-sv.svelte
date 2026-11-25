@@ -45,10 +45,12 @@
 <script>
   import { tick, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
-  import { ticketHref } from "./ticket-links.svelte";
+  import { ticketHref, inOrg, activeOrg } from "./ticket-links.svelte";
 
-  let { filter = null } = $props();
+  let { filter: routed = null } = $props();
   const b = bus();
+  const organization = activeOrg(b);
+  const filter = $derived(inOrg(routed, organization.name));
   const PITCH = 28;
   const PAGE = 200;
   const base = location.hash.startsWith("#/sv/") ? "#/sv/" : "#/";

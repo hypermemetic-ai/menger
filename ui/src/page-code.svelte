@@ -15,8 +15,11 @@
 </script>
 
 <section class="page page-code" data-surface="page-code">
+  <span data-slot="studio" data-component="studio-open" data-standalone="true"></span>
   <CodeIde {repo} {ref} {view} page="true" {sheet}/>
 </section>
+
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
 
 <style>
   .page-code { min-height: 100vh; min-height: 100dvh; background: var(--bg); }

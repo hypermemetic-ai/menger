@@ -285,6 +285,7 @@
 </script>
 
 <script>
+  import SearchSelect from "./search-select.svelte";
   import { onDestroy, tick, untrack } from "svelte";
   import { bus, markdown } from "plexus-ui/host";
   import Tree from "./code-ide-tree.svelte";
@@ -463,8 +464,9 @@
     if (why === "start") {
       dirs = open;
       const first = named.find((d) => isDir(tree.kinds.get(d))) ?? open.at(-1);
-      if (first) reveal = { dir: first, n: (reveal?.n ?? 0) + 1 };
+      if (first) reveal = { dir: first };
     }
+    showFile(shown);
     crumb = lacks.length ? `${lacks.join(", ")} ${lacks.length > 1 ? "are" : "is"} not in the tree at ${short(at.commit)}` : why === "start" && named.length ? `starts in ${named[0]}/` : "";
     const files = `${tree.files.length} file${tree.files.length === 1 ? "" : "s"}`;
     if (why === "refresh") status = before?.commit === at.commit ? `asked GitHub: ${at.ref} is still at ${short(at.commit)} (its answer is kept a minute). Nothing fetched.` : `${at.ref} moved from ${short(before?.commit)} to ${short(at.commit)}; the tabs stay, and a file the tree lacks says so.`;
@@ -499,18 +501,31 @@
   function toggle(d) {
     dirs = dirs.includes(d) ? dirs.filter((x) => x !== d) : [...dirs, d];
   }
+  // Every selection, including a second click on the active tab, reveals its row.
+  function showFile(path) {
+    shown = path;
+    query = "";
+    if (!path || !tree?.kinds.has(path) || isDir(tree.kinds.get(path))) return;
+    const parents = [];
+    for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) {
+      const parent = path.slice(0, i);
+      if (!dirs.includes(parent)) parents.push(parent);
+    }
+    if (parents.length) dirs = [...dirs, ...parents];
+    reveal = { file: path };
+  }
+
   function openFile(path) {
     if (!tabs.some((t) => t.path === path)) tabs = [...tabs, { path, mark: null }];
-    shown = path;
+    showFile(path);
     drawer = false;
-    if (query) query = "";
     status = `opened ${path} at ${short(at?.commit)}`;
   }
   function close(path) {
     const i = tabs.findIndex((t) => t.path === path);
     if (i < 0) return;
     const rest = tabs.filter((t) => t.path !== path);
-    if (shown === path) shown = (rest[i] ?? rest[i - 1])?.path ?? "";
+    if (shown === path) showFile((rest[i] ?? rest[i - 1])?.path ?? "");
     tabs = rest;
   }
   function mark(m) {
@@ -524,6 +539,7 @@
     const m = markOf(`L${ev.currentTarget.value.trim().replace(/^L/i, "")}`);
     if (!m) { status = "a line is a number, or two: 12, or 12-20"; return; }
     mark(m);
+    showFile(shown);
     jump = { mark: m, n: (jump?.n ?? 0) + 1 };
     ev.currentTarget.value = "";
   }
@@ -538,10 +554,8 @@
     pinned = true;
     status = `pinned at ${short(at.commit)}: this view never moves`;
   }
-  function pick(ev) {
-    const v = ev.currentTarget.value;
+  function pick(v) {
     if (v === "other") {
-      ev.currentTarget.value = refValue;
       otherRef = true;
       tick().then(() => root?.querySelector("[data-field=commit-input]")?.focus());
       return;
@@ -591,7 +605,10 @@
     const v = viewNow();
     untrack(() => {
       const h = addressOf(v);
-      if (location.hash !== h) history.replaceState(history.state, "", h);
+      if (location.hash !== h) {
+        history.replaceState(history.state, "", h);
+        dispatchEvent(new Event("menger.address"));
+      }
       wrote = { ...(wrote ?? {}), key: JSON.stringify([repo, v.commit || v.ref || "", viewText(v)]) };
     });
   });
@@ -682,10 +699,9 @@
     const opened = [...dirs];
     const add = (d) => { const parts = d.split("/"); for (let i = 1; i <= parts.length; i++) { const p = parts.slice(0, i).join("/"); if (p && !opened.includes(p)) opened.push(p); } };
     for (const d of ds) add(d);
-    if (first?.path.includes("/")) add(first.path.slice(0, first.path.lastIndexOf("/")));
     dirs = opened;
-    if (ds[0]) reveal = { dir: ds[0], n: (reveal?.n ?? 0) + 1 };
-    if (first) { shown = first.path; pend = first.mark ? { path: first.path, mark: first.mark } : null; }
+    if (ds[0]) reveal = { dir: ds[0] };
+    if (first) { showFile(first.path); pend = first.mark ? { path: first.path, mark: first.mark } : null; }
     drawer = false;
     // Another ref or commit: taken as the ref control takes one (a hash the listing lacks is read as a commit).
     const want = String(addr.ref ?? "").trim();
@@ -755,6 +771,15 @@
   });
   const text = $derived(shownAnswer?.type === "file" ? shownAnswer.text : null);
   const refValue = $derived(!at ? "" : pinned || !at.ref ? `c:${at.commit}` : (refs?.tags ?? []).some((t) => t.name === at.ref) ? `t:${at.ref}` : `b:${at.ref}`);
+  const refOptions = $derived.by(() => {
+    const branches = (refs?.branches ?? []).map(r => ({ value: "b:" + r.name, label: r.name + " · latest" }));
+    const tags = (refs?.tags ?? []).map(r => ({ value: "t:" + r.name, label: r.name + " · tag" }));
+    const choices = [...branches, ...tags];
+    if (at && !choices.some(option => option.value === refValue)) {
+      choices.unshift({ value: refValue, label: pinned || !at.ref ? short(at.commit) + " · pinned" : at.ref + (at.tip ? " · latest" : " · tag") });
+    }
+    return [...choices, { value: "other", label: "a commit…" }];
+  });
   const heightOf = $derived(/^\d+(\.\d+)?(px|vh|dvh|svh|lvh|em|rem|%)$/.test(String(height ?? "").trim()) ? String(height).trim() : "");
   const lines = $derived(shownAnswer?.type === "file" ? shownAnswer.lines : null);
 </script>
@@ -765,13 +790,8 @@
   <div class="head">
     <button type="button" class="ctl treebtn" data-action="files" aria-label="files" aria-expanded={drawer ? "true" : "false"} onclick={() => (drawer = !drawer)}>☰</button>
     <a class="repo" href={`https://github.com/${name}`} target="_blank" rel="noopener noreferrer" data-field="repo">{name || "…"}</a>
-    <select class="ref" data-field="ref" aria-label="branch, tag or commit" value={refValue} onfocus={() => askRefs()} onpointerdown={() => askRefs()} onchange={pick} disabled={!at || sample}>
-      {#if at && (pinned || !at.ref)}<option value={`c:${at.commit}`}>{short(at.commit)} · pinned</option>{/if}
-      {#if at && !pinned && at.ref && !(refs?.branches ?? []).some((r) => r.name === at.ref) && !(refs?.tags ?? []).some((r) => r.name === at.ref)}<option value={`b:${at.ref}`}>{at.ref} · {at.tip ? "latest" : "tag"}</option>{/if}
-      {#each refs?.branches ?? [] as r (r.name)}<option value={`b:${r.name}`}>{r.name} · latest</option>{/each}
-      {#each refs?.tags ?? [] as r (r.name)}<option value={`t:${r.name}`}>{r.name} · tag</option>{/each}
-      <option value="other">a commit…</option>
-    </select>
+    <div class="ref"><SearchSelect label="branch, tag or commit" field="ref" value={refValue} options={refOptions}
+      onopen={() => askRefs()} onpick={pick} disabled={!at || !!sample}/></div>
     {#if otherRef}<input class="hash" data-field="commit-input" placeholder="a commit's hash, Enter" aria-label="a commit's hash" size="14" spellcheck="false" onkeydown={otherKey} onblur={() => (otherRef = false)} />{/if}
     {#if at}<span class="pill" class:tip={!pinned && at.tip} class:pin={pinned || !at.tip} data-field="commit" title={at.commit}>{short(at.commit)}{#if at.committed_unix}{` · ${when(at.committed_unix)}`}{/if}{#if pinned}{" · pinned"}{/if}</span>{/if}
     {#if at && !pinned && at.tip && phase === "ready"}
@@ -805,7 +825,7 @@
     </div>
     {#if drawer}<button type="button" class="scrim" aria-label="close the files" onclick={() => (drawer = false)}></button>{/if}
     <div class="pane">
-      <Tabs {tabs} {shown} {gone} onshow={(p) => (shown = p)} onclose={close} />
+      <Tabs {tabs} {shown} {gone} onshow={showFile} onclose={close} />
       <div class="path" data-field="path">
         {#if shown}
           <span class="where">{shown.split("/").join(" / ")}</span>
@@ -843,14 +863,14 @@
 
 <style>
   .ide { position: relative; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); box-sizing: border-box; height: max(320px, 70vh); min-width: 0; margin: 6px 0; overflow: hidden; color: var(--ink); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-xl); font-family: var(--font-text); font-size: 12.5px; line-height: 1.5; }
-  .ide.on-page { height: 100vh; height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+  .ide.on-page { height: 100vh; height: calc(100dvh - var(--menger-dock-height, 0px)); margin: 0; border: 0; border-radius: 0; }
   .ide.full { position: fixed; inset: 0; z-index: 900; height: auto; margin: 0; border-radius: 0; }
   .head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; min-width: 0; padding: 5px 8px; border-bottom: var(--border) solid var(--line); }
   .ide a { font: inherit; }
   .ide .repo { font-weight: var(--weight-strong); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
   .ide .repo:hover, .ide .repo:global([data-sheet~=hover]) { text-decoration: underline; }
-  .ref { max-width: 16em; }
-  .ref, .hash, .goto { min-width: 0; padding: 1px 6px; font: inherit; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); }
+  .ref { min-width: 0; max-width: 16em; }
+  .hash, .goto { min-width: 0; padding: 1px 6px; font: inherit; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .ref:disabled, .ref:global([data-sheet~=disabled]) { color: var(--muted); }
   .pill { padding: 0 7px; font-size: 11px; line-height: 18px; white-space: nowrap; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
   .pill.tip { color: var(--live); }

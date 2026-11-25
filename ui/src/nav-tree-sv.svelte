@@ -54,14 +54,16 @@
 <script>
   import { setContext, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
-  import { ticketHref } from "./ticket-links.svelte";
+  import { ticketHref, inOrg, activeOrg } from "./ticket-links.svelte";
   import Row from "./nav-row-sv.svelte";
   import NavFlat from "./nav-flat-sv.svelte";
   import NavChildren, { lineage } from "./nav-children-sv.svelte";
   import NavGroup from "./nav-group-sv.svelte";
 
-  let { filter = null, current = null } = $props();
+  let { filter: routed = null, current = null } = $props();
   const b = bus();
+  const organization = activeOrg(b);
+  const filter = $derived(inOrg(routed, organization.name));
   const base = location.hash.startsWith("#/sv/") ? "#/sv/" : "#/";
   // EDITOR-4: the board itself is #/board (#/ is the editor); under #/sv/ the alias stays.
   const board = base === "#/" ? "#/board" : base;
@@ -76,7 +78,7 @@
 
   const drawn = (g) => g.total > 0 || g.docs > 0;
   const codeOf = (id) => String(id ?? "").replace(/^.*\//, "").replace(/-\d+(\.\d+)*$/, "");
-  const shown = $derived(groups.rows.filter(drawn));
+  const shown = $derived(groups.rows.filter(g => drawn(g) && (!organization.name || g.address?.startsWith(organization.name + ":"))));
   const codes = $derived(new Set(shown.map((g) => g.epic)));
   // AGS-20: a sub-shortcode nests under its host; at the top when its host's shortcode is out of view.
   const top = $derived(shown.filter((g) => g.host == null || !codes.has(codeOf(g.host))));

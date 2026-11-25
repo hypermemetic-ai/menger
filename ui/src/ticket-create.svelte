@@ -27,19 +27,21 @@
 </script>
 
 <script>
+  import SearchSelect from "./search-select.svelte";
   import { bus, live } from "plexus-ui/host";
+  import { ticketHref, activeOrg } from "./ticket-links.svelte";
   // COMPS-5 (the owner, 2026-11-05: "all tickets are the same surface. doc or not. they all need the exact same
   // rendering capabilites"): a body is drawn by ticket-view, here as everywhere.
   import TicketView from "./ticket-view.svelte";
   // EDITOR-20: the bodies drawn below give their ticket ids as pills (ticket-pills).
   import PillTable, { providePills } from "./ticket-pills.svelte";
   providePills();
-  import { ticketHref } from "./ticket-links.svelte";
   import Picker from "./ticket-picker.svelte";
   import Chip from "./ticket-chip-sv.svelte";
 
   let { parent = null, sheet = null } = $props();
   const b = bus();
+  const organization = activeOrg(b);
 
   let code = $state("");
   let kind = $state("build");
@@ -58,7 +60,7 @@
   const parentNow = $derived(picked ?? (unparent ? null : parent));
   const prefill = $derived(!picked && !unparent && parent && par.rows[0]?.id ? par.rows[0].epic : "");
   const shortcode = $derived(code.trim() || prefill || (parentNow ? parentNow.slice(0, parentNow.lastIndexOf("-")) : ""));
-  const ready = $derived(title.trim() !== "" && shortcode !== "");
+  const ready = $derived(organization.name !== undefined && title.trim() !== "" && shortcode !== "");
 
   function got({ name, id }) {
     if (name === "parent") {
@@ -74,6 +76,7 @@
   async function create() {
     if (!ready || sending) return;
     const params = { epic: shortcode, title: title.trim(), kind, blocked_by: blocked };
+    if (organization.name) params.org = organization.name;
     if (parentNow) params.parent = parentNow;
     if (severity) params.severity = severity;
     if (body) params.body = body;
@@ -95,17 +98,12 @@
       <input data-field="shortcode" type="text" spellcheck="false" autocomplete="off" placeholder="KILN, or org:epic:KILN" bind:value={() => code || prefill, (v) => (code = v)}/>
       {#if sheet === "loading"}<span class="skeleton" data-loading aria-hidden="true"></span>{/if}
     </label>
-    <label class="f"><span class="l">kind</span>
-      <select data-field="kind" bind:value={kind}>
-        {#each ["build", "gap", "spike", "execution", "scope", "doc"] as k (k)}<option value={k}>{k}</option>{/each}
-      </select>
-    </label>
-    <label class="f"><span class="l">severity</span>
-      <select data-field="severity" bind:value={severity}>
-        <option value="">none</option>
-        {#each ["Critical", "High", "Medium", "Low"] as s (s)}<option value={s}>{s}</option>{/each}
-      </select>
-    </label>
+    <div class="f"><span class="l">kind</span>
+      <SearchSelect label="Kind" field="kind" options={["build", "gap", "spike", "execution", "scope", "doc"]} bind:value={kind}/>
+    </div>
+    <div class="f"><span class="l">severity</span>
+      <SearchSelect label="Severity" field="severity" options={[{ value: "", label: "none" }, "Critical", "High", "Medium", "Low"]} bind:value={severity}/>
+    </div>
   </div>
   <label class="f wide"><span class="l">title</span>
     <input data-field="title" type="text" autocomplete="off" placeholder="what it is, in a line" bind:value={title}/>
@@ -150,10 +148,10 @@
   @media (max-width: 720px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .f { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin-bottom: 12px; }
   .l { display: flex; gap: 8px; align-items: center; font-size: 11px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-  input, select, textarea { width: 100%; padding: 5px 10px; font: inherit; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); transition: border-color var(--motion-fast) var(--ease); }
+  input, textarea { width: 100%; padding: 5px 10px; font: inherit; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); transition: border-color var(--motion-fast) var(--ease); }
   textarea { resize: vertical; font-family: var(--font-text); line-height: 1.5; }
-  input:hover, select:hover, textarea:hover, input:global([data-sheet~=hover]), select:global([data-sheet~=hover]), textarea:global([data-sheet~=hover]) { border-color: var(--muted); }
-  input:focus-visible, select:focus-visible, textarea:focus-visible, input:global([data-sheet~=focus]), select:global([data-sheet~=focus]), textarea:global([data-sheet~=focus]) { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
+  input:hover, textarea:hover, input:global([data-sheet~=hover]), textarea:global([data-sheet~=hover]) { border-color: var(--muted); }
+  input:focus-visible, textarea:focus-visible, input:global([data-sheet~=focus]), textarea:global([data-sheet~=focus]) { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 4px; }
   .chipped { display: inline-flex; gap: 2px; align-items: center; }
   .x { padding: 0 6px; font: inherit; line-height: 18px; color: var(--muted); background: none; border: 0; border-radius: var(--radius-pill); cursor: pointer; }
@@ -176,7 +174,7 @@
   .refused { margin: 10px 0 0; padding: 6px 10px; color: var(--warn); font-size: 12px; border-left: 2px solid var(--warn); background: var(--panel); }
   @keyframes breathe { from { opacity: 1; } to { opacity: .45; } }
   @media (prefers-reduced-motion: reduce) {
-    input, select, textarea, .go { transition: none; }
+    input, textarea, .go { transition: none; }
     .skeleton { animation: none; }
   }
 </style>

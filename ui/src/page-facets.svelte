@@ -13,8 +13,11 @@
 </script>
 
 <section class="page page-facets">
+  <span data-slot="studio" data-component="studio-open" data-standalone="true"></span>
   <NavFacets filter={filter}/>
 </section>
+
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
 
 <style>
   .page-facets { color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
