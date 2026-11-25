@@ -257,7 +257,7 @@
   let drawnSaid = false;
   $effect(() => { if (!skeleton && !drawnSaid) { drawnSaid = true; untrack(() => b.emit("editor.drawn", { id: doc_id }, { sticky: true })); } });
   let known = new Set(); // the seqs this copy holds: answered to its own updates, or heard
-  let outbox = [], sendTimer = null, sending = false;
+  let outbox = [], sendTimer = null, sending = null;
   function took(r) {
     if (!ydoc || r?.update == null) return;
     if (r.vector != null) {
@@ -283,14 +283,15 @@
   }
   function sendSoon() { if (!sendTimer) sendTimer = setTimeout(send, 50); }
   async function send() {
+    if (sendTimer) clearTimeout(sendTimer);
     sendTimer = null;
     if (sending || !outbox.length) return;
     const update = outbox.length === 1 ? outbox[0] : Y.mergeUpdates(outbox);
     outbox = [];
-    sending = true;
     state = { kind: "saving", text: "saving…" };
-    const r = await b.call("notes.update", { id: doc_id, update: toB64(update), session: SESSION });
-    sending = false;
+    sending = b.call("notes.update", { id: doc_id, update: toB64(update), session: SESSION });
+    const r = await sending;
+    sending = null;
     const ok = r.events?.find((e) => e.type === "applied");
     if (r.ok && ok) { known.add(ok.revision); state = { kind: "saved", text: `saved ${hhmm()}` }; docSaved(); }
     else { outbox.unshift(update); state = { kind: "refused", text: said(r.ok ? { message: r.events?.[0]?.message ?? r.events?.[0]?.type } : r) }; }
@@ -520,7 +521,7 @@
         if (ev.target?.closest?.("[data-mark-link]")) return; // NOTES-5: a linked mark is followed (its own click), the caret stays out
         // A player, a viewer, a card's download: used where it is, the caret stays out.
         if (ev.target?.closest?.(FILE_OWN)) return;
-        if (zoomable(ev.target)) return; // EDITOR-31: an image opens large (image-zoom hears the click), the caret stays out
+        if (ev.target?.closest?.(".nm-tag-zoom") || zoomable(ev.target)) return; // EDITOR-31: an image opens large (image-zoom hears the click), the caret stays out
         if (ev.target?.closest?.("button, input, select, textarea, summary")) return; // a control drawn in the block is its own (a code card's copy)
         const a = ev.target?.closest?.("a[href]");
         if (a && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); window.open(a.href, "_blank", "noopener"); return; }
@@ -531,7 +532,7 @@
       });
       // A link in a block is not followed (the click enters the block) — but a ticket pill, plainly clicked, is (EDITOR-23),
       // and a file's own link is the browser's: its download downloads, a card's source opens (EDITOR-28).
-      d.addEventListener("click", (ev) => { if (ev.target?.closest?.(FILE_OWN)) return; const a = ev.target?.closest?.("a[href]"); if (a && !(a.classList.contains("tpill") && !ev.metaKey && !ev.ctrlKey)) ev.preventDefault(); });
+      d.addEventListener("click", (ev) => { if (ev.target?.closest?.(".nm-tag-zoom") || ev.target?.closest?.(FILE_OWN)) return; const a = ev.target?.closest?.("a[href]"); if (a && !(a.classList.contains("tpill") && !ev.metaKey && !ev.ctrlKey)) ev.preventDefault(); });
       return d;
     }
     /** EDITOR-24: a tag's own save (`body.tag`) wrote this text — what is drawn made it, and stays as it
@@ -720,10 +721,10 @@
       d.className = this.item ? "nm-under item" : "nm-under";
       // A press on the card's margin focuses it locally instead of the editor's old caret.
       d.tabIndex = -1;
-      d.append(placedCard(placedCards, this.m, doc_id));
+      d.append(placedCard(placedCards, this.m, doc_id, b));
       return d;
     }
-    updateDOM(dom) { if (dom.firstChild?.dataset?.placed !== this.m.mark) return false; dom.className = this.item ? "nm-under item" : "nm-under"; placedCard(placedCards, this.m, doc_id); return true; }
+    updateDOM(dom) { if (dom.firstChild?.dataset?.placed !== this.m.mark) return false; dom.className = this.item ? "nm-under item" : "nm-under"; placedCard(placedCards, this.m, doc_id, b); return true; }
     ignoreEvent() { return true; }
     get estimatedHeight() { return 160; }
   }
@@ -1093,25 +1094,29 @@
   async function sendAsk() {
     const what = instruction.trim();
     if (!asking || !what) return;
-    const { a, b: z, text } = asking;
-    const quoted = text.replace(/\s+/g, " ").trim();
-    const where = a === z ? `line ${a}` : `lines ${a}–${z}`;
+    askRefused = await askSelection(asking, what, askTo);
+    if (!askRefused) { asking = null; if (isNote) view?.focus(); }
+  }
+  async function askSelection(range, what, recipient, exact = false) {
     if (isNote) {
-      // V2-30: kept on the note's range, in characters of its text.
-      const chars = (pos) => [...view.state.sliceDoc(0, pos)].length;
-      const r = await b.call("notes.ask", { id: doc_id, from: chars(asking.from), to: chars(asking.to), text: what, to_whom: askTo || undefined });
-      if (r.ok && r.events?.some((e) => e.type === "asked")) { asking = null; view?.focus(); }
-      else askRefused = said(r.ok ? { message: r.events?.[0]?.message ?? r.events?.[0]?.type } : r);
-      return;
+      const chars = pos => [...view.state.sliceDoc(0, pos)].length;
+      const r = await b.call("notes.ask", { id: doc_id, from: chars(range.from), to: chars(range.to), text: what, to_whom: recipient || undefined });
+      return r.ok && r.events?.some(e => e.type === "asked") ? "" : said(r.ok ? { message: r.events?.[0]?.message ?? r.events?.[0]?.type } : r);
     }
-    const question = `${what} — ${where}: «${quoted.length > 200 ? quoted.slice(0, 200) + "…" : quoted}»`;
-    if (dirty) await flush(); // the question lands on the text it is about
+    const where = range.a === range.b ? `line ${range.a}` : `lines ${range.a}–${range.b}`;
+    const quoted = range.text.replace(/\s+/g, " ").trim();
+    // Ticket inputs cap their question at 4 KiB. The offsets identify the entire passage, including repeated text.
+    const offsets = exact ? ` (UTF-16 offsets ${range.from}..${range.to})` : "";
+    const question = `${what} — ${where}${offsets}: «${quoted.length > 200 ? quoted.slice(0, 200) + "…" : quoted}»`;
+    if (dirty) await flush();
+    if (dirty || !view) return "Save the ticket before asking about this passage.";
+    if (exact && view.state.sliceDoc(range.from, range.to) !== range.text) return "The selection has changed. Select the passage again.";
     const asked = await b.call("tickets.inputs.ask", { ticket: doc_id, question });
-    const input = asked.events?.find((e) => e.type === "input_changed")?.input?.id;
-    if (!asked.ok || !input) { askRefused = said(asked); return; }
+    const input = asked.events?.find(e => e.type === "input_changed")?.input?.id;
+    if (!asked.ok || !input) return said(asked);
     const queued = await b.call("tickets.queue", { id: doc_id, urgency: "now", reason: "an agent is asked to write in", input: [input] });
-    asking = null;
     requests.push({ input, where, state: queued.ok ? "asked" : "refused", said: queued.ok ? "" : String(queued.message ?? "refused") });
+    return "";
   }
   async function accept() {
     view?.dispatch({ effects: handClear.of(null) });
@@ -1174,12 +1179,11 @@
   // ticket-menu handles plain context menus at window capture. Listen at that same level so
   // a selected note passage can offer its own command, even after propagation stops.
   $effect(() => {
-    if (!isNote) return;
     window.addEventListener("contextmenu", foldSelection, true);
     return () => window.removeEventListener("contextmenu", foldSelection, true);
   });
   function foldSelection(ev) {
-    if (!isNote || !view || ev.altKey || (ev.shiftKey && ev.button === 2) || !view.contentDOM.contains(ev.target)) return;
+    if (!view || ev.altKey || (ev.shiftKey && ev.button === 2) || !view.contentDOM.contains(ev.target)) return;
     const { from, to } = view.state.selection.main;
     const text = view.state.sliceDoc(from, to).trim();
     if (!text) return;
@@ -1190,12 +1194,32 @@
     ev.stopPropagation();
     const box = view.coordsAtPos(from);
     // Relative positions keep the selected characters anchored while the summary is being named.
-    const start = Y.createRelativePositionFromTypeIndex(ytext, from, 0);
-    const end = Y.createRelativePositionFromTypeIndex(ytext, to, -1);
-    foldMenu.open(text, keyboard ? box?.left ?? 0 : ev.clientX, keyboard ? box?.bottom ?? 0 : ev.clientY, (summary) => {
-      const a = Y.createAbsolutePositionFromRelativePosition(start, ydoc)?.index;
-      const z = Y.createAbsolutePositionFromRelativePosition(end, ydoc)?.index;
-      if (a == null || z == null || a >= z || !view) return false;
+    const start = isNote ? Y.createRelativePositionFromTypeIndex(ytext, from, 0) : null;
+    const end = isNote ? Y.createRelativePositionFromTypeIndex(ytext, to, -1) : null;
+    const original = view.state.sliceDoc(from, to);
+    function selection() {
+      if (!view) return null;
+      const a = start ? Y.createAbsolutePositionFromRelativePosition(start, ydoc)?.index : from;
+      const z = end ? Y.createAbsolutePositionFromRelativePosition(end, ydoc)?.index : to;
+      if (a == null || z == null || a >= z || z > view.state.doc.length) return null;
+      const content = view.state.sliceDoc(a, z);
+      if (!isNote && content !== original) return null;
+      return { from: a, to: z, text: content, a: view.state.doc.lineAt(a).number, b: view.state.doc.lineAt(z).number };
+    }
+    async function request(prompt) {
+      // An anchor on the server can only address a local edit after its CRDT update arrives.
+      if (isNote) {
+        if (sending) await sending;
+        if (outbox.length) await send();
+        if (outbox.length || sending) return "The note is still saving. Try again when it is saved.";
+      }
+      const range = selection();
+      return range ? askSelection(range, prompt, "agent", true) : "The selection has changed. Select the passage again.";
+    }
+    function collapse(summary) {
+      const range = selection();
+      if (!range) return false;
+      const { from: a, to: z } = range;
       const escape = (value) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
       const before = view.state.sliceDoc(Math.max(0, a - 2), a);
       const after = view.state.sliceDoc(z, Math.min(z + 2, view.state.doc.length));
@@ -1219,7 +1243,8 @@
         }
       });
       return true;
-    });
+    }
+    foldMenu.open(text, keyboard ? box?.left ?? 0 : ev.clientX, keyboard ? box?.bottom ?? 0 : ev.clientY, { collapse: isNote ? collapse : null, request });
   }
   function init(tk) {
     acked = isNote ? null : tk.body;
@@ -1340,7 +1365,7 @@
 </script>
 
 <PillTable/><section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isNote ? "note" : "ticket"} bind:this={wrap} use:markPreview={isNote ? { cards:placedCards, bus:b } : null} onmousedowncapture={isNote ? (ev) => markPressed(b, doc_id, ev) : undefined}>
-  {#if isNote}<NoteFoldMenu bind:this={foldMenu}/>{/if}
+  <NoteFoldMenu bind:this={foldMenu}/>
   {#if isNote && present.length}
     <p class="here" data-field="present" aria-label="who is here">
       {#each present as p (p.session)}<span class="who" data-present={p.session} data-me={p.session === SESSION ? "" : undefined} data-agent={p.agent ? "" : undefined}><i class="dot" style={`background-color: ${p.colour}`} aria-hidden="true"></i>{p.name}{p.session === SESSION ? " (you)" : ""}</span>{/each}
@@ -1555,8 +1580,8 @@
   .editor-body :global(.nm-fill) { min-height: 24px; }
   /* NOTES-14: a placed component whose root says `data-placement="bare"` is drawn without the card — no box,
      its head out of sight and kept for a reader that does not see. The component says so; the page draws it. */
-  .editor-body :global(.nm-placed:not([data-mark-preview]):has(> .nm-fill > [data-placement="bare"], > .nm-fill > * > [data-placement="bare"])) { overflow: visible; background: none; border: 0; border-radius: 0; }
-  .editor-body :global(.nm-placed:has(> .nm-fill > [data-placement="bare"], > .nm-fill > * > [data-placement="bare"]) > .nm-cap) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); border: 0; }
+  .editor-body :global(.nm-placed:not([data-mark-preview]):has(> .nm-zoom > .nm-fill > [data-placement="bare"], > .nm-zoom > .nm-fill > * > [data-placement="bare"])) { overflow: visible; background: none; border: 0; border-radius: 0; }
+  .editor-body :global(.nm-placed:has(> .nm-zoom > .nm-fill > [data-placement="bare"], > .nm-zoom > .nm-fill > * > [data-placement="bare"]) > .nm-cap) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); border: 0; }
   @media (max-width: 640px) {
     .editor-body :global([data-marked] > .nm-mdot), .editor-body :global(.cm-line.nm-dot::before) { left: -10px; width: 6px; height: 6px; }
   }
@@ -1573,4 +1598,18 @@
   @media (prefers-reduced-motion: reduce) {
     .state[data-state=saving]::before, .skel .bone { animation: none; }
   }
+  .editor-body :global(.nm-placed), .editor-body :global(.nm-tag-zoom) { position:relative; }
+  .editor-body :global(.nm-tag-zoom > .nm-zoom:not(:modal)) { padding-inline-end:32px; }
+  .editor-body :global(.nm-cap) { padding-inline-end:34px; }
+  .editor-body :global(.nm-expand) { position:absolute; z-index:1; inset-block-start:2px; inset-inline-end:3px; width:27px; height:24px; padding:0; border:0; border-radius:var(--radius-sm); color:var(--muted); background:transparent; font:17px/1 var(--font-text); cursor:zoom-in; }
+  .editor-body :global(.nm-expand:hover), .editor-body :global(.nm-expand:focus-visible) { color:var(--ink); background:var(--hover); }
+  .editor-body :global(.nm-expand:focus-visible), .editor-body :global(.nm-zoom-bar button:focus-visible) { outline:2px solid var(--focus); outline-offset:-2px; }
+  .editor-body :global(.nm-placed:has(> .nm-zoom > .nm-fill > * > [data-placement=bare]) > .nm-zoom:not(:modal)) { padding-inline-end:32px; }
+  .editor-body :global(.nm-zoom) { position:static; box-sizing:border-box; width:100%; max-width:none; max-height:none; min-height:0; margin:0; padding:0; border:0; color:inherit; background:transparent; overflow:visible; white-space:normal; text-align:start; font:inherit; }
+  .editor-body :global(.nm-zoom-bar) { display:none; }
+  .editor-body :global(.nm-zoom:modal) { position:fixed; inset:0; display:flex; flex-direction:column; width:calc(100vw - 32px); height:calc(100dvh - 32px); margin:auto; overflow:hidden; border:var(--border) solid var(--line); border-radius:var(--radius); box-shadow:0 8px 32px var(--shadow); background:var(--bg); color:var(--ink); }
+  .editor-body :global(.nm-zoom:modal)::backdrop { background:var(--bg); opacity:.88; }
+  .editor-body :global(.nm-zoom:modal > .nm-zoom-bar) { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:8px 14px; border-bottom:var(--border) solid var(--line); color:var(--muted); font:12px var(--font-text); }
+  .editor-body :global(.nm-zoom-bar button) { padding:5px 12px; border:var(--border) solid var(--line); border-radius:var(--radius); color:var(--ink); background:var(--panel); font:inherit; cursor:pointer; }
+  .editor-body :global(.nm-zoom:modal > .nm-fill) { flex:1; min-height:0; position:relative; overflow:auto; overscroll-behavior:contain; padding:12px; }
 </style>

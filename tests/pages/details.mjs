@@ -282,7 +282,7 @@ After the folds.
         return { x: r.left, y: (r.top + r.bottom) / 2 };
       }, passage);
       await page.mouse.click(point.x, point.y, { button: "right" });
-      const menu = page.getByRole("dialog", { name: "Collapse selected passage" });
+      const menu = page.getByRole("dialog", { name: "Selection actions" });
       const summary = menu.getByRole("textbox", { name: "Summary" });
       assert(await summary.inputValue() === "Fold the signatures.", "first sentence offered");
       await summary.fill("Prepare the binding");
@@ -294,6 +294,37 @@ After the folds.
       await eventually("fold written to note", () => sy("notes", "get", "--id", id)[0]?.note?.body.includes('<m-details summary="Prepare the binding">'));
       await page.keyboard.press("Control+z");
       await eventually("one undo restores the original note", () => editor.evaluate((el, body) => el.editorView.state.doc.toString() === body, body));
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test("selection_actions_ask_the_agent_about_the_exact_passage", async () => {
+    const passage = "Fold the signatures.\n\nSew the spine.";
+    const body = "Tools 🧰\n\n" + passage + "\n\nFinish";
+    const id = sy("notes", "create", "--title", "Agent review", "--body", bodyFile("agent", body))[0].note.id;
+    const { context, page } = await openPage(`#/note/${id}`);
+    try {
+      const editor = page.locator(`${scopeD} [data-field=body]`);
+      await eventually("editable note mounted", () => editor.evaluate(el => !!el.editorView), 5000);
+      for (const action of ["AI summary", "Reorganize selection"]) {
+        await editor.evaluate((el, passage) => {
+          const view = el.editorView, start = view.state.doc.toString().indexOf(passage);
+          view.focus();
+          view.dispatch({ selection: { anchor: start, head: start + passage.length } });
+          view.contentDOM.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+        }, passage);
+        await page.getByRole("dialog", { name: "Selection actions" }).getByRole("button", { name: action }).click();
+        let thread;
+        await eventually("anchored agent question", () => {
+          thread = sy("notes", "threads", "--id", id).map(row => row.thread).find(t => t?.question.startsWith(action + ":"));
+          return thread?.to_whom === "agent" && thread.quote === passage;
+        });
+        const reply = action + " reply";
+        sy("notes", "reply", "--id", id, "--thread", thread.thread, "--body", reply);
+        await eventually("reply beside the selection", () => page.locator(`article[data-thread="${thread.thread}"] [data-reply]`).getByText(reply, { exact: true }).count());
+      }
+      assert(sy("notes", "get", "--id", id)[0].note.body === body, "asking leaves the selected passage in place");
     } finally {
       await context.close();
     }
