@@ -486,6 +486,32 @@ export default async (ctx) => {
     assert(!then || (next != null && l.bottom <= next + 0.5), `and above the next block (${JSON.stringify({ l, next })})`);
   };
 
+  await test("presses_next_to_a_mark_do_not_scroll_to_an_old_caret", async () => {
+    const text = Array.from({ length: 60 }, (_, i) => i === 30 ? "- " + ITEM_Q : `Paragraph ${i}. Some text to scroll through before and after the component.`).join("\n\n");
+    const { context, page, m } = await placedNote("Keep the viewport at the component", text, ITEM_Q);
+    try {
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 840 });
+        await page.evaluate((s) => {
+          const v = document.querySelector(s).editorView;
+          v.focus();
+          v.dispatch({ selection: { anchor: v.state.doc.length } });
+        }, BODY);
+        await sleep(200);
+        await card(page, m).evaluate(el => el.scrollIntoView({ block: "center" }));
+        await sleep(200);
+        const before = await card(page, m).boundingBox();
+        // A list item's reply starts after the bullet. The point just to its left is the margin of its widget.
+        await page.mouse.click(before.x - 1, before.y + before.height / 2);
+        await sleep(200);
+        const after = await card(page, m).boundingBox();
+        assert(Math.abs(after.y - before.y) <= 1, `width ${width}: reply at ${before.y} moved to ${after.y}`);
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
   await test("a_click_under_the_last_component_of_a_note_starts_a_line_at_its_end", async () => {
     const TEXT = `Questions.\n\n- ${ITEM_Q}\n`;
     const { id, m, page, context } = await placedNote("Under the last", TEXT, ITEM_Q);
