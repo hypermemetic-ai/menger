@@ -186,18 +186,14 @@
       if (line) dot.style.top = `${line.top - box.top + line.height / 2}px`;
     }
   }
-  /** NOTES-5: the cards of the components marks place, by mark — one element each for as long as the page
-   *  lives, moved (never made again) when the surface draws its passage anew, so what fills it is mounted
-   *  once; a mark that goes takes its card out of the page, and the engine its component. */
-  const CARDS = new Map();
   const setIf = (el, name, value) => { if (value == null) { if (el.hasAttribute(name)) el.removeAttribute(name); } else if (el.getAttribute(name) !== value) el.setAttribute(name, value); };
   /** The card of the component the mark `m` places on the note `note`: its head (the component's name, its
    *  version, who placed it) and a bound mark pinned to the version (`data-component`, `data-version`), handed
    *  the note (`data-note`), the mark (`data-mark`, so a component that keeps state patches its own props by
    *  `notes.mark_props`) and its props as JSON text (`data-props`) — new props reach the mounted component
    *  in place (`update(props)`), as the slot's do. */
-  export function placedCard(m, note) {
-    let card = CARDS.get(m.mark);
+  export function placedCard(cards, m, note) {
+    let card = cards.get(m.mark);
     if (!card) {
       card = document.createElement("div");
       card.className = "nm-placed";
@@ -213,7 +209,7 @@
       fill.className = "nm-fill";
       fill.dataset.slot = `mark-${m.mark}`;
       card.append(cap, fill);
-      CARDS.set(m.mark, card);
+      cards.set(m.mark, card);
     }
     const [name, meta] = card.firstChild.children, fill = card.lastChild;
     if (name.textContent !== m.component) name.textContent = m.component;

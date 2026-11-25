@@ -691,12 +691,14 @@
    *  new props are written on its bound mark in place. Its events are its own: the caret stays out. */
   /** A block that is a list's item: its first line begins with a marker (ticket-view's `LIST`). */
   const ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
+  // Each mounted editor owns the cards that move between its redrawn blocks.
+  const placedCards = new Map();
   class Placed extends WidgetType {
     constructor(m, item = false) { super(); this.m = m; this.item = item; this.key = JSON.stringify([m.mark, m.component, m.version, m.props, m.by, item]); }
     eq(o) { return o.key === this.key; }
     // NOTES-15: under a list's item the card starts where the item's words do (`item`), not at the column's edge.
-    toDOM() { const d = document.createElement("div"); d.className = this.item ? "nm-under item" : "nm-under"; d.append(placedCard(this.m, doc_id)); return d; }
-    updateDOM(dom) { if (dom.firstChild?.dataset?.placed !== this.m.mark) return false; dom.className = this.item ? "nm-under item" : "nm-under"; placedCard(this.m, doc_id); return true; }
+    toDOM() { const d = document.createElement("div"); d.className = this.item ? "nm-under item" : "nm-under"; d.append(placedCard(placedCards, this.m, doc_id)); return d; }
+    updateDOM(dom) { if (dom.firstChild?.dataset?.placed !== this.m.mark) return false; dom.className = this.item ? "nm-under item" : "nm-under"; placedCard(placedCards, this.m, doc_id); return true; }
     ignoreEvent() { return true; }
     get estimatedHeight() { return 160; }
   }
