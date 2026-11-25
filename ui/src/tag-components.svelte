@@ -190,6 +190,96 @@
     if (!("body" in props) && inner.trim()) props.body = inner;
     return props;
   }
+  /** A ticket's before/after comparison. Each pane is a native bound mark pinned to its version. */
+  export function drawComparison(el, ticket) {
+    const props = propsOf(el, "");
+    const disposers = [];
+    const child = (parent, tag, text) => {
+      const elem = document.createElement(tag);
+      if (text != null) elem.textContent = text;
+      parent.appendChild(elem);
+      return elem;
+    };
+    const comparison = child(el, "section");
+    comparison.setAttribute("aria-label", "Component comparison");
+    comparison.dataset.surface = "design-compare";
+    for (const label of ["Before", "After"]) {
+      const side = label.toLowerCase();
+      const version = props[side];
+      const name = props[side + "name"] || props.of;
+      const pane = child(comparison, "section");
+      pane.setAttribute("aria-label", label);
+      const head = child(pane, "header");
+      child(head, "strong", label);
+      if (!version && side === "after") {
+        child(pane, "p", "The after example will appear when the change is ready.");
+        continue;
+      }
+      if (!NAMED.test(name ?? "") || !/^[0-9a-f]{64}$/.test(version ?? "")) {
+        child(pane, "p", "Choose a component and a full version hash for this example.");
+        continue;
+      }
+      child(head, "code", version.slice(0, 8)).title = version;
+      const canvas = child(pane, "div");
+      canvas.className = "dc-canvas";
+      const mark = child(canvas, "div");
+      const status = child(canvas, "p", "Loading " + name + "…");
+      status.setAttribute("role", "status");
+      const unavailable = (message) => {
+        canvas.classList.add("dc-compact");
+        status.textContent = message;
+        if (ticket) {
+          const link = child(status, "a", "Open ticket in its own tab ↗");
+          link.href = "#/ticket/" + encodeURIComponent(ticket);
+          link.target = "_blank";
+          link.rel = "noopener";
+        }
+      };
+      try {
+        const values = JSON.parse(props[side + "props"] || "{}");
+        if (!values || Array.isArray(values) || typeof values !== "object") throw new Error();
+        for (const [key, val] of Object.entries(values)) {
+          if (!/^[a-z][a-z0-9-]*$/.test(key) || MARK_NAMES.has(key)) throw new Error();
+          if (val != null) mark.setAttribute("data-" + key, typeof val === "object" ? JSON.stringify(val) : String(val));
+        }
+      } catch {
+        unavailable("This example needs a JSON object with valid component props.");
+        continue;
+      }
+      if (el.closest(name)) {
+        unavailable("This component already surrounds the comparison.");
+        continue;
+      }
+      mark.setAttribute("data-slot", "compare-" + side);
+      mark.setAttribute("data-component", name);
+      mark.setAttribute("data-version", version);
+      const stop = () => {
+        observer.disconnect();
+        clearTimeout(timer);
+      };
+      const inspect = () => {
+        if (mark.hasAttribute("data-failed") || mark.querySelector(":scope > [data-failed]")) {
+          unavailable("This component version could not be loaded.");
+          stop();
+        } else if (mark.firstElementChild) {
+          status.hidden = true;
+          canvas.classList.remove("dc-compact");
+          stop();
+        }
+      };
+      const observer = new MutationObserver(inspect);
+      observer.observe(mark, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-failed"] });
+      const timer = setTimeout(() => {
+        if (!mark.firstElementChild) unavailable("This component version could not be loaded.");
+      }, 10000);
+      disposers.push(stop);
+    }
+    el.dataset.tagDrawn = "native";
+    el.classList.remove("any", "any-inline");
+    el.removeAttribute("data-caption");
+    return () => { for (const dispose of disposers) dispose(); comparison.remove(); };
+  }
+
   const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   /** An html component's frame document: its props as `window.props` (and `plexus.props`), its source. */
   function htmlDoc(name, source, props) {
