@@ -317,6 +317,9 @@ bundles and personal author namespaces. Search by component name, source
 path, bundle or author. A bundled row opens its versioned source file. A
 personal definition shows the source returned by `ui.components`.
 
+To save that component set to Git and load it on another Menger instance,
+see [Snapshot a channel's UI](#snapshot-a-channels-ui).
+
 **Pages → Studio** (`#/studio`) opens the canvas inside Menger. On a page,
 choose **Studio** or press **Ctrl+E** to open the page and one pane per mounted
 component definition, including section overrides and personal components in
@@ -2234,6 +2237,98 @@ UI-4 pins the source dialects — rhx (a `<script>` of Rhai and a template;
 SV-4: retired from menger's UI, `ui/retired-rhx/`) and real Svelte
 (`svelte/1`, FRAME-13), menger's — the tree's schema, the `engine/1` host
 interface, sections, and the sanitizer's allow-list.
+
+### Snapshot a channel's UI
+
+For a line-by-line component diff, use the dedicated
+[menger-ui source repository](https://github.com/hypermemetic-ai/menger-ui).
+In that clone, run `./scripts/pull-components`, then
+`git diff -- src/<component>.svelte`. A live edit updates the same source
+path on the next pull. With an export already on disk, use
+`./scripts/pull-components --snapshot /path/to/export`; add
+`--bundle NAME` or `--author PRINCIPAL` for sources in that namespace.
+The workflow below saves the complete restorable snapshot.
+
+Run the exporter on the machine that holds the source UI database. It
+reads a single SQLite transaction, including committed WAL writes, while
+Menger serves the channel. Use the file configured by `--ui-db-path` and
+the channel configured by `--ui-channel` (usually `default`, `test` or
+`prod`). Build the tool from this Menger checkout on each machine:
+
+```sh
+cargo build --locked -p menger --example ui-snapshot
+tool="${CARGO_TARGET_DIR:-target}/debug/examples/ui-snapshot"
+```
+
+**1. Export into a clone of your snapshot repository.** Set `UI_DB` to the
+source UI database's absolute path, `CHANNEL` to the source channel, and
+`SNAPSHOT_REPO` to the repository's clone URL. Each export takes a new
+directory. Keep the value of `name` with the commit you publish.
+
+```sh
+git clone "$SNAPSHOT_REPO" component-repo
+name="ui-$(date -u +%Y%m%dT%H%M%SZ)"
+"$tool" export "$UI_DB" "component-repo/$name" --channel "$CHANNEL"
+```
+
+`snapshot.json` records the channel's live hash, named bundle heads, slot
+pins and follows, route overrides, personal component definitions and their
+authors, and the labels and tags of the exported versions. Named bundles,
+personal definitions, slots and routes are shared across channels in a UI
+store. Review these before choosing who can read the Git repository.
+`bundles/<sha256>.tar` holds the exact kept bytes, including compiled
+modules and runtime. `sources/<sha256>/` is a readable copy of each
+bundle's `src/` tree. Restore reads the tars.
+
+For a note or component that refers to another kept version by hash, add
+`--include-version FULL_HASH` to the export command for each such version.
+Tickets, notes, saved note props and media belong to their own services.
+They require their own data on the destination. Browser state, personal
+previews and the undo history are outside the snapshot.
+
+**2. Commit and publish the snapshot.**
+
+```sh
+git -C component-repo add -f -- "$name"
+git -C component-repo diff --cached --stat
+git -C component-repo commit -m "Snapshot $CHANNEL UI as $name"
+git -C component-repo push origin HEAD
+git -C component-repo rev-parse HEAD
+```
+
+**3. Restore from that commit on the destination.** Use a repository and
+commit you trust to supply executable UI code. Set `REVISION` to the printed
+Git commit and `name` to the snapshot directory from step 1. Build the tool
+as above. Restore checks every tar's SHA-256 and creates a fresh UI database
+using the framework's store and file index.
+
+```sh
+git clone "$SNAPSHOT_REPO" component-repo
+git -C component-repo checkout --detach "$REVISION"
+dest=$(mktemp -d)  # disposable instance; use a new durable directory to keep it
+"$tool" restore "component-repo/$name" "$dest/ui.db"
+```
+
+**4. Open the restored UI.** Use the channel printed by restore. This
+example starts an isolated instance with the default local build. Choose
+free ports and keep the destination's data directory and service databases
+together. The destination needs the services and RPC methods the components
+call.
+
+```sh
+PLEXUS_NO_REGISTRY=1 cargo run -p menger --bin menger -- start \
+  --data-dir "$dest" --db-path "$dest/local.db" --ui-db-path "$dest/ui.db" \
+  --ui-channel "$CHANNEL" --port 4460 --shell-port 4461
+```
+
+Open the banner's app URL. To verify the round trip, repeat any
+`--include-version` flags used for the original export:
+
+```sh
+"$tool" export "$dest/ui.db" "$dest/check" --channel "$CHANNEL"
+diff -qr "component-repo/$name" "$dest/check"
+cargo run -p menger --bin menger -- stop --data-dir "$dest"
+```
 
 ### The compiler (UI-5)
 
