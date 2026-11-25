@@ -1200,10 +1200,21 @@
       const tail = !after || after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";
       const opening = lead + '<m-details summary="' + escape(summary) + '">\n\n';
       const closing = "\n\n</m-details>" + tail;
+      // Closing the popover restores the editor's focus. Leave edit mode to show the disclosure.
+      view.contentDOM.blur();
       yUndoMgr?.stopCapturing();
       view.dispatch({ changes: [{ from: a, insert: opening }, { from: z, insert: closing }],
         selection: { anchor: a }, effects: focusFx.of(false), userEvent: "input.fold" });
       yUndoMgr?.stopCapturing();
+      requestAnimationFrame(() => {
+        if (!view || view.hasFocus) return;
+        for (const block of view.dom.querySelectorAll(".blk.det")) {
+          if (view.posAtDOM(block) === a + lead.length) {
+            block.querySelector(".det-mark")?.focus({ preventScroll: true });
+            break;
+          }
+        }
+      });
       return true;
     });
   }
