@@ -1129,7 +1129,10 @@
 
   let picker = $state(null);
   function picked(ev) {
-    for (const f of ev.currentTarget.files ?? []) if (view) upload(f, view.state.selection.main.head);
+    if (view && ev.currentTarget.files?.length) {
+      view.focus();
+      for (const f of ev.currentTarget.files) media.upload(view, f, view.state.selection.main.head, true);
+    }
     ev.currentTarget.value = "";
   }
 
