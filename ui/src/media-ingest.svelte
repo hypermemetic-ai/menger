@@ -99,6 +99,7 @@
     const add = StateEffect.define({ map: (v, m) => ({ ...v, pos: m.mapPos(v.pos) }) });
     const drop = StateEffect.define();
     const set = StateEffect.define();
+    const advance = StateEffect.define();
     const fade = StateEffect.define();
 
     class Upload extends WidgetType {
@@ -126,19 +127,30 @@
         return d;
       }
     }
-    const widget = (key, name, s, pct, pos) => Decoration.widget({ widget: new Upload(key, name, s, pct), side: 1 + key / 1e6 }).range(pos);
+    const widget = (key, name, s, pct, pos, beforeTyping = false) => Decoration.widget({
+      widget: new Upload(key, name, s, pct), beforeTyping, side: (beforeTyping ? -1 : 1) + key / 1e9,
+    }).range(pos);
     const field = StateField.define({
       create: () => Decoration.none,
       update(deco, tr) {
         deco = deco.map(tr.changes);
         for (const e of tr.effects) {
-          if (e.is(add)) deco = deco.update({ add: [widget(e.value.key, e.value.name, null, null, e.value.pos)], sort: true });
+          if (e.is(add)) deco = deco.update({ add: [widget(e.value.key, e.value.name, null, null, e.value.pos, e.value.beforeTyping)], sort: true });
           else if (e.is(drop)) deco = deco.update({ filter: (_f, _t, d) => d.spec.widget.key !== e.value });
           else if (e.is(fade)) deco = deco.update({ filter: (_f, _t, d) => d.spec.widget.said == null });
-          else if (e.is(set)) {
-            let at = null;
-            deco.between(0, tr.state.doc.length, (f, _t, d) => { if (d.spec.widget.key === e.value.key) at = f; });
-            if (at != null) deco = deco.update({ filter: (_f, _t, d) => d.spec.widget.key !== e.value.key, add: [widget(e.value.key, e.value.name, e.value.said ?? null, e.value.pct ?? null, at)] });
+          else if (e.is(advance)) {
+            // Other images pasted at the same position keep clipboard order, even if their uploads finish out of order.
+            const later = [];
+            deco = deco.update({ filter: (pos, _to, d) => {
+              if (pos !== e.value.from || !d.spec.beforeTyping || d.spec.widget.key <= e.value.key) return true;
+              later.push(d.range(e.value.to));
+              return false;
+            } });
+            deco = deco.update({ add: later, sort: true });
+          } else if (e.is(set)) {
+            let at = null, beforeTyping = false;
+            deco.between(0, tr.state.doc.length, (f, _t, d) => { if (d.spec.widget.key === e.value.key) { at = f; beforeTyping = d.spec.beforeTyping; } });
+            if (at != null) deco = deco.update({ filter: (_f, _t, d) => d.spec.widget.key !== e.value.key, add: [widget(e.value.key, e.value.name, e.value.said ?? null, e.value.pct ?? null, at, beforeTyping)] });
           }
         }
         return deco;
@@ -153,17 +165,27 @@
       return at;
     };
     /** `text` as a paragraph of its own at the widget `key`, which goes. */
-    const land = (view, key, text) => {
+    const land = (view, key, text, belowImage = false) => {
       const at = where(view, key);
       if (at == null) return;
       const line = view.state.doc.lineAt(at);
       const above = at > line.from ? "\n\n" : line.number > 1 && view.state.doc.line(line.number - 1).text.trim() !== "" ? "\n" : "";
       const below = at < line.to ? "\n\n" : line.number < view.state.doc.lines && view.state.doc.line(line.number + 1).text.trim() !== "" ? "\n" : "";
+      if (belowImage) {
+        const existingBreaks = view.state.sliceDoc(at, at + 2).match(/^\n*/)[0].length;
+        const insert = above + text + "\n".repeat(2 - existingBreaks);
+        const nextParagraph = at + insert.length + existingBreaks;
+        const { main, ranges } = view.state.selection;
+        const selection = ranges.length === 1 && main.empty && main.head === at ? { anchor: nextParagraph } : undefined;
+        view.dispatch({ changes: { from: at, insert }, selection,
+          effects: [drop.of(key), advance.of({ key, from: at, to: nextParagraph })] });
+        return;
+      }
       view.dispatch({ changes: { from: at, insert: `${above}${text}${below}` }, effects: drop.of(key) });
     };
-    const start = (view, name, pos) => {
+    const start = (view, name, pos, beforeTyping = false) => {
       const key = ++next;
-      view.dispatch({ effects: add.of({ key, name, pos }) });
+      view.dispatch({ effects: add.of({ key, name, pos, beforeTyping }) });
       return key;
     };
     const refuse = (view, key, name, why) => view.dispatch({ effects: set.of({ key, name, said: why }) });
@@ -205,12 +227,13 @@
       ? `![${(name || s.name || "image").replace(/\.[a-z0-9]+$/i, "").replace(/[[\]\n]/g, " ") || "image"}](media:${s.hash})`
       : `[${(name || s.name || "file").replace(/[[\]\n]/g, " ")}](media:${s.hash})`;
 
-    async function upload(view, file, pos) {
+    async function upload(view, file, pos, atCaret = false) {
       const name = file.name || (file.type.startsWith("image/") ? "image" : "file");
-      const key = start(view, name.replace(/\.[a-z0-9]+$/i, "") || name, pos);
+      const beforeTyping = atCaret && !!owner.note && IMAGE.test(file.type);
+      const key = start(view, name.replace(/\.[a-z0-9]+$/i, "") || name, pos, beforeTyping);
       try {
         const s = await keep(file, (pct) => view.dispatch({ effects: set.of({ key, name: name.replace(/\.[a-z0-9]+$/i, "") || name, pct }) }));
-        land(view, key, mdOf(s, file.name));
+        land(view, key, mdOf(s, file.name), atCaret && !!owner.note && s.kind === "image");
       } catch (why) {
         refuse(view, key, name.replace(/\.[a-z0-9]+$/i, "") || name, typeof why === "string" ? why : String(why?.message ?? why ?? "refused"));
       }
@@ -230,7 +253,8 @@
         view.dispatch({ changes: { from: pos, to: view.state.selection.main.to > pos ? view.state.selection.main.to : pos, insert: md }, selection: { anchor: pos + md.length } });
         return;
       }
-      const key = start(view, `${images.length} image${images.length > 1 ? "s" : ""}`, pos);
+      const imageOnly = !!owner.note && md === "\u0000IMG0\u0000";
+      const key = start(view, `${images.length} image${images.length > 1 ? "s" : ""}`, pos, imageOnly);
       const kept = await Promise.all(images.map(async ({ src, alt }) => {
         if (src.startsWith("data:")) {
           // The data itself goes: media.put reads past a `data:…;base64,` (the page policy lets no fetch read it).
@@ -242,6 +266,7 @@
         return (await fetched(src, alt)) ?? alt;
       }));
       const text = md.replace(/\u0000IMG(\d+)\u0000/g, (_, n) => kept[Number(n)] ?? "");
+      if (imageOnly && text.startsWith("![")) { land(view, key, text, true); return; }
       const at = where(view, key);
       if (at == null) return;
       view.dispatch({ changes: { from: at, insert: text }, effects: drop.of(key) });
@@ -254,7 +279,7 @@
       const sel = view.state.selection.main;
       if (files.length) {
         ev.preventDefault();
-        for (const f of files) upload(view, f, sel.head);
+        for (const f of files) upload(view, f, sel.head, true);
         return true;
       }
       const text = (cd?.getData("text/plain") ?? "").trim();
@@ -306,6 +331,6 @@
       return true;
     }
 
-    return { extension: [field, EditorView.domEventHandlers({ paste: pasted, drop: dropped })], fade: () => fade.of(null) };
+    return { upload, extension: [field, EditorView.domEventHandlers({ paste: pasted, drop: dropped })], fade: () => fade.of(null) };
   }
 </script>
