@@ -256,7 +256,7 @@
   let drawnSaid = false;
   $effect(() => { if (!skeleton && !drawnSaid) { drawnSaid = true; untrack(() => b.emit("editor.drawn", { id: doc_id }, { sticky: true })); } });
   let known = new Set(); // the seqs this copy holds: answered to its own updates, or heard
-  let outbox = [], sendTimer = null, sending = false;
+  let outbox = [], sendTimer = null, sending = null;
   function took(r) {
     if (!ydoc || r?.update == null) return;
     if (r.vector != null) {
@@ -282,14 +282,15 @@
   }
   function sendSoon() { if (!sendTimer) sendTimer = setTimeout(send, 50); }
   async function send() {
+    if (sendTimer) clearTimeout(sendTimer);
     sendTimer = null;
     if (sending || !outbox.length) return;
     const update = outbox.length === 1 ? outbox[0] : Y.mergeUpdates(outbox);
     outbox = [];
-    sending = true;
     state = { kind: "saving", text: "saving…" };
-    const r = await b.call("notes.update", { id: doc_id, update: toB64(update), session: SESSION });
-    sending = false;
+    sending = b.call("notes.update", { id: doc_id, update: toB64(update), session: SESSION });
+    const r = await sending;
+    sending = null;
     const ok = r.events?.find((e) => e.type === "applied");
     if (r.ok && ok) { known.add(ok.revision); state = { kind: "saved", text: `saved ${hhmm()}` }; docSaved(); }
     else { outbox.unshift(update); state = { kind: "refused", text: said(r.ok ? { message: r.events?.[0]?.message ?? r.events?.[0]?.type } : r) }; }
@@ -1092,25 +1093,29 @@
   async function sendAsk() {
     const what = instruction.trim();
     if (!asking || !what) return;
-    const { a, b: z, text } = asking;
-    const quoted = text.replace(/\s+/g, " ").trim();
-    const where = a === z ? `line ${a}` : `lines ${a}–${z}`;
+    askRefused = await askSelection(asking, what, askTo);
+    if (!askRefused) { asking = null; if (isNote) view?.focus(); }
+  }
+  async function askSelection(range, what, recipient, exact = false) {
     if (isNote) {
-      // V2-30: kept on the note's range, in characters of its text.
-      const chars = (pos) => [...view.state.sliceDoc(0, pos)].length;
-      const r = await b.call("notes.ask", { id: doc_id, from: chars(asking.from), to: chars(asking.to), text: what, to_whom: askTo || undefined });
-      if (r.ok && r.events?.some((e) => e.type === "asked")) { asking = null; view?.focus(); }
-      else askRefused = said(r.ok ? { message: r.events?.[0]?.message ?? r.events?.[0]?.type } : r);
-      return;
+      const chars = pos => [...view.state.sliceDoc(0, pos)].length;
+      const r = await b.call("notes.ask", { id: doc_id, from: chars(range.from), to: chars(range.to), text: what, to_whom: recipient || undefined });
+      return r.ok && r.events?.some(e => e.type === "asked") ? "" : said(r.ok ? { message: r.events?.[0]?.message ?? r.events?.[0]?.type } : r);
     }
-    const question = `${what} — ${where}: «${quoted.length > 200 ? quoted.slice(0, 200) + "…" : quoted}»`;
-    if (dirty) await flush(); // the question lands on the text it is about
+    const where = range.a === range.b ? `line ${range.a}` : `lines ${range.a}–${range.b}`;
+    const quoted = range.text.replace(/\s+/g, " ").trim();
+    // Ticket inputs cap their question at 4 KiB. The offsets identify the entire passage, including repeated text.
+    const offsets = exact ? ` (UTF-16 offsets ${range.from}..${range.to})` : "";
+    const question = `${what} — ${where}${offsets}: «${quoted.length > 200 ? quoted.slice(0, 200) + "…" : quoted}»`;
+    if (dirty) await flush();
+    if (dirty || !view) return "Save the ticket before asking about this passage.";
+    if (exact && view.state.sliceDoc(range.from, range.to) !== range.text) return "The selection has changed. Select the passage again.";
     const asked = await b.call("tickets.inputs.ask", { ticket: doc_id, question });
-    const input = asked.events?.find((e) => e.type === "input_changed")?.input?.id;
-    if (!asked.ok || !input) { askRefused = said(asked); return; }
+    const input = asked.events?.find(e => e.type === "input_changed")?.input?.id;
+    if (!asked.ok || !input) return said(asked);
     const queued = await b.call("tickets.queue", { id: doc_id, urgency: "now", reason: "an agent is asked to write in", input: [input] });
-    asking = null;
     requests.push({ input, where, state: queued.ok ? "asked" : "refused", said: queued.ok ? "" : String(queued.message ?? "refused") });
+    return "";
   }
   async function accept() {
     view?.dispatch({ effects: handClear.of(null) });
@@ -1173,12 +1178,11 @@
   // ticket-menu handles plain context menus at window capture. Listen at that same level so
   // a selected note passage can offer its own command, even after propagation stops.
   $effect(() => {
-    if (!isNote) return;
     window.addEventListener("contextmenu", foldSelection, true);
     return () => window.removeEventListener("contextmenu", foldSelection, true);
   });
   function foldSelection(ev) {
-    if (!isNote || !view || ev.altKey || (ev.shiftKey && ev.button === 2) || !view.contentDOM.contains(ev.target)) return;
+    if (!view || ev.altKey || (ev.shiftKey && ev.button === 2) || !view.contentDOM.contains(ev.target)) return;
     const { from, to } = view.state.selection.main;
     const text = view.state.sliceDoc(from, to).trim();
     if (!text) return;
@@ -1189,12 +1193,32 @@
     ev.stopPropagation();
     const box = view.coordsAtPos(from);
     // Relative positions keep the selected characters anchored while the summary is being named.
-    const start = Y.createRelativePositionFromTypeIndex(ytext, from, 0);
-    const end = Y.createRelativePositionFromTypeIndex(ytext, to, -1);
-    foldMenu.open(text, keyboard ? box?.left ?? 0 : ev.clientX, keyboard ? box?.bottom ?? 0 : ev.clientY, (summary) => {
-      const a = Y.createAbsolutePositionFromRelativePosition(start, ydoc)?.index;
-      const z = Y.createAbsolutePositionFromRelativePosition(end, ydoc)?.index;
-      if (a == null || z == null || a >= z || !view) return false;
+    const start = isNote ? Y.createRelativePositionFromTypeIndex(ytext, from, 0) : null;
+    const end = isNote ? Y.createRelativePositionFromTypeIndex(ytext, to, -1) : null;
+    const original = view.state.sliceDoc(from, to);
+    function selection() {
+      if (!view) return null;
+      const a = start ? Y.createAbsolutePositionFromRelativePosition(start, ydoc)?.index : from;
+      const z = end ? Y.createAbsolutePositionFromRelativePosition(end, ydoc)?.index : to;
+      if (a == null || z == null || a >= z || z > view.state.doc.length) return null;
+      const content = view.state.sliceDoc(a, z);
+      if (!isNote && content !== original) return null;
+      return { from: a, to: z, text: content, a: view.state.doc.lineAt(a).number, b: view.state.doc.lineAt(z).number };
+    }
+    async function request(prompt) {
+      // An anchor on the server can only address a local edit after its CRDT update arrives.
+      if (isNote) {
+        if (sending) await sending;
+        if (outbox.length) await send();
+        if (outbox.length || sending) return "The note is still saving. Try again when it is saved.";
+      }
+      const range = selection();
+      return range ? askSelection(range, prompt, "agent", true) : "The selection has changed. Select the passage again.";
+    }
+    function collapse(summary) {
+      const range = selection();
+      if (!range) return false;
+      const { from: a, to: z } = range;
       const escape = (value) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
       const before = view.state.sliceDoc(Math.max(0, a - 2), a);
       const after = view.state.sliceDoc(z, Math.min(z + 2, view.state.doc.length));
@@ -1218,7 +1242,8 @@
         }
       });
       return true;
-    });
+    }
+    foldMenu.open(text, keyboard ? box?.left ?? 0 : ev.clientX, keyboard ? box?.bottom ?? 0 : ev.clientY, { collapse: isNote ? collapse : null, request });
   }
   function init(tk) {
     acked = isNote ? null : tk.body;
@@ -1339,7 +1364,7 @@
 </script>
 
 <PillTable/><section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isNote ? "note" : "ticket"} bind:this={wrap} onmousedowncapture={isNote ? (ev) => markPressed(b, doc_id, ev) : undefined}>
-  {#if isNote}<NoteFoldMenu bind:this={foldMenu}/>{/if}
+  <NoteFoldMenu bind:this={foldMenu}/>
   {#if isNote && present.length}
     <p class="here" data-field="present" aria-label="who is here">
       {#each present as p (p.session)}<span class="who" data-present={p.session} data-me={p.session === SESSION ? "" : undefined} data-agent={p.agent ? "" : undefined}><i class="dot" style={`background-color: ${p.colour}`} aria-hidden="true"></i>{p.name}{p.session === SESSION ? " (you)" : ""}</span>{/each}
