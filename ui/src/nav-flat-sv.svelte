@@ -1,5 +1,5 @@
 <!-- FRAME-25: the nav's Flat in real Svelte (svelte/1), nav-flat.rhx's twin —
-     one page of `list { filter, summary, limit: 200 }` in the store's order.
+     tickets.list orders all matches before the nav displays them in pages of 200.
      nav-tree-sv imports it (bundled into that module, on its bus); it is a
      component in its own right too. SURFACE-10: a filter no ticket matches
      says so ([data-empty]), one the language refuses says its words
@@ -10,22 +10,58 @@
 <script module>
   // PERF-15: a row is the four fields drawn, not the whole summary row.
   const FIELDS = ["id", "uid", "title", "kind", "status"];
+  // tickets.list orders the whole result before it pages. nav.tree returns a
+  // cursor in code order, so a changed-order branch needs every sibling first.
+  export async function readNavRows(request, params, limit, stopped) {
+    const rows = [];
+    let next = null, remaining = 0;
+    do {
+      const result = await request({ ...params, limit: Math.min(500, limit - rows.length), after: next });
+      if (stopped()) return null;
+      if (!result.ok) throw new Error(result.message || "Could not load tickets.");
+      for (const event of result.events ?? []) {
+        if (event.type === "page") {
+          next = event.next;
+          remaining = event.remaining;
+        } else {
+          for (const row of event.items ?? [event]) {
+            if (row.summary) rows.push(row.type === "node" ? { ...row.summary, below: row.below } : row.summary);
+          }
+        }
+      }
+    } while (next && rows.length < limit);
+    return { rows, remaining };
+  }
   export const uses = ["tickets.list"];
 </script>
 
 <script>
   import { getContext } from "svelte";
-  import { live } from "plexus-ui/host";
+  import { bus } from "plexus-ui/host";
   import { ticketHref } from "./ticket-links.svelte";
 
   let { filter = null, current = null } = $props();
   const base = location.hash.startsWith("#/sv/") ? "#/sv/" : "#/";
-  const flat = live({ snapshot: "tickets.list", params: () => ({ filter: filter ?? null, summary: true, limit: 200, fields: FIELDS }), key: "id" });
-  const list = $derived($flat.rows);
-  // FRAME-67: the nav (nav-tree-sv) pins the open ticket when this page, read, does not hold it.
+  const b = bus();
   const nav = getContext("menger.nav");
+  let limit = $state(200);
+  let result = $state(null);
+  let error = $state("");
+  const list = $derived(result?.rows ?? []);
   $effect(() => {
-    if (current != null && $flat.status === "live" && nav?.flatRead) nav.flatRead(current, filter ?? null, list.some((t) => t.id === current));
+    const params = { filter, summary: true, fields: FIELDS };
+    const size = limit;
+    nav?.revision?.();
+    let stopped = false;
+    result = null;
+    error = "";
+    readNavRows(page => b.call("tickets.list", page), params, size, () => stopped)
+      .then(rows => { if (!stopped) result = rows; })
+      .catch(e => { if (!stopped) error = e.message; });
+    return () => { stopped = true; };
+  });
+  $effect(() => {
+    if (current && result) nav?.flatRead?.(current, filter, list.some(t => t.id === current), list.length);
   });
 </script>
 
@@ -34,8 +70,9 @@
     <li><a class="nav-row" data-nav-flat-row={t.id} data-menu-ticket={t.id} data-status={t.status} data-nav-current={t.id === current ? t.id : undefined} aria-current={t.id === current ? "page" : undefined} href={ticketHref(t, base)}><span class="row-id">{t.id}</span> <span class="row-title">{t.title}</span></a></li>
   {/each}
 </ul>
-{#if $flat.status === "live" && list.length === 0}<p class="empty" data-empty>No ticket matches this filter.</p>{/if}
-{#if $flat.status === "error" || $flat.status === "refused"}<p class="refused" data-refused>{$flat.message}</p>{/if}
+{#if result?.remaining > 0}<button class="more" onclick={() => limit += 200}>Show more ({result.remaining})</button>{/if}
+{#if result && list.length === 0}<p class="empty" data-empty>No ticket matches this filter.</p>{/if}
+{#if error}<p class="refused" data-refused>{error}</p>{/if}
 
 <style>
   .nav-flat { list-style: none; margin: 0; padding: 0 4px; }

@@ -9,8 +9,8 @@
      v1's connectors. What is open persists in localStorage (AGS-12: a new
      shortcode opens closed). The tree is a WAI-ARIA tree (AGS-18): Up/Down
      (k/j) move, Right/Left (l/h) open a node or step between it and its
-     children, Home/End jump, Enter opens the ticket. Flat is one page of
-     `list { filter, summary, limit: 200 }` in store order (nav-flat-sv).
+     children, Home/End jump, Enter opens the ticket. Flat pages through all
+     matches in the selected order. Tree orders tickets within each parent.
      Under a filter each shortcode says how many match. FRAME-25: the
      siblings are imported from ui/src (FRAME-19), bundled into this module
      and on its bus.
@@ -38,7 +38,8 @@
      child it leads to (nav-children-sv's `nav.reached`) — not in the tree.
      While a node still has a page outstanding nothing is pinned. -->
 <script module>
-  export const uses = ["tickets.nav.groups", "tickets.watch", "tickets.nav.counts", "tickets.nav.member"];
+  export const uses = ["tickets.nav.groups", "tickets.watch", "tickets.nav.counts", "tickets.nav.member", "tickets.filters.list", "tickets.list"];
+  const CHOICE = "menger.nav.filter";
   const OPEN = "menger.nav.open";
   /** The nearest ancestor that scrolls (`full`: and is taller than its box now). */
   function scroller(el, full = true) {
@@ -54,8 +55,9 @@
 <script>
   import { setContext, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
-  import { ticketHref, inOrg, activeOrg } from "./ticket-links.svelte";
+  import { ticketHref, inOrg, activeOrg, splitTop } from "./ticket-links.svelte";
   import Row from "./nav-row-sv.svelte";
+  import { RECENT } from "./filter-chips.svelte";
   import NavFlat from "./nav-flat-sv.svelte";
   import NavChildren, { lineage } from "./nav-children-sv.svelte";
   import NavGroup from "./nav-group-sv.svelte";
@@ -63,14 +65,88 @@
   let { filter: routed = null, current = null } = $props();
   const b = bus();
   const organization = activeOrg(b);
-  const filter = $derived(inOrg(routed, organization.name));
+  const all = "· order code";
+  const saved = live({ snapshot: "tickets.filters.list", params: {}, changes: "tickets.watch", key: "name",
+    on: { filter_saved: "upsert:filter", filter_deleted: "remove:name" } });
+  function readChoice() {
+    try { return JSON.parse(sessionStorage.getItem(CHOICE)); } catch { return null; }
+  }
+  let choice = $state(readChoice());
+  const routeKey = $derived(routed ?? RECENT);
+  const selection = $derived(choice?.route === routeKey ? choice.value : "route");
+  function select(value, order = null) {
+    choice = { route: routeKey, value, order };
+    try { sessionStorage.setItem(CHOICE, JSON.stringify(choice)); } catch { /* available for this view */ }
+  }
+  const picked = $derived(saved.rows.find(row => "saved:" + row.name === selection));
+  const expression = $derived(picked?.filter ?? (selection === "all" ? all : selection === "recent" ? RECENT : routed ?? RECENT));
+  const ordered = $derived.by(() => {
+    if (choice?.route !== routeKey || !choice.order || (selection.startsWith("saved:") && !picked)) return expression;
+    const [body, ...display] = splitTop(expression, /^·/);
+    return [body, ...display.filter(p => !/^order /i.test(p)), "order " + choice.order].join(" · ").trim();
+  });
+  const filter = $derived(inOrg(ordered === all ? null : ordered, organization.name));
+  const recent = $derived(splitTop(ordered, /^·/).slice(1).some(part => /^order changed$/i.test(part)));
+  const menuValue = $derived(picked ? selection : expression === RECENT ? "recent" : expression === all ? "all" : "route");
+
+  // One subscription for the tree, including clock-relative membership changes.
+  let revision = $state(0);
+  $effect(() => {
+    let timer;
+    const stream = b.stream("tickets.watch", { filter }, item => {
+      if (item.type !== "data" || !item.content?.type || ["watching", "error"].includes(item.content.type)) return;
+      if (timer == null) timer = setTimeout(() => { timer = null; revision++; }, 100);
+    });
+    return () => { clearTimeout(timer); stream.stop(); };
+  });
   const base = location.hash.startsWith("#/sv/") ? "#/sv/" : "#/";
   // EDITOR-4: the board itself is #/board (#/ is the editor); under #/sv/ the alias stays.
   const board = base === "#/" ? "#/board" : base;
 
   const groups = live({ snapshot: "tickets.nav.groups", params: {}, changes: "tickets.watch", key: "shortcode", on: { group_changed: "upsert:group" } });
-  const counts = live({ snapshot: "tickets.nav.counts", params: () => ({ filter: filter ?? null }), key: "shortcode", on: { count: "upsert:." } });
   let flat = $state(false);
+  let activity = $state(null);
+  let loadedFilter;
+  let issue = $state("");
+  $effect(() => {
+    if (flat) return;
+    const f = filter;
+    const byTime = recent;
+    void revision;
+    let stopped = false;
+    if (loadedFilter !== f) { activity = null; loadedFilter = f; }
+    issue = "";
+    async function load() {
+      const byCode = new Map();
+      const res = await b.call("tickets.nav.counts", { filter: f });
+      if (stopped) return;
+      if (!res.ok) throw new Error(res.message || "Could not read filter counts.");
+      for (const event of res.events) for (const row of event.items ?? [event]) {
+        if (row.type === "count" && row.held) byCode.set(row.shortcode, { held: row.held, time: 0 });
+      }
+      if (byTime && byCode.size) {
+        // The first hit in each shortcode is its latest. Stop as soon as each
+        // group is ranked, retaining only counts and timestamps between pages.
+        const outstanding = new Set(byCode.keys());
+        let after = null;
+        do {
+          const page = await b.call("tickets.list", { filter: f, fields: ["shortcode", "updated_unix"], limit: 500, after });
+          if (stopped) return;
+          if (!page.ok) throw new Error(page.message || "Could not order ticket groups.");
+          after = null;
+          for (const event of page.events) {
+            if (event.type === "page") after = event.next;
+            for (const row of event.items ?? [event]) {
+              if (row.summary && outstanding.delete(row.summary.shortcode)) byCode.get(row.summary.shortcode).time = row.summary.updated_unix;
+            }
+          }
+        } while (outstanding.size && after);
+      }
+      if (!stopped) activity = byCode;
+    }
+    load().catch(e => { if (!stopped) issue = e.message; });
+    return () => { stopped = true; };
+  });
 
   const readOpen = () => { try { const v = JSON.parse(localStorage.getItem(OPEN) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } };
   let open = $state(readOpen());
@@ -78,7 +154,24 @@
 
   const drawn = (g) => g.total > 0 || g.docs > 0;
   const codeOf = (id) => String(id ?? "").replace(/^.*\//, "").replace(/-\d+(\.\d+)*$/, "");
-  const shown = $derived(groups.rows.filter(g => drawn(g) && (!organization.name || g.address?.startsWith(organization.name + ":"))));
+  const shown = $derived.by(() => {
+    if (!activity) return [];
+    const groupsHere = groups.rows.filter(g => drawn(g) && (!organization.name || g.address?.startsWith(organization.name + ":")));
+    const branches = new Map();
+    for (const g of groupsHere) {
+      const value = activity.get(g.shortcode);
+      if (!value?.held) continue;
+      let address = g.address;
+      while (address) {
+        branches.set(address, Math.max(branches.get(address) ?? 0, value.time));
+        const slash = address.lastIndexOf("/");
+        address = slash < 0 ? null : address.slice(0, slash);
+      }
+    }
+    const visible = groupsHere.filter(g => branches.has(g.address));
+    if (recent) visible.sort((a, b) => branches.get(b.address) - branches.get(a.address));
+    return visible;
+  });
   const codes = $derived(new Set(shown.map((g) => g.epic)));
   // AGS-20: a sub-shortcode nests under its host; at the top when its host's shortcode is out of view.
   const top = $derived(shown.filter((g) => g.host == null || !codes.has(codeOf(g.host))));
@@ -99,21 +192,21 @@
   $effect(() => { if (groups.status !== "pending" && !navSaid) { navSaid = true; untrack(() => b.emit("nav.drawn", {}, { sticky: true })); } });
 
   setContext("menger.nav", {
-    base, board,
+    base, board, filter: () => filter, recent: () => recent, revision: () => revision,
     current: () => here,
     want: (node) => (node == null ? null : wants[node] ?? null),
     isOpen: (k) => open.includes(k),
     toggle: (k) => { open = open.includes(k) ? open.filter((x) => x !== k) : [...open, k]; keep(); },
     hosted: (id) => shown.filter((g) => g.host === id && codes.has(codeOf(g.host))),
-    held: (sc) => (filter == null ? null : $counts.rows.filter((c) => c.shortcode === sc).reduce((a, c) => a + c.held, 0)),
+    held: (sc) => filter == null ? null : activity?.get(sc)?.held ?? 0,
     // FRAME-67: a node on the way (nav-children-sv) says whether it holds the child the way leads to, once it
     // asks no more pages; Flat (nav-flat-sv) whether its page holds the open ticket, once it is read.
     reached: (node, child, found) => untrack(() => {
       const r = reads[node];
       if (wants[node] === child && (!r || r.child !== child || r.found !== found)) reads = { ...reads, [node]: { child, found } };
     }),
-    flatRead: (id, f, found) => untrack(() => {
-      if (flatRead?.id !== id || flatRead.filter !== f || flatRead.found !== found) flatRead = { id, filter: f, found };
+    flatRead: (id, f, found, size) => untrack(() => {
+      if (flatRead?.id !== id || flatRead.filter !== f || flatRead.found !== found || flatRead.size !== size) flatRead = { id, filter: f, found, size };
     }),
   });
 
@@ -228,12 +321,14 @@
       const f = filter ?? null;
       if (flatRead?.id !== t.id || flatRead.filter !== f || flatRead.found) return null;
       if (t.archived != null) return as("archived");
-      if (f == null) return as("past the first 200");
+      const past = "past the first " + flatRead.size;
+      if (f == null) return as(past);
       if (member?.id !== t.id || member.filter !== f) return null;
-      return as(member.matched ? "past the first 200" : "outside the filter");
+      return as(member.matched ? past : "outside the filter");
     }
     if (t.archived != null) return as("archived");
     if (t.hidden) return as("hidden");
+    if (!activity) return null;
     if (head == null || !shown.some((g) => g.shortcode === head)) return as("not in the tree");
     if (path.some((k) => !open.includes(k))) return as("not in the tree");
     for (const [node, child] of Object.entries(wants)) {
@@ -285,6 +380,21 @@
     <button class="nav-mode" data-nav-mode="tree" aria-pressed={flat ? "false" : "true"} onclick={() => mode(false)}>Tree</button>
     <button class="nav-mode" data-nav-mode="flat" aria-pressed={flat ? "true" : "false"} onclick={() => mode(true)}>Flat</button>
   </div>
+  <div class="nav-filter">
+    <select aria-label="Ticket filter" value={menuValue} onchange={e => select(e.currentTarget.value)}>
+      <option value="recent">Worked on in the last 24 hours</option>
+      <option value="all">All tickets</option>
+      {#if routed && routed !== RECENT && routed !== all}<option value="route">{routed}</option>{/if}
+      {#if saved.rows.length}<optgroup label="Saved filters">
+        {#each saved.rows as row (row.name)}<option value={"saved:" + row.name}>{row.name}</option>{/each}
+      </optgroup>{/if}
+    </select>
+    <select aria-label="Sort tickets" value={recent ? "changed" : "code"} onchange={e => select(menuValue, e.currentTarget.value)}>
+      <option value="changed">Most recently changed first</option>
+      <option value="code">Ticket code order</option>
+    </select>
+    <a href={"#/filters/" + encodeURIComponent(ordered)}>Manage saved filters</a>
+  </div>
   {#if pin}
     <div class="nav-pin" data-nav-pinned={pin.t.id}>
       <Row id={pin.t.id} href={ticketHref(pin.t, base)} title={pin.t.title} kind={pin.t.kind} status={pin.t.status} frozen={pin.t.frozen} current={true}/>
@@ -295,6 +405,7 @@
   {#if flat}
     <NavFlat {filter} current={here}/>
   {:else}
+    {#if issue}<p data-refused>{issue}</p>{:else if activity && groups.status === "live" && !top.length}<p data-empty>No ticket matches this filter.</p>{/if}
     <ul class="nav-groups" role="tree" aria-label="tickets" bind:this={tree} onkeydown={keys}>
       {#each top as g (g.shortcode)}
         <NavGroup {g}/>
@@ -306,6 +417,9 @@
 
 <style>
   .nav-tree { container: nav-tree / inline-size; display: flex; flex-direction: column; min-height: 100%; padding: 8px 0; background: var(--panel); font-size: var(--text-size); }
+  .nav-filter { display: grid; gap: 4px; margin: 0 10px 8px; }
+  .nav-filter select { min-width: 0; width: 100%; font: inherit; background: var(--card); color: var(--ink); border: var(--border) solid var(--line); border-radius: var(--radius); }
+  .nav-filter a { font-size: 11px; color: var(--muted); }
   .nav-modes { display: flex; gap: 4px; padding: 0 10px 8px; }
   .nav-mode { padding: 1px 9px; font-size: 11px; color: var(--muted); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
   .nav-mode:hover, .nav-mode:global([data-sheet~=hover]) { color: var(--ink); }

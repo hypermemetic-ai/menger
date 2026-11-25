@@ -1,9 +1,8 @@
 <!-- FRAME-25: an open node of the nav in real Svelte (svelte/1) — v1's
-     tree (AGS-20, SCALE-24) — one page of its children, asked once when it
-     opens (`list { parent, limit: 200 }`; a shortcode with no root, `list
-     { epic }`) — the one call an open costs (a watch per open node would be
-     a stream of the whole store each; the roll-ups above stay live on the
-     tree's one `group_changed`). Each child is a row (nav-row-sv)
+     tree (AGS-20, SCALE-24). Unfiltered branches read one page of children
+     with tickets.list. A filtered branch uses tickets.nav.tree to retain
+     ancestors of matches. Changed order compares the branch's complete
+     sibling set before displaying its first page. Each child is a row
      that opens in turn, at any depth, to its own children — this component
      again — and after a ticket's children come the shortcodes hosted under
      it (AGS-20: a sub-shortcode nests under its host), each a nav-group-sv —
@@ -21,9 +20,9 @@
      nav pins the open ticket from that, never from a wait. -->
 <script module>
   // PERF-15: a row is the fields drawn, not the whole summary row.
-  const FIELDS = ["id", "uid", "title", "kind", "status", "child_count", "parent"];
+  const FIELDS = ["id", "uid", "title", "kind", "status", "frozen", "child_count", "parent"];
   const PAGE = 200;
-  export const uses = ["tickets.list"];
+  export const uses = ["tickets.list", "tickets.nav.tree"];
 
   /** SHELL.176-7: what the nav reads of the open ticket and each ancestor — a summary row thinned to these,
    *  never a whole ticket with its body (the walk was a `get` a level, the body each time). */
@@ -54,8 +53,9 @@
 <script>
   import { getContext, setContext } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import { bus, live } from "plexus-ui/host";
+  import { bus } from "plexus-ui/host";
   import { ticketHref } from "./ticket-links.svelte";
+  import { readNavRows } from "./nav-flat-sv.svelte";
   import Row from "./nav-row-sv.svelte";
   import NavChildren from "./nav-children-sv.svelte";
   import NavGroup from "./nav-group-sv.svelte";
@@ -72,10 +72,28 @@
   }
   const base = location.hash.startsWith("#/sv/") ? "#/sv/" : "#/";
   let pages = $state(1);
-  const kids = live({ snapshot: "tickets.list",
-                      params: () => ({ ...(parent != null ? { parent } : { epic }), summary: true, limit: PAGE * pages, fields: FIELDS }),
-                      key: "id" });
-  const list = $derived($kids.rows);
+  let result = $state(null);
+  let error = $state("");
+  const list = $derived(result?.rows.slice(0, PAGE * pages) ?? []);
+  $effect(() => {
+    const filter = nav.filter?.() ?? "";
+    const recent = nav.recent?.() ?? false;
+    const size = recent ? Infinity : PAGE * pages;
+    nav.revision?.();
+    let stopped = false;
+    result = null;
+    error = "";
+    const address = parent ? { parent } : { epic };
+    const request = filter ? page => b.call("tickets.nav.tree", page) : page => b.call("tickets.list", page);
+    const params = filter ? { ...address, filter } : { ...address, summary: true, fields: FIELDS };
+    readNavRows(request, params, size, () => stopped)
+      .then(data => {
+        if (stopped) return;
+        if (recent) data.rows.sort((a, b) => b.updated_unix - a.updated_unix);
+        result = data;
+      }).catch(e => { if (!stopped) error = e.message; });
+    return () => { stopped = true; };
+  });
   // SHELL.176-8: a node asks its page once and watches nothing, so a write made from the right-click
   // menu (ticket-menu) is told on the bus — `ticket.changed { ticket }`, the write's answer — and the
   // row it names draws it at once.
@@ -89,32 +107,14 @@
   // AGS-23: a child that roots a shortcode hosted here is that shortcode's row, in its place.
   const rooted = $derived(new Map(hosted.filter((g) => g.root != null).map((g) => [g.root, g])));
   const listed = $derived(new Set(list.map((c) => c.id)));
-  const more = $derived(count != null ? Math.max(0, count - list.length) : 0);
-  const expandable = (c) => (c.child_count ?? 0) > 0 || nav.hosted(c.id).length > 0;
-  // FRAME-67: a page asked is outstanding until its rows are in — the collection has left `live` and come
-  // back, or holds more rows than when it was asked; the rows before it are still `live` as it is asked.
-  let paging = $state(false);
-  let left = false;
-  let had = 0;
-  function ask(n) { paging = true; left = false; had = list.length; pages = n; }
-  $effect(() => {
-    const st = $kids.status;
-    const n = list.length;
-    if (!paging) return;
-    if (st !== "live") left = true;
-    else if (left || n > had) paging = false;
-  });
-  // SHELL.176-4: the way to the open ticket runs through this node: page until its child is drawn.
+  const more = $derived(result ? result.remaining + result.rows.length - list.length : 0);
+  const expandable = (c) => (c.below ?? c.child_count) > 0 || nav.hosted(c.id).length > 0;
   const wanted = $derived(nav.want?.(parent ?? epic) ?? null);
   $effect(() => {
-    if (wanted != null && !paging && $kids.status === "live" && !listed.has(wanted) && list.length >= PAGE * pages && pages < 64) ask(pages * 2);
-  });
-  // FRAME-67: the nav pins the open ticket from what was read — so this node says whether it holds the child
-  // the way leads to (a row, or a sub-shortcode's in its place), once its page is in and it asks no more.
-  $effect(() => {
-    if (wanted == null || !nav.reached || paging || $kids.status !== "live") return;
+    if (!result || !wanted) return;
     const found = listed.has(wanted) || hosted.some((g) => g.root === wanted);
-    if (found || list.length < PAGE * pages || pages >= 64) nav.reached(parent ?? epic, wanted, found);
+    if (!found && more > 0) pages *= 2;
+    else nav.reached?.(parent ?? epic, wanted, found);
   });
 </script>
 
@@ -138,10 +138,11 @@
   {#each hosted.filter((g) => !listed.has(g.root)) as g (g.shortcode)}
     <NavGroup {g}/>
   {/each}
-  {#if more > 0 && $kids.status === "live" && list.length >= PAGE * pages}
-    <li class="nav-item more"><button class="more-btn" onclick={() => ask(pages + 1)}>{more} more</button></li>
+  {#if error}<li data-refused>{error}</li>{/if}
+  {#if more > 0}
+    <li class="nav-item more"><button class="more-btn" onclick={() => pages += 1}>{more} more</button></li>
   {/if}
-  {#if $kids.status === "live" && list.length === 0 && hosted.length === 0}<li class="nav-item empty">nothing under it</li>{/if}
+  {#if result && list.length === 0 && hosted.length === 0}<li class="nav-item empty">nothing under it</li>{/if}
 </ul>
 
 <style>

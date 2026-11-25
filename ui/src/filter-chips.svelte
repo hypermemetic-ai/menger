@@ -1,7 +1,7 @@
 <!-- SHELL.176-3: the board's filter as chips, Linear's way (owner,
      2026-11-13: "I want a linear like filter on that board"), drawn by
      board-layout-sv's top bar under the filter line. Two views — Recent
-     (`#/board`, board-frame's default: `changed within 7d · order changed`)
+     (`#/board`, board-frame's default: `changed within 24h · order changed`)
      and All (`· order code`) — then one chip per rule of the route's filter,
      `property · operator · values · ×`, then + Filter (the key `f`) and
      Clear all. The chips ARE the filter: each is one rule of FILTER-3's
@@ -19,7 +19,7 @@
 <script module>
   export const uses = ["tickets.nav.facets"];
 
-  export const RECENT = "changed within 7d · order changed";
+  export const RECENT = "changed within 24h · order changed";
   const WINDOWS = ["today", "yesterday", "this week", "within 24h", "within 7d", "within 30d"];
   const FLAGS = ["ready", "blocked", "asking", "has commits"];
   /** The properties the menu offers: [prop, label, how its values come]. */
