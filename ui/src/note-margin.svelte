@@ -138,6 +138,12 @@
         const u = document.createElement("span");
         u.className = m.link ? "nm-u nm-linked" : "nm-u";
         u.dataset.mark = m.mark;
+        if (m.preview) {
+          u.dataset.previewMark = m.preview;
+          u.tabIndex = 0;
+          u.setAttribute("aria-haspopup", "dialog");
+          if (!m.link) u.setAttribute("role", "button");
+        }
         if (m.link) {
           u.dataset.markLink = m.link;
           u.setAttribute("role", "link");
@@ -222,6 +228,158 @@
     setIf(fill, "data-props", JSON.stringify(m.props ?? {}));
     return card;
   }
+  // The mounted card takes the top layer, keeping its controls and component state.
+  const triggerSelector = ".nm-u[data-preview-mark]";
+  const controls = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]';
+
+  // Interpolate between the pointer's departure point and the entire near edge
+  // of the preview. A diagonal crossing can pass over another underline.
+  function crossing(x, y, origin, box, below) {
+    const edge = below ? box.top : box.bottom;
+    const progress = (y - origin.y) / (edge - origin.y || 1);
+    if (progress < 0 || progress > 1) return false;
+    const left = origin.x + (box.left - origin.x) * progress;
+    const right = origin.x + (box.right - origin.x) * progress;
+    return x >= left - 8 && x <= right + 8;
+  }
+
+  export function markPreview(root, options) {
+    if (!options || !HTMLElement.prototype.showPopover) return;
+    const { cards, bus } = options;
+    let open = null, leaveTimer, touch, tapped, restoring = false;
+    const lifetime = new AbortController();
+    const ownTrigger = target => {
+      const el = target?.closest?.(triggerSelector);
+      return el?.closest('[data-surface="editor-body"]') === root ? el : null;
+    };
+    const listen = (target, type, fn, signal, capture = false) => target.addEventListener(type, fn, { signal, capture });
+    function close(restore = false) {
+      if (!open) return;
+      const { trigger, card, row, height, events } = open;
+      open = null;
+      clearTimeout(leaveTimer); leaveTimer = null;
+      events.abort();
+      if (card.matches(":popover-open")) card.hidePopover();
+      card.removeAttribute("popover");
+      card.removeAttribute("data-mark-preview");
+      card.removeAttribute("role");
+      card.removeAttribute("aria-label");
+      for (const property of ["--preview-left", "--preview-top", "--preview-height"]) card.style.removeProperty(property);
+      row.style.height = height;
+      trigger.removeAttribute("aria-expanded");
+      if (restore && trigger.isConnected) {
+        restoring = true;
+        trigger.focus({ preventScroll:true });
+        restoring = false;
+      }
+    }
+    function position() {
+      if (!open) return;
+      const { trigger, card, line } = open;
+      if (card.querySelector(":modal")) return;
+      const rects = trigger.getClientRects();
+      const anchor = rects[Math.min(line, rects.length - 1)];
+      if (!trigger.isConnected || !card.isConnected || !anchor || anchor.bottom < 0 || anchor.top > innerHeight) { close(); return; }
+      const above = anchor.top - 20, below = innerHeight - anchor.bottom - 20;
+      open.below = below >= Math.min(300, card.scrollHeight) || below >= above;
+      card.style.setProperty("--preview-height", Math.max(48, open.below ? below : above) + "px");
+      const box = card.getBoundingClientRect();
+      const left = Math.max(8, Math.min(anchor.left, innerWidth - box.width - 8));
+      const top = open.below ? anchor.bottom + 12 : anchor.top - box.height - 12;
+      card.style.setProperty("--preview-left", left + "px");
+      card.style.setProperty("--preview-top", Math.max(8, top) + "px");
+    }
+    function show(trigger, ev) {
+      const card = cards.get(trigger.dataset.previewMark);
+      if (!card?.isConnected || card.querySelector(":modal")) return;
+      if (open?.trigger === trigger) { clearTimeout(leaveTimer); leaveTimer = null; return; }
+      close();
+      const row = card.parentElement, height = row.style.height;
+      const line = Math.max(0, [...trigger.getClientRects()].findIndex(r => ev?.clientY >= r.top && ev?.clientY <= r.bottom));
+      const events = new AbortController();
+      open = { trigger, card, row, height, line, events, origin: null, below:true };
+      row.style.height = row.getBoundingClientRect().height + "px";
+      card.dataset.markPreview = "";
+      card.setAttribute("role", "dialog");
+      card.setAttribute("aria-label", "Passage updates");
+      card.popover = "manual";
+      card.showPopover();
+      trigger.setAttribute("aria-expanded", "true");
+      position();
+      const signal = events.signal;
+      const offEscape = bus.keys({ escape: { to: () => {
+        if (!card.querySelector(":modal")) close(card.contains(document.activeElement));
+      }, label: "close passage updates", in_inputs: true, only: true } });
+      signal.addEventListener("abort", offEscape, { once:true });
+      listen(document, "pointermove", move, signal, true);
+      listen(document, "pointerdown", outside, signal, true);
+      listen(document, "focusin", focused, signal, true);
+      listen(document, "keydown", key, signal, true);
+      listen(document, "scroll", e => { if (!card.contains(e.target)) position(); }, signal, true);
+      listen(window, "resize", position, signal);
+      // A growing live component can change the better side of its anchor.
+      const observer = new ResizeObserver(position);
+      observer.observe(card);
+      signal.addEventListener("abort", () => observer.disconnect(), { once:true });
+    }
+    function move(ev) {
+      if (!open || ev.pointerType === "touch" || open.card.querySelector(":modal")) return;
+      const { card, trigger, origin, below } = open;
+      if (trigger.contains(ev.target)) open.origin = { x:ev.clientX, y:ev.clientY };
+      const inside = card.contains(ev.target) || trigger.contains(ev.target);
+      if (inside || (origin && crossing(ev.clientX, ev.clientY, origin, card.getBoundingClientRect(), below))) {
+        clearTimeout(leaveTimer); leaveTimer = null;
+        return;
+      }
+      if (card.contains(document.activeElement) || trigger === document.activeElement) return;
+      if (!leaveTimer) leaveTimer = setTimeout(() => close(), 160);
+    }
+    function outside(ev) {
+      if (!open.card.querySelector(":modal") && !open.card.contains(ev.target) && !open.trigger.contains(ev.target)) close();
+    }
+    function focused(ev) {
+      if (!open || open.card.querySelector(":modal") || open.card.contains(ev.target) || open.trigger.contains(ev.target)) return;
+      close();
+    }
+    function key(ev) {
+      if (!open || open.card.querySelector(":modal")) return;
+      const { card, trigger } = open;
+      if (ev.key === "Escape") {
+        ev.preventDefault(); ev.stopImmediatePropagation();
+        close(card.contains(document.activeElement));
+      } else if (ev.target === trigger && ((ev.key === "Tab" && !ev.shiftKey) || ev.key === "ArrowDown" || (ev.key === "Enter" && !trigger.dataset.markLink))) {
+        const first = [...card.querySelectorAll(controls)].find(el => el.getClientRects().length);
+        if (first) { ev.preventDefault(); ev.stopImmediatePropagation(); first.focus({ preventScroll:true }); }
+      }
+    }
+    function hover(ev) {
+      if (ev.pointerType === "touch" || ev.buttons || open?.card.querySelector(":modal")) return;
+      const el = ownTrigger(ev.target);
+      if (!el) return;
+      if (open && open.trigger !== el && open.origin && crossing(ev.clientX, ev.clientY, open.origin, open.card.getBoundingClientRect(), open.below)) return;
+      show(el, ev);
+    }
+    listen(root, "pointerover", hover, lifetime.signal);
+    listen(root, "focusin", ev => { const el = ownTrigger(ev.target); if (el && !restoring) show(el); }, lifetime.signal);
+    listen(root, "pointerdown", ev => {
+      touch = ev.pointerType === "touch" && ownTrigger(ev.target) ? { el:ownTrigger(ev.target), x:ev.clientX, y:ev.clientY } : null;
+    }, lifetime.signal, true);
+    listen(root, "pointerup", ev => {
+      const start = touch; touch = null;
+      if (!start || !start.el.contains(ev.target) || Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 8) return;
+      if (open?.trigger === start.el) return;
+      show(start.el, ev);
+      if (open) tapped = { el:start.el, until:performance.now() + 500 };
+    }, lifetime.signal, true);
+    // Suppress only this tap's synthesized mouse events. A second tap can enter the text or follow the link.
+    for (const type of ["mousedown", "click"]) listen(root, type, ev => {
+      if (tapped && performance.now() <= tapped.until && tapped.el.contains(ev.target)) {
+        ev.preventDefault(); ev.stopImmediatePropagation(); if (type === "click") tapped = null;
+      }
+    }, lifetime.signal, true);
+    return { destroy() { lifetime.abort(); close(); } };
+  }
+
   /** NOTES-11: a press on an underline let go where it began (a click, not a drag) says `note.mark.clicked
    *  { note, mark }` on the bus — the innermost mark under the pointer. The press is not taken: the caret goes
    *  where a click puts it, and a linked mark's own click still follows its link. */
@@ -304,12 +462,31 @@
       const v = view();
       if (!v) return;
       const len = v.state.doc.length;
-      const keyOf = (xs) => JSON.stringify(xs.map((m) => [m.a, m.z, m.mark, m.link, m.label, m.by, m.component, m.version, m.props]));
+      // A paragraph may have several exact-request underlines and one shared update card.
+      const breaks = v.state.doc.toString().matchAll(/\n[ \t]*\n/g);
+      let next = breaks.next(), paragraph = [];
+      const assign = () => {
+        const owners = paragraph.filter(m => m.component && m.version);
+        for (const m of paragraph) {
+          const owner = m.component ? m : owners.findLast(other => other.a <= m.a) ?? owners[0];
+          m.preview = owner?.mark;
+        }
+        paragraph = [];
+      };
+      for (const m of ranges) {
+        if (!next.done && next.value.index < m.a) {
+          assign();
+          while (!next.done && next.value.index < m.a) next = breaks.next();
+        }
+        paragraph.push(m);
+      }
+      assign();
+      const keyOf = (xs) => JSON.stringify(xs.map((m) => [m.a, m.z, m.mark, m.link, m.label, m.by, m.component, m.version, m.props, m.preview]));
       const held = [];
       v.state.field(noteMarks, false)?.between(0, len, (a, z, d) => { held.push({ a, z, ...d.spec.m }); });
       if (keyOf(held) === keyOf(ranges.filter((m) => m.z <= len))) return; // the surface holds them already
-      const deco = ranges.filter((m) => m.z <= len).map((m) => Decoration.mark({ class: m.link ? "nm-u nm-linked" : "nm-u", attributes: { "data-mark": m.mark, ...(m.link ? { "data-mark-link": m.link, title: m.link } : {}) },
-                                                                      m: { mark: m.mark, link: m.link, label: m.label, by: m.by, component: m.component, version: m.version, props: m.props } }).range(m.a, m.z));
+      const deco = ranges.filter((m) => m.z <= len).map((m) => Decoration.mark({ class: m.link ? "nm-u nm-linked" : "nm-u", attributes: { "data-mark": m.mark, ...(m.preview ? { "data-preview-mark": m.preview, tabindex: "0", "aria-haspopup": "dialog", role: m.link ? "link" : "button" } : {}), ...(m.link ? { "data-mark-link": m.link, title: m.link } : {}) },
+                                                                      m: { mark: m.mark, link: m.link, label: m.label, by: m.by, component: m.component, version: m.version, props: m.props, preview: m.preview } }).range(m.a, m.z));
       v.dispatch({ effects: setNoteMarks.of(Decoration.set(deco, true)) });
     });
   });
