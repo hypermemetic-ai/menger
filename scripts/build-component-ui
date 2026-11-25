@@ -105,6 +105,8 @@ def build(tool, args):
 
 if __name__ == "__main__":
     try:
-        build(sys.argv[1], sys.argv[2:])
+        if sys.argv[2:3] != ["build"]:
+            sys.exit("usage: build-component-ui TOOL build [ARGS...]")
+        build(sys.argv[1], sys.argv[3:])
     except (OSError, ValueError, subprocess.CalledProcessError) as e:
         sys.exit(str(e))

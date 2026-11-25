@@ -1992,10 +1992,13 @@ fn the_look_is_the_components_and_the_themes() {
 /// import as `plexus-ui:<name>`, and the route that is not `#/sheet`'s.
 /// STUDIO-12: `#/sheet` draws `page-sheet`, the page that places the
 /// sheet — the one component the sheet does not place (it would hold itself).
-fn sheet_breaks(names: &[String], sheet: &str, routes: &str) -> Vec<String> {
+fn sheet_breaks(names: &[String], sheet: &str, routes: &str, slots: &Value) -> Vec<String> {
     let mut out = Vec::new();
     for n in names.iter().filter(|n| *n != "sheet-page" && *n != "page-sheet") {
-        if !sheet.contains(&format!("\"plexus-ui:{n}\"")) {
+        let placed_by_slot = slots["sheet-page"][n].as_str() == Some(n.as_str())
+            && sheet.contains(&format!("[\"{n}\", null,"))
+            && sheet.contains("data-slot={entry[0]}");
+        if !placed_by_slot && !sheet.contains(&format!("\"plexus-ui:{n}\"")) {
             out.push(format!("ui/src/sheet-page.svelte places no {n} (import … from \"plexus-ui:{n}\")"));
         }
     }
@@ -2022,16 +2025,17 @@ fn every_component_is_on_the_sheet() {
     // The check reads what it is given.
     let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     let sheet = "<script>\n  import Rows from \"plexus-ui:board-rows\";\n</script>\n";
-    assert_eq!(sheet_breaks(&names(&["board-rows", "sheet-page"]), sheet, r##"{"#/sheet":"page-sheet"}"##), Vec::<String>::new());
+    assert_eq!(sheet_breaks(&names(&["board-rows", "sheet-page"]), sheet, r##"{"#/sheet":"page-sheet"}"##, &Value::Null), Vec::<String>::new());
     assert_eq!(
-        sheet_breaks(&names(&["board-rows", "nav-tree"]), sheet, "{}"),
+        sheet_breaks(&names(&["board-rows", "nav-tree"]), sheet, "{}", &Value::Null),
         ["ui/src/sheet-page.svelte places no nav-tree (import … from \"plexus-ui:nav-tree\")", "ui/routes.json: #/sheet is not page-sheet"]
     );
     // Then the real sheet: every component and every layout.
     let root = root();
     let sheet = std::fs::read_to_string(root.join("ui/src/sheet-page.svelte")).expect("ui/src/sheet-page.svelte: the sheet (SURFACE-10)");
     let routes = std::fs::read_to_string(root.join("ui/routes.json")).unwrap();
-    let broken = sheet_breaks(&component_names(&root), &sheet, &routes);
+    let slots = serde_json::from_slice(&std::fs::read(root.join("ui/slots.json")).unwrap()).unwrap();
+    let broken = sheet_breaks(&component_names(&root), &sheet, &routes, &slots);
     assert!(broken.is_empty(), "SURFACE-10: a component missing from the sheet:\n  {}", broken.join("\n  "));
 }
 
