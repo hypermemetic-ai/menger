@@ -46,6 +46,7 @@ export default async (ctx) => {
   });
   async function openTicket(id) {
     const o = await openPage("#/board");
+    await o.page.locator("[data-nav]").getByRole("button", { name: "Filter and sort tickets" }).click();
     await o.page.locator("[data-nav]").getByRole("combobox", { name: "Ticket filter" }).selectOption("all");
     await o.page.evaluate(id => { location.hash = "#/ticket/" + id; }, id);
     await eventually("the nav is drawn beside the ticket", async () => (await navOf(o.page).locator("[data-nav-mode]").count()) > 0, 20_000);

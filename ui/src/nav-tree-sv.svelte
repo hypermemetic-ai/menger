@@ -105,6 +105,8 @@
 
   const groups = live({ snapshot: "tickets.nav.groups", params: {}, changes: "tickets.watch", key: "shortcode", on: { group_changed: "upsert:group" } });
   let flat = $state(false);
+  let optionsOpen = $state(false);
+  const scopeLabel = $derived(picked?.name ?? (menuValue === "recent" ? "Last 24h" : menuValue === "all" ? "All tickets" : "Filtered"));
   let activity = $state(null);
   let loadedFilter;
   let issue = $state("");
@@ -376,25 +378,32 @@
 </script>
 
 <nav class="nav-tree" data-nav aria-label="shortcodes" data-nav-here={here ?? undefined} bind:this={root}>
-  <div class="nav-modes" role="group" aria-label="view">
-    <button class="nav-mode" data-nav-mode="tree" aria-pressed={flat ? "false" : "true"} onclick={() => mode(false)}>Tree</button>
-    <button class="nav-mode" data-nav-mode="flat" aria-pressed={flat ? "true" : "false"} onclick={() => mode(true)}>Flat</button>
+  <div class="nav-toolbar">
+    <div class="nav-modes" role="group" aria-label="Ticket view">
+      <button class="nav-mode" data-nav-mode="tree" aria-pressed={!flat} onclick={() => mode(false)}>Tree</button>
+      <button class="nav-mode" data-nav-mode="flat" aria-pressed={flat} onclick={() => mode(true)}>Flat</button>
+    </div>
+    <button class="scope" aria-label="Filter and sort tickets" aria-expanded={optionsOpen} title={"Filter and sort tickets · " + scopeLabel} onclick={() => optionsOpen = !optionsOpen}>
+      <span>{scopeLabel}</span><i aria-hidden="true"></i>
+    </button>
   </div>
-  <div class="nav-filter">
-    <select aria-label="Ticket filter" value={menuValue} onchange={e => select(e.currentTarget.value)}>
-      <option value="recent">Worked on in the last 24 hours</option>
-      <option value="all">All tickets</option>
-      {#if routed && routed !== RECENT && routed !== all}<option value="route">{routed}</option>{/if}
-      {#if saved.rows.length}<optgroup label="Saved filters">
-        {#each saved.rows as row (row.name)}<option value={"saved:" + row.name}>{row.name}</option>{/each}
-      </optgroup>{/if}
-    </select>
-    <select aria-label="Sort tickets" value={recent ? "changed" : "code"} onchange={e => select(menuValue, e.currentTarget.value)}>
-      <option value="changed">Most recently changed first</option>
-      <option value="code">Ticket code order</option>
-    </select>
-    <a href={"#/filters/" + encodeURIComponent(ordered)}>Manage saved filters</a>
-  </div>
+  {#if optionsOpen}
+    <div class="nav-filter">
+      <label>Filter<select aria-label="Ticket filter" value={menuValue} onchange={e => select(e.currentTarget.value)}>
+        <option value="recent">Worked on in the last 24 hours</option>
+        <option value="all">All tickets</option>
+        {#if routed && routed !== RECENT && routed !== all}<option value="route">{routed}</option>{/if}
+        {#if saved.rows.length}<optgroup label="Saved filters">
+          {#each saved.rows as row (row.name)}<option value={"saved:" + row.name}>{row.name}</option>{/each}
+        </optgroup>{/if}
+      </select></label>
+      <label>Sort<select aria-label="Sort tickets" value={recent ? "changed" : "code"} onchange={e => select(menuValue, e.currentTarget.value)}>
+        <option value="changed">Most recently changed first</option>
+        <option value="code">Ticket code order</option>
+      </select></label>
+      <a href={"#/filters/" + encodeURIComponent(ordered)}>Manage saved filters</a>
+    </div>
+  {/if}
   {#if pin}
     <div class="nav-pin" data-nav-pinned={pin.t.id}>
       <Row id={pin.t.id} href={ticketHref(pin.t, base)} title={pin.t.title} kind={pin.t.kind} status={pin.t.status} frozen={pin.t.frozen} current={true}/>
@@ -417,22 +426,26 @@
 
 <style>
   .nav-tree { container: nav-tree / inline-size; display: flex; flex-direction: column; min-height: 100%; padding: 8px 0; background: var(--panel); font-size: var(--text-size); }
-  .nav-filter { display: grid; gap: 4px; margin: 0 10px 8px; }
-  .nav-filter select { min-width: 0; width: 100%; font: inherit; background: var(--card); color: var(--ink); border: var(--border) solid var(--line); border-radius: var(--radius); }
-  .nav-filter a { font-size: 11px; color: var(--muted); }
-  .nav-modes { display: flex; gap: 4px; padding: 0 10px 8px; }
-  .nav-mode { padding: 1px 9px; font-size: 11px; color: var(--muted); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
-  .nav-mode:hover, .nav-mode:global([data-sheet~=hover]) { color: var(--ink); }
-  .nav-mode:focus-visible, .nav-mode:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .nav-mode[aria-pressed=true], .nav-mode:global([data-sheet~=checked]) { color: var(--accent); border-color: var(--accent); background: var(--sel); }
+  .nav-toolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 10px 6px; border-bottom:1px solid var(--line); }
+  .nav-modes { display:flex; gap:2px; }
+  .nav-mode,.scope { min-height:30px; padding:0 7px; color:var(--muted); font:inherit; font-size:12px; background:none; border:0; cursor:pointer; }
+  .nav-mode { border-bottom:2px solid transparent; }
+  .nav-mode[aria-pressed=true] { color:var(--ink); border-bottom-color:var(--accent); font-weight:var(--weight-strong); }
+  .scope { display:flex; align-items:center; gap:7px; min-width:0; }
+  .scope span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .scope i { flex:none; width:5px; height:5px; border:solid currentColor; border-width:0 1px 1px 0; transform:translateY(-1px) rotate(45deg); }
+  .scope[aria-expanded=true] i { transform:translateY(2px) rotate(225deg); }
+  .nav-toolbar button:hover { color:var(--ink); background:var(--hover); }
+  .nav-toolbar button:focus-visible,.nav-filter :is(select,a):focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+  .nav-filter { display:grid; gap:6px; padding:3px 12px 10px; font:12px/1.4 var(--sans); }
+  .nav-filter label { display:grid; grid-template-columns:4ch minmax(0,1fr); align-items:center; gap:6px; color:var(--muted); }
+  .nav-filter select { width:100%; min-width:0; padding:3px; font:inherit; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius); }
+  .nav-filter a { justify-self:end; color:var(--accent); }
   .nav-groups { list-style: none; margin: 0; padding: 0 6px 0 18px; }
   .nav-pin { margin: 0 6px 8px 10px; padding-bottom: 6px; border-bottom: var(--border) dashed var(--line); }
   .nav-pin-why { display: block; padding: 0 8px 0 40px; font-size: 11px; color: var(--warn); }
   @media (max-width: 720px) {
     .nav-tree { --pitch: 40px; }
-    .nav-mode { padding: 4px 14px; font-size: 13px; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .nav-mode { transition: none; }
+    .nav-toolbar button { min-height:40px; }
   }
 </style>

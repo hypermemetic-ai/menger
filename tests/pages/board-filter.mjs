@@ -61,6 +61,9 @@ export default async (ctx) => {
     const { page, context } = await openPage("#/board");
     try {
       const nav = page.locator("[data-nav]").first();
+      const options = nav.getByRole("button", { name: "Filter and sort tickets" });
+      assert(await options.getAttribute("aria-expanded") === "false", "filters start collapsed");
+      await options.click();
       const picker = nav.getByRole("combobox", { name: "Ticket filter" });
       await eventually("the 24-hour default is selected", async () => (await picker.inputValue()) === "recent", 10000);
       await picker.selectOption({ label: name });
@@ -77,6 +80,7 @@ export default async (ctx) => {
       await eventually("the flat sort can change independently of membership", async () =>
         JSON.stringify(await flat.evaluateAll(els => els.map(el => el.dataset.navFlatRow))) === JSON.stringify([older, other, newest]), 5000);
       await page.reload();
+      await options.click();
       await eventually("the saved tree filter survives reload", async () => (await picker.inputValue()) === "saved:" + name, 10000);
       await nav.getByRole("button", { name: "Flat", exact: true }).click();
       await picker.selectOption({ label: "All tickets" });
