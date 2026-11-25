@@ -1168,6 +1168,13 @@
 
   let yUndoMgr = null; // a note's CRDT undo (NOTES-16: a click's line is a step of its own)
   let foldMenu;
+  // ticket-menu handles plain context menus at window capture. Listen at that same level so
+  // a selected note passage can offer its own command, even after propagation stops.
+  $effect(() => {
+    if (!isNote) return;
+    window.addEventListener("contextmenu", foldSelection, true);
+    return () => window.removeEventListener("contextmenu", foldSelection, true);
+  });
   function foldSelection(ev) {
     if (!isNote || !view || ev.altKey || (ev.shiftKey && ev.button === 2) || !view.contentDOM.contains(ev.target)) return;
     const { from, to } = view.state.selection.main;
@@ -1307,7 +1314,6 @@
   });
 </script>
 
-<svelte:window oncontextmenucapture={foldSelection}/>
 <PillTable/><section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isNote ? "note" : "ticket"} bind:this={wrap} onmousedowncapture={isNote ? (ev) => markPressed(b, doc_id, ev) : undefined}>
   {#if isNote}<NoteFoldMenu bind:this={foldMenu}/>{/if}
   {#if isNote && present.length}
