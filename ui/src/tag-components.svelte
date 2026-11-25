@@ -28,6 +28,7 @@
        v1's bodies held were registered by the server at start (`src/v1_components.rs`). -->
 <script module>
   import { tick } from "svelte";
+  import { expandableCard } from "./image-zoom.svelte";
   import { childrenOf } from "./tag-source.svelte";
   export const uses = ["ui.components", "ui.watch", "ui.history", "ui.author"];
 
@@ -388,11 +389,18 @@
             host.textContent = `${f.tag}: ${err?.message ?? err}`;
           }
         }
-        f.e.replaceChildren(host);
+        let surface = host;
+        if (ctx?.of?.kind === "note" && registry.bus) {
+          surface = document.createElement("div");
+          surface.className = "nm-tag-zoom";
+          host.classList.add("nm-fill");
+          expandableCard(surface, null, host, registry.bus)(f.tag);
+        }
+        f.e.replaceChildren(surface);
         f.e.setAttribute("data-tag-drawn", mode);
         f.e.classList.remove("any", "any-inline");
         f.e.removeAttribute("data-caption");
-        f.drawn = { want, host, frame };
+        f.drawn = { want, host: surface, frame };
       }
     };
     draw();

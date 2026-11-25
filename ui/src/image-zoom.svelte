@@ -27,6 +27,92 @@
     return !!img.closest(BODY) && !img.closest(OWN);
   }
 
+
+  /** Keep the bound component in its original DOM tree while its dialog enters the top layer. */
+  export function expandableCard(card, cap, fill, bus) {
+    const expand = document.createElement("button");
+    expand.type = "button";
+    expand.className = "nm-expand";
+    expand.textContent = "⛶";
+    expand.setAttribute("aria-haspopup", "dialog");
+    expand.setAttribute("aria-expanded", "false");
+    const dialog = document.createElement("dialog");
+    dialog.className = "nm-zoom";
+    dialog.open = true;
+    dialog.setAttribute("role", "group");
+    const bar = document.createElement("header");
+    bar.className = "nm-zoom-bar";
+    const label = document.createElement("strong");
+    const close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "Close";
+    close.setAttribute("aria-label", "Close expanded component");
+    bar.append(label, close);
+    dialog.append(bar, fill);
+    if (cap) card.append(cap);
+    card.append(expand, dialog);
+    let restore = null;
+
+    function open() {
+      if (restore || !dialog.isConnected) return;
+      const scrollers = [];
+      for (let node = card.parentElement; node; node = node.parentElement) {
+        if (node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth) {
+          scrollers.push([node, node.scrollLeft, node.scrollTop]);
+        }
+      }
+      const previousHeight = card.style.minHeight;
+      card.style.minHeight = card.offsetHeight + "px";
+      dialog.open = false;
+      dialog.setAttribute("role", "dialog");
+      dialog.showModal();
+      expand.setAttribute("aria-expanded", "true");
+      close.focus({ preventScroll:true });
+      const off = bus.keys({ escape: { to: () => dialog.close(), label:"close expanded component", in_inputs:true, only:true } });
+      const attached = new MutationObserver(() => {
+        if (!card.isConnected || !dialog.matches(":modal")) restore?.();
+      });
+      attached.observe(card.ownerDocument.body, { childList:true, subtree:true });
+      restore = () => {
+        restore = null;
+        attached.disconnect();
+        off();
+        dialog.setAttribute("role", "group");
+        dialog.open = true;
+        expand.setAttribute("aria-expanded", "false");
+        card.style.minHeight = previousHeight;
+        if (!card.isConnected) return;
+        expand.focus({ preventScroll:true });
+        for (const [node, x, y] of scrollers) {
+          if (node.isConnected && (node.scrollLeft !== x || node.scrollTop !== y)) node.scrollTo(x, y);
+        }
+      };
+    }
+    expand.addEventListener("click", open);
+    close.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => restore?.());
+    const controls = "a, button, input, select, textarea, label, summary, iframe, video, audio, img, svg, canvas, [contenteditable=true], [tabindex], [draggable=true], [role=button], [role=link], [role=tab], [role=menuitem], [role=checkbox], [role=switch], [role=option], [data-no-zoom]";
+    card.addEventListener("click", ev => {
+      if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+      if (dialog.matches(":modal")) {
+        if (ev.target === dialog) {
+          const rect = dialog.getBoundingClientRect();
+          if (ev.clientX < rect.left || ev.clientX > rect.right || ev.clientY < rect.top || ev.clientY > rect.bottom) dialog.close();
+        }
+        return;
+      }
+      const control = ev.target.closest?.(controls);
+      if ((control && card.contains(control)) || !window.getSelection()?.isCollapsed) return;
+      open();
+    });
+    return name => {
+      label.textContent = name;
+      dialog.setAttribute("aria-label", name);
+      expand.setAttribute("aria-label", "Expand " + name);
+      expand.title = "Expand " + name;
+    };
+  }
+
   // The mounted zooms' openers, in the order they came: the first holds the page's listener.
   const mounted = [];
   let off = null;
