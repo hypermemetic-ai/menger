@@ -19,5 +19,5 @@ cargo build --quiet --manifest-path "$src/Cargo.toml" -p plexus-ui-cli --target-
 # SURFACE-10: menger's bundle paints with ui/theme.toml's tokens alone — a
 # literal colour in a component's <style> refuses the build, naming its file
 # and line, where the tool alone only warns.
-if [[ ${1:-} == build ]]; then exec "$root/scripts/build-component-ui" "$target/debug/plexus-ui" --strict-colours "${@:2}"; fi
+if [[ ${1:-} == build ]]; then exec "$root/scripts/build-component-ui" "$target/debug/plexus-ui" build --strict-colours "${@:2}"; fi
 exec "$target/debug/plexus-ui" "$@"

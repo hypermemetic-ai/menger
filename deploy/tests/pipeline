@@ -1250,6 +1250,7 @@ chmod +x "$STUB_PLEXUS_UI"; cp "$STUB_PLEXUS_UI" "$SCRATCH/bin/plexus-ui"
 cp "$SCRATCH/bin/node" "$SCRATCH/bin/node-base"
 stub node 'echo "node $*" >>"$STUB_ARGV"
 case " $* " in
+  *component-suites.cjs*) echo "{}" ;; # the stand-in build has no suite declarations
   *" ui.push "*|*" ui.versions "*|*" ui.rollback "*|*" ui.preview "*|*" ui.promote "*|*" auth.login "*) exec "$REALNODE" "$FAKE_UI" "$@" ;;
   *menger-call.mjs*" --principal "*) exec "$REALNODE" "$@" ;;
   *menger-call.mjs*" tickets.health "*) echo health >>"$STUB_ORDER"; exec "$(dirname "$0")/node-base" "$@" ;;

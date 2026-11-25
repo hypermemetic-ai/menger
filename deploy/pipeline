@@ -685,9 +685,9 @@ ui_tool_build() { # LOG → UI_TOOL
 # unknown), the build that says the bundle's uses (SURFACE-11); else stamped --contract CONTRACT.
 # SURFACE-10: --strict-colours — a literal colour in a component's <style> refuses the build.
 ui_bundle() { # LOG CONTRACT → dist/ui.tar
-  local -a build=("$UI_TOOL" build)
-  [[ ! -x $BUILD/scripts/build-component-ui ]] || build=("$BUILD/scripts/build-component-ui" "$UI_TOOL")
-  (cd "$BUILD" && "${build[@]}" "$BUILD/ui" --strict-colours --engine "$BUILD/dist/engine" ${2:+--contract "$2"} --commit "menger@$short" -o "$BUILD/dist/ui.tar" --node-modules "$PUI/node_modules") >>"$1" 2>&1
+  local -a adapter=()
+  [[ ! -x $BUILD/scripts/build-component-ui ]] || adapter=("$BUILD/scripts/build-component-ui")
+  (cd "$BUILD" && "${adapter[@]}" "$UI_TOOL" build "$BUILD/ui" --strict-colours --engine "$BUILD/dist/engine" ${2:+--contract "$2"} --commit "menger@$short" -o "$BUILD/dist/ui.tar" --node-modules "$PUI/node_modules") >>"$1" 2>&1
 }
 # SV-6: no studio bundle. The studio is plexus-studio's (SV-5): pushed once from there as the
 # bundle named studio, then edited in place in the database (ui.author { bundle: "studio" }) — a
@@ -1851,7 +1851,7 @@ ui_once() { # WS TOOL ENGINE TAR [ENV] [keep] — one build and push to ENV (tes
   t0=$(date +%s%3N)
   commit=menger@$(git -C "$REPO" rev-parse --short HEAD)
   [[ -n $(git -C "$REPO" status --porcelain -- ui) ]] && commit+=-dirty
-  if ! out=$(env -u MENGER_DEPLOY_KEY "$REPO/scripts/build-component-ui" "$tool" "$REPO/ui" --strict-colours --engine "$engine" \
+  if ! out=$(env -u MENGER_DEPLOY_KEY "$REPO/scripts/build-component-ui" "$tool" build "$REPO/ui" --strict-colours --engine "$engine" \
         --node-modules "$PUI/node_modules" --contract-from "$ws" --service menger \
         --key-file "$DEPLOY_KEY_FILE" --as pipeline --commit "$commit" -o "$tar" 2>&1); then
     say "red  $commit: the build refused it — nothing moved"; say "$out"

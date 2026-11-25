@@ -345,7 +345,7 @@ impl TicketsActivation {
         dressing(self.store.clone(), crate::store::reading_as(user.principal_text(), get_stream(self.store.clone(), access, user, id.into_string(), frame)))
     }
 
-    /// Scoped component definitions usable in this ticket; watch follows definitions, ticket moves and the caller's reach.
+    /// Resolve local and shared definitions for this ticket. Watch follows changes to definitions, ticket placement and the caller's access.
     #[plexus_macros::method(group = "read")]
     pub async fn components(
         &self,
