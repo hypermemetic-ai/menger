@@ -121,7 +121,7 @@ export default async (ctx) => {
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 900 });
         await slot.waitFor({ state: "hidden" });
-        await page.locator("[data-surface=code-paint][data-state=painted] .tok-string").first().waitFor();
+        await page.locator("[data-surface=code-paint][data-state=painted] .tok-propertyName").first().waitFor();
         const spansPage = await column.evaluate(el => Math.abs(el.clientWidth - el.parentElement.clientWidth) <= 1);
         assert(spansPage, `the note fills the page at ${width}px`);
         assert(!await page.getByRole("separator", { name: /note and its slot/ }).isVisible(), "divider hidden");
