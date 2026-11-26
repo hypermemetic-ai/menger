@@ -253,7 +253,11 @@
   .drawing-bar button[aria-pressed=true] { background:var(--ink); color:var(--panel); }
   .drawing-bar button:disabled { opacity:.5; cursor:default; }
   .close-canvas { margin-inline-start:auto !important; }
-  .draw-status { padding:4px 14px; color:var(--muted); }
+  .draw-status {
+    position:absolute; inset-inline-end:12px; inset-block-end:12px; z-index:1;
+    max-width:calc(100% - 24px); box-sizing:border-box; overflow-wrap:anywhere;
+    pointer-events:none; padding:4px 10px; border-radius:var(--radius); background:var(--panel); color:var(--muted);
+  }
   .viewport { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
   .paper { position:relative; width:max(100%, 1600px); height:max(100%, 1100px); background:var(--panel); }
   .board { position:absolute; inset:0; width:100%; height:100%; touch-action:none; user-select:none; cursor:crosshair; }
