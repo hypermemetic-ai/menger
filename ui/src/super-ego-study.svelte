@@ -163,7 +163,7 @@
   const study=$derived(studies[active]);
   function pick(i){ active=i; if(scroller) scroller.scrollTop=0; }
 </script>
-<section class="study-shell" data-nav={expanded?"open":"compact"} aria-label="Super Ego interface study" bind:clientWidth={paneWidth} bind:this={shell} class:dragging style:--open-width={shownWidth+"px"}>
+<section class="study-shell" class:phone={paneWidth>0 && paneWidth<=600} data-nav={expanded?"open":"compact"} aria-label="Super Ego interface study" bind:clientWidth={paneWidth} bind:this={shell} class:dragging style:--open-width={shownWidth+"px"}>
   {#if expanded && narrow}<button class="dock-shade" aria-label="Close navigation" tabindex="-1" onclick={closeNav}></button>{/if}
   <nav class="workspace-dock" aria-label="Menger workspace" onkeydown={dockKeys}>
     <button class="nav-toggle" bind:this={toggleButton} aria-expanded={expanded} aria-label={expanded?"Collapse navigation":"Expand navigation"} title={expanded?"Collapse navigation":"Expand navigation"} onclick={togglePages}>
@@ -310,4 +310,11 @@
   .chapters[hidden] {display:none;}
   .search-pane {flex:1;min-width:0;min-height:0;overflow:auto;padding:14px clamp(10px,3%,24px);background:var(--card);border:1px solid var(--line);border-radius:8px;}
   .search-pane input {box-sizing:border-box;width:100%;margin:10px 0 4px;padding:8px 10px;font:inherit;border:1px solid var(--line);border-radius:5px;color:var(--ink);background:var(--bg);}
+
+  .study-shell.phone { flex-direction:column-reverse; gap:4px; padding:0; }
+  .phone[data-nav=compact] .workspace-dock { flex:0 0 auto; width:100%; flex-direction:row; align-items:stretch; justify-content:space-around; gap:0; padding:2px 3px max(2px,env(safe-area-inset-bottom)); border-radius:0; border-width:1px 0 0; }
+  .phone[data-nav=compact] .workspace-dock > button { flex:1; min-width:0; width:auto; min-height:44px; margin:0; border:0; }
+  .phone[data-nav=open] .stage { margin-left:0; }
+  .phone[data-nav=open] .workspace-dock { inset:auto 0 0; width:auto; max-height:85%; height:auto; padding:8px 8px max(8px,env(safe-area-inset-bottom)); border-radius:12px 12px 0 0; animation:none; }
+  .phone[data-nav=open] .grip { display:none; }
 </style>
