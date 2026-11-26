@@ -691,7 +691,7 @@ impl VerifiedUser {
     /// org"). An organization's chain is itself and `*`, so a role on a
     /// shortcode or a ticket in it does not answer. `Err` is the gate's own
     /// refusal, typed: for the first organization the grant is held inside
-    /// (`needs agent.connect on acme:`, and where it is held), or `*`'s when
+    /// (`needs <grant> on acme:`, and where it is held), or `*`'s when
     /// it is held in none. Login off: always; a user verified for no call's
     /// grant has nothing to ask, and is refused.
     pub fn on_an_org(&self) -> Result<(), plexus_rpc::core::plexus::PlexusError> {

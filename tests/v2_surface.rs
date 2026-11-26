@@ -3,7 +3,7 @@
 //! browser's sign-in — `members` (with `teams`), `orgs`, `session` (V2-25:
 //! `epics` went; the board is the organization's whole set)
 //! — beside the protocol's `auth`, (UI-3) the `ui` service, (V2-24) the
-//! `media` service and (V2-29, NOTES-3) the `notes` service and (V2-31) the `quota` service and (CODE-2) the `code` service and (LOGS-2) the `logs` service and the `agent` activation, and nothing else; `tickets`' children are
+//! `media` service and (V2-29, NOTES-3) the `notes` service and (V2-31) the `quota` service and (CODE-2) the `code` service and (LOGS-2) the `logs` service, and nothing else; `tickets`' children are
 //! `commits`, `nav`, `work`, `filters`, `subtasks` and `revisions`, and
 //! nothing else (components and assign went with their services, and so did
 //! their methods and parameters; V2-20: inputs and the queue came back). A body is text: what
@@ -140,12 +140,11 @@ async fn the_service_registers_tickets_members_orgs_session_and_nothing_else() {
     assert_eq!(
         (service, tickets),
         (
-            set(&["auth", "tickets", "members", "orgs", "session", "ui", "media", "notes", "quota", "code", "logs", "agent"]),
+            set(&["auth", "tickets", "members", "orgs", "session", "ui", "media", "notes", "quota", "code", "logs"]),
             set(&["commits", "inputs", "nav", "work", "filters", "subtasks", "revisions"])
         ),
         "(the service's activations, tickets' children)"
     );
-    assert_eq!(methods(&one(&c, "agent.schema", json!({})).await), set(&["attach", "connect", "available", "whoami", "schema"]));
     // `members` comes back with `teams`, and without `profiles` (the
     // profiles service's); ACCESS-66: and with `access`.
     assert_eq!(children(&one(&c, "members.schema", json!({})).await), set(&["teams", "access"]), "members' children");
@@ -316,111 +315,4 @@ async fn the_summary_row_is_its_fields() {
     assert_eq!(row, written, "the summary row's fields");
     let named: BTreeSet<String> = menger_tickets_api::vocab::SummaryField::ALL.iter().map(|f| f.as_str().to_string()).collect();
     assert_eq!(named, written, "fields names exactly the summary row's keys");
-}
-
-// An authorized controller can see and drive only a host signed in as itself.
-// Run the duplex calls on separate sockets through the same gate as ordinary RPCs.
-// LCLIENT-10: the role is held on an organization — two of its members, each
-// an `agent_user` there, neither seeing the other's attachment.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn private_agent_attachment_on_mengers_subscription() {
-    use futures::{stream, StreamExt};
-    use plexus_rpc::client::{InputItem, MethodRef, StreamItem, Transport, WsTransport};
-    use tokio::time::{sleep, timeout};
-    let port = start_server().await;
-    let admin = support::connect(port).await;
-    let alice = [0x41; 32];
-    let bob = [0x42; 32];
-    let alice_ws = support::connect_as(&alice, port).await;
-    assert_eq!(
-        call(&alice_ws, "agent.whoami", json!({})).await[0]["type"],
-        "error"
-    );
-    let made = call(&admin, "orgs.create", json!({"name": "acme"})).await;
-    assert!(made.iter().all(|e| e["type"] != "error"), "{made:?}");
-    for key in [&alice, &bob] {
-        let g = call(
-            &admin,
-            "members.grant",
-            json!({"principal": support::principal_of(key), "role":"agent_user", "scope":"acme:"}),
-        )
-        .await;
-        assert_eq!(g[0]["type"], "grant", "{g:?}");
-    }
-    let bob_ws = support::connect_as(&bob, port).await;
-    assert_eq!(
-        one(&alice_ws, "agent.whoami", json!({})).await,
-        support::principal_of(&alice)
-    );
-
-    async fn socket(port: u16, seed: &[u8; 32]) -> WsTransport {
-        let proof = support::proof_of(seed, port);
-        WsTransport::connect_with_headers(
-            &format!("ws://127.0.0.1:{port}"),
-            "menger",
-            &[("authorization".into(), format!("Bearer {proof}"))],
-        )
-        .await
-        .unwrap()
-    }
-    let host = socket(port, &alice).await;
-    let controller = socket(port, &alice).await;
-    let foreign = socket(port, &bob).await;
-    let operator = socket(port, &support::ADMIN).await;
-    let name = json!({"name":"work"});
-    let prompt = json!({"json":r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#});
-    let reply = json!({"json":r#"{"jsonrpc":"2.0","id":1,"result":{},"extension":42}"#});
-    let input =
-        |value| Box::pin(stream::iter([Ok(InputItem::Json(value))]).chain(stream::pending()));
-    let mut attach = host.call_with_input(
-        MethodRef::named("agent", "attach"),
-        name.clone(),
-        input(reply.clone()),
-    );
-    let mut other = foreign.call_with_input(
-        MethodRef::named("agent", "connect"),
-        name.clone(),
-        input(prompt.clone()),
-    );
-    let mut admin_connect = operator.call_with_input(
-        MethodRef::named("agent", "connect"),
-        name.clone(),
-        input(prompt.clone()),
-    );
-    let brief = Duration::from_millis(100);
-    assert!(timeout(brief, attach.next()).await.is_err());
-    assert!(timeout(brief, other.next()).await.is_err());
-    assert!(timeout(brief, admin_connect.next()).await.is_err());
-    let listed = timeout(Duration::from_secs(4), async {
-        loop {
-            if call(&alice_ws, "agent.available", json!({})).await == [json!("work")] {
-                break;
-            }
-            sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await;
-    assert!(listed.is_ok(), "owner sees the pending offer");
-    assert!(call(&admin, "agent.available", json!({})).await.is_empty());
-    assert!(call(&bob_ws, "agent.available", json!({})).await.is_empty());
-    let mut connect = controller.call_with_input(
-        MethodRef::named("agent", "connect"),
-        name,
-        input(prompt.clone()),
-    );
-    let (a, b) = timeout(Duration::from_secs(4), async {
-        tokio::join!(attach.next(), connect.next())
-    })
-    .await
-    .unwrap();
-    for (got, want) in [(a, prompt), (b, reply)] {
-        assert!(matches!(got, Some(Ok(StreamItem::Data{content,..})) if content == want));
-    }
-    drop(connect);
-    assert!(
-        timeout(Duration::from_secs(4), attach.next()).await.is_ok(),
-        "controller disconnect closes the host stream"
-    );
-    assert!(timeout(brief, other.next()).await.is_err());
-    assert!(timeout(brief, admin_connect.next()).await.is_err());
 }
