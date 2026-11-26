@@ -166,6 +166,8 @@
     if (mine) return void mine.step(redo);
     const field = fieldOf(document.activeElement);
     if (field) { if (field.tagName !== "IFRAME") document.execCommand(redo ? "redo" : "undo"); return; }
+    const canvas = document.activeElement?.closest("[data-drawing-canvas]");
+    if (canvas) { canvas.querySelector('[data-draw-history="' + (redo ? "redo" : "undo") + '"]')?.click(); return; }
     const e = lastEditor && editors.includes(lastEditor) ? lastEditor : editors[editors.length - 1];
     e?.step(redo);
   }
@@ -1379,7 +1381,7 @@
 </script>
 
 <PillTable/><section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isNote ? "note" : "ticket"} bind:this={wrap} use:markPreview={isNote ? { cards:placedCards, bus:b } : null} onmousedowncapture={isNote ? (ev) => markPressed(b, doc_id, ev) : undefined}>
-  <NoteFoldMenu bind:this={foldMenu}/>
+  <NoteFoldMenu bind:this={foldMenu} drawing={isNote && synced ? ydoc.getArray("drawing") : null} saveState={state}/>
   {#if isNote && present.length}
     <p class="here" data-field="present" aria-label="who is here">
       {#each present as p (p.session)}<span class="who" data-present={p.session} data-me={p.session === SESSION ? "" : undefined} data-agent={p.agent ? "" : undefined}><i class="dot" style={`background-color: ${p.colour}`} aria-hidden="true"></i>{p.name}{p.session === SESSION ? " (you)" : ""}</span>{/each}
@@ -1399,6 +1401,7 @@
   {:else if !t}
     <p class="empty" data-empty data-not-found>No {isNote ? "note" : "ticket"} {doc_id} here{(isNote ? meta.message : ticket.message) ? ` — ${isNote ? meta.message : ticket.message}` : ""}.</p>
   {:else}
+    {#if isNote && synced}<div class="canvas-tools"><button class="pick" type="button" onclick={() => foldMenu.openCanvas()}>Open canvas</button></div>{/if}
     {#if bare}<TicketView edit={bodyMount}/>{:else}<TicketView status={t.status} edit={bodyMount} titleEdit={titleMount}/>{/if}
   {/if}
   {#if isNote && t && synced}<Margin id={doc_id} {ydoc} view={() => view} tick={marginTick}/>{/if}
@@ -1432,6 +1435,7 @@
 </section>
 
 <style>
+  .canvas-tools { display: flex; justify-content: flex-end; }
   .editor-body :global(.blk-in img:not(a img, button img, label img, [role=radio] img, [data-no-zoom] img)) { cursor: zoom-in; } /* EDITOR-31 */
   .editor-body { position: relative; display: block; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
   .state { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0 0; padding-top: 8px; font-size: 11px; color: var(--muted); border-top: var(--border) solid var(--line); }

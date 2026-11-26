@@ -4,6 +4,99 @@
 
 <script>
   import { tick } from "svelte";
+  import { UndoManager } from "yjs";
+
+  // Drawing operations share the note's existing Y.Doc. Each completed stroke
+  // or label is a single item; simultaneous additions from readers merge.
+  let { drawing = null, saveState = null } = $props();
+  let canvasDialog, board, viewport, labelInput;
+  let canvasOpen = $state(false), tool = $state("Marker");
+  let items = $state.raw([]), ink = $state(""), labelAt = $state(null), label = $state("");
+  let pointer = null, pan = null;
+  const drawingOrigin = {};
+  let history = null, canUndo = $state(false), canRedo = $state(false);
+
+  $effect(() => {
+    if (!drawing) return;
+    const manager = new UndoManager(drawing, { trackedOrigins: new Set([drawingOrigin]), captureTimeout: 0 });
+    history = manager;
+    const changed = () => { canUndo = manager.canUndo(); canRedo = manager.canRedo(); };
+    changed();
+    manager.on("stack-item-added", changed);
+    manager.on("stack-item-popped", changed);
+    return () => { manager.destroy(); history = null; };
+  });
+  $effect(() => {
+    if (!drawing || !canvasOpen) return;
+    const contents = drawing;
+    const refresh = () => { items = contents.toArray(); };
+    refresh();
+    contents.observe(refresh);
+    return () => contents.unobserve(refresh);
+  });
+
+  export async function openCanvas() {
+    if (!drawing || canvasOpen) return;
+    menu?.hidePopover();
+    canvasOpen = true;
+    await tick();
+    canvasDialog.showModal();
+  }
+  function addItem(item) {
+    drawing.doc.transact(() => drawing.push([{ id: crypto.randomUUID(), ...item }]), drawingOrigin);
+  }
+  function finishLabel() {
+    if (labelAt && label.trim()) addItem({ kind: "text", x: labelAt.x, y: labelAt.y, text: label.trim() });
+    labelAt = null;
+    label = "";
+  }
+  async function placeLabel(x, y) {
+    finishLabel();
+    labelAt = { x, y };
+    await tick();
+    labelInput?.focus();
+  }
+  function point(e) {
+    const rect = board.getBoundingClientRect();
+    return { x: Math.round(e.clientX - rect.left), y: Math.round(e.clientY - rect.top) };
+  }
+  function startDrawing(e) {
+    if (!e.isPrimary || e.button !== 0 || pointer !== null) return;
+    const { x, y } = point(e);
+    if (tool === "Text") { placeLabel(x, y); return; }
+    pointer = e.pointerId;
+    board.setPointerCapture(pointer);
+    if (tool === "Pan") {
+      pan = { x: e.clientX, y: e.clientY, left: viewport.scrollLeft, top: viewport.scrollTop };
+      return;
+    }
+    ink = `M${x} ${y}l0.01 0`;
+  }
+  function moveDrawing(e) {
+    if (e.pointerId !== pointer) return;
+    if (pan) {
+      viewport.scrollTo(pan.left + pan.x - e.clientX, pan.top + pan.y - e.clientY);
+    } else {
+      const samples = e.getCoalescedEvents?.() || [];
+      for (const sample of samples.length ? samples : [e]) {
+        const { x, y } = point(sample);
+        ink += `L${x} ${y}`;
+      }
+    }
+  }
+  function finishDrawing(e) {
+    if (e && e.pointerId !== pointer) return;
+    if (ink) addItem({ kind: "stroke", path: ink });
+    pointer = null;
+    pan = null;
+    ink = "";
+  }
+  function closeCanvas() {
+    finishDrawing();
+    finishLabel();
+    canvasOpen = false;
+  }
+
   let menu, input, firstAction, commentAction, commentBox;
   let composing = $state(false), comment = $state("");
   let origin;
@@ -94,6 +187,7 @@
     <button type="submit" disabled={busy || !title.trim()}>Collapse selection</button>
   </form>{/if}
   <div class="agent-actions" aria-busy={busy}>
+    {#if drawing}<button type="button" disabled={busy} onclick={openCanvas}>Open canvas</button>{/if}
     {#if actions?.comment}<button type="button" bind:this={commentAction} disabled={busy} onclick={compose}>Add comment</button>{/if}
     {#if actions?.request}<button type="button" bind:this={firstAction} disabled={busy} onclick={() => request("AI summary: Summarize the selected passage concisely. Reply here with the summary.")}>AI summary</button>
     <button type="button" disabled={busy} onclick={() => request("Reorganize selection: Rewrite the selected passage in a clearer order. Preserve its meaning and details. Reply here with the reorganized draft.")}>Reorganize selection</button>{/if}
@@ -102,7 +196,72 @@
   {#if issue}<p role="status">{issue}</p>{/if}
 </div>
 
+
+{#if canvasOpen}
+  <dialog class="drawing" data-drawing-canvas aria-label="Drawing canvas" bind:this={canvasDialog} onclose={closeCanvas}>
+    <header class="drawing-bar">
+      <h2>Drawing canvas</h2>
+      <div class="tools" role="group" aria-label="Drawing tools">
+        {#each ["Marker", "Text", "Pan"] as mode}
+          <button type="button" aria-pressed={tool === mode} onclick={() => (tool = mode)}>{mode}</button>
+        {/each}
+      </div>
+      <div class="tools">
+        <button type="button" data-draw-history="undo" disabled={!canUndo} onclick={() => history?.undo()}>Undo</button>
+        <button type="button" data-draw-history="redo" disabled={!canRedo} onclick={() => history?.redo()}>Redo</button>
+      </div>
+      <button class="close-canvas" type="button" onclick={() => canvasDialog.close()}>Close</button>
+    </header>
+    {#if saveState?.kind === "saving" || saveState?.kind === "refused"}<div class="draw-status" role="status">{saveState.text}</div>{/if}
+    <div class="viewport" bind:this={viewport}>
+      <div class="paper">
+        <svg bind:this={board} class="board" data-tool={tool} role="application" aria-label="Drawing surface" tabindex="0"
+          onpointerdown={startDrawing} onpointermove={moveDrawing} onpointerup={finishDrawing}
+          onpointercancel={finishDrawing} onlostpointercapture={finishDrawing}
+          onkeydown={(e) => { if (tool === "Text" && e.key === "Enter") { e.preventDefault(); placeLabel(viewport.scrollLeft + 32, viewport.scrollTop + 32); } }}>
+          {#each items as item (item.id)}
+            {#if item.kind === "stroke"}<path d={item.path}/>
+            {:else if item.kind === "text"}<text x={item.x} y={item.y} dominant-baseline="hanging">{item.text}</text>{/if}
+          {/each}
+          {#if ink}<path d={ink}/>{/if}
+        </svg>
+        {#if labelAt}
+          <input class="canvas-label" aria-label="Canvas text" placeholder="Type a label" bind:this={labelInput} bind:value={label}
+            style:left={labelAt.x + "px"} style:top={labelAt.y + "px"} onblur={finishLabel}
+            onkeydown={(e) => {
+              if (e.isComposing) return;
+              if (e.key === "Enter") { e.preventDefault(); finishLabel(); board.focus({preventScroll:true}); }
+              if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); labelAt = null; label = ""; board.focus({preventScroll:true}); }
+            }}/>
+        {/if}
+      </div>
+    </div>
+  </dialog>
+{/if}
+
 <style>
+
+  .drawing { position:fixed; inset:0; margin:auto; width:calc(100vw - 20px); height:calc(100dvh - 20px); max-width:none; max-height:none; padding:0; box-sizing:border-box; background:var(--panel); color:var(--ink); border:var(--border) solid var(--line); border-radius:var(--radius); }
+  .drawing[open] { display:flex; flex-direction:column; }
+  .drawing::backdrop { background:var(--shadow); }
+  .drawing-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; padding:10px 14px; border-bottom:var(--border) solid var(--line); }
+  .drawing-bar h2 { margin:0; font-size:1.1rem; }
+  .tools { display:flex; gap:4px; }
+  .drawing-bar button { margin:0; padding:6px 10px; background:var(--panel); }
+  .drawing-bar button[aria-pressed=true] { background:var(--ink); color:var(--panel); }
+  .drawing-bar button:disabled { opacity:.5; cursor:default; }
+  .close-canvas { margin-inline-start:auto !important; }
+  .draw-status { padding:4px 14px; color:var(--muted); }
+  .viewport { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
+  .paper { position:relative; width:max(100%, 1600px); height:max(100%, 1100px); background:var(--panel); }
+  .board { position:absolute; inset:0; width:100%; height:100%; touch-action:none; user-select:none; cursor:crosshair; }
+  .board[data-tool=Text] { cursor:text; }
+  .board[data-tool=Pan] { cursor:grab; }
+  .board[data-tool=Pan]:active { cursor:grabbing; }
+  .board path { fill:none; stroke:currentColor; stroke-width:16; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+  .board text { fill:currentColor; font:28px var(--sans); pointer-events:none; }
+  .canvas-label { position:absolute; width:16em; max-width:80vw; font:28px var(--sans); }
+
   .fold-menu { position:fixed; inset:auto; margin:0; padding:12px; box-sizing:border-box; width:min(20rem, calc(100vw - 12px)); color:var(--ink); background:var(--panel); border:var(--border) solid var(--line); border-radius:var(--radius); box-shadow:0 4px 14px var(--shadow); font:13px/1.4 var(--font-text); }
   .agent-actions { display:grid; gap:2px; }
   form + .agent-actions { margin-top:10px; padding-top:6px; border-top:var(--border) solid var(--line); }
