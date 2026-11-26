@@ -299,6 +299,44 @@ After the folds.
     }
   });
 
+  await test("right_click_comments_on_a_note_block_or_selection", async () => {
+    const passage = "Choose a version to publish.";
+    const body = "Release notes 📝\n\n" + passage + "\n\nDone.";
+    const id = sy("notes", "create", "--title", "Comments", "--body", bodyFile("comments", body))[0].note.id;
+    const { context, page } = await openPage(`#/note/${id}`);
+    try {
+      const menu = page.getByRole("dialog", { name: "Selection actions" });
+      const note = page.locator(scopeD);
+      await note.getByText(passage, { exact: true }).click({ button: "right" });
+      await menu.getByRole("button", { name: "Add comment" }).click();
+      const post = menu.getByRole("button", { name: "Post comment" });
+      assert(await post.isDisabled(), "empty comments cannot be posted");
+      await menu.getByRole("textbox", { name: "Comment" }).fill("Which version?");
+      await post.click();
+      await note.locator("article[data-thread]").getByText("Which version?", { exact: true }).waitFor();
+      await note.locator("[data-field=body]").evaluate(el => {
+        const view = el.editorView, start = view.state.doc.toString().indexOf("version");
+        view.focus();
+        view.dispatch({ selection: { anchor: start, head: start + 7 } });
+        view.contentDOM.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      });
+      await menu.getByRole("button", { name: "Add comment" }).click();
+      await menu.getByRole("textbox", { name: "Comment" }).fill("The tested revision.");
+      await post.click();
+      await menu.waitFor({ state: "hidden" });
+      await page.reload();
+      await note.locator("article[data-thread]").getByText("The tested revision.", { exact: true }).waitFor();
+      const threads = sy("notes", "threads", "--id", id).map(e => e.thread).filter(Boolean);
+      for (const [comment, quote] of [["Which version?", passage], ["The tested revision.", "version"]]) {
+        const t = threads.find(t => t.question === comment);
+        assert(t?.quote === quote && !t.to_whom, "the reader's comment follows the intended passage");
+      }
+      assert(sy("notes", "get", "--id", id)[0].note.body === body, "comments preserve the note text");
+    } finally {
+      await context.close();
+    }
+  });
+
   await test("selection_actions_ask_the_agent_about_the_exact_passage", async () => {
     const passage = "Fold the signatures.\n\nSew the spine.";
     const body = "Tools 🧰\n\n" + passage + "\n\nFinish";
