@@ -1297,6 +1297,9 @@
           placeholder(isNote ? "Start writing…" : "Write here — # a heading, - a list, **bold**; it saves as you type"),
           EditorView.updateListener.of((u) => {
             if (u.selectionSet || u.focusChanged || u.geometryChanged || u.docChanged) place?.changed();
+            if (isNote && u.view.hasFocus && (u.selectionSet || u.docChanged) && !u.transactions.some(tr => tr.annotation(Outside))) {
+              u.view.dom.dispatchEvent(new Event("menger:note-caret", { bubbles:true }));
+            }
             if (u.selectionSet) hasSelection = !u.state.selection.main.empty;
             if (u.focusChanged && u.view.hasFocus !== u.state.field(focused)) queueMicrotask(() => view?.dispatch({ effects: focusFx.of(view.hasFocus) }));
             if (u.focusChanged && u.view.hasFocus) undoHere.used(); // EDITOR-26: the editor an undo off the text is for
@@ -1438,6 +1441,7 @@
       {:else}<a class="revs" href={ticketHref({ id: doc_id })} data-action="revisions">revisions</a>{/if}
     </p>
   {/if}
+  {#if isNote && !replaying}<div data-slot="keyboard-inset" data-component="note-keyboard"></div>{/if}
 </section>
 
 <style>
