@@ -806,7 +806,6 @@ where
         .register(quota)
         .register(code)
         .register(logs)
-        .register(crate::agent::AgentService::from_store(access.clone(), &store)?)
         // ORG-4: `orgs` beside `members` — the organizations, and their making.
         .register(OrgsActivation::with_access(Arc::clone(&store), access.clone()))
         .register(MembersActivation::new(store, access.clone()))

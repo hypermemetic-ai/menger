@@ -111,7 +111,6 @@ open-bin = []
 scale = ["menger-tickets-api/scale"]
 
 [dependencies]
-syn = { version = "2", default-features = false, features = ["parsing", "derive"] }
 # MFE-9/MFE-11: the tickets activation — vocabulary, store, the activation
 # and its generated client, from one declaration — shared with the browser
 # app (frontend/), which takes it with `default-features = false`. Default
@@ -197,7 +196,6 @@ base64 = "0.22"
 # DIST-3: `server` for the WebSocket's stop handle (menger::local).
 jsonrpsee = { version = "0.26", features = ["ws-client", "server"] }
 async-trait = "0.1"
-schemars = { version = "1.1", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
@@ -248,6 +246,7 @@ serde_json = "1"
 # test service — plexus-client's ws-native and the macros, through the
 # umbrella (PLEXUS-44).
 plexus-rpc = { version = "0.11.0", features = ["client-ws"] }
+schemars = { version = "1.1", features = ["derive"] }
 async-stream = "0.3"
 # tests/durability.rs inspects the database file directly.
 rusqlite = { version = "0.37", features = ["bundled"] }

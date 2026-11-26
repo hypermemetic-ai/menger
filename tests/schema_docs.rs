@@ -75,7 +75,6 @@ const NOTES_WORDS: &[&str] = &["notes", "note's"];
 
 /// Every service a v2 server registers, and their children, by path.
 const PATHS: &[&str] = &[
-    "agent",
     "auth", "members", "members.teams", "members.access", "orgs", "session", "tickets", "tickets.commits", "tickets.filters",
     "tickets.inputs", "tickets.nav", "tickets.revisions", "tickets.subtasks", "tickets.work", "ui", "ui.routes", "ui.slots", "media", "notes",
     // V2-31: the quota service.

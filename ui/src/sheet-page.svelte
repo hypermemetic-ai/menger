@@ -67,7 +67,6 @@
   // V2-70: consumption over time.
   import QuotaHistory from "plexus-ui:quota-history";
   import PageReady from "plexus-ui:page-ready";
-  import PageAgent from "plexus-ui:page-agent";
   import PageComponents from "plexus-ui:page-components";
   import AppDock from "plexus-ui:app-dock";
   import AgentFollow from "plexus-ui:agent-follow";
@@ -372,7 +371,6 @@
       ["page-orgs", PageOrgs, F, [], {}, true],
       ["page-usage", PageUsage, F, [], {}, true],
       ["page-quota", PageQuota, F, [], {}, true],
-      ["page-agent", PageAgent, F, [], {}, true],
       ["page-components", PageComponents, () => ({ sheet: "loading" }), [], {}, true],
       ["app-dock", AppDock, () => ({ sheet: "sample" }), [], {}],
       ["agent-follow", AgentFollow, () => ({ sheet: "sample" }), [], {}],

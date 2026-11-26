@@ -157,7 +157,7 @@ fn everywhere() -> Vec<(&'static str, Value)> {
 async fn marked(admin: &WsClient) -> Vec<String> {
     let paths = [
         "tickets", "tickets.commits", "tickets.filters", "tickets.inputs", "tickets.nav", "tickets.revisions", "tickets.subtasks", "tickets.work",
-        "members", "members.teams", "members.access", "orgs", "session", "media", "notes", "quota", "code", "logs", "agent",
+        "members", "members.teams", "members.access", "orgs", "session", "media", "notes", "quota", "code", "logs",
     ];
     let mut all = Vec::new();
     for path in paths {
@@ -218,71 +218,4 @@ async fn an_admin_of_one_ticket_or_shortcode_is_refused_each_whole_service_metho
     }
     let orgs = call(&admin, "orgs.list", json!({})).await;
     assert!(orgs.iter().any(|o| o["org"]["name"] == "acme"), "the operator made acme: {orgs:?}");
-}
-
-/// `agent_user` on one shortcode: narrower than its organization.
-const SHORTCODE_AGENT: [u8; 32] = [0xd3; 32];
-/// `agent_user` on the organization.
-const ORG_AGENT: [u8; 32] = [0xd4; 32];
-/// `editor` on `*` and `agent_user` on the organization: one role a scope, both kept.
-const EDITOR_AND_ORG_AGENT: [u8; 32] = [0xd5; 32];
-/// A viewer of the organization: no role that lists an agent method.
-const ORG_VIEWER: [u8; 32] = [0xd6; 32];
-
-/// LCLIENT-10 (owner, 2026-11-22: "agent user is bound to the org"): the
-/// four `agent` methods are admitted where a role listing them is held on an
-/// organization or on `*`; a role on a shortcode or a ticket in it — an
-/// admin's too — is refused `forbidden`, the grant, the organization as the
-/// scope, and where the caller holds it. (The two rendezvous methods wait
-/// for a peer; v2_surface pairs them under an organization's grant.)
-#[tokio::test]
-async fn the_agent_methods_admit_a_role_on_an_organization_and_nothing_narrower() {
-    let (_server, _dir, port) = throwaway().await;
-    let admin = connect(port).await;
-    let marked = marked(&admin).await;
-    assert!(!marked.iter().any(|m| m.starts_with("agent.")), "no agent method acts on the whole service: {marked:?}");
-
-    let made = call(&admin, "tickets.create", json!({ "epic": "DOOR", "kind": "scope", "title": "a door" })).await;
-    assert_eq!(made[0]["type"], "created", "{made:?}");
-    let orgs = call(&admin, "orgs.list", json!({})).await;
-    let org = format!("{}:", orgs.iter().find_map(|o| o["org"]["name"].as_str()).unwrap_or_else(|| panic!("the ticket's organization: {orgs:?}")));
-    for (seed, scope, role) in [
-        (&TICKET_ADMIN, "under DOOR-1", "admin"),
-        (&SHORTCODE_ADMIN, "DOOR", "admin"),
-        (&SHORTCODE_AGENT, "DOOR", "agent_user"),
-        (&ORG_AGENT, org.as_str(), "agent_user"),
-        (&EDITOR_AND_ORG_AGENT, "*", "editor"),
-        (&EDITOR_AND_ORG_AGENT, org.as_str(), "agent_user"),
-        (&ORG_VIEWER, org.as_str(), "viewer"),
-    ] {
-        let g = call(&admin, "members.grant", json!({ "principal": principal_of(seed), "scope": scope, "role": role })).await;
-        assert_eq!(g[0]["type"], "grant", "{role} on {scope}: {g:?}");
-    }
-
-    // Narrower than the organization: refused, naming the organization.
-    for (seed, held) in [(&TICKET_ADMIN, "DOOR-1"), (&SHORTCODE_ADMIN, "DOOR"), (&SHORTCODE_AGENT, "DOOR")] {
-        let scoped = connect_as(seed, port).await;
-        for method in ["agent.whoami", "agent.available", "agent.attach", "agent.connect"] {
-            let r = call(&scoped, method, json!({})).await;
-            assert_eq!(r.len(), 1, "{method} for a role on {held}: the refusal alone: {r:?}");
-            let e = &r[0];
-            assert_eq!((e["type"].as_str(), e["error_kind"].as_str()), (Some("error"), Some("forbidden")), "{method} for a role on {held}: {e}");
-            assert_eq!((e["grant"].as_str(), e["scope"].as_str()), (Some(method), Some(org.as_str())), "{method}: needed on the organization: {e}");
-            let held_on = e["held_on"].as_array().cloned().unwrap_or_default();
-            assert!(held_on.iter().any(|s| s.as_str().is_some_and(|s| s.contains(held))), "{method}: it says where the caller holds it ({held}): {e}");
-            println!("a role on {held}, {method}: {e}");
-        }
-    }
-
-    // On the organization, beside a role on `*`, and on `*` itself: admitted.
-    for seed in [&ORG_AGENT, &EDITOR_AND_ORG_AGENT, &support::ADMIN] {
-        let c = connect_as(seed, port).await;
-        assert_eq!(call(&c, "agent.whoami", json!({})).await, [json!(principal_of(seed))], "whoami answers the caller");
-        assert!(call(&c, "agent.available", json!({})).await.is_empty(), "nothing attached, and no refusal");
-    }
-
-    // A role in the organization that lists no agent method: the gate's refusal.
-    let viewer = connect_as(&ORG_VIEWER, port).await;
-    let r = call(&viewer, "agent.whoami", json!({})).await;
-    assert_eq!((r.len(), r[0]["error_kind"].as_str()), (1, Some("forbidden")), "a viewer holds agent.whoami nowhere: {r:?}");
 }

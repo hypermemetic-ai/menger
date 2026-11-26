@@ -47,24 +47,6 @@ export default async (ctx) => {
   /** Revokes `principal`'s grant on `scope`. */
   const revoke = (principal, scope) => sy("members", "revoke", "--principal", principal, "--scope", scope);
 
-  await test("agent_page_lists_the_signed_in_users_attachments", async () => {
-    const { page, context } = await openPage("#/agent");
-    try {
-      await page.getByRole("heading", { name: "Agent chat" }).waitFor();
-      assert(await page.getByRole("link", { name: "Axon setup instructions" }).getAttribute("href") ===
-        "https://menger.sh/guide/connect-an-agent.md", "the page links the native attachment guide");
-      await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: server.origin });
-      await page.getByRole("button", { name: "copy the code" }).click();
-      const command = await page.evaluate(() => navigator.clipboard.readText());
-      assert(command.includes('menger agent attach --name laptop -- claude-agent-acp'), "copy offers a native Menger attachment");
-      await page.getByText("No agents are attached to your Menger account.").waitFor();
-      assert(await page.getByRole("button", { name: "Connect", exact: true }).isDisabled(), "no host to connect to");
-      assert(await page.getByRole("button", { name: "Send", exact: true }).isDisabled(), "a prompt requires a session");
-      await page.getByRole("button", { name: "Refresh" }).click();
-      await page.getByText("No agents are attached to your Menger account.").waitFor();
-    } finally { await context.close(); }
-  });
-
   await test("permission_keys_are_only_fetched_on_reveal", async () => {
     const { page, context } = await openPage("", { signedIn: false });
     const operator = sy("members", "list").find(e => e.grant?.granted_by === "--admin" && e.grant.principal.startsWith("key:")).grant.principal;

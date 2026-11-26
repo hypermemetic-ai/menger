@@ -281,14 +281,8 @@ impl Drop for Spawned {
 /// ([`login_args`]) and `extra` (a shell port, [`ui_args`], …), waiting
 /// until the socket answers.
 pub async fn spawn_menger(port: u16, db: &Path, extra: &[String]) -> Spawned {
-    spawn_with_grant_file(port, db, extra, None).await
-}
-
-pub async fn spawn_with_grant_file(port: u16, db: &Path, extra: &[String], grants: Option<&Path>) -> Spawned {
     use std::process::{Command, Stdio};
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_menger"));
-    cmd.env_remove("MENGER_GRANTS");
-    if let Some(file) = grants { cmd.env("MENGER_GRANTS", file); }
     cmd.args(["start", "--foreground"]).arg("--port").arg(port.to_string()).arg("--db-path").arg(db).args(login_args()).args(extra);
     // Never the default data directory.
     cmd.arg("--data-dir").arg(db.parent().expect("a db in a directory"));
