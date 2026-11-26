@@ -359,6 +359,11 @@
 
   // The line under the canvas: what the last write did, and whose the last outside one was.
   let state = $state({ kind: "idle", text: "" });
+  // The live Y.Array belongs to this mounted editor and its note's sync connection.
+  if (isNote) setContext("menger:note-canvas", {
+    get drawing() { return synced ? ydoc.getArray("drawing") : null; },
+    get saveState() { return state; },
+  });
   let titleDraft = "";
   let titleDirty = false;
   let titleTimer = null;
@@ -1382,7 +1387,7 @@
 </script>
 
 <PillTable/><section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isNote ? "note" : "ticket"} bind:this={wrap} use:markPreview={isNote ? { cards:placedCards, bus:b } : null} onmousedowncapture={isNote ? (ev) => markPressed(b, doc_id, ev) : undefined}>
-  <NoteFoldMenu bind:this={foldMenu} drawing={isNote && synced ? ydoc.getArray("drawing") : null} saveState={state}/>
+  <NoteFoldMenu bind:this={foldMenu}/>
   {#if isNote && present.length}
     <p class="here" data-field="present" aria-label="who is here">
       {#each present as p (p.session)}<span class="who" data-present={p.session} data-me={p.session === SESSION ? "" : undefined} data-agent={p.agent ? "" : undefined}><i class="dot" style={`background-color: ${p.colour}`} aria-hidden="true"></i>{p.name}{p.session === SESSION ? " (you)" : ""}</span>{/each}

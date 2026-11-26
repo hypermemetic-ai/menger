@@ -3,12 +3,14 @@
 </script>
 
 <script>
-  import { tick } from "svelte";
+  import { getContext, tick } from "svelte";
   import { UndoManager } from "yjs";
 
   // Drawing operations share the note's existing Y.Doc. Each completed stroke
   // or label is a single item; simultaneous additions from readers merge.
-  let { drawing = null, saveState = null } = $props();
+  const noteCanvas = getContext("menger:note-canvas");
+  const drawing = $derived(noteCanvas?.drawing);
+  const saveState = $derived(noteCanvas?.saveState);
   let canvasDialog, board, viewport, labelInput;
   let canvasOpen = $state(false), tool = $state("Marker");
   let items = $state.raw([]), ink = $state(""), labelAt = $state(null), label = $state("");
