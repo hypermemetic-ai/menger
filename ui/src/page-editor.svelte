@@ -1,5 +1,6 @@
 <!-- EDITOR-4: the first screen — a page like every route's (STUDIO-12),
-     placing editor-screen by its bound mark: `#/` for the note last opened
+     placing editor-screen by its bound mark: `#/notes` (DESIGN.200-27: `#/` is the
+     workspace's, page-workspace) for the note last opened
      (NOTES-9: never a ticket), `#/edit/:id` for a given ticket; the app's top in its
      `top` section and the palette in its `palette` section (app-top and
      jump-palette-sv by ui/slots.json). A full-height column: the two halves

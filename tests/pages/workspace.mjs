@@ -44,8 +44,7 @@ export default async ({ test, assert, openPage, sy, fs, path, eventually }) => {
     // Search: tickets by the app's own search page, and note titles.
     await shell.locator(".pages-area button", { hasText: "Search" }).click();
     await shell.locator('.search-pane input[type="search"]').fill("Workspace first");
-    if (shots) { await page.waitForTimeout(2500); await shot(page, "4-search-early"); fs.writeFileSync(path.join(shots, "search.html"), await shell.locator(".search-pane").innerHTML()); }
-    await eventually("the note's title is found", async () => (await shell.locator('[data-component="workspace-search"] a[href="#/note/' + note.id + '"]').count()) === 1, 30_000);
+    await eventually("the note's title is found", async () => (await shell.locator('[data-component="workspace-search"] section[aria-label="Note titles"] a[href="#/note/' + note.id + '"]').count()) === 1, 30_000);
     await eventually("the tickets' search is drawn", async () => (await shell.locator('[data-component="workspace-search"] [data-component="search-page"] > *').count()) > 0, 30_000);
     await shot(page, "4-search");
 

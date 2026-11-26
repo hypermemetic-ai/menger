@@ -94,9 +94,9 @@
   aside { padding:8px; border-right:1px solid var(--line); }
   input { display:block; width:100%; box-sizing:border-box; margin-bottom:8px; padding:5px 8px; background:var(--bg); border:1px solid var(--line); border-radius:6px; }
   .entry { display:block; width:100%; text-align:left; padding:6px 8px; border:1px solid transparent; border-radius:5px; overflow-wrap:anywhere; }
-  .entry:hover { background:var(--panel); } .entry[aria-pressed=true] { background:var(--sel); border-color:var(--accent); }
+  .entry:hover, .entry:global([data-sheet~=hover]) { background:var(--panel); } .entry[aria-pressed=true], .entry:global([data-sheet~=checked]) { background:var(--sel); border-color:var(--accent); }
   .paper { padding:12px clamp(10px,2.3cqw,24px) 24px; }
-  button:focus-visible,input:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+  button:focus-visible,input:focus-visible,button:global([data-sheet~=focus]),input:global([data-sheet~=focus]) { outline:2px solid var(--focus); outline-offset:-2px; }
   header { gap:8px; justify-content:flex-start; }
   .mobile-tabs { margin-left:auto; display:none; }
   .mobile-tabs button,.browse { min-height:28px; border-radius:4px; font-size:12px; }

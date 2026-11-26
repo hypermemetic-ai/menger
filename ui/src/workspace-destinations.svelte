@@ -71,14 +71,14 @@
   {#if !pages.length}<p role="status">{error || (manifest?"No matching pages.":"Loading pages…")}</p>{/if}
 </div>
 <style>
-  .destinations { font:12px/1.35 var(--sans); color:var(--dock-ink,var(--ink)); }
+  .destinations { font:12px/1.35 var(--sans); color:var(--ws-dock-ink); }
   input { width:100%; box-sizing:border-box; margin:2px 0 4px; padding:6px 7px; background:var(--bg); border:1px solid var(--line); border-radius:5px; font:inherit; color:var(--ink); }
   h3 { margin:8px 7px 3px; font:600 10px/1.4 var(--sans); color:var(--muted); }
   h3 {margin:4px 0 1px;}
   h3 button {display:flex;align-items:center;justify-content:space-between;width:100%;padding:6px 7px;text-align:left;color:inherit;background:none;border:0;border-radius:4px;font:inherit;cursor:pointer;}
-  h3 button:hover {background:var(--dock-selected,var(--sel));}
-  h3 button:focus-visible {outline:2px solid var(--focus);outline-offset:-2px;}
+  h3 button:hover, h3 button:global([data-sheet~=hover]) {background:var(--ws-dock-selected);}
+  h3 button:focus-visible, h3 button:global([data-sheet~=focus]) {outline:2px solid var(--focus);outline-offset:-2px;}
   a { display:block; padding:5px 7px; border-radius:4px; text-decoration:none; color:inherit; }
-  a:hover { background:var(--dock-selected,var(--sel)); } a:focus-visible,input:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+  a:hover { background:var(--ws-dock-selected); } a:focus-visible,input:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
   p { margin:6px; color:var(--muted); }
 </style>

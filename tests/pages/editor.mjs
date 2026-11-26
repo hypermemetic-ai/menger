@@ -393,17 +393,17 @@ graph TD
       assert((await screen.locator(`[data-field=notes] [data-note="${id}"]`).count()) === 0, "the ticket is not listed among the notes");
       assert((await page.evaluate(() => JSON.parse(localStorage.getItem("menger.editor.recent") || "[]").length)) === 0, "and not kept among the recent");
       await shoot(page, "editor-screen");
-      // The ticket's own page does not make it what `#/` opens (EDITOR-4 did, before NOTES-9).
+      // The ticket's own page does not make it what `#/notes` opens (EDITOR-4 did, before NOTES-9; DESIGN.200-27: `#/` is the workspace's).
       await page.evaluate((h) => (location.hash = h), `#/ticket/${id}`);
       await eventually("the ticket's page", async () => (await page.locator("[data-surface=ticket-body], [data-surface=ticket-view]").count()) >= 1, 8_000);
       await sleep(400);
       assert((await page.evaluate(() => localStorage.getItem("menger.editor.last"))) == null, "a ticket's page names no last for the editor");
-      await page.evaluate(() => (location.hash = "#/"));
+      await page.evaluate(() => (location.hash = "#/notes"));
       await eventually("back on the screen", async () => (await page.locator("[data-surface=editor-screen]").count()) === 1, 8_000);
       // A ticket a browser kept among the recent before NOTES-9 is not listed either.
       await page.evaluate((id) => { localStorage.setItem("menger.editor.recent", JSON.stringify([{ id, title: "kept before", kind: "ticket" }])); localStorage.setItem("menger.editor.last", id); }, id);
-      await page.evaluate(() => (location.hash = "#/"));
-      await eventually("#/ opens no ticket", async () => (await screen.getAttribute("data-ticket")) == null && (await screen.locator("[data-welcome]").count()) === 1, 5_000);
+      await page.evaluate(() => (location.hash = "#/notes"));
+      await eventually("#/notes opens no ticket", async () => (await screen.getAttribute("data-ticket")) == null && (await screen.locator("[data-welcome]").count()) === 1, 5_000);
       await page.reload();
       await eventually("the screen again", async () => (await page.locator("[data-surface=editor-screen] [data-welcome]").count()) === 1, 8_000);
       assert((await page.locator(`[data-surface=editor-screen] [data-field=notes] [data-recent]`).count()) === 0, "a ticket kept among the recent before is not listed");

@@ -60,7 +60,7 @@
   </section>
 {/if}
 <style>
-  .activity { color:var(--dock-ink,var(--ink)); font:12px/1.4 var(--sans); }
+  .activity { color:var(--ws-dock-ink); font:12px/1.4 var(--sans); }
   button { color:inherit; background:none; border:0; cursor:pointer; font:inherit; }
   .head { display:flex; width:100%; min-height:30px; align-items:center; gap:7px; padding:3px 7px; text-align:left; }
   .dots { display:flex; gap:3px; } .dots:empty { display:none; }
@@ -78,10 +78,10 @@
   .caption { white-space:nowrap; } .latest { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); }
   .head>span:last-child { margin-left:auto; } .drawer { max-height:183px; overflow:auto; overscroll-behavior:contain; padding:4px 8px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); }
   .scope,.row { display:flex; gap:8px; align-items:baseline; } .scope { justify-content:space-between; font-weight:600; padding:3px 0; }
-  a { color:inherit; } .row { padding:5px 2px; text-decoration:none; } .row:hover { background:var(--sel); }
+  a { color:inherit; } .row { padding:5px 2px; text-decoration:none; } .row:hover, .row:global([data-sheet~=hover]) { background:var(--sel); }
   .row em,.row small,.history,h4 { color:var(--muted); font-size:11px; font-style:normal; } .row em { margin-left:auto; white-space:nowrap; }
   .row small { display:block; } h4 { margin:6px 0 2px; } .history { padding:5px 0; }
-  a:focus-visible,button:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+  a:focus-visible,button:focus-visible,a:global([data-sheet~=focus]),button:global([data-sheet~=focus]) { outline:2px solid var(--focus); outline-offset:-2px; }
   .scope {font-size:12px;padding:6px 3px 9px;align-items:center;border-bottom:1px solid var(--line);}
   .scope a {font-weight:650;} .scope span {font-weight:400;color:var(--muted);}
   .drawer {max-height:none;overflow:visible;padding:3px 0;border:0;background:transparent;}

@@ -38,14 +38,14 @@
   </div>
 {/if}
 <style>
-  .progress { color:var(--dock-ink,var(--muted)); font:11px/1.4 var(--sans); }
+  .progress { color:var(--ws-dock-ink); font:11px/1.4 var(--sans); }
   button { appearance:none; border:0; background:none; display:flex; align-items:center; gap:9px; min-height:27px; padding:2px 7px; max-width:100%; font:inherit; color:inherit; cursor:pointer; border-radius:4px; }
-  button:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+  button:focus-visible, button:global([data-sheet~=focus]) { outline:2px solid var(--focus); outline-offset:-2px; }
   .marks { width:57px; display:grid; grid-template-columns:repeat(4,1fr); align-items:center; justify-items:center; }
   i { display:inline-block; box-sizing:border-box; width:5px; height:2px; border-radius:2px; background:currentColor; }
   i[data-state=pending] { opacity:.32; }
   i[data-state=done] { width:5px; height:5px; border:1px solid currentColor; border-radius:50%; background:none; }
-  i[data-state=current] { width:8px; height:8px; border-radius:50%; background:var(--dock-on,var(--accent)); }
+  i[data-state=current] { width:8px; height:8px; border-radius:50%; background:var(--ws-dock-on); }
   i[data-state=failed] { width:7px; height:7px; border-radius:0; transform:rotate(45deg); background:var(--err-fg); }
   .status { font-variant-numeric:tabular-nums; } .caret { opacity:.7; }
   .detail { padding:4px 7px 7px; } ol { list-style:none; display:flex; gap:5px 13px; flex-wrap:wrap; margin:0; padding:0; }
