@@ -110,6 +110,31 @@ export default async (ctx) => {
   const lines = async (page) => Number(((await page.locator("[data-slot=fill] [data-field=count]").textContent({ timeout: 1000 }).catch(() => "")) ?? "").match(/(\d+) lines/)?.[1] ?? -1);
   const editorUp = async (page) => eventually("the note's editor", async () => (await page.locator("[data-surface=editor-body] .cm-content").count()) === 1, 15_000);
 
+  await test("a_text_only_note_hides_its_slot_at_both_widths", async () => {
+    const id = note("Page map", 'A page\n\n```yaml\n"#/foo/bar/baz": Baz\n```');
+    const { page, context } = await openPage(`#/note/${id}`);
+    try {
+      const column = page.locator("[data-col=note]");
+      const slot = page.locator("[data-col=slot]");
+      await slot.waitFor({ state: "visible" });
+      sy("notes", "props", "--id", id, "--patch", JSON.stringify({ "menger.noteLayout": "text" }));
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await slot.waitFor({ state: "hidden" });
+        await page.locator("[data-surface=code-paint][data-state=painted] .tok-string").first().waitFor();
+        const spansPage = await column.evaluate(el => Math.abs(el.clientWidth - el.parentElement.clientWidth) <= 1);
+        assert(spansPage, `the note fills the page at ${width}px`);
+        assert(!await page.getByRole("separator", { name: /note and its slot/ }).isVisible(), "divider hidden");
+        assert(!await page.getByRole("tablist", { name: /note and its slot/ }).isVisible(), "tabs hidden");
+      }
+      sy("notes", "props", "--id", id, "--patch", JSON.stringify({ "menger.noteLayout": null }));
+      await page.getByRole("tab", { name: "slot" }).click();
+      await slot.waitFor({ state: "visible" });
+    } finally {
+      await context.close();
+    }
+  });
+
   const v1 = author("graph-nodes", GRAPH("v1"));
   const v2 = author("graph-nodes", GRAPH("v2"));
   assert(v1 !== v2, "two versions");
