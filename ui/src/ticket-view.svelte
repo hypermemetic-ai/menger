@@ -614,7 +614,7 @@
   .blk-in :global([data-surface="design-compare"]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr)); gap:10px; margin-block:10px; }
   .blk-in :global([data-surface="design-compare"] > section) { min-width:0; overflow:hidden; border:1px solid var(--line); border-radius:var(--radius); background:var(--bg); }
   .blk-in :global([data-surface="design-compare"] > section > header) { display:flex; align-items:center; justify-content:space-between; padding:6px 9px; font:13px var(--font-text); color:var(--ink); background:var(--panel); border-bottom:1px solid var(--line); }
-  .blk-in :global([data-surface="design-compare"] > section > header code) { color:var(--muted); font:11px var(--font-mono); }
+  .blk-in :global([data-surface="design-compare"] > section > header code) { color:var(--muted); font:11px var(--font-text); }
   .blk-in :global(.dc-canvas) { position:relative; isolation:isolate; height:clamp(240px,50vh,460px); min-width:0; overflow:auto; overscroll-behavior:contain; contain:layout paint; }
   .blk-in :global(.dc-canvas > [data-slot]) { min-width:0; min-height:100%; }
   .blk-in :global(.dc-canvas > [data-slot] > *) { display:block; }

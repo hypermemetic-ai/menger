@@ -250,8 +250,8 @@
   .drawing-bar h2 { margin:0; font-size:1.1rem; }
   .tools { display:flex; gap:4px; }
   .drawing-bar button { margin:0; padding:6px 10px; background:var(--panel); }
-  .drawing-bar button[aria-pressed=true] { background:var(--ink); color:var(--panel); }
-  .drawing-bar button:disabled { opacity:.5; cursor:default; }
+  .drawing-bar button[aria-pressed=true], .drawing-bar button:global([data-sheet~=checked]) { background:var(--ink); color:var(--panel); }
+  .drawing-bar button:disabled, .drawing-bar button:global([data-sheet~=disabled]) { opacity:.5; cursor:default; }
   .close-canvas { margin-inline-start:auto !important; }
   .draw-status {
     position:absolute; inset-inline-end:12px; inset-block-end:12px; z-index:1;
@@ -272,11 +272,11 @@
   .agent-actions { display:grid; gap:2px; }
   form + .agent-actions { margin-top:10px; padding-top:6px; border-top:var(--border) solid var(--line); }
   .agent-actions button { width:100%; margin:0; padding:7px 5px; text-align:left; background:transparent; border-color:transparent; }
-  .agent-actions button:hover { background:var(--sel); }
+  .agent-actions button:hover, .agent-actions button:global([data-sheet~=hover]) { background:var(--sel); }
   label { display:grid; gap:4px; color:var(--muted); }
   textarea { resize: vertical; max-height: 45vh; }
   input, textarea { min-width:0; padding:6px; font:inherit; color:var(--ink); background:var(--bg); border:var(--border) solid var(--line); border-radius:var(--radius); }
   button { display:block; margin-top:10px; padding:5px 9px; color:var(--ink); background:var(--sel); border:var(--border) solid var(--line); border-radius:var(--radius); cursor:pointer; font:inherit; }
-  button:focus-visible,input:focus-visible,textarea:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
+  button:focus-visible,input:focus-visible,textarea:focus-visible,button:global([data-sheet~=focus]),input:global([data-sheet~=focus]),textarea:global([data-sheet~=focus]) { outline:2px solid var(--focus); outline-offset:1px; }
   p { margin:6px 0; color:var(--err-fg); }
 </style>

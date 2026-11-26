@@ -430,13 +430,13 @@
   .nav-modes { display:flex; gap:2px; }
   .nav-mode,.scope { min-height:30px; padding:0 7px; color:var(--muted); font:inherit; font-size:12px; background:none; border:0; cursor:pointer; }
   .nav-mode { border-bottom:2px solid transparent; }
-  .nav-mode[aria-pressed=true] { color:var(--ink); border-bottom-color:var(--accent); font-weight:var(--weight-strong); }
+  .nav-mode[aria-pressed=true], .nav-mode:global([data-sheet~=checked]) { color:var(--ink); border-bottom-color:var(--accent); font-weight:var(--weight-strong); }
   .scope { display:flex; align-items:center; gap:7px; min-width:0; }
   .scope span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .scope i { flex:none; width:5px; height:5px; border:solid currentColor; border-width:0 1px 1px 0; transform:translateY(-1px) rotate(45deg); }
   .scope[aria-expanded=true] i { transform:translateY(2px) rotate(225deg); }
-  .nav-toolbar button:hover { color:var(--ink); background:var(--hover); }
-  .nav-toolbar button:focus-visible,.nav-filter :is(select,a):focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+  .nav-toolbar button:hover, .nav-toolbar button:global([data-sheet~=hover]) { color:var(--ink); background:var(--hover); }
+  .nav-toolbar button:focus-visible,.nav-filter :is(select,a):focus-visible,.nav-toolbar button:global([data-sheet~=focus]),.nav-filter :is(select,a):global([data-sheet~=focus]) { outline:2px solid var(--focus); outline-offset:-2px; }
   .nav-filter { display:grid; gap:6px; padding:3px 12px 10px; font:12px/1.4 var(--sans); }
   .nav-filter label { display:grid; grid-template-columns:4ch minmax(0,1fr); align-items:center; gap:6px; color:var(--muted); }
   .nav-filter select { width:100%; min-width:0; padding:3px; font:inherit; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius); }
