@@ -52,6 +52,15 @@
   import PageBlockers from "plexus-ui:page-blockers";
   import PageBulk from "plexus-ui:page-bulk";
   import PageCounts from "plexus-ui:page-counts";
+  import PageWorkspace from "plexus-ui:page-workspace";
+  import SuperEgoStudy from "plexus-ui:super-ego-study";
+  import TicketReadingDesk from "plexus-ui:ticket-reading-desk";
+  import WorkspaceNotes from "plexus-ui:workspace-notes";
+  import WorkspaceSearch from "plexus-ui:workspace-search";
+  import WorkspaceDestinations from "plexus-ui:workspace-destinations";
+  import NoteWorkActivity from "plexus-ui:note-work-activity";
+  import SlotBuildMarks from "plexus-ui:slot-build-marks";
+  import WorkspaceNoteSlot from "plexus-ui:workspace-note-slot";
   import PageEdit from "plexus-ui:page-edit";
   import PageFacets from "plexus-ui:page-facets";
   import PageFilters from "plexus-ui:page-filters";
@@ -395,6 +404,21 @@
       ["page-actions", PageActions, ID, [], {}, true],
       ["page-facets", PageFacets, (t) => ({ filter: "status Ready" }), [], fil, true],
       ["page-counts", PageCounts, (t) => ({ filter: "status Ready" }), [], fil, true],
+    ]],
+    // DESIGN.200-27: the Design notes workspace, the app's first screen — its page, its shell and each part alone.
+    ["the workspace", [
+      ["page-workspace", PageWorkspace, F, [], {}, true],
+      ["super-ego-study", SuperEgoStudy, F, [], {}, true],
+      ["ticket-reading-desk", TicketReadingDesk, F, [], {}, true],
+      ["workspace-notes", WorkspaceNotes, F, [], {}, true],
+      // the sheet's ticket as the term: its tickets by search-page, and the note titles that say it (none)
+      ["workspace-search", WorkspaceSearch, (t) => ({ query: t }), [], {}],
+      ["workspace-destinations", WorkspaceDestinations, F, [], {}],
+      // the sheet's ticket as a work scope: the work under it
+      ["note-work-activity", NoteWorkActivity, (t) => ({ parent: t }), [], {}],
+      // no note of that id here: the build's marks at rest, and an empty slot
+      ["slot-build-marks", SlotBuildMarks, (t) => ({ note: "zzqqxxjj" }), [], {}],
+      ["workspace-note-slot", WorkspaceNoteSlot, (t) => ({ note: "zzqqxxjj" }), [], {}],
     ]],
     ["the layouts", [
       ["board-frame", BoardFrame, F, [], {}, true],

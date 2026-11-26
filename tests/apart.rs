@@ -1646,6 +1646,16 @@ const REFETCH_WAIT: [&str; 2] = ["nav-tree-sv.svelte", "ticket-family.svelte"];
 /// there.
 const GRAMMAR_TAGS: [&str; 1] = ["code-html.svelte"];
 
+/// DESIGN.200-27: the Design notes workspace, taken into the app as it was
+/// written in the note's slot (owner, 2026-11-26: "deploy it to prod").
+/// ticket-reading-desk follows `tickets.watch` by hand and waits 250 ms
+/// before it asks its list again (REFETCH_WAIT's case, and the bus's to keep
+/// once `refetch` is built), and rests a typed search before it asks;
+/// workspace-search rests a typed term 160 ms before it hands it to the
+/// search page it places, which no `live` spec keeps for a child. Named
+/// until the workspace's reads are the bus's.
+const WORKSPACE_WAIT: [&str; 2] = ["ticket-reading-desk.svelte", "workspace-search.svelte"];
+
 /// Whether `code` draws a `<svelte:element …>` that spreads attributes
 /// (`{...`) — elements and attributes taken from data, the copied
 /// allow-list's way of drawing a body.
@@ -1709,7 +1719,7 @@ fn bus_breaks(sources: &[(String, String)]) -> Vec<String> {
     let mut out = Vec::new();
     for (f, text) in sources.iter().filter(|(f, _)| f.ends_with(".svelte")) {
         let code = svelte_code(text);
-        if code.contains("live(") && ![&WRITE_PAUSE[..], &POINTER_WAIT[..], &REFETCH_WAIT[..]].concat().contains(&f.as_str()) {
+        if code.contains("live(") && ![&WRITE_PAUSE[..], &POINTER_WAIT[..], &REFETCH_WAIT[..], &WORKSPACE_WAIT[..]].concat().contains(&f.as_str()) {
             for t in OWN_TIMERS.iter().filter(|t| code.contains(*t)) {
                 out.push(format!("ui/src/{f}: keeps time by hand (`{t}`) beside a live(: the bus's debounce_ms keeps the time (a focus or a scroll is Svelte's tick() or an action)"));
             }
@@ -2249,8 +2259,9 @@ fn the_tokens_are_whole() {
 /// alone for its browser cases. V2-25: `page-epics` (`#/epics`) and
 /// `page-me` (`#/me`) went with the `epics` activation and the owner's call
 /// on `session`'s page.
-const PAGES: [(&str, &[&str], &[&str]); 16] = [
-    ("page-editor", &["#/", "#/edit/:id", "#/note/:note", "#/doc/:doc"], &["editor-screen"]),
+const PAGES: [(&str, &[&str], &[&str]); 17] = [
+    // DESIGN.200-27: `#/` is the workspace's now; the editor's own screen, with no note named, is `#/notes`.
+    ("page-editor", &["#/notes", "#/edit/:id", "#/note/:note", "#/doc/:doc"], &["editor-screen"]),
     ("page-ticket", &["#/ticket/:id", "#/sv/ticket/:id"], &["ticket-head", "ticket-body", "ticket-edit", "ticket-relations", "ticket-actions", "ticket-commits", "ticket-history", "ticket-revisions"]),
     ("page-new", &["#/new", "#/new/:parent"], &["ticket-create"]),
     ("page-search", &["#/search", "#/search/:q", "#/search/:q/f/:filter"], &["search-page"]),
@@ -2266,6 +2277,8 @@ const PAGES: [(&str, &[&str], &[&str]); 16] = [
     ("page-actions", &["#/actions/:id"], &["ticket-actions"]),
     ("page-facets", &["#/facets", "#/facets/:filter"], &["nav-facets"]),
     ("page-counts", &["#/counts/:filter"], &["nav-counts"]),
+    // DESIGN.200-27: the first screen is the Design notes workspace — its shell carries its own navigation, so no top and no palette.
+    ("page-workspace", &["#/"], &["super-ego-study"]),
 ];
 
 /// The app's pages: [`PAGES`]' first nine, each with the top.

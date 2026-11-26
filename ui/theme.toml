@@ -33,6 +33,32 @@
 "--accent" = ['#4c6139', '#bdd69d', 'ids, links, the selected bar']
 "--focus"  = ['#526c35', '#c5e79b', 'the keyboard ring (the accent, until a theme splits them)']
 
+# DESIGN.200-27: the Design notes workspace's own palette. Its components
+# carried these as literals in the note's slot; here they are tokens, the same
+# values, so the workspace builds as the app does. The workspace's panes set
+# the paper's and the ink's names (--bg, --ink, …) to these, inside themselves.
+[colour.workspace]
+"--ws-window"        = ['#ebeaee', '#18191d', "the workspace's window, behind its panes"]
+"--ws-dock"          = ['#f5f5f7', '#222327', "the workspace's sidebar"]
+"--ws-dock-ink"      = ['#4c4f5a', '#bec0ca', "the sidebar's text"]
+"--ws-dock-on"       = ['#354d99', '#b4c2ff', "the sidebar's current destination"]
+"--ws-dock-selected" = ['#e2e5ed', '#343846', "the sidebar's selected row"]
+"--ws-shade"         = ['#23242a2e', '#23242a2e', 'the shade behind the sidebar on a narrow window']
+"--ws-bg"            = ['#ffffff', '#202125', 'a workspace pane']
+"--ws-card"          = ['#ffffff', '#25262b', "a control's face in a pane"]
+"--ws-panel"         = ['#f8f8fa', '#292a30', "a pane's head"]
+"--ws-ink"           = ['#202124', '#eff0f4', "a pane's text"]
+"--ws-muted"         = ['#60636b', '#b3b5bf', "a pane's labels"]
+"--ws-accent"        = ['#344da8', '#a4b4ff', "a pane's ids and links"]
+"--ws-focus"         = ['#435bb7', '#acbaff', "a pane's keyboard ring"]
+"--ws-line"          = ['#dedee3', '#42444c', "a pane's hairlines"]
+"--ws-hover"         = ['#f4f4f7', '#2b2c34', "a pane's row under the pointer"]
+"--ws-row-sel"       = ['#eff0f5', '#333641', "a pane's selected row"]
+"--ws-sel"           = ['#eceef6', '#313444', "a pane's pressed toggle"]
+"--ws-rail"          = ['#f2f2f4', '#222327', "the ticket list's rail"]
+"--ws-active"        = ['#3f55a6', '#9eaef8', 'the ticket being read']
+"--ws-thumb"         = ['#bfc0c7', '#666875', "a pane's scroll thumb"]
+
 [colour.signal]
 "--warn" = ['#b3261e', '#ff8a80', 'offline, a refusal, a filter that matches nothing, an unknown word']
 "--live" = ['#2f7a2a', '#6cc66a', 'done in a roll-up, a write that landed']
