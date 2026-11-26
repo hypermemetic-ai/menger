@@ -34,12 +34,22 @@ export default async ({ test, assert, openPage, sy, fs, path, eventually }) => {
     await shell.locator(".pages-area button", { hasText: "Notes" }).click();
     const notes = shell.locator('[data-component="workspace-notes"] .notes');
     await notes.waitFor();
-    if (!(await notes.locator("aside .entry").first().isVisible().catch(() => false))) await notes.locator("button.browse").click();
+    if (!(await notes.locator("aside .entry").first().isVisible().catch(() => false))) await notes.getByRole("button", { name: "Browse", exact: true }).click();
     const entry = notes.locator("aside .entry", { hasText: "Workspace first screen" });
     await eventually("the note is listed", async () => (await entry.count()) === 1, 30_000);
     await entry.click();
     await eventually("the note is opened in the editor", async () => (await notes.locator(`.paper [data-component="editor-body"][data-id="${note.id}"] > *`).count()) > 0, 30_000);
     await shot(page, "3-notes");
+
+    const divider = notes.getByRole("separator", { name: "Note and Slot pane widths" });
+    const paper = notes.locator(".paper");
+    const width = (await paper.boundingBox()).width;
+    await divider.press("ArrowRight");
+    await eventually("the editor grows by one keyboard step", async () => Math.abs((await paper.boundingBox()).width - width - 24) < 2);
+    await divider.press("End");
+    assert(!(await notes.locator(".own-slot").isVisible()), "the slot collapses");
+    await notes.getByRole("group", { name: "Visible panes" }).getByRole("button", { name: "Slot", exact: true }).click();
+    await divider.waitFor();
 
     // Search: tickets by the app's own search page, and note titles.
     await shell.locator(".pages-area button", { hasText: "Search" }).click();
