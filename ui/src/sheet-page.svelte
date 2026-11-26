@@ -101,7 +101,6 @@
   import CodeYaml from "plexus-ui:code-yaml";
   import CodeGo from "plexus-ui:code-go";
   import CodeHtml from "plexus-ui:code-html";
-  import CodeSvelte from "plexus-ui:code-svelte";
   import CodeCss from "plexus-ui:code-css";
   import CodeLegacy from "plexus-ui:code-legacy";
   // CODE-3: a repository in a body, its parts, and its page.
@@ -285,7 +284,6 @@
       ["code-yaml", CodeYaml, (t) => ({ code: "name: menger\nports: [4455, 4456]" }), [], {}],
       ["code-go", CodeGo, (t) => ({ code: "func main() { fmt.Println(1) }" }), [], {}],
       ["code-html", CodeHtml, (t) => ({ code: "<p class=\"x\">hi</p>" }), [], {}],
-      ["code-svelte", CodeSvelte, () => ({ code: "{#if ready}<Badge />{/if}" }), [], {}],
       ["code-css", CodeCss, (t) => ({ code: ".x { color: red; }" }), [], {}],
       ["code-legacy", CodeLegacy, (t) => ({ code: "cargo test -p menger --test apart  # a selection", lang: "shell" }), [], {}],
       // CODE-3: a repository in a body — the sheet's own, drawn with no call — and its parts alone.
