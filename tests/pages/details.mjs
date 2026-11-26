@@ -299,6 +299,51 @@ After the folds.
     }
   });
 
+  await test("a_notes_canvas_keeps_ink_and_text_across_readers", async () => {
+    const body = "Sketch the next page.";
+    const id = sy("notes", "create", "--title", "Drawing", "--body", body)[0].note.id;
+    const a = await openPage(`#/note/${id}`), b = await openPage(`#/note/${id}`);
+    try {
+      await b.page.setViewportSize({ width: 390, height: 844 });
+      const openCanvas = async page => {
+        await page.getByRole("button", { name: "Open canvas", exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: "Drawing canvas" });
+        await dialog.waitFor();
+        return dialog;
+      };
+      const desktop = await openCanvas(a.page), mobile = await openCanvas(b.page);
+      const board = desktop.getByRole("application", { name: "Drawing surface" });
+      const rect = await board.boundingBox();
+      await a.page.mouse.move(rect.x + 60, rect.y + 90);
+      await a.page.mouse.down();
+      await a.page.mouse.move(rect.x + 160, rect.y + 115, { steps: 7 });
+      await a.page.mouse.up();
+      const stroke = desktop.locator("svg path");
+      await stroke.waitFor();
+      assert(await stroke.evaluate(el => parseFloat(getComputedStyle(el).strokeWidth) >= 12), "fat marker");
+      await mobile.locator("svg path").waitFor();
+      await mobile.getByRole("button", { name: "Text", exact: true }).click();
+      await mobile.getByRole("application").click({ position: { x: 80, y: 150 } });
+      await mobile.getByRole("textbox", { name: "Canvas text" }).fill("First page");
+      await mobile.getByRole("textbox", { name: "Canvas text" }).press("Enter");
+      await desktop.getByText("First page", { exact: true }).waitFor();
+      await desktop.getByRole("button", { name: "Undo" }).click();
+      await mobile.locator("svg path").waitFor({ state: "detached" });
+      assert(await desktop.getByText("First page", { exact: true }).isVisible(), "undo leaves the other reader's label");
+      await desktop.getByRole("button", { name: "Redo" }).click();
+      await mobile.locator("svg path").waitFor();
+      await a.page.reload();
+      const reopened = await openCanvas(a.page);
+      await reopened.locator("svg path").waitFor();
+      await reopened.getByText("First page", { exact: true }).waitFor();
+      await reopened.getByRole("button", { name: "Close", exact: true }).click();
+      assert(sy("notes", "get", "--id", id)[0].note.body === body, "drawing preserves the note prose");
+    } finally {
+      await a.context.close();
+      await b.context.close();
+    }
+  });
+
   await test("right_click_comments_on_a_note_block_or_selection", async () => {
     const passage = "Choose a version to publish.";
     const body = "Release notes 📝\n\n" + passage + "\n\nDone.";
