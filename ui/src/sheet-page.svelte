@@ -124,6 +124,8 @@
   import SpecTasks from "plexus-ui:spec-tasks";
   import TagSource from "plexus-ui:tag-source";
   import EditorBody from "plexus-ui:editor-body";
+  import EditorPlace from "plexus-ui:editor-place";
+  import NoteFoldMenu from "plexus-ui:note-fold-menu";
   import NoteMargin from "plexus-ui:note-margin";
   import NoteSlot from "plexus-ui:note-slot";
   import MediaDraw from "plexus-ui:media-draw";
@@ -131,6 +133,7 @@
   import EditorScreen from "plexus-ui:editor-screen";
   import PageEditor from "plexus-ui:page-editor";
   import TicketHead from "plexus-ui:ticket-head";
+  import TicketFamily from "plexus-ui:ticket-family";
   import TicketHistory from "plexus-ui:ticket-history";
   import SearchSelect from "plexus-ui:search-select";
   import TicketPicker from "plexus-ui:ticket-picker";
@@ -252,6 +255,8 @@
     ]],
     ["the ticket", [
       ["ticket-head", TicketHead, ID, ["hover", "focus"], gone],
+      // SURFACE-26: a ticket's parent, siblings and children, alone — the sheet's ticket has none: its parent line.
+      ["ticket-family", TicketFamily, ID, [], {}],
       // V2-50: the collision page and a name's resolution, by the sheet's id (one ticket: no rows; its empty, a name none fits).
       ["ticket-collision", TicketCollision, ID, [], gone],
       ["ticket-by-name", TicketByName, ID, [], {}],
@@ -323,6 +328,10 @@
       ["note-slot", NoteSlot, (t) => ({ note: "zzqqxxjj" }), ["hover", "focus"], {}],
       // EDITOR-8: the rendering as the editor; hover and focus held on its revisions link (EDITOR-9: a block has no highlight).
       ["editor-body", EditorBody, ID, ["hover", "focus"], { loading: { sheet: "loading" }, ...gone }, false, { hover: [".revs"], focus: [".revs"] }],
+      // SURFACE-26: where an editor's caret and scroll wait through a push — a helper: it draws nothing.
+      ["editor-place", EditorPlace, (t) => ({}), [], {}],
+      // SURFACE-26: the selection's menu, alone — closed, as it is until a passage is selected in a note.
+      ["note-fold-menu", NoteFoldMenu, (t) => ({}), [], {}],
       // EDITOR-10: what a doc absorbed, drawn — a file that is none here stays its link; the ingest draws nothing of its own.
       ["media-draw", MediaDraw, () => ({ body: `[deck.pdf](media:${"0".repeat(64)})\n\nA doc absorbs anything from outside.` }), [], {}],
       ["media-ingest", MediaIngest, F, [], {}],

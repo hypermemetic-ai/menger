@@ -1578,6 +1578,8 @@
   .editor-body :global(.nm-u.nm-linked) { color: var(--accent); text-decoration-color: var(--accent); cursor: pointer; }
   .editor-body :global(.nm-u[data-preview-mark]:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
   .editor-body :global(.nm-placed[data-mark-preview]:popover-open) {
+    /* SURFACE-26: the card's place is note-margin's to set, on the card; unset, it is where the browser puts it. */
+    --preview-left: auto; --preview-top: auto; --preview-height: none;
     position: fixed; inset: auto; left: var(--preview-left); top: var(--preview-top);
     margin: 0; width: min(28rem, calc(100vw - 16px)); max-height: var(--preview-height);
     overflow: auto; overscroll-behavior: contain; box-sizing: border-box; padding: 0;

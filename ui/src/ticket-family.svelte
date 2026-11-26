@@ -97,6 +97,6 @@
   .line a span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .actions { display:flex; gap:12px; }
   .actions button { padding:2px 0; border:0; background:none; color:var(--accent); font:inherit; cursor:pointer; }
-  .line a:hover,.actions button:hover { text-decoration:underline; }
-  .family :is(a,button):focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+  .line a:hover,.actions button:hover,.line a:global([data-sheet~=hover]),.actions button:global([data-sheet~=hover]) { text-decoration:underline; }
+  .family :is(a,button):focus-visible,.family :is(a,button):global([data-sheet~=focus]) { outline:2px solid var(--focus); outline-offset:2px; }
 </style>
