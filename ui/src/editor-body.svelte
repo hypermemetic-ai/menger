@@ -1184,29 +1184,40 @@
   });
   function foldSelection(ev) {
     if (!view || ev.altKey || (ev.shiftKey && ev.button === 2) || !view.contentDOM.contains(ev.target)) return;
-    const { from, to } = view.state.selection.main;
-    const text = view.state.sliceDoc(from, to).trim();
-    if (!text) return;
+    const selected = view.state.selection.main;
     const keyboard = ev.clientX === 0 && ev.clientY === 0;
-    const hit = keyboard ? from : view.posAtCoords({ x: ev.clientX, y: ev.clientY });
-    if (hit == null || hit < from || hit > to) return;
+    const hit = keyboard ? selected.head : view.posAtCoords({ x: ev.clientX, y: ev.clientY });
+    if (hit == null) return;
+    const onSelection = !selected.empty && hit >= selected.from && hit <= selected.to && !!view.state.sliceDoc(selected.from, selected.to).trim();
+    let { from, to } = selected;
+    if (!onSelection) {
+      if (!isNote || ev.target.closest?.("a, button, input, textarea, select, [role=button]")) return;
+      const block = ev.target.closest?.("[data-block]");
+      if (block?.widget instanceof Drawn) {
+        from = view.posAtDOM(block);
+        to = Math.min(view.state.doc.length, from + block.widget.text.length);
+      } else {
+        ({ from, to } = view.state.doc.lineAt(hit));
+      }
+    }
+    const text = view.state.sliceDoc(from, to);
     ev.preventDefault();
     ev.stopPropagation();
     const box = view.coordsAtPos(from);
     // Relative positions keep the selected characters anchored while the summary is being named.
     const start = isNote ? Y.createRelativePositionFromTypeIndex(ytext, from, 0) : null;
-    const end = isNote ? Y.createRelativePositionFromTypeIndex(ytext, to, -1) : null;
+    const end = from === to ? start : isNote ? Y.createRelativePositionFromTypeIndex(ytext, to, -1) : null;
     const original = view.state.sliceDoc(from, to);
     function selection() {
       if (!view) return null;
       const a = start ? Y.createAbsolutePositionFromRelativePosition(start, ydoc)?.index : from;
       const z = end ? Y.createAbsolutePositionFromRelativePosition(end, ydoc)?.index : to;
-      if (a == null || z == null || a >= z || z > view.state.doc.length) return null;
+      if (a == null || z == null || (from === to ? a > z : a >= z) || z > view.state.doc.length) return null;
       const content = view.state.sliceDoc(a, z);
       if (!isNote && content !== original) return null;
       return { from: a, to: z, text: content, a: view.state.doc.lineAt(a).number, b: view.state.doc.lineAt(z).number };
     }
-    async function request(prompt) {
+    async function request(prompt, recipient) {
       // An anchor on the server can only address a local edit after its CRDT update arrives.
       if (isNote) {
         if (sending) await sending;
@@ -1214,7 +1225,7 @@
         if (outbox.length || sending) return "The note is still saving. Try again when it is saved.";
       }
       const range = selection();
-      return range ? askSelection(range, prompt, "agent", true) : "The selection has changed. Select the passage again.";
+      return range ? askSelection(range, prompt, recipient, true) : "The selection has changed. Select the passage again.";
     }
     function collapse(summary) {
       const range = selection();
@@ -1244,7 +1255,11 @@
       });
       return true;
     }
-    foldMenu.open(text, keyboard ? box?.left ?? 0 : ev.clientX, keyboard ? box?.bottom ?? 0 : ev.clientY, { collapse: isNote ? collapse : null, request });
+    foldMenu.open(text, keyboard ? box?.left ?? 0 : ev.clientX, keyboard ? box?.bottom ?? 0 : ev.clientY, {
+      collapse: onSelection && isNote ? collapse : null,
+      request: onSelection ? prompt => request(prompt, "agent") : null,
+      comment: isNote ? body => request(body, "") : null,
+    });
   }
   function init(tk) {
     acked = isNote ? null : tk.body;
