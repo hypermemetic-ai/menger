@@ -65,15 +65,23 @@
   let shown = $state(sheet != null ? SAMPLE : null); // { src, alt }
   const onApp = !/^\/(studio|frame)(\/|$)/.test(location.pathname) && window.parent === window;
 
+  let editing = $state(false);
   async function open(img) {
-    shown = { src: img.currentSrc || img.src, alt: (img.getAttribute("alt") ?? "").trim() };
+    editing = false;
+    const note=img.closest('[data-surface="editor-body"][data-kind="note"]')?.dataset.ticket;
+    const hash=new URL(img.currentSrc || img.src,location.href).pathname.match(/^\/media\/([a-f0-9]{64})$/)?.[1];
+    shown = { note, hash, src: img.currentSrc || img.src, alt: (img.getAttribute("alt") ?? "").trim() };
     await tick();
     if (dialog && !dialog.open) dialog.showModal();
   }
-  function close() { dialog?.close(); }
-  function closed() { shown = null; }
+  function close() {
+    if(dialog?.querySelector(".photo-editor[data-saving]"))return;
+    if(dialog?.querySelector(".photo-editor[data-dirty]") && !window.confirm("Discard unsaved annotations?"))return;
+    dialog?.close();
+  }
+  function closed() { shown = null; editing = false; }
   // A click on the backdrop (the dialog itself, around its box) or on the frame around the image closes it.
-  function clicked(ev) { if (!ev.target.closest?.("img, .iz-bar")) close(); }
+  function clicked(ev) { if (!editing && !ev.target.closest?.("img, .iz-bar")) close(); }
 
   $effect(() => {
     if (sheet != null || !onApp) return;
@@ -98,22 +106,30 @@
     </div>
   </div>
 {:else}
-  <dialog class="image-zoom" data-surface="image-zoom" data-open={shown ? "" : undefined} bind:this={dialog} onclose={closed} onclick={clicked} aria-label={shown?.alt || "image"}>
+  <dialog class="image-zoom" data-surface="image-zoom" data-open={shown ? "" : undefined} bind:this={dialog} oncancel={ev=>{ev.preventDefault();close();}} onclose={closed} onclick={clicked} aria-label={shown?.alt || "image"}>
     {#if shown}
       <div class="iz-bar">
+        {#if shown.note && shown.hash && !editing}<button class="iz-btn" onclick={()=>editing=true}>Annotate</button>{/if}
         <a class="iz-btn" href={shown.src} target="_blank" rel="noopener noreferrer" data-action="open-original">open</a>
         <button type="button" class="iz-btn" data-action="close" onclick={close}>close <kbd>esc</kbd></button>
       </div>
+      {#if editing}
+        <div class="photo-host" data-slot="photo-annotation" data-component="note-photo-editor" data-note={shown.note} data-hash={shown.hash} data-alt={shown.alt}></div>
+      {:else}
       <figure class="iz-fig">
         <img class="iz-img" src={shown.src} alt={shown.alt} data-field="image"/>
         {#if shown.alt}<figcaption data-field="caption">{shown.alt}</figcaption>{/if}
       </figure>
+      {/if}
     {/if}
   </dialog>
 {/if}
 
 <style>
   dialog.image-zoom { box-sizing: border-box; width: 100vw; height: 100vh; max-width: 100vw; max-height: 100vh; margin: 0; padding: 0; border: 0; background: transparent; color: var(--ink); overflow: hidden; }
+  .photo-host { width:100%; flex:1; min-height:0; }
+  .photo-host :global(note-photo-editor) { display:block; height:100%; }
+  dialog.image-zoom:has(.photo-host) { height:100dvh; max-height:100dvh; background:var(--bg); }
   dialog.image-zoom[open] { display: flex; flex-direction: column; }
   dialog.image-zoom::backdrop { background: var(--bg); opacity: 0.94; }
   .iz-bar { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px; }
