@@ -556,11 +556,11 @@
   }
   // EDITOR-13: ctrl/⌘+enter in an answer sends it — the engine's chord, heard in the reply box it was pressed in.
   const replyKey = (ev) => { const t = shown.find((x) => String(x.thread) === ev?.target?.data?.["reply-to"]); if (t) reply(t); };
-  b.keys({ "ctrl+enter": { to: replyKey, label: "send the answer" }, "meta+enter": { to: replyKey, label: "send the answer" } });
+  b.keys({ "ctrl+enter": { to: replyKey, label: "Post reply" }, "meta+enter": { to: replyKey, label: "Post reply" } });
   const when = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 </script>
 
-<PillTable/><aside class="note-margin" data-field="margin" data-beside={placedBeside ? "" : undefined} aria-label="questions on the text" bind:this={wrap}>
+<PillTable/><aside class="note-margin" data-field="margin" data-beside={placedBeside ? "" : undefined} aria-label="Comments on the note" bind:this={wrap}>
   {#each shown as t (t.thread)}
     <article class="card" data-thread={t.thread} data-state={t.resolved ? "resolved" : t.gone ? "detached" : "open"}>
       <p class="quote" title={t.quote}>{#if t.gone}<span class="tag" data-detached>detached</span>{/if}«{t.quote.length > 80 ? t.quote.slice(0, 80) + "…" : t.quote}»</p>
@@ -571,10 +571,10 @@
       {#if t.resolved}
         <p class="muted done">resolved by {t.resolved.by} · <button type="button" class="link" data-action="reopen" onclick={() => resolve(t, true)}>open again</button></p>
       {:else}
-        <textarea class="say" data-field="reply" rows="2" placeholder="answer… (an image pastes)" aria-label="an answer" bind:value={drafts[t.thread]}
+        <textarea class="say" data-field="reply" rows="2" placeholder="Write a comment…" aria-label="Reply to thread" bind:value={drafts[t.thread]}
                   data-reply-to={t.thread} onpaste={(ev) => pasted(ev, t)}></textarea>
         <p class="acts">
-          <button type="button" class="pick" data-action="reply" disabled={!(drafts[t.thread] ?? "").trim()} onclick={() => reply(t)}>answer</button>
+          <button type="button" class="pick" data-action="reply" disabled={!(drafts[t.thread] ?? "").trim()} onclick={() => reply(t)}>Post reply</button>
           <button type="button" class="pick" data-action="resolve" onclick={() => resolve(t, false)}>resolve</button>
         </p>
       {/if}
