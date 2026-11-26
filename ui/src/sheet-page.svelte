@@ -36,6 +36,8 @@
   import HelloList from "plexus-ui:hello-list";
   import JumpPaletteSv from "plexus-ui:jump-palette-sv";
   import KeysGlobal from "plexus-ui:keys-global";
+  import NotePhotoEditor from "plexus-ui:note-photo-editor";
+  import NoteKeyboard from "plexus-ui:note-keyboard";
   import ImageZoom from "plexus-ui:image-zoom";
   import TicketMenu from "plexus-ui:ticket-menu";
   import KeysHelp from "plexus-ui:keys-help";
@@ -235,6 +237,8 @@
       // The global keys, drawn as their list: every page-wide chord and the action it emits.
       ["keys-global", KeysGlobal, (t) => ({ sheet: "list" }), [], {}],
       // EDITOR-31: an image in a body, opened large — the modal as a click on one draws it.
+      ["note-photo-editor", NotePhotoEditor, F, [], {}],
+      ["note-keyboard", NoteKeyboard, F, [], {}],
       ["image-zoom", ImageZoom, (t) => ({ sheet: "open" }), ["hover", "focus"], {}],
       // SHELL.176-8: the right-click menu, open on a sample ticket with its status group and a section.
       ["ticket-menu", TicketMenu, (t) => ({ sheet: "open" }), ["hover", "focus", "checked", "disabled"], {}, false, { hover: [".tm-item"], focus: [".tm-item"], checked: [".tm-opt"], disabled: [".tm-item"] }],

@@ -37,6 +37,7 @@
     if(active)draw(ctx,active);
   }
   async function load(){
+    if(!note || !/^[a-f0-9]{64}$/.test(hash || "")){status="Open a photo in a note to annotate it.";return;}
     try{
       const [photo,event]=await Promise.all([image("/media/"+hash),b.call("notes.slot",{id:note}).then(r=>result(r,"slot"))]);
       const prefix="photo_"+hash+"_";
