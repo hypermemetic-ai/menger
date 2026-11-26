@@ -1,5 +1,5 @@
 {
-  "#/": "page-editor",
+  "#/": "super-ego-study",
   "#/board": "board-frame",
   "#/f/:filter": "board-frame",
   "#/ticket/:id": "page-ticket",
