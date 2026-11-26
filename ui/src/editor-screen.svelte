@@ -379,6 +379,16 @@
   .divider:hover::before, .divider:global([data-sheet~=hover])::before { background: var(--muted); }
   .divider[data-dragging]::before { background: var(--accent); }
   .divider:focus-visible::before, .divider:global([data-sheet~=focus])::before { left: 3px; width: 3px; background: var(--focus); }
+  /* A text-only note spans both tracks, including a reader's saved split.
+     Keep the slot mounted so clearing the note's layout prop restores it live. */
+  .page[data-two]:has(> .slot-col :global([data-field=slot][data-text-only])) > .note-col {
+    display: block;
+    grid-area: 1 / 1 / -1 / -1;
+    border-inline-end: 0;
+  }
+  .page[data-two]:has(> .slot-col :global([data-field=slot][data-text-only])) > :is(.tabs, .slot-col, .divider) {
+    display: none;
+  }
   .tabs { display: none; }
   @media (max-width: 759px) {
     .page[data-two] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }

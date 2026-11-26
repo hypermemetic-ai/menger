@@ -98,7 +98,7 @@
   }
 </script>
 
-<section class="note-slot" data-field="slot" data-note={note} data-state={building?.failed ? "failed" : building ? "building" : shown ? "filled" : slotOf.status === "pending" ? "pending" : "empty"} aria-label="the note's slot">
+<section class="note-slot" data-field="slot" data-note={note} data-text-only={slot?.props?.["menger.noteLayout"] === "text" ? "" : undefined} data-state={building?.failed ? "failed" : building ? "building" : shown ? "filled" : slotOf.status === "pending" ? "pending" : "empty"} aria-label="the note's slot">
   <header class="head">
     <b class="label">slot</b>
     {#if shown}
