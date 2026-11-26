@@ -42,7 +42,6 @@
   import CodeYaml from "plexus-ui:code-yaml";
   import CodeGo from "plexus-ui:code-go";
   import CodeHtml from "plexus-ui:code-html";
-  import CodeSvelte from "plexus-ui:code-svelte";
   import CodeCss from "plexus-ui:code-css";
   import CodeLegacy from "plexus-ui:code-legacy";
 
@@ -53,7 +52,7 @@
   const mark = $derived(valueOf(markProp, null));
   const keep = $derived(valueOf(keepProp, null));
   const jump = $derived(valueOf(jumpProp, null));
-  const COMPONENTS = { rust: CodeRust, javascript: CodeJavascript, python: CodePython, json: CodeJson, yaml: CodeYaml, go: CodeGo, html: CodeHtml, svelte: CodeSvelte, css: CodeCss, legacy: CodeLegacy };
+  const COMPONENTS = { rust: CodeRust, javascript: CodeJavascript, python: CodePython, json: CodeJson, yaml: CodeYaml, go: CodeGo, html: CodeHtml, css: CodeCss, legacy: CodeLegacy };
   const lang = $derived(langOfPath(path));
   const Painter = $derived(lang && PAINTER[lang] ? COMPONENTS[PAINTER[lang]] : null);
 

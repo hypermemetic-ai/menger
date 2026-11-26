@@ -69,7 +69,7 @@
     } catch { /* a private window: the choice lasts the page */ }
   }
   /** Each language's painting component. */
-  export const PAINTER = { rust: "rust", javascript: "javascript", jsx: "javascript", typescript: "javascript", tsx: "javascript", python: "python", json: "json", yaml: "yaml", go: "go", sql: "legacy", html: "html", svelte: "svelte", css: "css", shell: "legacy", toml: "legacy", diff: "legacy", haskell: "legacy", dockerfile: "legacy", lua: "legacy" };
+  export const PAINTER = { rust: "rust", javascript: "javascript", jsx: "javascript", typescript: "javascript", tsx: "javascript", python: "python", json: "json", yaml: "yaml", go: "go", sql: "legacy", html: "html", svelte: "html", css: "css", shell: "legacy", toml: "legacy", diff: "legacy", haskell: "legacy", dockerfile: "legacy", lua: "legacy" };
 </script>
 
 <script>
@@ -80,12 +80,11 @@
   import CodeYaml from "plexus-ui:code-yaml";
   import CodeGo from "plexus-ui:code-go";
   import CodeHtml from "plexus-ui:code-html";
-  import CodeSvelte from "plexus-ui:code-svelte";
   import CodeCss from "plexus-ui:code-css";
   import CodeLegacy from "plexus-ui:code-legacy";
 
   let { code = "", info = "", path = "", why = "" } = $props();
-  const COMPONENTS = { rust: CodeRust, javascript: CodeJavascript, python: CodePython, json: CodeJson, yaml: CodeYaml, go: CodeGo, html: CodeHtml, svelte: CodeSvelte, css: CodeCss, legacy: CodeLegacy };
+  const COMPONENTS = { rust: CodeRust, javascript: CodeJavascript, python: CodePython, json: CodeJson, yaml: CodeYaml, go: CodeGo, html: CodeHtml, css: CodeCss, legacy: CodeLegacy };
   const said = $derived(String(info ?? "").trim().split(/\s+/)[0] || "");
   const lang = $derived(langOf(said));
   const Painter = $derived(lang ? COMPONENTS[PAINTER[lang]] : null);
