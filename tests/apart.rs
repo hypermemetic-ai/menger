@@ -1624,6 +1624,28 @@ const OWN_TIMERS: [&str; 6] = ["setTimeout(", "setInterval(", "requestAnimationF
 /// once the arrow keys rest 500 ms — one answer for a run of keys.
 const WRITE_PAUSE: [&str; 2] = ["editor-body.svelte", "image-pick.svelte"];
 
+/// FRAME-73: a component whose timer is a pointer's or a load's wait, not a
+/// read's debounce — note-margin closes a passage's preview card 160 ms
+/// after the pointer leaves it and swallows a tap's synthesized click for
+/// 500 ms; tag-components says a pinned component is unavailable once it
+/// has not drawn in 10 s. No `live` spec keeps either. Named here, reviewed
+/// here, as a write's pause is.
+const POINTER_WAIT: [&str; 2] = ["note-margin.svelte", "tag-components.svelte"];
+
+/// FRAME-73: a component that follows `tickets.watch` by hand and waits
+/// 100 ms before it asks a snapshot again. That is a read's debounce, the
+/// bus's to keep, and the bus cannot yet say it: FRAME-1 › bus's `refetch`
+/// rule is not built. Named until it is — a name leaves this list with the
+/// timer it excuses, and no name joins it.
+const REFETCH_WAIT: [&str; 2] = ["nav-tree-sv.svelte", "ticket-family.svelte"];
+
+/// FRAME-73: a source that says `"script"` as a grammar's tag, not as an
+/// allow-list's — code-html is Lezer's HTML grammar, which tokenizes a
+/// script's text to colour it. It calls nothing (`uses` is empty) and puts
+/// no HTML on the page. Every other mark of a sanitizer is still refused
+/// there.
+const GRAMMAR_TAGS: [&str; 1] = ["code-html.svelte"];
+
 /// Whether `code` draws a `<svelte:element …>` that spreads attributes
 /// (`{...`) — elements and attributes taken from data, the copied
 /// allow-list's way of drawing a body.
@@ -1669,8 +1691,10 @@ const BUS_WANTS: [Wants; 6] = [
     // SURFACE-16: the rendering is ticket-view's, from props alone; ticket-body keeps the live spec and places it.
     ("ticket-body.svelte", &[], &["markdown(", "$derived(b.live(", "$derived(live("], &["ticket-view"]),
     ("ticket-view.svelte", &[("{@html markdown(", 1), ("export const uses = [];", 1)], &["live(", "bus(", "call("], &[]),
-    ("ticket-head.svelte", &[], &["data-chip-id", "{#snippet chip", "$derived(b.live(", "$derived(live("], &["ticket-chip-sv"]),
-    ("nav-tree-sv.svelte", &[], &["data-nav-flat-row", "data-nav-row", "\"tickets.list\""], &["nav-flat-sv", "nav-children-sv"]),
+    // FRAME-73: ticket-family took the parent chip's place in the head (0ebfd90a).
+    ("ticket-head.svelte", &[], &["data-chip-id", "{#snippet chip", "$derived(b.live(", "$derived(live("], &["ticket-family"]),
+    // FRAME-73: it asks `tickets.list` to rank its groups by their latest change (7f8d8d03), and still draws no row.
+    ("nav-tree-sv.svelte", &[], &["data-nav-flat-row", "data-nav-row"], &["nav-flat-sv", "nav-children-sv"]),
 ];
 
 /// What FRAME-25 finds of the old road in menger's svelte/1 sources (file
@@ -1685,12 +1709,12 @@ fn bus_breaks(sources: &[(String, String)]) -> Vec<String> {
     let mut out = Vec::new();
     for (f, text) in sources.iter().filter(|(f, _)| f.ends_with(".svelte")) {
         let code = svelte_code(text);
-        if code.contains("live(") && !WRITE_PAUSE.contains(&f.as_str()) {
+        if code.contains("live(") && ![&WRITE_PAUSE[..], &POINTER_WAIT[..], &REFETCH_WAIT[..]].concat().contains(&f.as_str()) {
             for t in OWN_TIMERS.iter().filter(|t| code.contains(*t)) {
                 out.push(format!("ui/src/{f}: keeps time by hand (`{t}`) beside a live(: the bus's debounce_ms keeps the time (a focus or a scroll is Svelte's tick() or an action)"));
             }
         }
-        for m in OWN_SANITIZER.iter().filter(|m| code.contains(*m)) {
+        for m in OWN_SANITIZER.iter().filter(|m| code.contains(*m) && !(**m == "\"script\"" && GRAMMAR_TAGS.contains(&f.as_str()))) {
             out.push(format!("ui/src/{f}: a sanitizer, markdown or HTML of its own (`{m}`): the body goes through markdown from plexus-ui/host"));
         }
         if spreads_element(&code) {
@@ -1759,7 +1783,7 @@ fn the_svelte_board_rides_the_bus() {
     let page = format!("{head}<script>\n  import {{ live }} from \"plexus-ui/host\";\n  import Head from \"plexus-ui:ticket-head\";\n  import Body from \"plexus-ui:ticket-body\";\n</script>\n<!-- no DOMParser, no allow-list, no data-chip-id -->\n<Head id={{id}}/><Body id={{id}}/><svelte:element this={{\"h\" + n}}>x</svelte:element>\n");
     let body = format!("{head}<script>\n  import {{ live }} from \"plexus-ui/host\";\n  import View from \"./ticket-view.svelte\";\n</script>\n<View body={{t.body}}/>\n");
     let view = format!("{head}<script>\n  import {{ markdown }} from \"plexus-ui/host\";\n</script>\n<div>{{@html markdown(body)}}</div>\n");
-    let chips = format!("{head}<script>\n  import Chip from \"./ticket-chip-sv.svelte\";\n</script>\n<Chip id={{p}}/>\n");
+    let chips = format!("{head}<script>\n  import Family from \"./ticket-family.svelte\";\n</script>\n<Family id={{p}}/>\n");
     let nav = format!("{head}<script>\n  import NavFlat from \"./nav-flat-sv.svelte\";\n  import NavChildren from \"./nav-children-sv.svelte\";\n</script>\n");
     let good = given(&[("jump-palette-sv.svelte", &palette), ("board-rows-sv.svelte", &rows), ("ticket-page-sv.svelte", &page), ("ticket-body.svelte", &body), ("ticket-view.svelte", &view), ("ticket-head.svelte", &chips), ("nav-tree-sv.svelte", &nav), ("x.rhx", "{#each $x as y}DOMParser")]);
     assert_eq!(bus_breaks(&good), Vec::<String>::new());
@@ -1779,7 +1803,6 @@ fn the_svelte_board_rides_the_bus() {
         "ui/src/jump-palette-sv.svelte: says `when:` 0 time(s), not 2",
         "ui/src/nav-tree-sv.svelte: says `data-nav-flat-row`, which the bus or a sibling now does",
         "ui/src/nav-tree-sv.svelte: says `data-nav-row`, which the bus or a sibling now does",
-        "ui/src/nav-tree-sv.svelte: says `\"tickets.list\"`, which the bus or a sibling now does",
         "ui/src/ticket-page-sv.svelte: a sanitizer, markdown or HTML of its own (`DOMParser`): the body goes through markdown from plexus-ui/host",
         "ui/src/ticket-page-sv.svelte: a sanitizer, markdown or HTML of its own (`parseFromString`): the body goes through markdown from plexus-ui/host",
         "ui/src/ticket-page-sv.svelte: a sanitizer, markdown or HTML of its own (`\"script\"`): the body goes through markdown from plexus-ui/host",
