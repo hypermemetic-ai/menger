@@ -63,7 +63,7 @@
   function startDrawing(e) {
     if (!e.isPrimary || e.button !== 0 || pointer !== null) return;
     const { x, y } = point(e);
-    if (tool === "Text") { placeLabel(x, y); return; }
+    if (tool === "Text") { e.preventDefault(); placeLabel(x, y); return; }
     pointer = e.pointerId;
     board.setPointerCapture(pointer);
     if (tool === "Pan") {
