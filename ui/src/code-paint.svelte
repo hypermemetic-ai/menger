@@ -17,7 +17,7 @@
 <script>
   import { classHighlighter, highlightTree } from "@lezer/highlight";
 
-  let { code = "", parser = null, language = null, name = "" } = $props();
+  let { code = "", parser = null, language = null, name = "", tokenClass = (_text, _from, _to, cls) => cls } = $props();
   let runs = $state(null); // [{ text, cls }] once painted
   /** EDITOR-12: the runs as lines (code-card's `.ln`: wrapped, a line's rows hang past its indent). */
   const rows = $derived.by(() => {
@@ -37,7 +37,7 @@
   /** The highlighted ranges of `text` by `grammar`, at once (the editor's, for a fence's source). */
   const rangesOf = (grammar, text) => {
     const out = [];
-    highlightTree(grammar.parse(text), classHighlighter, (from, to, cls) => out.push({ from, to, cls }));
+    highlightTree(grammar.parse(text), classHighlighter, (from, to, cls) => out.push({ from, to, cls: tokenClass(text, from, to, cls) }));
     return out;
   };
 
@@ -66,7 +66,7 @@
       let at = 0;
       highlightTree(tree, classHighlighter, (from, to, cls) => {
         if (from > at) out.push({ text: text.slice(at, from), cls: "" });
-        out.push({ text: text.slice(from, to), cls });
+        out.push({ text: text.slice(from, to), cls: tokenClass(text, from, to, cls) });
         at = to;
       });
       if (at < text.length) out.push({ text: text.slice(at), cls: "" });
