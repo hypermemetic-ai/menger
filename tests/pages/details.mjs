@@ -396,7 +396,12 @@ After the folds.
       assert(await post.isDisabled(), "empty comments cannot be posted");
       await menu.getByRole("textbox", { name: "Comment" }).fill("Which version?");
       await post.click();
-      await note.locator("article[data-thread]").getByText("Which version?", { exact: true }).waitFor();
+      const discussion = note.locator("article[data-thread]").filter({ hasText: "Which version?" });
+      for (const text of ["Could we pin it?", "Yes, the tested revision."]) {
+        await discussion.getByRole("textbox", { name: "Reply to thread" }).fill(text);
+        await discussion.getByRole("button", { name: "Post reply" }).click();
+        await discussion.getByText(text, { exact: true }).waitFor();
+      }
       await note.locator("[data-field=body]").evaluate(el => {
         const view = el.editorView, start = view.state.doc.toString().indexOf("version");
         view.focus();
@@ -410,6 +415,10 @@ After the folds.
       await page.reload();
       await note.locator("article[data-thread]").getByText("The tested revision.", { exact: true }).waitFor();
       const threads = sy("notes", "threads", "--id", id).map(e => e.thread).filter(Boolean);
+      const discussionAfterReload = threads.find(t => t.question === "Which version?");
+      const replies = discussionAfterReload.replies;
+      assert(replies.length === 2 && replies[0].body === "Could we pin it?" && replies[1].body === "Yes, the tested revision.", "both comments survive reload in posting order");
+      assert(!discussionAfterReload.resolved, "conversation stays open for more comments");
       for (const [comment, quote] of [["Which version?", passage], ["The tested revision.", "version"]]) {
         const t = threads.find(t => t.question === comment);
         assert(t?.quote === quote && !t.to_whom, "the reader's comment follows the intended passage");
