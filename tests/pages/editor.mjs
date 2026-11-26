@@ -1269,6 +1269,42 @@ graph TD
     }
   });
 
+  await test("svelte_fences_highlight_scripts_blocks_and_expressions", async () => {
+    const source = [
+      '<script lang="ts">',
+      '  let count: number = $state(1)',
+      '</script>',
+      '{#if count}<TicketTitle title={item.title} />{:else}empty{/if}',
+      '<style>p { color: red }</style>',
+    ].join("\n");
+    const body = "A component\n\n```svelte\n" + source + "\n```";
+    const id = make("Svelte highlighting", body);
+    const { context, page, ed } = await open(id);
+    try {
+      const checkTokens = async (region) => {
+        const expected = [
+          ["tok-keyword", "let"], ["tok-meta", "$state"], ["tok-number", "1"],
+          ["tok-keyword", "if"], ["tok-keyword", "else"], ["tok-className", "TicketTitle"],
+          ["tok-propertyName", "title"], ["tok-propertyName", "color"],
+        ];
+        for (const [cls, word] of expected) {
+          const words = await region.locator("." + cls).allTextContents();
+          assert(words.includes(word), `${word} should be highlighted as ${cls}`);
+        }
+      };
+      const painted = ed.locator('[data-surface=code-paint][data-lang=svelte][data-state=painted]');
+      await painted.waitFor();
+      await checkTokens(painted);
+      assert(await painted.locator("code").textContent() === source, "highlighting preserves the Svelte source");
+      await caretAt(page, body.indexOf("let count"));
+      const lines = ed.locator(".cm-line.eb-fence");
+      await lines.locator(".tok-meta").first().waitFor();
+      await checkTokens(lines);
+    } finally {
+      await context.close();
+    }
+  });
+
   await test("code_draws_as_one_card_highlighted_and_copyable", async () => {
     const id = make("code", CODE);
     const { context, page, ed } = await open(id);
