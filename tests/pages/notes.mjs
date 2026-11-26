@@ -48,6 +48,49 @@ export default async (ctx) => {
   const doc = (id) => sy("notes", "get", "--id", id).find((e) => e.type === "note")?.note;
   const win = (page) => page.locator("[data-surface=note-quick] [data-note-open]");
 
+  await test("a_note_keeps_named_pages_and_edits_on_their_own_page", async () => {
+    const id = sy("notes", "create", "--title", "Field notes", "--body", "First observation").find(e => e.type === "created").note.id;
+    const { page, context } = await openPage(`#/note/${id}`);
+    const ed = page.locator("[data-surface=editor-body]");
+    const nav = ed.getByRole("navigation", { name: "Note pages" });
+    const namePage = async (action, title) => {
+      await ed.getByRole("button", { name: action, exact: true }).click();
+      const form = ed.locator(".page-form");
+      await form.getByLabel("Page name").fill(title);
+      await form.getByRole("button", { name: action }).click();
+    };
+    const other = await openPage(`#/note/${id}`);
+    const otherEditor = other.page.locator("[data-surface=editor-body]");
+    await otherEditor.locator(".cm-content").waitFor();
+    await namePage("Add page", "Second visit");
+    await ed.locator(".cm-content").click();
+    await page.keyboard.insertText("Second observation");
+    await eventually("both pages saved", () => doc(id)?.body.includes("Second observation"), 5000);
+    assert(!(await ed.locator(".cm-content").innerText()).includes("First observation"), "only the selected page is drawn");
+    await nav.getByRole("button", { name: "Page 1" }).click();
+    await namePage("Rename page", "First visit");
+    await eventually("renamed page saved", () => doc(id)?.body.includes("First visit"), 5000);
+    await page.reload();
+    await nav.getByRole("button", { name: "First visit" }).waitFor();
+    assert((await ed.locator(".cm-content").innerText()).includes("First observation"), "the original note is its first page");
+    await nav.getByRole("button", { name: "Second visit" }).click();
+    assert((await ed.locator(".cm-content").innerText()).includes("Second observation"), "a reload keeps the second page");
+    await ed.locator(".cm-content").click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.insertText("Revised second observation");
+    await eventually("replacing the visible page preserves the first", () => {
+      const body = doc(id)?.body ?? "";
+      return body.includes("First observation") && body.endsWith("Revised second observation");
+    }, 5000);
+    const otherNav = otherEditor.getByRole("navigation", { name: "Note pages" });
+    await otherNav.getByRole("button", { name: "First visit" }).waitFor();
+    assert((await otherEditor.locator(".cm-content").innerText()).includes("First observation"), "the other reader is still on the first page");
+    await otherNav.getByRole("button", { name: "Second visit" }).click();
+    await eventually("the other reader sees the edit", async () => (await otherEditor.locator(".cm-content").innerText()).includes("Revised second observation"), 5000);
+    await other.context.close();
+    await context.close();
+  });
+
   await test("a_note_is_written_from_any_page", async () => {
     // The board (board-frame) and the writing screen (page-editor): two layouts, one top bar each.
     for (const route of ["#/board", "#/"]) {
