@@ -57,6 +57,7 @@
   });
 </script>
 <section bind:this={surface} class="notes" aria-label="Notes workspace" data-picking={picking} data-tab={tab} bind:clientWidth={width}>
+  {#if app}<div data-slot="workspace-image-zoom" data-component="image-zoom" data-version={app}></div>{/if}
   <header><h2>Notes</h2>
     <button class="browse" aria-expanded={picking} onclick={()=>picking=!picking}>Browse notes</button>
     <div class="mobile-tabs" role="group" aria-label="Note panes">
