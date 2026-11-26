@@ -299,6 +299,44 @@ After the folds.
     }
   });
 
+  await test("saving_keeps_the_panned_canvas_in_place", async () => {
+    const id = sy("notes", "create", "--title", "Canvas position", "--body", "Draw here.")[0].note.id;
+    const { context, page } = await openPage(`#/note/${id}`);
+    try {
+      await page.getByRole("button", { name: "Open canvas", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Drawing canvas" });
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 800 });
+        const point = await dialog.evaluate(el => {
+          const board = el.querySelector("svg");
+          const viewport = board.closest(".viewport");
+          viewport.scrollTo(140, 180);
+          const position = () => {
+            const r = board.getBoundingClientRect(), v = viewport.getBoundingClientRect();
+            return [r.x, r.y, v.width, v.height, viewport.scrollLeft, viewport.scrollTop];
+          };
+          const initial = position();
+          const samples = el.savePositions = { initial };
+          const observer = new MutationObserver(() => {
+            if (el.querySelector('[role="status"]')) samples.saving = position();
+            else if (samples.saving) { samples.done = position(); observer.disconnect(); }
+          });
+          observer.observe(el, { subtree: true, childList: true });
+          const v = viewport.getBoundingClientRect();
+          return { x: v.left + 60, y: v.top + 80 };
+        });
+        await page.mouse.click(point.x, point.y);
+        await eventually("canvas save finished", () => dialog.evaluate(el => !!el.savePositions.done));
+        const { initial, saving, done } = await dialog.evaluate(el => el.savePositions);
+        assert(initial[4] > 0 && initial[5] > 0, "both axes are panned");
+        assert([saving, done].every(p => p.every((v, i) => v === initial[i])),
+          `canvas position at ${width}px: ${JSON.stringify({ initial, saving, done })}`);
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
   await test("a_notes_canvas_keeps_ink_and_text_across_readers", async () => {
     const body = "Sketch the next page.";
     const id = sy("notes", "create", "--title", "Drawing", "--body", body)[0].note.id;
