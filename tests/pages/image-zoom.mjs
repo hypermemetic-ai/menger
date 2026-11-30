@@ -4,12 +4,20 @@
 // (`#/note/:id`) opens it too, and the block stays drawn with no caret in it; an image inside a link follows the
 // link, and a click with ctrl held opens no zoom.
 //
+// The owner, 2026-11-30: "make it so images can be zoomed in more by selecting a region on them, need decent ux
+// for zooming out too". A drag across the opened image draws a region and letting go fills the window with it;
+// each zoom in keeps the view it left: "zoom out", `-` and Escape step back one view (Escape closes only at the
+// whole image), "whole image" and `0` go back to the start; `+`, a double click and ctrl with the wheel zoom in,
+// the arrow keys move a zoomed image.
+//
 // Marks: `dialog[data-surface=image-zoom]` (`open`, `data-open`), `[data-field=image|caption]`,
-// `[data-action=close|open-original]`.
+// `[data-action=close|open-original]`; the stage `[data-field=stage]` (`data-scale`: the screen's pixels to
+// one of the image's, `data-zoomed`), the region being drawn `[data-field=region]`, the level
+// `[data-field=zoom-level]`, `[data-action=zoom-in|zoom-out|zoom-whole]`.
 import zlib from "node:zlib";
 
-/** A `w`×`h` PNG of one colour. */
-function png(w, h, [r, g, b]) {
+/** A `w`×`h` PNG of one colour (notes.mjs draws one too). */
+export function png(w, h, [r, g, b]) {
   const chunk = (type, data) => {
     const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
     const td = Buffer.concat([Buffer.from(type, "latin1"), data]);
@@ -96,6 +104,88 @@ export default async (ctx) => {
       });
       assert(linkedOpened === true, `the link is followed: ${linkedOpened}`);
       assert(!(await zoom(page))?.open, "a linked image opens no zoom");
+    } finally { await context.close(); }
+  });
+
+  await test("a_region_dragged_on_the_image_zooms_to_it_and_zooming_out_goes_back_the_way_it_came", async () => {
+    const { context, page } = await openPage(`#/ticket/${tid}`);
+    try {
+      const img = page.locator(BODY_IMG("[data-surface=ticket-view]")).first();
+      await img.waitFor({ timeout: 20_000 });
+      await img.click();
+      const stage = page.locator(`${ZOOM} [data-field=stage]`);
+      await eventually("the zoom opens, the image placed", async () => (await zoom(page))?.open && !!(await page.locator(`${ZOOM} [data-field=image]`).evaluate((i) => i.style.transform)), 5000);
+      const scale = async () => Number(await stage.getAttribute("data-scale"));
+      const near = (a, b) => Math.abs(a - b) < 1e-3;
+      const isOpen = async () => (await zoom(page)).open;
+      const s0 = await scale();
+      assert(s0 > 0 && s0 <= 1, `the whole image, fitted: ${s0}`);
+      assert(await page.locator(`${ZOOM} [data-action=zoom-out]`).isDisabled(), "nothing to zoom out of yet");
+
+      // A drag across the image draws the region; letting go zooms to it, and the zoom stays open.
+      const ib = await page.locator(`${ZOOM} [data-field=image]`).boundingBox();
+      const cx = ib.x + ib.width / 2, cy = ib.y + ib.height / 2;
+      await page.mouse.move(cx - ib.width / 10, cy - ib.height / 10);
+      await page.mouse.down();
+      await page.mouse.move(cx + ib.width / 10, cy + ib.height / 10, { steps: 6 });
+      assert((await page.locator(`${ZOOM} [data-field=region]`).count()) === 1, "the region is drawn while dragging");
+      await page.mouse.up();
+      await eventually("zoomed to the region", async () => (await scale()) > s0 * 4, 3000);
+      const s1 = await scale();
+      assert(await isOpen(), "a drag does not close it");
+      assert((await page.locator(`${ZOOM} [data-field=region]`).count()) === 0, "the region goes when it is zoomed to");
+      assert(/^\d+%$/.test(await page.locator(`${ZOOM} [data-field=zoom-level]`).innerText()), "the zoom is said");
+      // The region's middle is the stage's.
+      const sb = await stage.boundingBox();
+      const mid = await page.locator(`${ZOOM} [data-field=image]`).evaluate((i, [x, y]) => { const r = i.getBoundingClientRect(); return [(x - r.left) / r.width, (y - r.top) / r.height]; }, [sb.x + sb.width / 2, sb.y + sb.height / 2]);
+      assert(Math.abs(mid[0] - 0.5) < 0.02 && Math.abs(mid[1] - 0.5) < 0.02, `the region's middle is in the middle: ${mid}`);
+
+      // Deeper, then back out the way it came: Escape a step, the button a step.
+      await page.mouse.move(sb.x + sb.width / 2 - 40, sb.y + sb.height / 2 - 40);
+      await page.mouse.down();
+      await page.mouse.move(sb.x + sb.width / 2 + 40, sb.y + sb.height / 2 + 40, { steps: 5 });
+      await page.mouse.up();
+      await eventually("deeper", async () => (await scale()) > s1, 3000);
+      await page.keyboard.press("Escape");
+      await eventually("Escape steps back one view", async () => near(await scale(), s1), 3000);
+      assert(await isOpen(), "Escape on a zoomed image does not close it");
+      await page.locator(`${ZOOM} [data-action=zoom-out]`).click();
+      await eventually("zoom out steps back to the whole image", async () => near(await scale(), s0), 3000);
+      assert(await page.locator(`${ZOOM} [data-action=zoom-out]`).isDisabled(), "nothing left to zoom out of");
+
+      // The keys: + in, - out, the arrows move, 0 the whole; the bar's zoom in and whole image.
+      await page.keyboard.press("+");
+      await eventually("+ zooms in", async () => near(await scale(), s0 * 2), 3000);
+      const placed = () => page.locator(`${ZOOM} [data-field=image]`).evaluate((i) => i.style.transform);
+      const t0 = await placed();
+      await page.keyboard.press("ArrowRight");
+      assert((await placed()) !== t0, "an arrow moves the zoomed image");
+      await page.keyboard.press("-");
+      await eventually("- zooms out", async () => near(await scale(), s0), 3000);
+      await page.locator(`${ZOOM} [data-action=zoom-in]`).click();
+      await page.locator(`${ZOOM} [data-action=zoom-in]`).click();
+      await eventually("zoom in twice", async () => near(await scale(), s0 * 4), 3000);
+      await page.keyboard.press("0");
+      await eventually("0 shows the whole image", async () => near(await scale(), s0), 3000);
+      await page.locator(`${ZOOM} [data-action=zoom-in]`).click();
+      await page.locator(`${ZOOM} [data-action=zoom-whole]`).click();
+      await eventually("whole image", async () => near(await scale(), s0), 3000);
+
+      // Ctrl with the wheel (a trackpad's pinch) zooms about the pointer; a double click zooms in.
+      await page.mouse.move(cx, cy);
+      await page.keyboard.down("Control");
+      for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, -40); await sleep(30); }
+      await page.keyboard.up("Control");
+      await eventually("ctrl and the wheel zoom in", async () => (await scale()) > s0 * 1.5, 3000);
+      await page.keyboard.press("0");
+      await page.mouse.dblclick(cx, cy);
+      await eventually("a double click zooms in", async () => near(await scale(), s0 * 2), 3000);
+
+      // At the whole image, Escape closes, as it always has.
+      await page.keyboard.press("Escape");
+      await eventually("back to the whole", async () => near(await scale(), s0), 3000);
+      await page.keyboard.press("Escape");
+      await eventually("Escape at the whole image closes", async () => !(await isOpen()), 3000);
     } finally { await context.close(); }
   });
 
