@@ -20,8 +20,16 @@
 // note's slot (`note.mark.clicked { note, mark }` on the bus), the caret placed.
 // Marks: the caret's block's `.nm-states [data-mark-state]`, an underline
 // `.nm-u[data-mark]`, the listening component's `[data-ear][data-heard]`.
+//
+// The owner, 2026-11-30: "fix the issue when clicking an interactive element on a
+// note before any text that scrolls me to the top of the note". A press on a
+// drawn thing used where it is (a picture, which opens large) put the focus in
+// the editor, whose caret, never placed, was the note's start: when the zoom
+// gave the focus back, the start was shown as its source and scrolled to. Now
+// the press leaves the focus where it was, and the note stays put.
 import { spawnSync } from "node:child_process";
 import { sentCalls } from "../../scripts/ui-throwaway.mjs";
+import { png } from "./image-zoom.mjs";
 
 /** mark-ear: a component in a note's slot that says every mark clicked on its note. */
 const EAR = `<script module>
@@ -221,6 +229,46 @@ export default async (ctx) => {
     return { context, page, ed };
   };
   const view = (page, fn, arg) => page.evaluate(({ s, fn, arg }) => new Function("v", "arg", `return (${fn})(v, arg)`)(document.querySelector(s).editorView, arg), { s: BODY, fn: fn.toString(), arg });
+
+  // The owner: "fix the issue when clicking an interactive element on a note before any text that scrolls me to
+  // the top of the note".
+  await test("a_click_on_a_picture_before_any_text_keeps_the_note_where_it_is", async () => {
+    const para = (n) => Array.from({ length: n }, (_, i) => `Paragraph ${i + 1}: the kiln was loaded on the third shelf and fired slowly to cone six.`).join("\n\n");
+    const id = noteOf("Far down", "placeholder\n");
+    const [stored] = sy("media", "put", "--note", id, "--mime", "image/png", "--data", file("far-down.b64", png(400, 240, [170, 90, 60]).toString("base64")));
+    assert(stored?.type === "stored", `media put: ${JSON.stringify(stored)}`);
+    sy("notes", "save", "--id", id, "--body", file("far-down-body.md", `${para(30)}\n\n![far down](media:${stored.hash})\n\n${para(30)}\n`));
+    const { context, page, ed } = await openNote(id);
+    try {
+      const img = ed.locator('img[alt="far down"]').first();
+      await eventually("the picture is drawn", async () => { await img.evaluate((i) => i.scrollIntoView({ block: "center" })).catch(() => {}); return (await img.count()) === 1 && (await img.isVisible()); }, 15_000);
+      await sleep(400);
+      // The column that scrolls the note, and where it is.
+      const where = () => img.evaluate((i) => { for (let e = i.parentElement; e; e = e.parentElement) { const o = getComputedStyle(e).overflowY; if ((o === "auto" || o === "scroll") && e.scrollHeight > e.clientHeight) return e.scrollTop; } return scrollY; });
+      const before = await where();
+      assert(before > 1000, `the picture is far down the note: ${before}`);
+      const b = await img.boundingBox();
+      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); // the pointer's own press: no scroll of Playwright's
+      const zoom = page.locator("dialog[data-surface=image-zoom]");
+      await eventually("the picture opens large", async () => zoom.evaluate((d) => d.open), 5000);
+      await page.keyboard.press("Escape");
+      await eventually("Escape closes it", async () => !(await zoom.evaluate((d) => d.open)), 3000);
+      await sleep(500);
+      const after = await where();
+      assert(Math.abs(after - before) <= 2, `the note stays where it was: ${before} → ${after}`);
+      const state = await view(page, (v) => ({ focus: v.hasFocus, source: v.contentDOM.textContent.includes("](media:") }));
+      assert(!state.focus && !state.source, `the caret stays out and nothing is shown as its source: ${JSON.stringify(state)}`);
+      // A click in the words still places the caret there, the note held where it is.
+      const words = ed.locator(".blk", { hasText: "Paragraph 3:" }).last();
+      const w = await words.boundingBox();
+      await page.mouse.click(w.x + 40, w.y + 8);
+      await eventually("the caret is in the clicked paragraph", async () => (await view(page, (v) => v.hasFocus && v.state.doc.lineAt(v.state.selection.main.head).text.startsWith("Paragraph 3"))), 3000);
+      const typed = await where();
+      assert(Math.abs(typed - after) < 200, `the note does not jump when the caret enters: ${after} → ${typed}`);
+    } finally {
+      await context.close();
+    }
+  });
 
   // The owner: "when i start typing it move up to the top".
   await test("a_line_typed_after_a_marked_paragraph_is_drawn_below_its_marks_lines_and_stays", async () => {

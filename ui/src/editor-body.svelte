@@ -146,6 +146,8 @@
   /** A drawn file's own controls — a player, a viewer, a download, a card's source — used where they are:
    *  the caret stays out and the browser keeps the click (EDITOR-10, EDITOR-28). */
   const FILE_OWN = "[data-media-live] :is(video, audio, iframe, a[download]), [data-media-live] a.mx-src";
+  /** What takes the focus itself when pressed (a press on anything else in a drawn block leaves the focus be). */
+  const TAKES_FOCUS = "a[href], button, input, select, textarea, summary, label, iframe, video, audio, object, embed, [tabindex], [contenteditable=true], [contenteditable=''], [contenteditable=plaintext-only]";
 
   // EDITOR-26: undo and redo, whatever has focus. Every editor on the page registers here (a sheet may hold
   // more than one); each binds the keys with `only`, so one press runs one of these functions, which picks:
@@ -1421,6 +1423,18 @@
     // block never reaches, and a click in the editor's end would put at the passage's last line).
     const v = view;
     v.dom.addEventListener("mousedown", (ev) => { const u = underPlaced(v, ev); if (!u) return; ev.preventDefault(); ev.stopPropagation(); lineUnder(v, u); }, true);
+    // The owner: "fix the issue when clicking an interactive element on a note before any text that scrolls me to the
+    // top of the note". A press on a drawn thing that is used where it is (an image that zooms, a card, a placed
+    // component's surface) and takes no focus of its own would put the browser's focus in the editor, whose caret,
+    // never placed, is the note's start: that unit was shown as its source and scrolled into sight (`hold`), at once
+    // or when the zoom closed and gave the focus back. Unless a block's own press entered it (`enter`, which
+    // prevents the default), the focus stays where it was; a control that takes the focus still does.
+    v.contentDOM.addEventListener("mousedown", (ev) => {
+      if (ev.button !== 0 || ev.defaultPrevented || v.hasFocus) return;
+      const t = ev.target, w = t instanceof Element ? t.closest("[contenteditable=false]") : null;
+      if (!w || !v.contentDOM.contains(w) || w.contains(t.closest(TAKES_FOCUS))) return;
+      ev.preventDefault();
+    });
     drawWhole(view);
     place = editorPlace(v, isNote ? "note" : "ticket", doc_id, scrollerOf, (ranges, main) => {
       const selection = EditorSelection.create(ranges.map(([anchor, head]) => EditorSelection.range(anchor, head)), main);
