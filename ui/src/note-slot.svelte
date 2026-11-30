@@ -20,7 +20,12 @@
      through them), nothing kept moves. NOTES-11 (the owner: "I like this
      history but I don't like that it eats up the whole slot"): the list is
      four rows tall, scrolling inside itself under its head, and the
-     component's card takes the rest of the slot's height. Live by `notes.slot` and
+     component's card takes the rest of the slot's height. A slot whose props
+     say `"menger.slotLayout": "full"` (the owner, 2026-11-30: "I also want the
+     slot side to hide the history. Ideally the canvas takes up the full right
+     hand side") is its component and nothing else: no head, no list of fills,
+     no padding, the card the whole column; any other value is the slot as it
+     was, so a component that offers the details back patches the prop. Live by `notes.slot` and
      `notes.watch` (`slot_changed`, `building_changed`, `props_changed`, each
      carrying the slot whole). -->
 <script module>
@@ -98,7 +103,7 @@
   }
 </script>
 
-<section class="note-slot" data-field="slot" data-note={note} data-text-only={slot?.props?.["menger.noteLayout"] === "text" ? "" : undefined} data-state={building?.failed ? "failed" : building ? "building" : shown ? "filled" : slotOf.status === "pending" ? "pending" : "empty"} aria-label="the note's slot">
+<section class="note-slot" data-field="slot" data-note={note} data-text-only={slot?.props?.["menger.noteLayout"] === "text" ? "" : undefined} data-full={slot?.props?.["menger.slotLayout"] === "full" && shown ? "" : undefined} data-state={building?.failed ? "failed" : building ? "building" : shown ? "filled" : slotOf.status === "pending" ? "pending" : "empty"} aria-label="the note's slot">
   <header class="head">
     <b class="label">slot</b>
     {#if shown}
@@ -174,6 +179,10 @@
   /* NOTES-11: the slot is the column's height at least; the component's card takes what the head, the build
      and the list of fills leave, and the list is four rows tall, scrolling inside itself under its head. */
   .note-slot { display: flex; flex-direction: column; flex: 1; gap: 10px; min-height: 100%; box-sizing: border-box; padding: 16px 20px 24px; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
+  /* "menger.slotLayout": "full": the component is the column. */
+  .note-slot[data-full] { gap: 0; padding: 0; }
+  .note-slot[data-full] > :is(.head, .list) { display: none; }
+  .note-slot[data-full] > .card { border: 0; border-radius: 0; }
   .head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; min-height: 22px; /* NOTES-11: as tall with ‹ › as without, so a second fill moves nothing */ font-family: var(--mono); font-size: 12px; color: var(--muted); }
   .label { font-family: var(--font-text); font-weight: var(--weight-strong); color: var(--ink); }
   .name { color: var(--ink); }
