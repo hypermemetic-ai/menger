@@ -12,7 +12,7 @@
 // Marks: the component's own `[data-kit][data-frame][data-devices][data-extra][data-loads]`, in the
 // page or in a frame of it (a slot's component is drawn by a mark pinned to its version; where that
 // mark is drawn is note-slot's).
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 
 /** kit-phone: what `@kit/frame` says of a phone, the devices `@kit/devices` holds, a subpath's word,
  *  and how many times `@kit/devices` ran in this document. */
@@ -45,14 +45,32 @@ export default async (ctx) => {
     "index.js": 'import { devices } from "@kit/devices";\nexport const frame = (id) => `${devices[id].name} ${devices[id].w}×${devices[id].h}`;\n',
   });
 
+  /** A call over synapse that does not hold this process still: the registry the service asks
+   *  while it runs is this process's own (the runner's `sy` is `spawnSync`, under which it could
+   *  not answer). `before` are synapse's own options; the answer is each item's content. */
+  function call(before, ...method) {
+    return new Promise((done) => {
+      const child = spawn("synapse", ["--no-hold", "--token-file", session, "-j", ...before, "-P", String(server.ws), "menger", ...method],
+        { env: { ...process.env, XDG_CACHE_HOME: path.join(server.work, "cache") }, stdio: ["ignore", "pipe", "pipe"] });
+      let out = "";
+      let err = "";
+      child.stdout.on("data", (d) => (out += d));
+      child.stderr.on("data", (d) => (err += d));
+      child.on("close", () => {
+        const items = out.split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+        const answer = items.filter((i) => i.type === "data").flatMap((i) => (i.content?.type === "rows" ? i.content.items : [i.content]));
+        const failed = items.find((i) => i.type === "error");
+        if (failed) answer.push({ type: "error", ...(failed.content ?? failed) });
+        done(answer.length ? answer : [{ type: "nothing", said: `${out} ${err}` }]);
+      });
+    });
+  }
   /** `ui author` into the bundle `notes`, its params a file: what the call answered. */
-  function author(name, source) {
+  async function author(name, source) {
     const params = path.join(path.dirname(session), `packages-author-${name}-${Date.now()}.json`);
     fs.writeFileSync(params, JSON.stringify({ bundle: "notes", sources: [{ name, profile: "svelte/1", source }] }));
-    const r = spawnSync("synapse", ["--no-hold", "--token-file", session, "-j", "-p", `@${params}`, "-P", String(server.ws), "menger", "ui", "author"],
-      { env: { ...process.env, XDG_CACHE_HOME: path.join(server.work, "cache") }, encoding: "utf8" });
-    const items = (r.stdout ?? "").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l).content]; } catch { return []; } }).filter(Boolean);
-    return items.find((i) => i.type === "authored" || i.type === "refused") ?? { type: "nothing", said: `${r.stdout} ${r.stderr}` };
+    const items = await call(["-p", `@${params}`], "ui", "author");
+    return items.find((i) => i.type === "authored" || i.type === "refused") ?? items[0];
   }
   const heldNow = () => sy("ui", "packages", "list").filter((e) => e.type === "package").map((e) => `${e.name}@${e.version}`).sort();
   /** kit-phone wherever the slot's mark draws it: in the page, or in a frame of it. */
@@ -66,7 +84,7 @@ export default async (ctx) => {
 
   await test("a_component_that_imports_a_package_nobody_added_is_refused_saying_how", async () => {
     assert(heldNow().length === 0, `nothing is held yet: ${heldNow()}`);
-    const no = author("kit-phone", KIT_PHONE);
+    const no = await author("kit-phone", KIT_PHONE);
     assert(no.type === "refused" && no.reason === "compile_failed" && no.name === "kit-phone", `refused: ${JSON.stringify(no)}`);
     assert(/ui\.packages add --name @kit\//.test(no.message), `it says what adds it: ${no.message}`);
   });
@@ -74,12 +92,12 @@ export default async (ctx) => {
   let version;
   await test("a_package_is_added_with_what_it_imports_and_a_component_authored_with_it", async () => {
     // Over synapse a scope's `@` is written twice (`--flag @x` reads the file x).
-    const added = sy("ui", "packages", "add", "--name", "@@kit/frame", "--version", "1.0.0");
+    const added = await call([], "ui", "packages", "add", "--name", "@@kit/frame", "--version", "1.0.0");
     const kept = added.filter((e) => e.type === "package_added").map((e) => `${e.name}@${e.version}`).sort();
     assert(JSON.stringify(kept) === JSON.stringify(["@kit/devices@1.0.0", "@kit/frame@1.0.0"]), `both kept by the one call: ${JSON.stringify(added)}`);
     assert(JSON.stringify(heldNow()) === JSON.stringify(kept), `and listed: ${heldNow()}`);
 
-    const made = author("kit-phone", KIT_PHONE);
+    const made = await author("kit-phone", KIT_PHONE);
     assert(made.type === "authored", `authored: ${JSON.stringify(made)}`);
     version = made.version;
     // The subpath nobody added was linked as the call ran: the package is listed with it.
