@@ -519,8 +519,8 @@ library nobody pinned in a release: `ui packages add --name @@devicekit/frame
 --version 0.4.1` (over synapse a scope's `@` is written twice: `--flag @x`
 reads the file `x`) fetches that exact version and what it imports, holds each
 tarball to the sha512 the registry publishes for it, makes its ES modules
-in the Svelte compiler module (which the flag needs: a start with the one
-and not the other is refused) and keeps them in the ui store; `ui packages
+in the module `svelte/1` is compiled in (which the flag needs: a start with
+the one and not the other is refused) and keeps them in the ui store; `ui packages
 list` names what is held, `ui packages remove` takes one out. A `svelte/1`
 source `ui.author` compiles then imports it by name (`import { DeviceFrame }
 from "@devicekit/frame"`), its version names the builds it was made with,
