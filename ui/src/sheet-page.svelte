@@ -61,6 +61,7 @@
   import PageUsers from "plexus-ui:page-users";
   import UsersList from "plexus-ui:users-list";
   import MemberWords from "plexus-ui:member-words";
+  import PageList from "plexus-ui:page-list";
   // V2-31: the quota pages.
   import PageQuota from "plexus-ui:page-quota";
   import PageUsage from "plexus-ui:page-usage";
@@ -380,6 +381,8 @@
       // ACCESS-71: made-up members, as the directory answers them (an entry a grant), and one waiting.
       ["users-list", UsersList, () => ({ sample: JSON.stringify(USERS) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: "[]" } }, false, { hover: [".u-row"], focus: [".u-find"], disabled: [".u-side button"] }],
       ["member-words", MemberWords, () => ({ identity: JSON.stringify({ provider: "workos", method: "githuboauth" }) }), [], {}],
+      // APP-119: the app's pages, the top bar's menu and the palette's `>` read from it.
+      ["page-list", PageList, F, ["hover", "focus"], {}],
       ["quota-usage", QuotaUsage, F, [], { loading: { sheet: "loading" } }],
       ["quota-total", QuotaTotal, F, ["hover", "focus"], { loading: { sheet: "loading" } }],
       ["quota-history", QuotaHistory, F, ["hover", "focus"], { loading: { sheet: "loading" } }],
