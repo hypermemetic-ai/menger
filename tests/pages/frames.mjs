@@ -464,6 +464,46 @@ export default async (ctx) => {
     }
   });
 
+  // COMPS-26: a mockup as a site — the page alone in the tab, at an address of its own.
+  await test("a_mockup_opens_as_a_site_at_an_address_of_its_own", async () => {
+    // The address is the link: opened with `?site`, the page fills the tab from the start.
+    const { context, page } = await openPage(`#/ticket/${wid}?site`);
+    const S = "[data-surface=ticket-page]";
+    try {
+      const pf = page.locator(`${S} ${PF}[data-mockup]`).first();
+      const vp = page.viewportSize();
+      const fills = async () => { const b = await pf.locator(".pf-box").first().boundingBox().catch(() => null); return !!b && b.x === 0 && b.y === 0 && Math.abs(b.width - vp.width) <= 1 && Math.abs(b.height - vp.height) <= 1; };
+      const hash = () => page.evaluate(() => location.hash);
+      const panes = () => pf.locator(`[data-field=side] ${PF}[data-state=drawn]`).count();
+      await eventually("the page fills the tab", async () => (await pf.getAttribute("data-site")) === "" && await fills(), 15_000);
+      await eventually("and sees the tab's width", async () => (await (await inner(page, S, 0)).evaluate(() => window.innerWidth).catch(() => 0)) === vp.width, 8_000);
+      assert((await pf.locator(PF).count()) === 0 && (await pf.getAttribute("data-device")) === null, "one frame, in no device");
+      assert((await (await inner(page, S, 0)).locator("#ran").textContent()) === "whole, run", "its script ran");
+      assert((await page.title()) === "A whole page", `the tab is named for the page: ${await page.title()}`);
+      assert(!(await page.evaluate(() => !!document.fullscreenElement)), "the browser's own full screen is not asked for");
+      // Its two controls stand at the foot, clear of the page's own bar.
+      const close = await pf.locator("[data-action=close-full]").boundingBox();
+      assert(close && close.y > vp.height - 60, `close is at the foot: ${JSON.stringify(close)}`);
+      // close returns to the ticket: the address loses `?site`, the sizes are side by side again.
+      await pf.locator("[data-action=close-full]").click();
+      await eventually("back on the ticket", async () => !(await hash()).includes("site") && (await pf.getAttribute("data-site")) === null && (await panes()) === 3, 8_000);
+      assert((await page.title()) !== "A whole page", "the tab has the app's name again");
+      // From a pane's bar, and back with the browser's Back.
+      const pane = pf.locator(`[data-field=side] ${PF}`).first();
+      await pane.hover();
+      await pane.locator("[data-action=site]").click();
+      await eventually("the address says it, and the page fills the tab", async () => (await hash()).endsWith("?site") && await fills(), 8_000);
+      await page.goBack();
+      await eventually("Back returns to the ticket", async () => (await pf.getAttribute("data-site")) === null && (await panes()) === 3, 8_000);
+      // Another mockup's number opens nothing here.
+      await page.evaluate(() => { location.hash += "?site=2"; });
+      await sleep(500);
+      assert((await pf.getAttribute("data-site")) === null && (await pf.locator("[data-field=side]").count()) === 1, "?site=2 is not this page's one mockup");
+    } finally {
+      await context.close();
+    }
+  });
+
   await test("in_the_editor_a_page_is_a_widget_and_the_caret_shows_its_source", async () => {
     const { context, page } = await openPage(`#/edit/${tid}`);
     const S = "[data-surface=editor-screen]";
