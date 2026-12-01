@@ -53,6 +53,7 @@ import path from "node:path";
 import { browserSession, makeKey, readToken, writeSession } from "../scripts/throwaway-login.mjs";
 import { chooseOption, INIT, TARGET, Throwaway, build, bundle, compilerModule, playwright, push, sentCalls, sleep, svelteCompilerModule, synapse, workDir } from "../scripts/ui-throwaway.mjs";
 import { githubStandIn } from "./code-github.mjs";
+import { npmStandIn } from "./npm-registry.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
@@ -279,6 +280,10 @@ async function main() {
   // NOTES-4: ui.author compiles svelte/1 — a note's slot is filled with a component authored into the
   // bundle `notes` (tests/pages/slot.mjs).
   server.svelteCompiler = svelteCompilerModule();
+  // PKG-7: npm's registry, on loopback — what `ui packages add` fetches a package from
+  // (tests/npm-registry.mjs), named by --ui-registry (tests/pages/packages.mjs publishes to it).
+  const npm = await npmStandIn();
+  server.uiRegistry = npm.base;
   const session = path.join(work, "session");
   let browser;
   // FRAME-14: from the start on, a failure anywhere stops the server.
@@ -979,7 +984,7 @@ async function main() {
     const wanted = GROUP && GROUP !== "all" ? groupFiles.filter((f) => f === `${GROUP}.mjs`) : groupFiles;
     if (GROUP && GROUP !== "all" && !wanted.length) throw new Error(`--group ${GROUP}: no tests/pages/${GROUP}.mjs (have: ${groupFiles.join(", ") || "none"})`);
     inGroup = true;
-    const ctx = { fake, github, browser, test, assert, eventually, sleep, typeBursts, openPage, marked, sameDocument, sy, summaries, extentsNow, groupsNow,
+    const ctx = { fake, github, npm, browser, test, assert, eventually, sleep, typeBursts, openPage, marked, sameDocument, sy, summaries, extentsNow, groupsNow,
       section, main, nav, palette, rowIds, attrs, boardUp, BOARDS, server, token, session, v1, v2, pages, fs, path, ticketAt };
     for (const f of wanted) {
       console.log(`group ${f.replace(/\.mjs$/, "")}`);

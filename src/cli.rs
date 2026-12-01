@@ -208,6 +208,19 @@ struct Args {
     #[arg(global = true, long = "ui-svelte-compiler", env = "MENGER_UI_SVELTE_COMPILER", value_name = "PATH", help_heading = RUN, hide_short_help = true)]
     ui_svelte_compiler: Option<PathBuf>,
 
+    // PKG-7: the one registry the ui service takes npm packages from.
+    /// The npm registry the ui service takes packages from (https://registry.npmjs.org): what `ui packages add` fetches, and nothing else
+    ///
+    /// One origin, fixed at start: a package is fetched from it alone, no
+    /// redirect followed, its tarball held to the sha512 the registry
+    /// publishes, and its modules made in the Svelte compiler module
+    /// (--ui-svelte-compiler, which this needs). A component `ui.author`
+    /// compiles then imports it by name. Without it, or with `none`, every
+    /// `ui packages add` is refused `no_registry`. An address that is not
+    /// https (http is taken for this machine alone) is refused at start.
+    #[arg(global = true, long = "ui-registry", env = "MENGER_UI_REGISTRY", value_name = "URL", help_heading = RUN, hide_short_help = true)]
+    ui_registry: Option<String>,
+
     // SV-6: rhx is switched off; this turns it back on.
     /// Take rhx/1 components again: without it every `ui.push` and `ui.author` carrying one is refused `rhx_disabled`, naming it
     ///
@@ -977,7 +990,17 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
         }
         None => (None, None),
     };
-    let ui = ui.compiling(compiler).svelte_compiling(svelte).allowing_rhx(args.ui_allow_rhx);
+    // PKG-7: the registry packages are fetched from, refused at start when
+    // it is no registry's address or nothing here could make a package.
+    let registry = args.ui_registry.as_deref().map(str::trim).filter(|r| !r.is_empty() && !r.eq_ignore_ascii_case("none")).map(str::to_string);
+    if let Some(r) = &registry {
+        plexus_ui_service::packages::Registry::new(r).map_err(|e| anyhow::anyhow!("--ui-registry: {e}"))?;
+        if svelte.is_none() {
+            anyhow::bail!("--ui-registry {r} needs --ui-svelte-compiler: a package's modules are made in that module");
+        }
+        tracing::info!("ui packages: from {r}");
+    }
+    let ui = ui.compiling(compiler).svelte_compiling(svelte).allowing_rhx(args.ui_allow_rhx).registry(registry);
     // STUDIO-3: the author key, made at first start when its file is missing.
     let author = match &args.ui_author_key {
         Some(path) => {

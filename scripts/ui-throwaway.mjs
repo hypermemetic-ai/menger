@@ -37,7 +37,9 @@ export const TARGET = process.env.CARGO_TARGET_DIR || path.join(REPO, "target");
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function playwright() {
-  for (const dir of [path.join(REPO, "perf"), path.join(REPO, "..", "menger", "perf")]) {
+  // This checkout's, the main checkout's beside it (`menger-X` beside `menger`), or — PKG-7 — the main
+  // checkout's from a worktree hyperforge made (`wt-X/menger`, a directory further in).
+  for (const dir of [path.join(REPO, "perf"), path.join(REPO, "..", "menger", "perf"), path.join(REPO, "..", "..", "menger", "perf")]) {
     try {
       const at = createRequire(path.join(dir, "package.json")).resolve("playwright");
       return await import(pathToFileURL(at.replace(/index\.js$/, "index.mjs")).href);
@@ -173,7 +175,7 @@ export class Throwaway {
     // process (scripts/fixture-idp.mjs); `owner`, the pages' default, is an admin.
     this.idp = await startIssuer();
     const env = { ...process.env, PLEXUS_NO_REGISTRY: "1" };
-    for (const v of ["MENGER_DB_PATH", "MENGER_AUTH_PROVIDERS", "MENGER_ADMINS", "MENGER_UI_DB_PATH", "MENGER_UI_SIGNERS", "MENGER_UI_ALLOW_RHX", "MENGER_UI_SVELTE_COMPILER", "MENGER_MEDIA_DB_PATH", "MENGER_NOTES_DB_PATH", "MENGER_CODE_DB_PATH", "MENGER_CODE_BLOB_DIR", "MENGER_APP_DIST", "RUST_LOG"]) delete env[v];
+    for (const v of ["MENGER_DB_PATH", "MENGER_AUTH_PROVIDERS", "MENGER_ADMINS", "MENGER_UI_DB_PATH", "MENGER_UI_SIGNERS", "MENGER_UI_ALLOW_RHX", "MENGER_UI_SVELTE_COMPILER", "MENGER_UI_REGISTRY", "MENGER_MEDIA_DB_PATH", "MENGER_NOTES_DB_PATH", "MENGER_CODE_DB_PATH", "MENGER_CODE_BLOB_DIR", "MENGER_APP_DIST", "RUST_LOG"]) delete env[v];
     const argv = [
       "start", "--foreground", // DIST-29: the server is this child, stopped with it
       "--port", String(this.ws),
@@ -199,6 +201,8 @@ export class Throwaway {
       ...(this.authorKey ? ["--ui-author-key", this.authorKey] : []),
       // NOTES-4: the Svelte compiler module, so ui.author compiles svelte/1 into the bundle `notes`.
       ...(this.svelteCompiler ? ["--ui-svelte-compiler", this.svelteCompiler] : []),
+      // PKG-7: the registry ui.packages.add fetches from: a test's own, on this machine, never npm's.
+      ...(this.uiRegistry ? ["--ui-registry", this.uiRegistry] : []),
       // SV-6: rhx is switched off; a run testing rhx itself (a ticket's rhx definitions) turns it on.
       ...(this.allowRhx ? ["--ui-allow-rhx"] : []),
       // CODE-3: the code service reads a stand-in for GitHub (tests/code-github.mjs), never the internet.

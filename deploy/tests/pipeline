@@ -1806,6 +1806,7 @@ has "$T2: the entrypoint passes --ui-signer, the second key" "$a" "--ui-signer $
 same "$T2: one --ui-signer per key" "$(grep -o -- '--ui-signer' <<<"$a" | wc -l)" 2
 [[ $a =~ --ui-compiler\ [^\ ]*/dist/ui-compiler\.wasm ]] && ok || bad "$T2: the entrypoint passes no --ui-compiler <…/dist/ui-compiler.wasm>: '$a'"
 [[ $a =~ --ui-svelte-compiler\ [^\ ]*/dist/svelte-compiler\.wasm ]] && ok || bad "$T2: the entrypoint passes no --ui-svelte-compiler <…/dist/svelte-compiler.wasm> (NOTES-2): '$a'"
+has "$T2: the entrypoint passes npm's registry with the Svelte module (PKG-7)" "$a" "--ui-registry https://registry.npmjs.org"
 # until UI-5 lands a release may hold no compiler module: imaged all the same, the flag omitted
 irun6 image "$V6N"
 same "$T2: a release with no compiler module: exits 0" "$code" 0
@@ -1813,6 +1814,7 @@ a=$(entry_args)
 has "$T2: … the signer still passed" "$a" "--ui-signer $PUB2"
 [[ -n $a && $a != *--ui-compiler* ]] && ok || bad "$T2: --ui-compiler with no module (or no entrypoint ran): '$a'"
 [[ -n $a && $a != *--ui-svelte-compiler* ]] && ok || bad "$T2: --ui-svelte-compiler with no module (NOTES-2): '$a'"
+[[ -n $a && $a != *--ui-registry* ]] && ok || bad "$T2: --ui-registry with no Svelte module to make a package in (PKG-7): '$a'"
 # the pipeline's public key is the orchestrator's to write: its format checked only when it is there
 if sl=$(grep '^MENGER_UI_SIGNERS=' "$REPO/deploy/env/app-test.env"); then
   [[ ${sl#*=} =~ ^[0-9a-f]{64}(\;[0-9a-f]{64})*$ ]] && ok || bad "$T2: deploy/env/app-test.env's MENGER_UI_SIGNERS is not 64-hex keys: $sl"
