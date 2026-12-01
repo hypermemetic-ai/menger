@@ -29,7 +29,7 @@ gives the terminal back** (DIST-29), and prints where to open it, who reaches
 it, how an agent adds it, its log and how to stop it:
 
 ```
-menger 0.11.0 — running
+menger 0.12.0 — running
   open:  http://127.0.0.1:4456/
   who:   anyone on this machine reaches this menger as its admin (it has no login)
   mcp:   claude mcp add --transport http menger http://127.0.0.1:4456/mcp
@@ -124,7 +124,7 @@ is presented is checked as before — a session or a key proof of this server
   sandboxed process with network, the far end of a forwarded port
   (`ssh -L`). The banner's `who:` line says so.
 - `menger login` says there is nothing to sign in to and prints the
-  address; `menger --version` says `menger 0.11.0 (no login: this machine
+  address; `menger --version` says `menger 0.12.0 (no login: this machine
   only)`; `/llms.txt` and the server card say no sign-in is needed.
 
 **`--features login`** (`cargo install menger --features login`) is the
