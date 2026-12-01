@@ -120,6 +120,8 @@
   import CodeIdeTabs from "plexus-ui:code-ide-tabs";
   import CodeIdeView from "plexus-ui:code-ide-view";
   import CodeIdeFollow from "plexus-ui:code-ide-follow";
+  import CodeIdeKept from "plexus-ui:code-ide-kept";
+  import FlowTrace from "plexus-ui:flow-trace";
   import PageCode from "plexus-ui:page-code";
   // LAYERS-20: the kiln in a worker — its component, and its generated part (a module with no view).
   import KilnLive from "plexus-ui:kiln-live";
@@ -189,6 +191,15 @@
     src: [{ path: "src/cones.rs", name: "cones.rs", kind: "file", bytes: 400 }, { path: "src/lib.rs", name: "lib.rs", kind: "file", bytes: 40 }, { path: "src/log.rs", name: "log.rs", kind: "file", bytes: 120 }],
     ui: [{ path: "ui/routes.json", name: "routes.json", kind: "file", bytes: 30 }],
   } };
+  // LAYERS-35: flow-trace's hops, as tag-source hands a tag's children: two lanes, one hop both reach.
+  const hop = (lane, at, label, ms, text, same) => ({ tag: "flow-step", attrs: [["lane", lane], ["at", at], ["label", label], ["ms", ms], ...(same ? [["same", same]] : [])], text });
+  const FLOW = [
+    hop("person", "person", "presses Fire", "0", "presses the button named Fire"),
+    hop("person", "component", "fire(6)", "1.5", "the panel calls fire\n\n{\"cone\":6}", "fire"),
+    hop("agent", "agent", "kiln.act", "0", "asks the server to fire it"),
+    hop("agent", "surface", "finds the button", "3", "the surface finds the button"),
+    hop("agent", "component", "fire(6)", "4", "the panel calls fire\n\n{\"cone\":6}", "fire"),
+  ];
   const HOLD = {
     hover: ["[data-id]", "a[href]", "button:not([disabled])", "input", "select", "[role=option]", "[role=button]", "li", "summary", "label"],
     focus: ["[data-id]", "a[href]", "button:not([disabled])", "input", "select", "textarea", "[role=option]", "[tabindex]", "summary"],
@@ -327,6 +338,9 @@
       ["code-ide-tree", CodeIdeTree, () => ({ tree: CODE_TREE, open: ["src"], shown: "src/cones.rs", tabs: ["src/cones.rs", "src/log.rs"], crumb: "starts in src/" }), ["hover", "focus"], { loading: { sheet: "loading" }, empty: { query: "zzqq" } }, false, { hover: [".row"], focus: [".row"] }],
       ["code-ide-tabs", CodeIdeTabs, () => ({ tabs: [{ path: "src/cones.rs", mark: [5, 10] }, { path: "src/log.rs", mark: null }], shown: "src/cones.rs", gone: [] }), ["hover", "focus", "selected"], {}, false, { hover: [".tab"], focus: [".tab"], selected: ["[role=tab][aria-selected=false]"] }],
       ["code-ide-follow", CodeIdeFollow, () => ({ sheet: "sample" }), ["focus", "disabled"], {}, false, { focus: ["input[data-field=follow-who]"], disabled: ["input[data-action=follow]"] }],
+      // LAYERS-35: a project kept as one file (a module alone: it draws nothing), and a flow traced — the sheet's own hops, no call.
+      ["code-ide-kept", CodeIdeKept, F, [], {}],
+      ["flow-trace", FlowTrace, () => ({ intention: "Fire the kiln to cone 6", recorded: "kiln@abc1234", children: FLOW }), ["hover", "focus"], { empty: { children: [] } }, false, { hover: [".step"], focus: [".step"] }],
       // LAYERS-20: the kiln — the sheet's own firing, refusal and heat, no kiln started; its generated part draws nothing.
       ["kiln-live", KilnLive, () => ({ sheet: "sample" }), ["hover", "focus", "disabled"], { loading: { sheet: "loading" } }, false, { hover: ["[data-action=fire]"], focus: ["[data-action=fire]"], disabled: ["[data-action=heat]"] }],
       ["kiln-activation", KilnActivation, F, [], {}],

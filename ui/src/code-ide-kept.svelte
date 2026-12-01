@@ -11,6 +11,7 @@
      `project(bus, hash)` answers `{ hash, name, bytes, entries, read(path) }` (`entries` as `code.tree`'s,
      `read` as `code.read`'s answers) or `{ error }` as a refusal code-ide can say. A module alone: no markup. -->
 <script module>
+  export const suite = "ide";
   export const uses = ["media.get"];
 
   const MEDIA = /^(?:media:)?([0-9a-f]{64})$/i;
@@ -69,7 +70,7 @@
 
   // What the page holds, shared by every view on it: a project a hash. On the page itself, since each
   // component that imports this module is bundled with its own copy of it (code-ide and flow-trace both).
-  const PROJECTS = (globalThis[Symbol.for("menger.code-kept")] ??= new Map());
+  const PROJECTS = (globalThis[Symbol.for("menger.code-ide-kept")] ??= new Map());
   /** The project a kept file is, read once a page. */
   export function project(b, hash) {
     let p = PROJECTS.get(hash);

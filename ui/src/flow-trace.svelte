@@ -14,7 +14,7 @@
 
      — its open line and its close line each alone (block form, tag-source), each `flow-step` child a hop.
      **The tag**: `intention` (the one line of prose: what was wanted), `files` (a project kept as one file,
-     code-kept's: where `code` is read from), `recorded` (what ran, and when: said small), `proposed` (any
+     code-ide-kept's: where `code` is read from), `recorded` (what ran, and when: said small), `proposed` (any
      value: the trace is what is expected of code not built yet, and says so), `person` and `agent` (the lanes'
      names; "A person", "An agent"), `height` (the code's, a CSS length; 300px).
      **A step**: `lane` (`person` or `agent`), `at` (where it happens: person, agent, server, page, surface,
@@ -34,7 +34,7 @@
      code-ide-view's own. -->
 <script module>
   export const suite = "ide";
-  import { keptHash, project } from "./code-kept.svelte";
+  import { keptHash, project } from "./code-ide-kept.svelte";
   export const uses = ["media.get"];
 
   const LANES = ["person", "agent"];
@@ -96,7 +96,7 @@
   const twins = $derived(new Set(step?.same ? steps.filter((s) => s.same === step.same && s.n !== step.n).map((s) => s.n) : []));
   const shared = $derived(new Set(steps.filter((s) => s.same && steps.some((o) => o.same === s.same && o.lane !== s.lane)).map((s) => s.n)));
 
-  // The chosen step's file, read from the kept project (once a page, code-kept's). The view stays mounted from
+  // The chosen step's file, read from the kept project (once a page, code-ide-kept's). The view stays mounted from
   // the first file on: what it shows changes, and a step with no code, or no file, hides it — a view
   // destroyed because its own props moved reads them stale (Svelte's derived_inert).
   let shown = $state.raw(null);   // { key, path, text, mark }: what the view shows
@@ -207,8 +207,8 @@
   .who span { color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; }
   ol { margin: 0; padding: 0; list-style: none; }
   .step { display: grid; grid-template-columns: 1.4em 6em minmax(0, 1fr) auto; gap: 8px; align-items: baseline; width: 100%; padding: 3px 6px; font: inherit; color: inherit; text-align: left; background: none; border: 0; border-left: 3px solid transparent; border-radius: var(--radius-sm); cursor: pointer; }
-  .step:hover { background: var(--hover); }
-  .step:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .step:hover, .step:global([data-sheet~=hover]) { background: var(--hover); }
+  .step:focus-visible, .step:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
   .step.shared { border-left-color: var(--line); }
   .step[data-twin] { background: var(--hover); border-left-color: var(--accent); }
   .step[aria-current] { background: var(--sel); border-left-color: var(--accent); }
