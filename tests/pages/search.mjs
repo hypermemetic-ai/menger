@@ -225,41 +225,53 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     free(await pressed(page, "Enter"), "enter (closed again)");
   });
 
+  // APP-119: `>` finds any page of the app — the live routes (page-list's everyPage), matched anywhere, an argument
+  // taken after a page's name. `opened(page)` opens the palette on the board; `go(…)` types, checks the selected page
+  // and presses Enter.
+  const opened = async (page) => {
+    await page.evaluate((r) => (location.hash = r), SV.route);
+    await eventually("the board's palette", async () => (await pal(page).count()) === 1);
+    await page.locator("body").click({ position: { x: 5, y: 5 } }).catch(() => {});
+    taken(await pressed(page, "Control+k"), "ctrl+k");
+    await eventually("open", async () => (await palInput(page).count()) === 1, 2_000);
+  };
+  const shownPages = (page) => attrs(pal(page).locator("[data-command]"), "data-command");
+  const selectedPage = (page) => pal(page).locator("[data-command][data-selected]").getAttribute("data-command", { timeout: 500 });
+  const askedByGt = async (page) => (await sentCalls(page)).filter((c) => ["tickets.find", "tickets.search", "notes.search"].includes(c.method) && String(c.params.query ?? "").startsWith(">"));
+
   await test("a_command_routes", async () => {
     const { page } = await probed(SV.route);
     await eventually("the board's palette is mounted", async () => (await pal(page).count()) === 1);
     const run = async (typed, route, first) => {
-      await page.evaluate((r) => (location.hash = r), SV.route);
-      await eventually("the board's palette", async () => (await pal(page).count()) === 1);
-      await page.locator("body").click({ position: { x: 5, y: 5 } }).catch(() => {});
-      taken(await pressed(page, "Control+k"), "ctrl+k");
-      await eventually("open", async () => (await palInput(page).count()) === 1, 2_000);
+      await opened(page);
       await palInput(page).fill(typed);
-      await eventually(`${typed}: ${first} is the selected command`, async () => (await pal(page).locator("[data-command][data-selected]").getAttribute("data-command", { timeout: 500 })) === first, 2_000);
+      await eventually(`${typed}: ${first} is the selected page`, async () => (await selectedPage(page)) === first, 3_000);
       taken(await pressed(page, "Enter"), "enter");
       await eventually(`${typed} → ${route}`, async () => (await hash(page)) === route, 2_000);
     };
     await run(">ready", "#/ready", "ready");
     await run(">waves", "#/waves", "waves");
     await run(">new", "#/new", "new");
+    // `>board` is the board, no longer `#/` (the editor's since EDITOR-4).
+    await run(">board", "#/board", "board");
     await run(">waves to GLAZE-12", "#/waves/to/GLAZE-12", "waves to");
+    await run(">waves under GLAZE-12", "#/waves/GLAZE-12", "waves under");
     await run(">search qorvex", "#/search/qorvex", "search");
     // An argument is one segment, encoded whole: an address holds `/`, and `?` `#` would be cut.
     await run(">waves to MENGER/ORG-3", "#/waves/to/MENGER%2FORG-3", "waves to");
     await run(">search a/b?c#d", "#/search/a%2Fb%3Fc%23d", "search");
-    // `>wa` lists the three waves commands; arrows move among them.
-    await page.evaluate((r) => (location.hash = r), SV.route);
-    await eventually("the board's palette", async () => (await pal(page).count()) === 1);
-    await page.keyboard.press("Control+k");
-    await eventually("open", async () => (await palInput(page).count()) === 1, 2_000);
+    // `>wa` lists the waves pages, the names that start with it by name; arrows move among them.
+    await opened(page);
     await palInput(page).fill(">wa");
-    await eventually("three commands", async () => JSON.stringify(await attrs(pal(page).locator("[data-command]"), "data-command")) === JSON.stringify(["waves", "waves under", "waves to"]), 2_000);
-    assert((await pal(page).locator("[data-palette-hit], [data-search-hit]").count()) === 0, "a command asks no tickets");
+    await eventually("the waves pages", async () => JSON.stringify(await shownPages(page)) === JSON.stringify(["waves", "waves in", "waves to", "waves under"]), 3_000);
+    assert((await pal(page).locator("[data-palette-hit], [data-search-hit], [data-note-hit]").count()) === 0, "a page asks no tickets");
     await page.keyboard.press("ArrowDown");
-    await eventually("waves under selected", async () => (await pal(page).locator("[data-command][data-selected]").getAttribute("data-command", { timeout: 500 })) === "waves under", 2_000);
-    // A command that needs an argument says so and stays.
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await eventually("waves under selected", async () => (await selectedPage(page)) === "waves under", 2_000);
+    // A page that needs an argument says so and stays.
     await page.keyboard.press("Enter");
-    await eventually("it asks for its id", async () => trimmed(await pal(page).locator("[data-palette-need]").textContent({ timeout: 500 })).includes("waves under"), 2_000);
+    await eventually("it asks for its id", async () => trimmed(await pal(page).locator("[data-palette-need]").textContent({ timeout: 500 })).includes("waves under needs an id"), 2_000);
     assert((await hash(page)) === SV.route, "no route without its id");
     // A click on it does the same: says so and stays (never #/waves/to).
     await palInput(page).fill(">waves t");
@@ -267,8 +279,100 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     await pal(page).locator('[data-command="waves to"]').click();
     await eventually("a click asks for its id", async () => trimmed(await pal(page).locator("[data-palette-need]").textContent({ timeout: 500 })).includes("waves to"), 2_000);
     assert((await hash(page)) === SV.route && (await palInput(page).count()) === 1, `a click without its id stays: ${await hash(page)}`);
-    const calls = (await sentCalls(page)).filter((c) => c.method === "tickets.find" && String(c.params.query).startsWith(">"));
-    assert(calls.length === 0, `a command never asks find: ${JSON.stringify(calls)}`);
+    const calls = await askedByGt(page);
+    assert(calls.length === 0, `a page never asks find, search or the notes: ${JSON.stringify(calls)}`);
+  });
+
+  await test("gt_finds_any_page_by_any_part_of_its_name_or_address", async () => {
+    const { page } = await probed(SV.route);
+    await eventually("the board's palette is mounted", async () => (await pal(page).count()) === 1);
+    // A page nobody listed by hand: `>users` offers the users page, and Enter opens #/users.
+    await opened(page);
+    await palInput(page).fill(">users");
+    await eventually(">users offers the users page", async () => (await selectedPage(page)) === "users", 3_000);
+    assert((await pal(page).locator('[data-command="users"]').getAttribute("href")) === "#/users", "it goes to #/users");
+    taken(await pressed(page, "Enter"), "enter");
+    await eventually("enter opens #/users", async () => (await hash(page)) === "#/users", 3_000);
+    // Part of a name, any case: `>MISS` offers the permissions page (page-orgs' other address, an alias in the menu).
+    await opened(page);
+    await palInput(page).fill(">MISS");
+    await eventually(">MISS offers permissions", async () => JSON.stringify(await shownPages(page)) === JSON.stringify(["permissions"]), 3_000);
+    assert((await pal(page).locator('[data-command="permissions"]').getAttribute("href")) === "#/permissions", "it goes to #/permissions");
+    assert(trimmed(await pal(page).locator('[data-command="permissions"] .cmd b').textContent()) === "miss", "the part typed is marked where it is");
+    // Part of an address: `>#/gan` is no name, but the Gantt chart's address holds it.
+    await palInput(page).fill(">#/gan");
+    await eventually(">#/gan offers the Gantt chart", async () => (await shownPages(page)).includes("gantt"), 3_000);
+    // The names that start with it first, by name, then the pages that hold it elsewhere in a name or an address, by name.
+    await palInput(page).fill(">s");
+    await eventually(">s: the names that start with s first, by name, then those that hold it, by name", async () => {
+      const got = await shownPages(page);
+      const first = got.filter((n) => n.startsWith("s"));
+      return first.length > 2 && JSON.stringify(got.slice(0, first.length)) === JSON.stringify([...first].sort())
+        && got.length > first.length && JSON.stringify(got.slice(first.length)) === JSON.stringify([...got.slice(first.length)].sort());
+    }, 3_000);
+    // Nothing matches: the palette says no page holds it.
+    await palInput(page).fill(">zzz");
+    await eventually(">zzz says no page holds it", async () => trimmed(await pal(page).locator("[data-empty]").textContent({ timeout: 500 })) === "No page holds “zzz”.", 3_000);
+    assert((await pal(page).locator("[data-command]").count()) === 0, "nothing offered");
+    // `>` alone: every page — each the top bar's menu lists among them, and those that take an argument.
+    await palInput(page).fill(">");
+    const all = async () => shownPages(page);
+    await eventually("> lists every page", async () => (await all()).length > 30, 3_000);
+    const every = await all();
+    const t = page.locator("[data-surface=app-top]");
+    await page.keyboard.press("Escape");
+    await t.locator('[data-action="pages.open"]').click();
+    await eventually("the top's menu", async () => (await t.locator("[data-pages-menu] [data-page]").count()) > 10, 3_000);
+    const menu = await attrs(t.locator("[data-pages-menu] [data-page]"), "data-page");
+    for (const n of menu) assert(every.includes(n), `> lists ${n}, as the top's menu does: ${JSON.stringify(every)}`);
+    for (const n of ["blockers", "gantt", "sheet", "studio", "usage", "media", "users", "waves to"]) assert(every.includes(n), `> lists ${n}: ${JSON.stringify(every)}`);
+    assert(!every.some((n) => /^(rhx|sv)\b/.test(n)), `no alias: ${JSON.stringify(every)}`);
+    const calls = await askedByGt(page);
+    assert(calls.length === 0, `> asks the tickets and the notes nothing: ${JSON.stringify(calls)}`);
+  });
+
+  await test("a_page_takes_its_argument_and_says_what_it_needs", async () => {
+    const { page } = await probed(SV.route);
+    await eventually("the board's palette is mounted", async () => (await pal(page).count()) === 1);
+    // A page that takes a filter: `>gantt under ACCESS` opens the Gantt chart on `under ACCESS`.
+    await opened(page);
+    await palInput(page).fill(">gantt under ACCESS");
+    await eventually("gantt takes the filter", async () => (await selectedPage(page)) === "gantt", 3_000);
+    assert(trimmed(await pal(page).locator('[data-command="gantt"] .arg').textContent()) === "under ACCESS", "the argument is shown");
+    taken(await pressed(page, "Enter"), "enter");
+    await eventually("#/gantt/under%20ACCESS", async () => (await hash(page)) === "#/gantt/under%20ACCESS", 3_000);
+    // The argument is missing: `>blockers` and Enter — the palette says it needs an id and stays open.
+    await opened(page);
+    await palInput(page).fill(">blockers");
+    await eventually("blockers offered", async () => (await selectedPage(page)) === "blockers", 3_000);
+    assert(trimmed(await pal(page).locator('[data-command="blockers"] .to').textContent()) === "#/blockers/‹an id›", "it shows what it needs");
+    taken(await pressed(page, "Enter"), "enter");
+    await eventually("it says it needs an id", async () => trimmed(await pal(page).locator("[data-palette-need]").textContent({ timeout: 500 })) === ">blockers needs an id: type it after the name", 2_000);
+    assert((await hash(page)) === SV.route && (await palInput(page).count()) === 1, `it stays open, where it was: ${await hash(page)}`);
+    await palInput(page).fill(">blockers GLAZE-12");
+    await eventually("given one, it goes", async () => (await pal(page).locator('[data-command="blockers"]').getAttribute("href")) === "#/blockers/GLAZE-12", 2_000);
+    taken(await pressed(page, "Enter"), "enter");
+    await eventually("#/blockers/GLAZE-12", async () => (await hash(page)) === "#/blockers/GLAZE-12", 3_000);
+  });
+
+  await test("a_route_set_at_run_time_is_found_by_gt", async () => {
+    const { page } = await probed(SV.route);
+    await eventually("the board's palette is mounted", async () => (await pal(page).count()) === 1);
+    const before = await page.evaluate(() => performance.timeOrigin);
+    // A component no route draws yet (ui-versions; page-releases places it), so the page is its own, not an alias.
+    const set = sy("ui", "routes", "set", "--pattern", "#/zzkiln-log", "--component", "ui-versions");
+    assert(set.some((e) => e.type === "route_set"), `route set: ${JSON.stringify(set)}`);
+    try {
+      await opened(page);
+      await palInput(page).fill(">kiln");
+      await eventually("the route set is offered, no reload", async () => (await shownPages(page)).includes("zzkiln-log"), 5_000);
+      assert((await pal(page).locator('[data-command="zzkiln-log"]').getAttribute("href")) === "#/zzkiln-log", "it goes to #/zzkiln-log");
+      assert((await page.evaluate(() => performance.timeOrigin)) === before, "the same document: no reload");
+    } finally {
+      const cleared = sy("ui", "routes", "clear", "--pattern", "#/zzkiln-log");
+      assert(cleared.some((e) => e.type === "route_cleared"), `route cleared: ${JSON.stringify(cleared)}`);
+    }
+    await eventually("cleared, it goes", async () => trimmed(await pal(page).locator("[data-empty]").textContent({ timeout: 500 })) === "No page holds “kiln”.", 5_000);
   });
 
   await test("the_slash_is_typed_in_the_palettes_field_and_does_not_reopen_it", async () => {

@@ -21,6 +21,8 @@
      `#/sv/…`, and a pattern whose component a listed one already shows);
      the board's pages first, then the rest by name. Click, Enter or Space
      opens it; the arrows move, typing filters, Enter goes, Escape closes.
+     APP-119: the pages are worked out in page-list (`livePages`, `pagesOf`), which the palette's
+     `>` reads too, so the two list the same pages from one subscription.
      The global keys (keys-global), the note window (note-quick) and, SHELL.176-8, the right-click
      menu (ticket-menu) ride here by their bound marks, so every page with the top bar has both; the
      bar's `note` and `jump` buttons emit what the keys emit (`note.open`,
@@ -28,21 +30,6 @@
 <script module>
   export const suite = "core";
   export const uses = ["tickets.health", "tickets.watch", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history", "orgs.list"];
-
-  // STUDIO-30: the pages a person can open with no argument, from the merged
-  // routes `{ pattern: component }` — the aliases out, a readable name each,
-  // the board's pages first, then the rest by name.
-  const BOARD_PAGES = ["board", "queue", "ready", "waves", "filters", "search", "new", "bulk"];
-  export const pageName = (pattern) => pattern.replace(/^#\//, "").replace(/\/$/, "") || "home";
-  export function pagesOf(routes) {
-    const rank = (n) => (BOARD_PAGES.includes(n) ? BOARD_PAGES.indexOf(n) : BOARD_PAGES.length);
-    const all = Object.entries(routes ?? {})
-      .filter(([p, c]) => typeof c === "string" && p.startsWith("#/") && !p.split("/").some((s) => s.startsWith(":")) && !/^#\/(rhx|sv)(\/|$)/.test(p))
-      .map(([href, component]) => ({ name: pageName(href), href, component }))
-      .sort((a, b) => rank(a.name) - rank(b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    const shown = new Set();
-    return all.filter((e) => (shown.has(e.component) ? false : (shown.add(e.component), true)));
-  }
 </script>
 
 <script>
@@ -58,6 +45,7 @@
   import TicketMenu from "plexus-ui:ticket-menu";
   import WaitingNote from "plexus-ui:waiting-note";
   import { capsOf } from "./keys-global.svelte";
+  import { livePages, pagesOf } from "./page-list.svelte";
 
   let { here = "board", filter = null } = $props();
   const b = bus();
@@ -69,35 +57,9 @@
   const base = $derived(born.rows.find((r) => r.ticket_count != null)?.ticket_count ?? 0);
   const count = $derived(base + born.rows.filter((r) => r.ticket_count == null).length - gone.rows.filter((r) => r.ticket_count == null).length);
 
-  // STUDIO-30: the live version (the newest move; this page's own before
-  // any), its manifest's routes and components, and the rows over them.
-  const steps = live({ snapshot: "ui.history", params: { limit: 1 }, changes: "ui.watch", key: "seq", on: { live: "upsert:." } });
-  const rows = live({ snapshot: "ui.routes.list", params: {}, changes: "ui.watch", key: "pattern", on: { route_changed: "upsert:." } });
-  const served = document.querySelector('meta[name="menger-ui-version"]')?.content ?? null;
-  const version = $derived.by(() => {
-    let at = null;
-    for (const r of steps.rows) if (r.seq != null && r.version && (at == null || r.seq > at.seq)) at = r;
-    return at?.version ?? served;
-  });
-  let manifest = $state(null);
-  $effect(() => {
-    const v = version;
-    if (!v || !/^[0-9a-f]{64}$/.test(v)) return;
-    let gone = false;
-    fetch(`/app/${v}/manifest.json`).then((r) => (r.ok ? r.json() : null), () => null).then((m) => { if (!gone && m) manifest = m; }, () => {});
-    return () => (gone = true);
-  });
-  const pages = $derived.by(() => {
-    const routes = { ...(manifest?.routes ?? {}) };
-    const has = (c) => !manifest?.components || c in manifest.components;
-    for (const r of rows.rows) {
-      if (typeof r.pattern !== "string") continue;
-      // A row whose component the live version lacks is passed over, as the router passes it;
-      // a row gone (`component: null`) leaves the manifest's.
-      if (typeof r.component === "string" && has(r.component)) routes[r.pattern] = r.component;
-    }
-    return pagesOf(routes);
-  });
+  // STUDIO-30, APP-119: every page that takes no argument, from the live routes (page-list).
+  const liveRoutes = livePages(live);
+  const pages = $derived(pagesOf(liveRoutes.routes));
 
   const door = live({ snapshot: "auth.whoami", params: {}, key: "principal", on: {} });
   const organizations = live({ snapshot: "orgs.list", params: {}, key: "name", on: {} });

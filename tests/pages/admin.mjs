@@ -364,6 +364,152 @@ export default async (ctx) => {
     }
   });
 
+  // ACCESS-67: asking an organization for a role on the permissions page, and an admin deciding there.
+  // The person is a dev user signed in for real, holding viewer on one shortcode of the organization
+  // (a role in it, none on the whole of it); the owner is an admin of `*`. Every request is made,
+  // approved, declined and withdrawn through the pages, and read back from the service.
+  const asking = {
+    org: () => sy("orgs", "list").find((e) => e.type === "org").org.name,
+    code: (org) => ctx.groupsNow().find((g) => g.root && g.address.startsWith(org + ":")),
+    /** Picks `text` in the search-select labelled `label` inside `within`. */
+    async choose(page, within, label, text) {
+      const field = within.getByRole("combobox", { name: label, exact: true });
+      await field.click();
+      await field.fill(text);
+      await page.getByRole("option", { name: text, exact: true }).waitFor();
+      await field.press("Enter");
+    },
+    /** Asks `org` for `role` with `note` on the person's page, and the row it answers. */
+    async ask(page, org, role, note) {
+      const form = page.getByRole("form", { name: "Ask an organization for a role" });
+      await asking.choose(page, form, "Organization", org);
+      await asking.choose(page, form, "Role", role);
+      if (note) await form.locator("[data-field=ask-note]").fill(note);
+      await form.locator("[data-action=ask]").click();
+      const mine = page.locator("[data-surface=access-mine]");
+      const row = mine.locator("tr[data-request]").filter({ has: page.locator(`[data-field=role]:text-is("${role}")`) }).filter({ has: page.locator(`[data-field=org]:text-is("${org}")`) }).first();
+      await row.waitFor();
+      return row;
+    },
+    /** The service's own record of the request `id`, read as the owner (an admin of `*`). */
+    record: (id, state) => sy("members", "access", "list", "--state", state).find((e) => e.type === "request" && e.request.id === id)?.request,
+  };
+
+  await test("access_asked_approved_and_a_held_role_replaced", async () => {
+    const org = asking.org();
+    const tree = asking.code(org);
+    assert(tree, `a shortcode in ${org}`);
+    const shortcode = org + ":" + tree.shortcode;
+    const ada = await another("ada-asks-a-role", null);
+    assert(ok(sy("members", "grant", "--principal", ada.principal, "--scope", shortcode, "--role", "viewer"), "grant"), "viewer on one shortcode");
+    const hers = await openAs(ada, "#/permissions");
+    const { page, context } = await openPage("", { signedIn: false });
+    try {
+      // She administers nothing: no grants, no refusal, the way to ask.
+      const mine = hers.page.locator("[data-surface=access-mine]");
+      await mine.waitFor();
+      const perms = hers.page.locator("[data-surface=permissions]");
+      assert((await perms.locator("section[data-member]").count()) === 0, "no grants drawn for someone who administers nothing");
+      assert((await perms.locator("[data-surface=access-requests]").count()) === 0, "no requests to decide");
+      assert((await perms.getByRole("alert").count()) === 0, `no refusal shown: ${await perms.getByRole("alert").allTextContents()}`);
+
+      // Scenario: asked — open in her list, with Withdraw, and kept by the service.
+      const row = await asking.ask(hers.page, org, "agent_user", "to attach my laptop");
+      assert((await row.getAttribute("data-state")) === "open", "open");
+      assert((await text(row.locator("[data-field=note]"))) === "to attach my laptop", "her note");
+      assert((await row.locator("[data-action=withdraw]").count()) === 1, "Withdraw offered");
+      const id = Number(await row.getAttribute("data-request"));
+      const kept = asking.record(id, "open");
+      assert(kept && kept.role === "agent_user" && kept.org === org && kept.note === "to attach my laptop", `the service keeps it: ${JSON.stringify(kept)}`);
+
+      // The admin sees it named as the directory names her, and approves it.
+      await context.addCookies((await browserSession(server.origin, "owner")).cookies);
+      await page.goto(server.origin + "/app/#/permissions");
+      const requests = page.locator("[data-surface=access-requests]");
+      const req = requests.locator(`tr[data-request="${id}"]`);
+      await req.waitFor();
+      const dir = sy("members", "directory").filter((e) => e.type === "entry" && e.member === kept.member);
+      assert(dir.length > 0, "she is in the directory");
+      assert((await text(req.locator("[data-field=name]"))) === (dir[0].names[0] ?? "Unnamed member"), "named as the directory names her");
+      assert((await text(req.locator("[data-field=role]"))) === "agent_user" && (await text(req.locator("[data-field=org]"))) === org, "role and organization");
+      assert((await text(req.locator("[data-field=note]"))) === "to attach my laptop", "her note");
+      assert(!(await requests.innerText()).includes(ada.principal), "no principal on the admin's row");
+      await req.locator("[data-action=approve]").click();
+      await eventually("the request leaves the list", async () => (await req.count()) === 0);
+      const card = page.locator(`[data-surface=permissions] section[data-member="${kept.member}"]`);
+      const granted = card.getByRole("combobox", { name: "Role on " + org + ":", exact: true });
+      await eventually("she appears among the grants with that role", async () => (await granted.count()) === 1 && (await granted.inputValue()) === "agent_user");
+      assert(asking.record(id, "granted")?.granted_scope === org + ":", "the service says granted on the organization");
+      await hers.page.reload();
+      await eventually("her list says granted", async () => (await mine.locator(`tr[data-request="${id}"]`).getAttribute("data-state")) === "granted");
+
+      // Scenario: a role already held — the refusal names it, and offers to replace it.
+      const second = await asking.ask(hers.page, org, "editor", null);
+      const id2 = Number(await second.getAttribute("data-request"));
+      await page.locator("[data-surface=permissions] header").getByRole("button", { name: "Refresh" }).click();
+      const req2 = requests.locator(`tr[data-request="${id2}"]`);
+      await req2.waitFor();
+      await req2.locator("[data-action=approve]").click();
+      const refusal = requests.locator(`[data-sub="${id2}"] [data-held]`);
+      await refusal.waitFor();
+      const said = await text(refusal.getByRole("alert"));
+      assert(said.includes("already holds agent_user on " + org + ":"), `the refusal names the role held: ${said}`);
+      assert(asking.record(id2, "open"), "still open on the service");
+      assert((await granted.inputValue()) === "agent_user", "nothing replaced yet");
+      await refusal.locator("[data-action=replace]").click();
+      await eventually("replaced: the row gone, the grant editor", async () => (await req2.count()) === 0 && (await granted.inputValue()) === "editor");
+      const now = sy("members", "directory").filter((e) => e.type === "entry" && e.member === kept.member && e.scope === org + ":");
+      assert(now.length === 1 && now[0].role === "editor", `one grant on ${org}:, editor: ${JSON.stringify(now)}`);
+    } finally {
+      revoke(ada.principal, shortcode);
+      revoke(ada.principal, org + ":");
+      await hers.context.close();
+      await context.close();
+    }
+  });
+
+  await test("access_declined_with_a_note_and_withdrawn", async () => {
+    const org = asking.org();
+    const shortcode = org + ":" + asking.code(org).shortcode;
+    const bo = await another("bo-asks-a-role", null);
+    assert(ok(sy("members", "grant", "--principal", bo.principal, "--scope", shortcode, "--role", "viewer"), "grant"), "viewer on one shortcode");
+    const his = await openAs(bo, "#/permissions");
+    const { page, context } = await openPage("#/permissions");
+    try {
+      await his.page.locator("[data-surface=access-mine]").waitFor();
+      const row = await asking.ask(his.page, org, "deployer", "to run the deploy");
+      const id = Number(await row.getAttribute("data-request"));
+
+      // Scenario: declined with a note — his list says declined, and the note.
+      await page.reload();
+      const req = page.locator(`[data-surface=access-requests] tr[data-request="${id}"]`);
+      await req.waitFor();
+      await req.locator("[data-action=decline]").click();
+      const form = page.locator(`[data-decline="${id}"]`);
+      await form.locator("input").fill("not this quarter");
+      await form.locator("[data-action=decline-confirm]").click();
+      await eventually("the request leaves the admin's list", async () => (await req.count()) === 0);
+      assert(asking.record(id, "declined")?.decision_note === "not this quarter", "the service keeps the note");
+      await his.page.reload();
+      const his1 = his.page.locator(`[data-surface=access-mine] tr[data-request="${id}"]`);
+      await eventually("his list says declined", async () => (await his1.getAttribute("data-state")) === "declined");
+      assert((await text(his1.locator("[data-field=decision-note]"))) === "not this quarter", "and the note");
+      assert((await his1.locator("[data-action=withdraw]").count()) === 0, "nothing to withdraw on a decided one");
+
+      // Scenario: withdrawn — marked so, and the service agrees.
+      const other = await asking.ask(his.page, org, "chatter", null);
+      const id2 = Number(await other.getAttribute("data-request"));
+      await other.locator("[data-action=withdraw]").click();
+      await eventually("marked withdrawn", async () => (await other.getAttribute("data-state")) === "withdrawn");
+      assert(asking.record(id2, "withdrawn"), "withdrawn on the service");
+      assert(!asking.record(id2, "open"), "and no longer open");
+    } finally {
+      revoke(bo.principal, shortcode);
+      await his.context.close();
+      await context.close();
+    }
+  });
+
   await test("orgs_list", async () => {
     const orgs = sy("orgs", "list").filter((e) => e.type === "org").map((e) => e.org);
     assert(orgs.length > 0, "the owner reads an organization");

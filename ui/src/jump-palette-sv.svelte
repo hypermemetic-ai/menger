@@ -10,10 +10,22 @@
      closed palette leaves Enter and the arrows to the page and the browser.
      The arrows move `[data-selected]` over the find hits, then the search
      hits; enter opens the selected (the first when none was moved to).
-     A `>` prefix is a command: the commands whose name starts with what
-     follows, each with its route; one that takes an argument
-     (`>waves to GLAZE-12`) fills its route with it, and without one says
-     what it needs. A command asks no ticket.
+     A `>` prefix finds a page (APP-119; the owner, 2026-12-01: "make sure
+     search can also find arbitrary pages using >"): every page of the live
+     interface, as the top bar's pages menu lists them — page-list's
+     `everyPage`, the live version's routes with the rows set at run time
+     over them, so a route set with `ui routes set` is offered with no
+     reload. A page is found by any part of its name or its address, or of
+     an alias's (`>miss` offers the permissions page, page-orgs' other
+     address), whatever the case: the pages whose name starts with what is
+     typed first, then those that take the rest as their argument (the
+     longest name first), then the rest by name; `>` alone lists every page.
+     A page whose address ends in one `:param` takes what is typed after its
+     name as it, encoded whole (`>gantt under ACCESS` → `#/gantt/under%20ACCESS`,
+     `>waves to GLAZE-12`), and Enter on one that needs it and has none says
+     what it needs and stays open. Kept by hand only what a route cannot
+     say: `waves under` and `new under` (page-list's `NAMED`), and `>search`
+     with the archive switch on. A page asks no ticket and no note.
      SURFACE-10: `sheet`, a query, draws it open on that query for the sheet
      (#/sheet) — its field not focused, its keys not bound.
      ARCHIVE-9 (the owner, 2026-11-13: "we need it on the quick search
@@ -66,6 +78,7 @@
      interface prod's (`1aa1e1c8`, 2026-12-01); the mark is that build's.
      Marks: `[data-palette-notes]`, `[data-note-hit=<id>]`. -->
 <script module>
+  import { everyPage } from "./page-list.svelte";
   // PERF-15: a row is the four fields drawn, not the whole summary row.
   // ARCHIVE-9: and `archived`, the mark (a live row carries none).
   const FIELDS = ["id", "uid", "title", "kind", "status", "archived"];
@@ -73,7 +86,7 @@
   const EITHER = "archived or not archived";
   /** ARCHIVE-9: the switch, kept while the page stays loaded (off at each load). */
   const kept = { archived: false };
-  export const uses = ["tickets.find", "tickets.search", "tickets.get", "tickets.watch", "tickets.list", "notes.search"];
+  export const uses = ["tickets.find", "tickets.search", "tickets.get", "tickets.watch", "tickets.list", "notes.search", "ui.history", "ui.routes.list", "ui.watch"];
   /** SHELL.176-12: how many notes a query lists. */
   const NOTES_SHOWN = 6;
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -104,35 +117,43 @@
     try { localStorage.setItem(RECENT, JSON.stringify(next)); } catch { /* a private window */ }
   }
 
-  // [name, route (an argument appended), what the argument is].
-  const COMMANDS = [
-    ["board", "#/", ""], ["ready", "#/ready", ""], ["waves", "#/waves", ""], ["waves under", "#/waves/", "an id"],
-    ["waves to", "#/waves/to/", "an id"], ["new", "#/new", ""], ["new under", "#/new/", "a parent"], ["filters", "#/filters", ""],
-    ["search", "#/search/", "words"], ["releases", "#/releases", ""],
-  ];
+  /** APP-119: a name cut where what was typed is in it, `{ pre, hit, post }`. */
+  const cut = (text, at, n) => ({ pre: text.slice(0, at), hit: text.slice(at, at + n), post: text.slice(at + n) });
+  const longest = (a, b) => b.name.length - a.name.length;
+  const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
-  /** The commands `>…` names: each { name, typed, rest, arg, needs, route, shown, ready }. */
-  function commands(q) {
+  /** The pages `>…` finds: each { key, name, pre, hit, post, arg, needs, route, shown, ready }. */
+  function commands(q, pages) {
     const w = q.slice(1).trim();
     const lw = w.toLowerCase();
-    const out = [];
-    for (const [name, to, needs] of COMMANDS) {
-      const pre = name.startsWith(lw);
-      const arg = !pre && needs && lw.startsWith(name + " ") ? w.slice(name.length + 1).trim() : "";
-      if (!pre && !arg) continue;
-      const ready = !needs || arg !== "";
+    const row = (p, e, arg, part) => {
+      const ready = e.href != null || arg !== "";
       // The argument is one segment, encoded whole: an address holds `/`
       // (MENGER/ORG-3), and the router cuts at `?` and `#`; it decodes it.
-      const route = to + (arg ? encodeURIComponent(arg) : "");
-      out.push({ name, typed: pre ? name.slice(0, lw.length) : name, rest: pre ? name.slice(lw.length) : "", arg, needs, route, shown: ready ? to + arg : `${to}‹${needs}›`, ready });
+      const route = arg !== "" ? p.to + encodeURIComponent(arg) : e.href;
+      return { key: p.name, name: e.name, ...part, arg, needs: p.needs, route, ready,
+               shown: arg !== "" ? p.to + arg : (e.href ?? `${p.to}‹${p.needs}›`) };
+    };
+    if (lw === "") return pages.map((p) => row(p, p, "", cut(p.name, 0, 0)));
+    const starts = [], taking = [], holds = [];
+    for (const p of pages) {
+      const all = [p, ...p.aka];
+      const first = all.find((e) => e.name.toLowerCase().startsWith(lw));
+      if (first) { starts.push(row(p, first, "", cut(first.name, 0, lw.length))); continue; }
+      if (p.to && lw.startsWith(p.name.toLowerCase() + " ")) { taking.push(row(p, p, w.slice(p.name.length + 1).trim(), cut(p.name, 0, p.name.length))); continue; }
+      const named = all.find((e) => e.name.toLowerCase().includes(lw));
+      if (named) { holds.push(row(p, named, "", cut(named.name, named.name.toLowerCase().indexOf(lw), lw.length))); continue; }
+      const addressed = all.find((e) => (e.href ?? p.to).toLowerCase().includes(lw));
+      if (addressed) holds.push(row(p, addressed, "", cut(addressed.name, 0, 0)));
     }
-    return out;
+    return [...starts.sort(byName), ...taking.sort(longest), ...holds.sort(byName)];
   }
 </script>
 
 <script>
   import { bus, live } from "plexus-ui/host";
   import { activeOrg, ticketHref } from "./ticket-links.svelte";
+  import { livePages } from "./page-list.svelte";
 
   let { sheet = null, current = null } = $props();
   const b = bus();
@@ -140,7 +161,7 @@
 
   let open = $state(sheet != null);
   let q = $state(sheet ?? "");
-  let sel = $state(""); // "f:ID", "s:ID", "c:NAME"; "" the first
+  let sel = $state(""); // "f:ID", "s:ID", "n:ID", "c:PAGE"; "" the first
   let need = $state("");
   const command = $derived(q.startsWith(">"));
   const fq = $derived(command ? "" : q);
@@ -184,9 +205,12 @@
                       params: () => ({ filter: `(${wanted.map((r) => "ticket " + r.uid).join(" or ")}) and (archived or not archived)`, summary: true, limit: RECENT_SHOWN, fields: FIELDS }),
                       key: "id", when: () => open && wanted.length > 0 });
   const recent = $derived(wanted.length === 0 ? [] : wanted.map((w) => $back.rows.find((r) => r.uid === w.uid)).filter(Boolean));
-  const cmds = $derived(command ? commands(q) : []);
+  // APP-119: the app's pages, as the top bar has them (page-list: the same spec, so one subscription).
+  const liveRoutes = livePages(live);
+  const pages = $derived(everyPage(liveRoutes.routes));
+  const cmds = $derived(command ? commands(q, pages) : []);
   // What the arrows move over, in order; the selected one ("" is the first).
-  const order = $derived(command ? cmds.map((c) => "c:" + c.name) : fq ? [...hits.map((f) => "f:" + f.id), ...notes.map((n) => "n:" + n.id), ...best.map((h) => "s:" + h.id)]
+  const order = $derived(command ? cmds.map((c) => "c:" + c.key) : fq ? [...hits.map((f) => "f:" + f.id), ...notes.map((n) => "n:" + n.id), ...best.map((h) => "s:" + h.id)]
                         : [...sibShown.map((r) => "b:" + r.id), ...recent.map((r) => "r:" + r.id)]);
   const chosen = $derived(order.includes(sel) ? sel : (order.find((k) => k !== "b:" + here?.id) ?? order[0] ?? ""));
 
@@ -216,14 +240,14 @@
     sel = order[Math.min(order.length - 1, Math.max(0, at + by))];
     need = "";
   }
-  /** A command: its route, or — still wanting its argument — say so and stay. */
+  /** A page: its route, or — still wanting its argument — say so and stay. */
   function run(c) {
     if (!c.ready) {
-      sel = "c:" + c.name;
-      need = `>${c.name} needs ${c.needs}: type it after the command`;
+      sel = "c:" + c.key;
+      need = `>${c.name} needs ${c.needs}: type it after the name`;
       return;
     }
-    b.navigate(c.name === "search" && archived ? c.route + "/include/archived" : c.route);
+    b.navigate(c.key === "search" && archived && c.arg !== "" ? c.route + "/include/archived" : c.route);
     close();
   }
   function clicked(ev, c) {
@@ -232,7 +256,7 @@
   }
   function choose() {
     if (command) {
-      const c = cmds.find((c) => "c:" + c.name === chosen);
+      const c = cmds.find((c) => "c:" + c.key === chosen);
       if (c) run(c);
       return;
     }
@@ -267,20 +291,20 @@
     <div class="palette-sheet" role="dialog" aria-label="jump to a ticket or a note">
       <div class="palette-head">
         <input class="palette-input" data-palette-input spellcheck="false" autocomplete="off" use:focus bind:this={field}
-               aria-label="jump to a ticket or a note" placeholder="jump to a ticket or a note — an id or words; > for a command" bind:value={q} oninput={typed}/>
+               aria-label="jump to a ticket or a note" placeholder="jump to a ticket or a note — an id or words; > for a page" bind:value={q} oninput={typed}/>
         <label class="palette-arch" data-field="include" title="include archived tickets (ctrl+i)">
           <input type="checkbox" data-action="archived" aria-keyshortcuts="Control+I" checked={archived} onchange={(e) => include(e.currentTarget.checked)}/>
           include archived
         </label>
       </div>
       {#if command}
-        <p class="palette-label">commands</p>
+        <p class="palette-label">pages</p>
         <ul class="palette-hits" data-palette-commands>
-          {#each cmds as c (c.name)}
-            <li><a class="palette-cmd" data-command={c.name} data-selected={chosen === "c:" + c.name ? "" : undefined} href={c.ready ? c.route : undefined} onclick={(ev) => clicked(ev, c)}><span class="gt">{">"}</span><span class="cmd"><b>{c.typed}</b>{c.rest}</span><span class="arg">{c.arg}</span><span class="to">{c.shown}</span></a></li>
+          {#each cmds as c (c.key)}
+            <li><a class="palette-cmd" data-command={c.name} data-page={c.key} data-selected={chosen === "c:" + c.key ? "" : undefined} href={c.ready ? c.route : undefined} onclick={(ev) => clicked(ev, c)}><span class="gt">{">"}</span><span class="cmd">{c.pre}<b>{c.hit}</b>{c.post}</span><span class="arg">{c.arg}</span><span class="to">{c.shown}</span></a></li>
           {/each}
         </ul>
-        {#if cmds.length === 0}<p class="palette-empty" data-empty>No command starts “{q.slice(1).trim()}”.</p>{/if}
+        {#if cmds.length === 0}<p class="palette-empty" data-empty>{pages.length ? `No page holds “${q.slice(1).trim()}”.` : "No pages yet."}</p>{/if}
         {#if need}<p class="palette-need" data-palette-need role="alert">{need}</p>{/if}
       {:else if q !== ""}
         <ul class="palette-hits" data-palette-hits>
@@ -325,7 +349,7 @@
           </ul>
         {/if}
       {/if}
-      <div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>enter</kbd> {command ? "go" : "open"}</span><span><kbd>esc</kbd> close</span><span><kbd>{">"}</kbd> commands</span><span class="foot-arch"><kbd>ctrl</kbd><kbd>i</kbd> archived {archived ? "on" : "off"}</span></div>
+      <div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>enter</kbd> {command ? "go" : "open"}</span><span><kbd>esc</kbd> close</span><span><kbd>{">"}</kbd> pages</span><span class="foot-arch"><kbd>ctrl</kbd><kbd>i</kbd> archived {archived ? "on" : "off"}</span></div>
     </div>
   {/if}
 </div>
