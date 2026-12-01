@@ -56,7 +56,10 @@
      only under the pointer or the focus; COMPS-20: `[data-action=side]`
      draws every size at once (`[data-field=side]`, a pane each, one scale),
      and `[data-action=full]` the page alone over the whole screen
-     (`[data-action=close-full]`, or Escape); COMPS-21: several pages in one
+     (`[data-action=close-full]`, or Escape); COMPS-26: `[data-action=site]`
+     the page alone filling the tab, as a site, at an address of its own
+     (`?site`, `?site=N` for its body's Nth mockup; `[data-site]` while it is
+     open, closed by `close`, Escape or the browser's Back); COMPS-21: several pages in one
      mockup — a whole document each under a comment line `page: NAME`, the
      first shown; a link to `page:NAME` turns to another inside the same frame,
      and `[data-action=page]` opens one from the head. With the bare attribute
@@ -223,8 +226,9 @@
 
   /** `source`: the piece's markdown. `doc`: a body framed whole (m-page built it), its kind `body`;
    *  `prepare(html, within)` → a promise of the html to hand over (m-page draws its diagrams, in `within`). */
-  /** COMPS-20: `only`: the one of its sizes this instance draws, with no head — a pane of its side-by-side row. */
-  let { source = "", doc = null, prepare = null, only = null, pageName = null, onPhase = null, onNavigate = null } = $props();
+  /** COMPS-20: `only`: the one of its sizes this instance draws, with no head — a pane of its side-by-side row.
+   *  COMPS-26: `onSite`: a pane's `as a site` is its mockup's to open. */
+  let { source = "", doc = null, prepare = null, only = null, pageName = null, onPhase = null, onNavigate = null, onSite = null } = $props();
   const spec = $derived(doc != null ? { kind: "body", attrs: {}, html: doc } : pageSpec(source));
   const all = $derived.by(() => {
     const widths = widthsOf(spec?.attrs ?? {});
@@ -267,7 +271,32 @@
   // screen's own size while the page fills it, with no device around it.
   let available = $state(0);
   let compare = $state(null);
-  const side = $derived(only == null && all.length > 1 && (compare ?? (available >= 500 &&
+  // COMPS-26 (the owner: "make the mockup component capable of rendering itself full size inside the browser as
+  // if it's the actual site"): `site` is the page alone filling the tab — full's box, the browser's own full
+  // screen not asked for — and it is the address that says so: `?site` after the page's own (`?site=N` for the
+  // Nth mockup of its body), read on mount and at every move of the address. So the address is a link to the
+  // site, and the browser's Back returns to the page.
+  let root = $state(null);
+  let site = $state(false);
+  const siteAsked = () => {
+    const part = (location.hash.split("?")[1] ?? "").split("&").find(p => /^site(=|$)/.test(p));
+    return part == null ? 0 : Math.max(1, Math.round(Number(part.slice(5))) || 1);
+  };
+  const siteHash = (n) => {
+    const [path, query = ""] = (location.hash || "#/").split("?");
+    const rest = query.split("&").filter(p => p && !/^site(=|$)/.test(p));
+    if (n) rest.push(n > 1 ? `site=${n}` : "site");
+    return path + (rest.length ? `?${rest.join("&")}` : "");
+  };
+  /** This mockup's place among those of the body it is in, from 1 (a pane is its mockup's, and has none). The
+   *  body is asked, never the document: a body is drawn before it is put on the page. */
+  const place = () => [...((root?.parentElement?.closest("[data-surface]") ?? root?.getRootNode())?.querySelectorAll?.("[data-mockup]") ?? [])].indexOf(root) + 1;
+  function openSite() {
+    if (only != null) { onSite?.(); return; }
+    const n = place();
+    if (n > 0) location.hash = siteHash(n);
+  }
+  const side = $derived(only == null && all.length > 1 && !site && (compare ?? (available >= 500 &&
     all.some(s => deviceOf(s.w) === "phone") && all.some(s => deviceOf(s.w) === "screen"))));
   let panePhases = $state([]);
   const visiblePhase = $derived(!side ? phase : panePhases.includes("failed") ? "failed" :
@@ -282,6 +311,7 @@
     try { box?.requestFullscreen?.()?.catch?.(() => {}); } catch { /* the overlay alone */ }
   }
   function closeFull() {
+    if (site) { site = false; if (siteAsked()) location.hash = siteHash(0); return; }
     full = null; wasFs = false;
     try { if (document.fullscreenElement) document.exitFullscreen?.()?.catch?.(() => {}); } catch { /* already out */ }
   }
@@ -292,6 +322,33 @@
     const key = (e) => { if (e.key === "Escape") closeFull(); };
     window.addEventListener("resize", fit); document.addEventListener("fullscreenchange", fs); window.addEventListener("keydown", key);
     return () => { window.removeEventListener("resize", fit); document.removeEventListener("fullscreenchange", fs); window.removeEventListener("keydown", key); };
+  });
+  $effect(() => {
+    if (only != null || !framed || !root) return;
+    const follow = () => { const n = siteAsked(); site = n > 0 && n === place(); };
+    follow();
+    window.addEventListener("hashchange", follow); window.addEventListener("popstate", follow);
+    return () => { window.removeEventListener("hashchange", follow); window.removeEventListener("popstate", follow); };
+  });
+  // As a site the tab is the page's: its size, and its name while it is open. Its box is shown in the browser's
+  // top layer (a popover nothing dismisses), where full screen puts it too: under the page's own boxes a fixed
+  // one is held and clipped by whichever keeps its own containing block (the ticket page's `content-visibility`).
+  $effect(() => {
+    if (!site) return;
+    const name = label, was = document.title;
+    full = screenSize();
+    if (name) document.title = name;
+    return () => { full = null; if (name && document.title === name) document.title = was; };
+  });
+  $effect(() => {
+    if (!site || !box) return;
+    let waiting = 0;
+    const show = () => {
+      if (!box.isConnected) { waiting = requestAnimationFrame(show); return; } // drawn, and not on the page yet
+      try { if (!box.matches(":popover-open")) box.showPopover(); } catch { /* no top layer here: the overlay alone */ }
+    };
+    show();
+    return () => cancelAnimationFrame(waiting);
   });
   let drag = $state(null);
   const sized = $derived(!!(size || own || full));
@@ -371,7 +428,7 @@
 {/snippet}
 
 {#if spec && spec.kind !== "live"}
-<figure class="pf" bind:clientWidth={available} data-surface="page-frame" data-kind={spec.kind} data-state={framed ? visiblePhase : "note"} data-width={size?.w ?? undefined} data-device={device ?? undefined}>
+<figure class="pf" bind:this={root} bind:clientWidth={available} data-surface="page-frame" data-mockup={only == null && framed ? "" : undefined} data-site={site ? "" : undefined} data-kind={spec.kind} data-state={framed ? visiblePhase : "note"} data-width={size?.w ?? undefined} data-device={device ?? undefined}>
   {#if only == null && (label || about || sizes.length > 1 || pages.length)}
     <figcaption class="pf-head">
       {#if label}<span class="pf-label" data-field="label">{label}</span>{/if}
@@ -393,11 +450,11 @@
     <p class="pf-note" data-field="note">The page is <a href={ticketHref({ id: encodeURIComponent(spec.attrs.ref) })}>{spec.attrs.ref}</a>'s body; open it there.</p>
   {:else if side && only == null && all.length > 1}
     <div class="pf-row" data-field="side">
-      {#each all as s, i (i)}<div class="pf-pane" style:flex={`${s.w + 2 * EDGE[deviceOf(s.w)]} 1 0`}><Self {source} {doc} {prepare} only={i} pageName={displayedName} onNavigate={selectPage} onPhase={value => { panePhases[i] = value; }}/></div>{/each}
+      {#each all as s, i (i)}<div class="pf-pane" style:flex={`${s.w + 2 * EDGE[deviceOf(s.w)]} 1 0`}><Self {source} {doc} {prepare} only={i} pageName={displayedName} onNavigate={selectPage} onSite={openSite} onPhase={value => { panePhases[i] = value; }}/></div>{/each}
     </div>
   {:else}
     <div class="pf-stage" bind:clientWidth={col}>
-      <div class="pf-box" bind:this={box} class:bare={spec.kind === "body" || !!device} class:held={!!drag} class:full={!!full}
+      <div class="pf-box" bind:this={box} class:bare={spec.kind === "body" || !!device} class:held={!!drag} class:full={!!full} class:site={site} popover={site ? "manual" : undefined}
            style:width={sized ? `${Math.round((Wv + 2 * edge) * scale)}px` : "100%"} style:height={`${Math.round((Hv + 2 * edge) * scale)}px`}>
         <div class="pf-dev" data-device={device ?? undefined} style:width={sized ? `${Wv + 2 * edge}px` : "100%"} style:padding={edge ? `${edge}px` : null} style:transform={scale < 1 ? `scale(${scale})` : null}>
           <div class="pf-frames" bind:this={stage} style:width={sized ? `${Wv}px` : "100%"} style:height={`${Hv}px`}></div>
@@ -414,6 +471,7 @@
           {#if own}<button type="button" data-action="reset-size" onclick={() => (own = null)}>reset</button>{/if}
           <button type="button" data-action="reload" onclick={reload}>reload</button>
           <button type="button" data-action="full" onclick={openFull}>full screen</button>
+          <button type="button" data-action="site" onclick={openSite}>as a site</button>
         </div>
       {/if}
     </div>
@@ -451,6 +509,13 @@
   .pf-close { position: fixed; top: 10px; right: 10px; z-index: 2147483001; padding: 2px 10px; font-family: var(--font-text); font-size: 12px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; opacity: .35; }
   .pf-close:hover, .pf-close:focus-visible { opacity: 1; }
   .pf-again { right: 72px; }
+  /* COMPS-26: as a site the two controls leave the page's own bar alone — at the foot, shown as it opens, then
+     gone until the pointer is on them again; always shown where there is no pointer. */
+  .pf-box.site { margin: 0; padding: 0; }
+  .pf-box.site .pf-close { top: auto; bottom: 10px; animation: pf-settle 4s ease-out both; }
+  .pf-box.site .pf-close:hover, .pf-box.site .pf-close:focus-visible { animation: none; opacity: 1; }
+  @keyframes pf-settle { 0%, 60% { opacity: .8; } 100% { opacity: 0; } }
+  @media (hover: none) { .pf-box.site .pf-close { animation: none; } }
   .pf-win { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; min-height: 26px; font-family: var(--font-text); font-size: 11px; color: var(--muted); opacity: 0; }
   .pf-win label { display: inline-flex; gap: 4px; align-items: center; }
   .pf-win input { width: 7ch; padding: 1px 4px; font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
