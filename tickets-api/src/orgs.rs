@@ -4,7 +4,8 @@
 //!
 //! Every ticket and every shortcode belongs to exactly one organization
 //! (ORG-1); today's tracker is `hypermemetic`. An organization is a name —
-//! lower-case letters, digits and `-`, unique app-wide ([`OrgId`]) — and
+//! lower-case letters, digits and `-`, or (ACCESS-72) an email in lower
+//! case, unique app-wide ([`OrgId`]) — and
 //! roles are granted on it (`acme:`, the whole org) or on a shortcode in
 //! it (`acme:MENGER`, that shortcode and every one hosted under it).
 

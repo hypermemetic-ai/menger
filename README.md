@@ -874,7 +874,7 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `members access request` · `mine` · `withdraw` | `--org --role [--note]` · `[--state] [--after] [--limit]` · `--id` | ask an organization you hold a role in for a role (ACCESS-66; never admin, one open request a role, 16 at most), follow your requests, take one back — any signed-in caller's |
 | `members access list` · `approve` · `decline` | `[--org] [--state] [--after] [--limit]` · `--id [--scope] [--replace true]` · `--id [--note]` | the requests to the organizations you administer (open unless `--state`), named by the directory's member id, never a principal (ACCESS-65); grant one on its organization or a scope inside it — `held { request, role, scope }` when that would replace another role held there, unless `--replace true`; decline one |
 | `members teams list` · `show` · `create` · `rename` · `delete` · `add` · `remove` | `[--org]` · `--team` · `--name [--org]` · `--team --to` · `--team` · `--team --principal` · `--team --principal` | teams (ACCESS-22): made, renamed and deleted by an admin of the team's organization; who is in one, by such an admin or, when it holds a grant, by an admin of every scope it holds (KEEL-48) |
-| `orgs list` · `create` · `rename` · `delete` | — · `--name [--admin]` · `--name --to` · `--name` | organizations (ORG-4); each person's own, its `owner` (V2-41) |
+| `orgs list` · `create` · `rename` · `delete` | — · `--name [--admin]` · `--name --to` · `--name` | organizations (ORG-4); each person's own, its `owner` (V2-41), who renames it (ACCESS-72) |
 | `session whoami` · `providers` · `login` · `logout` | — · — · `[--ttl-secs] [--scope]` · — | the connection's identity; an agent's session |
 | `auth providers` · `login` · `signup` · `whoami` · `logout` · `requires` | — · `--flow` · `[--via]` · — · — · `--method` | the door (AUTH-7) |
 | `auth roles` · `role_set` · `grant` · `revoke` · `waiting` | — · `--role --grants` · `--principal --role --scope` · `--principal --scope [--role]` · — | roles and grants (admin) |
@@ -1869,7 +1869,13 @@ synapse -P 4460 menger tickets get --id 7k3mq2xa
 
 Every ticket and shortcode is in one organization (`hypermemetic`).
 `orgs create --name N --admin P` (admin on `*`), `rename` (the old name an
-alias), `delete` (only empty).
+alias), `delete` (only empty). A name is lower-case letters, digits and `-`
+(`acme`). ACCESS-72: an email in lower case is read as one too — `.`, `_`,
+`+` and one `@`, 254 at most (`ada@example.com`); an address, a scope, a
+ceiling and a filter read it whole (`ada@example.com:NOTES-1`, `under
+ada@example.com:`, `editor@ada@example.com:`). This release writes no such
+name: `create` and `rename` refuse one, in words, so every release before
+it can still open the file (`OrgId::is_plain`, `store/orgs.rs`'s `written`).
 
 **A person's own organization** (V2-41; owner, 2026-11-04: "users can join
 other orgs but they always have their personal org, and they are always
@@ -1882,7 +1888,14 @@ transaction: `u-` and the first 10 hex of the SHA-256 of their principal
 `idp`, `oidc` or `nostr` principal; an agent's `key` gets none. In it they
 stay editor: a grant to them there below editor is refused, a revoke of
 their editor refused, of their admin puts editor back; it is renamed like
-any, never deleted. So a person once accepted always holds a grant, and never
+any, never deleted. **The owner renames their own** (ACCESS-72): `orgs
+rename` is an editor's grant the method narrows to admin on the organization
+or `*`, or the owner of a person's own organization (`OwnerOf`, editor on it
+in every ceiling layer) — never another's (`not_found` where they hold no
+role, refused where they do), and to a taken name refused without naming
+whose it is. The organizations page (`#/orgs`, `orgs-list`) offers it on the
+reader's own row and says the new name page-wide (`organization.renamed`), so
+the header's switcher draws it at once. So a person once accepted always holds a grant, and never
 waits again. It is named, never defaulted to: a `tickets create` of a new
 shortcode or a `teams create` with no `--org` goes to the caller's one
 organization that is no person's own (`--epic u-3f9a02c1d4:NOTES` or `--org`

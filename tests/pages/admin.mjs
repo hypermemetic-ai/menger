@@ -758,6 +758,53 @@ export default async (ctx) => {
     }
   });
 
+  // ACCESS-72: a person renames their own organization (V2-41) on its row — the old name kept as an alias
+  // and the switcher drawing the new name at once; a taken name and an email (this release writes none as a
+  // name) refused in the service's words; no other row offers it.
+  await test("orgs_the_owner_renames_their_own", async () => {
+    const who = await another("ren-owns", "viewer");
+    const own = () => sy("orgs", "list").filter((e) => e.type === "org").map((e) => e.org).find((o) => o.owner === who.principal);
+    const was = own()?.name;
+    assert(was, `${who.principal} has an organization of their own`);
+    const { page, context } = await openAs(who, "#/orgs");
+    const root = page.locator("[data-surface=orgs-list]");
+    try {
+      const row = root.locator(`[data-id="${was}"]`);
+      await row.locator("[data-action=rename]").waitFor();
+      assert((await root.locator("[data-action=rename]").count()) === 1, "only their own row offers a rename");
+      assert((await row.getAttribute("data-own")) !== null, "their row is marked theirs");
+      // A taken name: refused as the service words it, nothing renamed.
+      await row.locator("[data-action=rename]").click();
+      await row.locator("[data-field=to]").fill("hypermemetic");
+      await row.locator("[data-action=save]").click();
+      await row.locator("[data-refused]").waitFor();
+      const said = await text(row.locator("[data-refused]"));
+      assert(said.includes("is taken"), `the service's words: ${said}`);
+      assert(own().name === was, "nothing renamed");
+      await row.locator("[data-field=to]").fill("ren@example.com");
+      await row.locator("[data-action=save]").click();
+      await eventually("the email's refusal", async () => (await text(row.locator("[data-refused]"))).includes("does not name one so yet"));
+      assert(own().name === was, "nothing renamed");
+      // A plain name: renamed, the row and the switcher saying it at once.
+      await row.locator("[data-field=to]").fill("ren-lab");
+      await row.locator("[data-field=to]").press("Enter");
+      const now = root.locator('[data-id="ren-lab"]');
+      await now.locator("[data-field=aliases]").waitFor();
+      assert((await text(now.locator("[data-field=aliases]"))) === was, "the old name is its alias");
+      const after = own();
+      assert(after.name === "ren-lab" && after.aliases.includes(was), `the service has it: ${JSON.stringify(after)}`);
+      const pick = page.getByRole("combobox", { name: "Active organization" });
+      await pick.click();
+      const option = page.locator('[role=option][data-value="ren-lab"]');
+      await option.waitFor();
+      assert((await text(option)) === "ren-lab (personal)", `the switcher: ${await text(option)}`);
+      assert((await page.locator(`[role=option][data-value="${was}"]`).count()) === 0, "the old name is no option");
+    } finally {
+      revoke(who.principal, "*");
+      await context.close();
+    }
+  });
+
   await test("releases_list_live_and_rollback_as_admin", async () => {
     const live = () => sy("ui", "versions").find((e) => e.type === "version" && e.live)?.hash;
     assert(live() === v2.version, "v2 is live as the runner left it");

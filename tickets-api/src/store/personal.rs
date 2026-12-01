@@ -13,7 +13,9 @@
 //!
 //! **Its name** is the owner's principal, hashed: `u-` and the first 10 hex
 //! of its SHA-256 (`u-3f9a02c1d4`) — it names no one, and is the same at
-//! every start; longer when that is taken. An admin may rename it.
+//! every start; longer when that is taken (60 hex at most). An admin may rename it, and so
+//! may its owner (ACCESS-72, `orgs.rename`), to a name of the rule every
+//! release opens a file by (`OrgId::is_plain`).
 //!
 //! **Always editor**: a grant to the owner on it below editor is refused; a
 //! revoke of their editor is refused, and of their admin puts editor back;
@@ -104,7 +106,9 @@ pub(super) fn plan(cache: &Cache, principals: impl IntoIterator<Item = String>, 
         }
         let Ok(principal) = owner.parse::<Principal>() else { continue };
         let free = |o: &OrgId| r.taken_name(o).is_none() && !taken.contains(o) && !out.iter().any(|m| m.org == *o);
-        let Some(org) = (10..=64).step_by(2).map(|n| personal_name(&owner, n)).find(free) else { continue };
+        // ACCESS-72: at most 60 hex, so `u-` and it stay a name every
+        // release opens a file by (`OrgId::is_plain`: 63 at most).
+        let Some(org) = (10..=60).step_by(2).map(|n| personal_name(&owner, n)).find(free) else { continue };
         let grant = Grant {
             principal: Grantee::Principal(principal),
             scope: Scope::Org(org.clone()),
@@ -191,6 +195,12 @@ impl Store {
     /// organization the caller holds a role in.
     pub fn is_personal(&self, org: &OrgId) -> bool {
         self.tickets.read().expect("store lock poisoned").shortcodes.owner_of(org).is_some()
+    }
+
+    /// ACCESS-72: whose own organization `org` (any name of it) is — the
+    /// principal it was made for; `None` for any other.
+    pub fn owner_of(&self, org: &OrgId) -> Option<String> {
+        self.tickets.read().expect("store lock poisoned").shortcodes.owner_of(org).map(str::to_string)
     }
 
     /// V2-41: each person who holds a grant — by name or through a team —

@@ -256,6 +256,27 @@ impl AdminOf {
     }
 }
 
+/// ACCESS-72: holding one proves its user is the owner of a person's own
+/// organization (V2-41) and holds editor on it, ceiling included — what
+/// renaming it takes besides admin ([`crate::store::Store::rename_org`]).
+#[derive(Debug)]
+pub struct OwnerOf {
+    org: crate::address::OrgId,
+}
+
+impl OwnerOf {
+    /// The organization, by its name when the proof was minted.
+    pub fn org(&self) -> &crate::address::OrgId {
+        &self.org
+    }
+
+    /// An `OwnerOf` for a test in another module (compiled out of the server).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_tests(org: crate::address::OrgId) -> Self {
+        Self { org }
+    }
+}
+
 /// The mark of a role on a scope a CI's key holds (DEPLOY-14): deployer,
 /// held by deployer and admin — what `deployments.record` takes.
 #[derive(Debug)]
@@ -502,6 +523,20 @@ impl VerifiedUser {
         match self.reach.covers::<Admin>("", &chain) {
             true => Ok(AdminOf { scope: scope.clone() }),
             false => Err(Refusal::Lacks(format!("{} needs admin on {scope}", self.who()))),
+        }
+    }
+
+    /// ACCESS-72: an [`OwnerOf`] `org` — when it is this user's own
+    /// organization (V2-41, [`Store::owner_of`]) and they hold editor on it
+    /// in every ceiling layer: an owner is always its editor, and a session
+    /// minted narrower than that renames nothing.
+    pub fn owner_of(&self, org: &crate::address::OrgId, store: &Store) -> Result<OwnerOf, Refusal> {
+        let scope = Scope::Org(org.clone());
+        let chain = store.gate_chain(&scope.text()).unwrap_or_default();
+        let theirs = store.owner_of(org).is_some_and(|p| p == self.principal().as_str());
+        match theirs && self.reach.covers::<Editor>("", &chain) {
+            true => Ok(OwnerOf { org: org.clone() }),
+            false => Err(Refusal::Lacks(format!("{} is not the owner of {org}", self.who()))),
         }
     }
 
