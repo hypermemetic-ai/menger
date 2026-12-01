@@ -38,14 +38,14 @@
      LAYERS-35: **a project kept as one file** (`files`, a `media:<hash>` the media service answered a `put`
      with; `name`, what to call it). The owner, 2026-12-01: "we need a way of saving files like scripts and
      projects and then loading them into our ide component". A kept tar is its tree, any other kept file a
-     project of one file (code-kept reads it, once a page, with `media.get`); the view is the same, pinned at
+     project of one file (code-ide-kept reads it, once a page, with `media.get`); the view is the same, pinned at
      the file's hash, which never moves. GitHub is asked nothing, so what is GitHub's is not drawn — the ref,
      refresh, pin, "on GitHub", the links to `#/code/…` — and the head links the kept file itself. "copy this
      view as a tag" writes `files` and `name`. `[data-kept=true]` marks it. -->
 <script module>
   export const suite = "ide";
   import { FOLLOW, SESSION } from "./code-ide-follow.svelte";
-  import { keptHash, project } from "./code-kept.svelte";
+  import { keptHash, project } from "./code-ide-kept.svelte";
   export const uses = ["code.open", "code.refs", "code.fetch", "code.tree", "code.read", "media.get", "auth.requires", "auth.whoami",
     "ui.versions", "ui.watch", "ui.here", "ui.follow"];
 
