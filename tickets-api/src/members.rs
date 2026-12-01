@@ -444,7 +444,16 @@ pub enum MembersEvent {
         provider: Option<String>,
         /// When they first signed in without access, unix seconds.
         since: i64,
+        /// ACCESS-73: the note they left for the admins (`members.note`), when they left one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        /// ACCESS-73: when they wrote it, unix seconds.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        noted_at: Option<i64>,
     },
+    /// ACCESS-73: the note the caller left for the admins — `note`'s answer,
+    /// and `mine`'s after `me` while they have one.
+    Note { note: String, at: i64 },
     /// `mine`: who the caller is — before their teams and grants.
     Me { principal: Option<String>, name: Option<String>, admin_everywhere: bool },
     /// ACCESS-22: a team as it stands — `teams.list`, `teams.show`'s first,

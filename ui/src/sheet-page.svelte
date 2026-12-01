@@ -61,6 +61,7 @@
   import PageUsers from "plexus-ui:page-users";
   import UsersList from "plexus-ui:users-list";
   import MemberWords from "plexus-ui:member-words";
+  import WaitingNote from "plexus-ui:waiting-note";
   // V2-31: the quota pages.
   import PageQuota from "plexus-ui:page-quota";
   import PageUsage from "plexus-ui:page-usage";
@@ -235,7 +236,7 @@
     U("u-key", "deploy-bot", "*", "deployer", { has_key: true }),
     U("u-team", "Team release-crew", "under SHEET-1", "editor"),
     U("u-all", "Everyone signed in", "hypermemetic:DOCS", "viewer"),
-  ], waiting: [{ type: "waiting", principal: "oidc:workos/user_sheet", name: "Cleo Example", provider: "workos", since: AT }] };
+  ], waiting: [{ type: "waiting", principal: "oidc:workos/user_sheet", name: "Cleo Example", provider: "workos", since: AT, note: "I'm on the kiln team, I need the KILN tickets", noted_at: AT }] };
   const SHEET = [
     ["the board", [
       ["board-rows-sv", BoardRowsSv, F, ["hover", "focus", "selected", "checked"], fil],
@@ -380,6 +381,8 @@
       // ACCESS-71: made-up members, as the directory answers them (an entry a grant), and one waiting.
       ["users-list", UsersList, () => ({ sample: JSON.stringify(USERS) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: "[]" } }, false, { hover: [".u-row"], focus: [".u-find"], disabled: [".u-side button"] }],
       ["member-words", MemberWords, () => ({ identity: JSON.stringify({ provider: "workos", method: "githuboauth" }) }), [], {}],
+      // ACCESS-73: someone who holds nothing, with the note they left; empty: none left yet.
+      ["waiting-note", WaitingNote, () => ({ sample: JSON.stringify({ note: "I'm on the kiln team, I need the KILN tickets", at: AT }) }), ["hover", "focus", "disabled"], { empty: { sample: "{}" } }, false, { hover: ["button"], focus: ["textarea"], disabled: ["button"] }],
       ["quota-usage", QuotaUsage, F, [], { loading: { sheet: "loading" } }],
       ["quota-total", QuotaTotal, F, ["hover", "focus"], { loading: { sheet: "loading" } }],
       ["quota-history", QuotaHistory, F, ["hover", "focus"], { loading: { sheet: "loading" } }],

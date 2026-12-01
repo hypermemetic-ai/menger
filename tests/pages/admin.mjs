@@ -305,6 +305,65 @@ export default async (ctx) => {
     }
   });
 
+  // ACCESS-73: someone who signed in and holds nothing lands on `#/` and is told they wait for an
+  // admin, with a field for a note; one over 1 KiB is refused in the service's words and the note
+  // before stands; an admin of `*` reads it under Waiting on #/users; their first grant takes it away.
+  await test("a_person_who_holds_nothing_leaves_a_note_the_admin_reads", async () => {
+    const nia = await another("nia-waits");
+    const hers = await openAs(nia, "");
+    const { page, context } = await openPage("#/users");
+    const said = "I'm on the kiln team, I need the KILN tickets";
+    const listed = () => sy("members", "requests").find((e) => e.type === "waiting" && e.principal === nia.principal);
+    try {
+      const notice = hers.page.locator("[data-surface=waiting-note]");
+      await notice.waitFor();
+      assert((await text(notice.locator("h2"))).includes("waiting for access"), "she is told she waits");
+      assert((await hers.page.locator("[data-slot=editor-screen]").count()) === 0, "no notes surface under it");
+      const field = notice.locator("[data-field=note-text]");
+      const send = notice.locator("[data-action='members.note']");
+      // Over the limit: the service refuses it, naming the limit; nothing kept.
+      await field.fill("n".repeat(2048));
+      await send.click();
+      await notice.locator("[data-refused]").waitFor();
+      assert((await text(notice.locator("[data-refused]"))).includes("1024"), `the limit named: ${await text(notice.locator("[data-refused]"))}`);
+      assert(!listed()?.note, "nothing kept");
+      // Her note: kept, shown back to her, and on the waiting list.
+      await field.fill(said);
+      await send.click();
+      await notice.locator("[data-sent]").waitFor();
+      assert((await text(notice.locator("[data-field=kept-note] [data-field=note]"))) === said, "her note shown back");
+      // Too long again: refused, and the note before stands.
+      await field.fill("m".repeat(2048));
+      await send.click();
+      await notice.locator("[data-refused]").waitFor();
+      assert(listed()?.note === said, `the note before stands: ${JSON.stringify(listed())}`);
+      // Her page again: her note, read back from the service.
+      await hers.page.reload();
+      await eventually("her note after a reload", async () => (await hers.page.locator("[data-surface=waiting-note] [data-field=note]").count()) === 1
+        && (await text(hers.page.locator("[data-surface=waiting-note] [data-field=note]"))) === said);
+
+      // The admin of `*`: her row under Waiting carries the note, beside the way to grant her.
+      await page.reload();
+      const href = `[data-action=grant][href="#/permissions?grant=${encodeURIComponent(nia.principal)}"]`;
+      await page.locator(`[data-surface=users-waiting] ${href}`).waitFor();
+      const row = page.locator("[data-surface=users-waiting] [data-waiting]").filter({ has: page.locator(href) });
+      assert((await text(row.locator("[data-field=note]"))) === said, "the note on her row");
+
+      // Her first grant: no longer waiting, and the note goes with it.
+      assert(ok(sy("members", "grant", "--principal", nia.principal, "--scope", "*", "--role", "viewer"), "grant"), "granted");
+      await eventually("off the waiting list", async () => !listed());
+      await hers.page.reload();
+      await eventually("no notice for someone who holds a role", async () => (await hers.page.locator("[data-slot=editor-screen]").count()) === 1);
+      assert((await hers.page.locator("[data-surface=waiting-note]").count()) === 0, "no notice");
+      // That grant gave her her own organization too, so she never waits again; that the note left
+      // the file with it is tests/auth_protocol.rs's (a_newcomer_leaves_a_note_the_admins_read_through_a_restart).
+    } finally {
+      revoke(nia.principal, "*");
+      await hers.context.close();
+      await context.close();
+    }
+  });
+
   await test("orgs_list", async () => {
     const orgs = sy("orgs", "list").filter((e) => e.type === "org").map((e) => e.org);
     assert(orgs.length > 0, "the owner reads an organization");

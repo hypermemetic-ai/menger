@@ -868,7 +868,8 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `members directory` | — | manageable grants with display names and opaque member IDs, used by `#/permissions`; ACCESS-69: a person's entries carry `identity { username, email, provider, method }` — how their latest sign-in said they sign in (`method` is the login provider's word, `githuboauth`), each field only when the provider gave it, the whole field absent when nothing is kept (a key, a team, everyone, someone not seen since) |
 | `members public_key` | `--member` | explicitly reveal one visible member’s public key |
 | `members set_access` | `--subject --scope [--role]` | set a grant by member ID or explicit new grantee, or revoke an existing member’s grant by omitting the role |
-| `members requests` | | who signed in holding nothing (admin of `*`) |
+| `members requests` | | who signed in holding nothing (admin of `*`); ACCESS-73: each with the note they left (`note`, `noted_at`), and after a restart those whose note outlived the in-memory list |
+| `members note` | `--note` | ACCESS-73: someone signed in who holds nothing leaves the admins a note (at most 1 KiB; the next replaces it; at most `WAITING_MAX`, 1,000, notes kept — a new writer at the bound puts the oldest written out, a replacement none) — any signed-in caller's, refused in words to one who holds a role of their own; `mine` answers it back as `note { note, at }` |
 | `members pairing` | `--code` | the machines waiting on a pairing code (TETHER-12; admin of `*`, KEEL-48) |
 | `members access request` · `mine` · `withdraw` | `--org --role [--note]` · `[--state] [--after] [--limit]` · `--id` | ask an organization you hold a role in for a role (ACCESS-66; never admin, one open request a role, 16 at most), follow your requests, take one back — any signed-in caller's |
 | `members access list` · `approve` · `decline` | `[--org] [--state] [--after] [--limit]` · `--id [--scope] [--replace true]` · `--id [--note]` | the requests to the organizations you administer (open unless `--state`), named by the directory's member id, never a principal (ACCESS-65); grant one on its organization or a scope inside it — `held { request, role, scope }` when that would replace another role held there, unless `--replace true`; decline one |
@@ -1968,7 +1969,15 @@ scope; every read answers under the caller's filter **and** its scopes.
 Any signed-in caller holds `session.*` and `members.mine` beside its
 roles — ACCESS-66: and `members.access.request`, `mine` and `withdraw`, so a
 principal can ask an organization it holds a role in for another (one it
-holds none in is answered as one there is not). `synapse -P 4460 menger auth roles` lists
+holds none in is answered as one there is not). ACCESS-73: and `members.note` — someone
+who holds nothing of their own (`everyone`'s grants aside) leaves the admins a
+note, at most 1 KiB, kept beside the tickets (`waiting_notes`) so a restart
+keeps it, read by an admin of `*` on `members.requests` and on `#/users`
+under Waiting, and gone at their first grant of their own. The app tells
+such a person, under the bar of every page (`waiting-note` in `app-top`;
+on `#/`, where they land, in place of the notes), that they wait for an
+admin, with their note and the field to write or change it. A note is
+answered to its writer and an admin of `*` alone, and never logged. `synapse -P 4460 menger auth roles` lists
 each role's grants as the running server holds them; `auth role_set`
 (admin on `*`) changes one.
 
@@ -2022,6 +2031,7 @@ ticket. No scope menger keeps begins with `/`.
 | a browser's sign-in unused | `--session-idle-minutes` (120) | the session ends |
 | sign-in flows and password guesses per client and account | AUTH-22's throttles | 429 |
 | the waiting list | `WAITING_MAX` 1,000 (`tickets-api/src/access/mod.rs`) | the oldest forgotten |
+| the notes the waiting leave (ACCESS-73) | `WAITING_MAX` 1,000 (`tickets-api/src/store/waiting_notes.rs`) | the oldest written put out |
 | a title / a filter | `TITLE_MAX` 1 KiB / `FILTER_MAX` 4 KiB (`tickets-api/src/limits.rs`) | `invalid_params` |
 | a body | `--max-body-bytes` (8 MiB) | `body_too_large` |
 | writes per principal (an admin of `*` has no bucket; V2-31) | `--max-writes-per-second` (20 sustained, twice that at once) | `error_kind: too_many_writes`, `retry_after_ms` |

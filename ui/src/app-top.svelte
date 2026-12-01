@@ -56,6 +56,7 @@
   import ImageZoom from "plexus-ui:image-zoom";
   import NoteQuick from "plexus-ui:note-quick";
   import TicketMenu from "plexus-ui:ticket-menu";
+  import WaitingNote from "plexus-ui:waiting-note";
   import { capsOf } from "./keys-global.svelte";
 
   let { here = "board", filter = null } = $props();
@@ -233,6 +234,8 @@
   <ImageZoom/>
   <TicketMenu/>
 </header>
+<!-- ACCESS-73: someone who holds nothing is told so under the bar of every page, with a note for the admins. -->
+<WaitingNote/>
 
 <style>
   .app-top { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 max(14px, env(safe-area-inset-left)); background: var(--panel); border-bottom: var(--border) solid var(--line); white-space: nowrap; }

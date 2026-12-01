@@ -8,7 +8,8 @@
      public key on asking (`members.public_key`), as the permissions page does. The find field
      narrows by name, username, email, sign-in or role. Waiting: `members.requests`, the people
      who signed in and hold nothing yet — answered to an admin of `*` alone; anyone else is not
-     told of it, and the list is not drawn. A reader who administers nothing is told so in the
+     told of it, and the list is not drawn. ACCESS-73: each with the note they left the admins
+     (`note`, `noted_at`), under the row and beside the way to grant them access. A reader who administers nothing is told so in the
      service's words, and sees nobody.
      `sample` (JSON text: the directory's entries, or `{ entries, waiting }`) draws given rows,
      for the sheet and a note's slot; `sheet="loading"` the skeleton. -->
@@ -69,7 +70,7 @@
   }
   const needle = $derived(query.trim().toLowerCase());
   const shown = $derived(members.filter((m) => !needle || words(m).includes(needle)));
-  const waitingShown = $derived((waiting ?? []).filter((w) => !needle || [w.name, w.provider, providerWords(w.provider), "waiting"].filter(Boolean).join(" ").toLowerCase().includes(needle)));
+  const waitingShown = $derived((waiting ?? []).filter((w) => !needle || [w.name, w.provider, providerWords(w.provider), w.note, "waiting"].filter(Boolean).join(" ").toLowerCase().includes(needle)));
 
   const count = (k) => members.filter((m) => m.kind === k).length;
   const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
@@ -164,6 +165,8 @@
   .u-side button, .u-side a { font: inherit; padding: 3px 8px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-sm); cursor: pointer; text-decoration: none; }
   .u-side button:hover, .u-side button:global([data-sheet~=hover]), .u-side a:hover, .u-side a:global([data-sheet~=hover]) { background: var(--hover); }
   .u-side button:disabled, .u-side button:global([data-sheet~=disabled]) { color: var(--disabled); cursor: default; }
+  .u-note { grid-column: 1 / -1; margin: 2px 0 0; color: var(--muted); }
+  .u-note blockquote { margin: 3px 0 0; padding: 4px 10px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--card); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); }
   .u-key { grid-column: 1 / -1; display: block; overflow-wrap: anywhere; color: var(--muted); }
   .u-badge { padding: 1px 8px; border-radius: var(--radius-md); background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .u-empty { color: var(--muted); margin: 18px 0; }
@@ -227,6 +230,9 @@
             <div class="u-how">{providerWords(w.provider)}</div>
             <div class="u-holds"><span class="u-badge">holds nothing yet</span></div>
             <div class="u-side"><a data-action="grant" href={"#/permissions?grant=" + encodeURIComponent(w.principal)}>Grant access</a></div>
+            {#if w.note}
+              <figure class="u-note"><figcaption>Their note, written <span data-field="noted-at">{since(w.noted_at)}</span>:</figcaption><blockquote data-field="note">{w.note}</blockquote></figure>
+            {/if}
           </li>
         {/each}
       </ul>

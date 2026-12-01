@@ -32,7 +32,8 @@ use crate::auth_backend::MengerAuth;
 /// V2-31: and their own usage (`quota.usage`) — a person with no grant yet
 /// still sees what they store; V2-70: and its history (`quota.history`).
 /// ACCESS-66: and its requests for a role — made, read and taken back.
-pub const SIGNED_IN_GRANTS: [&str; 10] = [
+/// ACCESS-73: and the note someone who holds nothing leaves for the admins.
+pub const SIGNED_IN_GRANTS: [&str; 11] = [
     "session.whoami",
     "session.login",
     "session.logout",
@@ -41,6 +42,7 @@ pub const SIGNED_IN_GRANTS: [&str; 10] = [
     "members.access.request",
     "members.access.mine",
     "members.access.withdraw",
+    "members.note",
     "quota.usage",
     "quota.history",
 ];
