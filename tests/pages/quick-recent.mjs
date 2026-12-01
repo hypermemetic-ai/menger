@@ -129,5 +129,43 @@ export default async (ctx) => {
       await shoot(page, "quick-a-number");
       await page.keyboard.press("Escape");
     });
+
+    // SHELL.176-12 (the owner, 2026-12-01: "can you add notes to the ctrl k
+    // search"): a word a note's body holds lists the note under *notes*,
+    // between the tickets found by id and title and those found by their
+    // bodies, with the passage that matched; the arrows reach it and enter
+    // opens it. The empty box and a command list no note.
+    // Marks: `[data-palette-notes] [data-note-hit=<id>]`, `[data-field=snippet] mark`.
+    await test("a_word_a_note_holds_lists_the_note_and_enter_opens_it", async () => {
+      const word = "quartzglint";
+      const made = sy("notes", "create", "--title", "Glaze trials", "--body", `The ${word} batch ran clear at cone six.`).find((e) => e.type === "created")?.note;
+      assert(made?.id, `made a note: ${JSON.stringify(made)}`);
+      const also = make(`the ${word} shelf`, p);   // a ticket whose title holds the word too
+      const noteIds = () => attrs(pal(page).locator("[data-palette-notes] [data-note-hit]"), "data-note-hit");
+      const hitIds = () => attrs(pal(page).locator("[data-palette-hit]"), "data-palette-hit");
+      await openPalette(page);
+      assert((await pal(page).locator("[data-palette-notes]").count()) === 0, "no note is listed on the empty box");
+      // A command asks for no note.
+      await input(page).fill(">" + word);
+      await sleep(500);
+      assert((await pal(page).locator("[data-palette-notes]").count()) === 0, "no note is listed for a command");
+      await input(page).fill(word);
+      await eventually("the note is listed under notes", async () => same(await noteIds(), [made.id]), 10_000);
+      await eventually("and the ticket whose title holds the word among the tickets", async () => (await hitIds()).includes(also), 10_000);
+      const row = pal(page).locator(`[data-note-hit="${made.id}"]`);
+      assert((await row.locator(".row-title").textContent()) === "Glaze trials", "the row carries the note's title");
+      await eventually("the passage that matched, the word marked in it", async () => (await row.locator("[data-field=snippet] mark").allTextContents()).some((t) => t.toLowerCase() === word), 5_000);
+      // The notes sit between the tickets by id and title and the tickets by their bodies.
+      const groups = await pal(page).locator("[data-palette-hits], [data-palette-notes], [data-search-hits]").evaluateAll((els) => els.map((e) => (e.hasAttribute("data-palette-notes") ? "notes" : e.hasAttribute("data-search-hits") ? "bodies" : "ids")));
+      assert(same(groups, ["ids", "notes", "bodies"]), `the groups in their order: ${groups}`);
+      await shoot(page, "quick-notes");
+      // The arrows pass the tickets found by id and title and reach the note; enter opens it.
+      const before = (await hitIds()).length;
+      for (let i = 0; i < before; i++) await page.keyboard.press("ArrowDown");
+      await eventually("the note is the selected row", async () => same(await attrs(pal(page).locator("[data-selected]"), "data-note-hit"), [made.id]), 5_000);
+      await page.keyboard.press("Enter");
+      await eventually("enter opens the note", async () => (await page.evaluate(() => location.hash)) === `#/note/${made.id}`, 10_000);
+      await eventually("and the palette is closed", async () => (await input(page).count()) === 0, 5_000);
+    });
   } finally { await context.close(); }
 };

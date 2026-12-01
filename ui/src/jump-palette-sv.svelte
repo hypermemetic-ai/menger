@@ -50,7 +50,21 @@
      prioritize number entries and recency"): both lists ask `order:
      recent` — the ticket the query names as an id (`ui 20` too) first,
      then, for digits, the tickets of that number, then the rest, each
-     group the most recently changed first; `search`'s, newest first. -->
+     group the most recently changed first; `search`'s, newest first.
+     SHELL.176-12 (the owner, 2026-12-01: "can you add notes to the ctrl k
+     search"): with a query typed, the notes whose title or body holds it
+     (`notes.search`: best first, the caller's reach, the organization the
+     bar has chosen as the notes drawer keeps to it, at most six) are a
+     group of their own, *notes*, between the tickets found by id and title
+     and those found in titles and bodies. A row says it is a note, then its
+     title, then the passage that matched with the words found marked. The
+     arrows move over the notes in that place, and enter or a click opens
+     one at `#/note/<id>`. The empty box and a command ask the notes service
+     nothing, and the archive switch does not reach it (a note has no
+     archive). Notes were first listed here on 2026-11-23 (`fa81d81e`, below
+     the tickets' two lists) and went with the merge that made v2's
+     interface prod's (`1aa1e1c8`, 2026-12-01); the mark is that build's.
+     Marks: `[data-palette-notes]`, `[data-note-hit=<id>]`. -->
 <script module>
   // PERF-15: a row is the four fields drawn, not the whole summary row.
   // ARCHIVE-9: and `archived`, the mark (a live row carries none).
@@ -59,7 +73,17 @@
   const EITHER = "archived or not archived";
   /** ARCHIVE-9: the switch, kept while the page stays loaded (off at each load). */
   const kept = { archived: false };
-  export const uses = ["tickets.find", "tickets.search", "tickets.get", "tickets.watch", "tickets.list"];
+  export const uses = ["tickets.find", "tickets.search", "tickets.get", "tickets.watch", "tickets.list", "notes.search"];
+  /** SHELL.176-12: how many notes a query lists. */
+  const NOTES_SHOWN = 6;
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  /** A text cut where the query's words are, each part `{ s, hit }` (as the notes drawer marks its hits). */
+  const marked = (text, ws) => {
+    if (!text || !ws.length) return [{ s: text ?? "", hit: false }];
+    return text.split(new RegExp("(" + ws.map(esc).join("|") + ")", "gi")).map((s, i) => ({ s, hit: i % 2 === 1 })).filter((p) => p.s);
+  };
+  /** A snippet as one plain line: markdown's marks and runs of space out. */
+  const plain = (s) => (s ?? "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*#>_~|]+/g, " ").replace(/\s+/g, " ").trim();
   /** SHELL.176-7: the folds page-ticket (and ticket-head, ticket-body, …) read the open ticket by — the same
    *  spec, so one subscription. Kept equal to theirs: a fold that differs is a second `tickets.get`. */
   const TICKET_ON = { amended: "upsert:ticket", status_changed: "upsert:ticket", kind_changed: "upsert:ticket", updated: "upsert:ticket",
@@ -108,7 +132,7 @@
 
 <script>
   import { bus, live } from "plexus-ui/host";
-  import { ticketHref } from "./ticket-links.svelte";
+  import { activeOrg, ticketHref } from "./ticket-links.svelte";
 
   let { sheet = null, current = null } = $props();
   const b = bus();
@@ -130,6 +154,13 @@
   // between queries, and the next key would ask at once, past the debounce.
   const hits = $derived($found.rows);
   const best = $derived($searched.rows);
+  // SHELL.176-12: the notes that hold the query, title or body, best first; asked as the tickets are, after the same quiet.
+  const nq = $derived(fq.trim());
+  const organization = activeOrg(b);
+  const noted = live({ snapshot: "notes.search", params: () => ({ query: nq, org: organization.name || null, limit: NOTES_SHOWN }), on: { search_hit: "upsert:." }, key: "id",
+                       when: () => nq.length > 0, debounce_ms: 80 });
+  const notes = $derived(nq ? $noted.rows.filter((r) => r.id && r.title != null).slice(0, NOTES_SHOWN) : []);
+  const words = $derived(nq.toLowerCase().split(/\s+/).filter(Boolean));
 
   // SHELL.176-5: the open ticket, its siblings and the recent tickets, for the empty box.
   const empty = $derived(q === "");
@@ -155,7 +186,7 @@
   const recent = $derived(wanted.length === 0 ? [] : wanted.map((w) => $back.rows.find((r) => r.uid === w.uid)).filter(Boolean));
   const cmds = $derived(command ? commands(q) : []);
   // What the arrows move over, in order; the selected one ("" is the first).
-  const order = $derived(command ? cmds.map((c) => "c:" + c.name) : fq ? [...hits.map((f) => "f:" + f.id), ...best.map((h) => "s:" + h.id)]
+  const order = $derived(command ? cmds.map((c) => "c:" + c.name) : fq ? [...hits.map((f) => "f:" + f.id), ...notes.map((n) => "n:" + n.id), ...best.map((h) => "s:" + h.id)]
                         : [...sibShown.map((r) => "b:" + r.id), ...recent.map((r) => "r:" + r.id)]);
   const chosen = $derived(order.includes(sel) ? sel : (order.find((k) => k !== "b:" + here?.id) ?? order[0] ?? ""));
 
@@ -206,6 +237,7 @@
       return;
     }
     if (!chosen) return;
+    if (chosen.startsWith("n:")) { b.navigate("#/note/" + chosen.slice(2)); close(); return; }
     b.navigate(ticketHref([...hits, ...best, ...sibShown, ...recent].find((r) => r.id === chosen.slice(2)) ?? { id: chosen.slice(2) }, base));
     close();
   }
@@ -232,10 +264,10 @@
 <div class="jump-palette" data-palette data-surface="jump-palette-sv" data-sheet-open={sheet != null ? "" : undefined}>
   {#if open}
     <div class="scrim" data-scrim onclick={close} aria-hidden="true"></div>
-    <div class="palette-sheet" role="dialog" aria-label="jump to a ticket">
+    <div class="palette-sheet" role="dialog" aria-label="jump to a ticket or a note">
       <div class="palette-head">
         <input class="palette-input" data-palette-input spellcheck="false" autocomplete="off" use:focus bind:this={field}
-               aria-label="jump to a ticket" placeholder="jump to a ticket — an id or words; > for a command" bind:value={q} oninput={typed}/>
+               aria-label="jump to a ticket or a note" placeholder="jump to a ticket or a note — an id or words; > for a command" bind:value={q} oninput={typed}/>
         <label class="palette-arch" data-field="include" title="include archived tickets (ctrl+i)">
           <input type="checkbox" data-action="archived" aria-keyshortcuts="Control+I" checked={archived} onchange={(e) => include(e.currentTarget.checked)}/>
           include archived
@@ -258,13 +290,21 @@
         </ul>
         {#if $found.status === "pending"}<div class="palette-loading" data-loading><i></i><i></i></div>{/if}
         {#if $found.status === "error" || $found.status === "refused"}<p class="palette-need" data-refused role="alert">{$found.message}</p>{/if}
+        {#if notes.length}
+          <p class="palette-label">notes</p>
+          <ul class="palette-hits" data-palette-notes>
+            {#each notes as n (n.id)}
+              <li><a class="palette-hit note" data-note-hit={n.id} data-selected={chosen === "n:" + n.id ? "" : undefined} href={"#/note/" + n.id} onclick={close}><span class="row-kind">note</span> <span class="row-title">{n.title || "Untitled"}</span>{#if plain(n.snippet)}<span class="row-snip" data-field="snippet">{#each marked(plain(n.snippet), words) as p}{#if p.hit}<mark>{p.s}</mark>{:else}{p.s}{/if}{/each}</span>{/if}</a></li>
+            {/each}
+          </ul>
+        {/if}
         <p class="palette-label">in titles and bodies</p>
         <ul class="palette-hits search" data-search-hits>
           {#each best as h (h.id)}
             <li><a class="palette-hit" data-search-hit={h.id} data-selected={chosen === "s:" + h.id ? "" : undefined} data-archived={h.archived ? "" : undefined} href={ticketHref(h, base)} onclick={close}><span class="row-id">{h.id}</span> <span class="row-title">{h.title}</span>{#if h.archived}<span class="arch" data-field="archived">archived</span>{/if}</a></li>
           {/each}
         </ul>
-        {#if $found.status === "live" && $searched.status === "live" && hits.length === 0 && best.length === 0}<p class="palette-empty" data-empty>Nothing says “{q}”.</p>{/if}
+        {#if $found.status === "live" && $searched.status === "live" && $noted.status !== "pending" && hits.length === 0 && best.length === 0 && notes.length === 0}<p class="palette-empty" data-empty>Nothing says “{q}”.</p>{/if}
       {:else}
         {#if sibShown.length}
           <p class="palette-label">beside it · under <span class="palette-parent">{parent}</span></p>
@@ -311,6 +351,11 @@
   .jump-palette .palette-arch:hover { color: var(--ink); }
   .jump-palette .arch { flex: none; margin-left: auto; padding: 0 6px; font-size: 10px; line-height: 16px; color: var(--muted); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); white-space: nowrap; }
   .jump-palette .palette-hit[data-archived] .row-title { color: var(--muted); }
+  /* SHELL.176-12: a note's row — what it is where a ticket has its id, its title, then the passage that matched. */
+  .jump-palette .row-kind { flex: none; padding: 0 6px; font-size: 10px; line-height: 16px; color: var(--muted); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
+  .jump-palette .palette-hit.note .row-title { flex: 0 1 auto; }
+  .jump-palette .row-snip { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--muted); }
+  .jump-palette .row-snip mark { color: inherit; background: none; font-weight: var(--weight-bold); }
   .jump-palette .gt { color: var(--muted); }
   .jump-palette .cmd b { color: var(--accent); font-weight: var(--weight-bold); }
   .jump-palette .arg { color: var(--muted); }
