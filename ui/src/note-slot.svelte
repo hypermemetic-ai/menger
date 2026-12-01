@@ -32,9 +32,12 @@
      the component is never mounted in this page. Each fill is drawn by plexus-ui's `bus.frame` — a sandboxed
      iframe of an opaque origin that connects nowhere, the height of its card (`fill`), its calls made by this
      page as the viewer and held to the component's own `uses` — handed the same two props, which reach it in
-     place when the slot's props are patched; a fill has arrived once its frame says it is drawn. -->
+     place when the slot's props are patched, and hearing the page say a mark was clicked
+     (`note.mark.clicked`, the one topic that crosses, one way); a fill has arrived once its frame says it is drawn. -->
 <script module>
   export const uses = ["notes.slot", "notes.watch"];
+  /** KAYOKEN-16: what the note's page says that a framed component hears too (`bus.on`): a mark clicked in the note's words. */
+  const TOPICS = ["note.mark.clicked"];
   /** The steps a build shows, in order; `drawn` is the fill. */
   export const STEPS = ["heard", "written", "compiled", "drawn"];
   /** Each step's state for a build: reached, failed (the one after the last reached), or to come. */
@@ -83,7 +86,7 @@
     const given = (l) => ({ note, props: l.props });
     let f = null;
     try {
-      f = b.frame(node, { component: { version: l.version, name: l.component }, props: given(l), theme: true, text: true, fill: true, fullscreen: true, title: l.component,
+      f = b.frame(node, { component: { version: l.version, name: l.component }, props: given(l), theme: true, text: true, fill: true, fullscreen: true, topics: TOPICS, title: l.component,
         onstate: (state, message) => {
           node.dataset.frame = state;
           if (state === "drawn") arrived(l.key);
