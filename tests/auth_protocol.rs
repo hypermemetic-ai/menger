@@ -314,6 +314,8 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     ("members.revoke", Today::Admin, Some("scope")),
     ("members.requests", Today::Admin, None),
     ("members.pairing", Today::Admin, None),
+    // ACCESS-73: the note someone who holds nothing leaves for the admins.
+    ("members.note", Today::SignedIn, None),
     ("session.whoami", Today::Anyone, None),
     ("session.login", Today::SignedIn, None),
     ("session.logout", Today::SignedIn, None),
@@ -557,7 +559,7 @@ async fn a_caller_s_view_lists_only_what_it_holds_and_refusals_are_typed() {
         view(&agent).await,
         BTreeMap::from([
             ("auth".to_string(), names(&["providers", "login", "signup", "whoami", "logout", "requires"])),
-            ("members".to_string(), names(&["mine", "access"])),
+            ("members".to_string(), names(&["mine", "access", "note"])),
             ("quota".to_string(), names(&["usage", "history"])),
             ("session".to_string(), names(&["whoami", "login", "logout", "providers"])),
         ])
@@ -584,7 +586,7 @@ async fn a_caller_s_view_lists_only_what_it_holds_and_refusals_are_typed() {
     one(&boss, "members.grant", json!({ "principal": principal(&AGENT), "scope": "A", "role": "viewer" })).await;
     let v = view(&agent).await;
     assert!(v["tickets"].contains("list") && v["tickets"].contains("watch") && !v["tickets"].contains("set_status"), "{v:?}");
-    assert_eq!(v["members"], names(&["mine", "access"]), "no admin method");
+    assert_eq!(v["members"], names(&["mine", "access", "note"]), "no admin method");
     let schema = one(&agent, "tickets.schema", json!({})).await;
     let get = schema["methods"].as_array().unwrap().iter().find(|m| m["name"] == "list").unwrap();
     assert_eq!((get["grant"].as_str(), get["held_on"].clone()), (Some("tickets.list"), json!(["hypermemetic:A"])), "{get}");
@@ -897,6 +899,54 @@ async fn everyone_s_grant_leaves_a_new_principal_waiting() {
     assert!(listed.iter().any(|r| r["principal"] == principal(&AGENT)), "{listed:?}");
     one(&boss, "auth.grant", json!({ "principal": principal(&AGENT), "role": "viewer", "scope": "B" })).await;
     assert!(call(&boss, "auth.waiting", json!({})).await.is_empty(), "its own grant: it waits no longer");
+}
+
+/// ACCESS-73: someone who signed in and holds nothing leaves the admins a
+/// note; `members.requests` carries it, a restart keeps it (the waiting list
+/// does not outlive one, the note does), one over 1 KiB is refused naming
+/// the limit with the one before kept, and their first grant takes it away.
+#[tokio::test]
+async fn a_newcomer_leaves_a_note_the_admins_read_through_a_restart() {
+    let dir = tmp();
+    let db = dir.path().join("t.db");
+    let s = spawn(&db).await;
+    let boss = as_key(s.port, &BOSS, "boss").await;
+    tickets(&boss).await;
+    let agent = as_key(s.port, &AGENT, "worker-1").await;
+    let said = "I'm on the kiln team, I need the KILN tickets";
+    let kept = one(&agent, "members.note", json!({ "note": said })).await;
+    assert_eq!((kept["type"].as_str(), kept["note"].as_str()), (Some("note"), Some(said)), "{kept}");
+    let mine = call(&agent, "members.mine", json!({})).await;
+    assert!(mine.iter().any(|e| e["type"] == "note" && e["note"] == said), "her own note, on mine: {mine:?}");
+    let too_long = one(&agent, "members.note", json!({ "note": "n".repeat(2048) })).await;
+    assert!(too_long.to_string().contains("1024"), "refused, naming the limit: {too_long}");
+    let listed = call(&boss, "members.requests", json!({})).await;
+    let row = listed.iter().find(|r| r["principal"] == principal(&AGENT)).unwrap_or_else(|| panic!("{listed:?}"));
+    assert_eq!(row["note"], said, "the one before stands: {row}");
+    assert!(row["noted_at"].as_i64().is_some(), "{row}");
+    // Someone holding a role is refused in words.
+    let held = one(&boss, "members.note", json!({ "note": "hello" })).await;
+    assert_eq!(held["type"], "error", "{held}");
+
+    // A restart: the list is emptied, the note is not.
+    drop((agent, boss, s));
+    let s = spawn(&db).await;
+    let boss = as_key(s.port, &BOSS, "boss").await;
+    let listed = call(&boss, "members.requests", json!({})).await;
+    let row = listed.iter().find(|r| r["principal"] == principal(&AGENT)).unwrap_or_else(|| panic!("after a restart: {listed:?}"));
+    assert_eq!(row["note"], said, "{row}");
+
+    // Her first grant: no longer listed, and the note gone from the file too.
+    one(&boss, "members.grant", json!({ "principal": principal(&AGENT), "scope": "A", "role": "viewer" })).await;
+    assert!(call(&boss, "members.requests", json!({})).await.iter().all(|r| r["principal"] != principal(&AGENT)), "granted: not waiting");
+    let gone = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let n: i64 = rusqlite::Connection::open(&db).unwrap().query_row("SELECT count(*) FROM waiting_notes", [], |r| r.get(0)).unwrap();
+            if n == 0 { break; }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    }).await;
+    assert!(gone.is_ok(), "the note went with her first grant");
 }
 
 // ── No open mode (ACCESS-24) ──────────────────────────────────────────

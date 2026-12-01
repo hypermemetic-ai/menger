@@ -61,6 +61,13 @@
   import PageUsers from "plexus-ui:page-users";
   import UsersList from "plexus-ui:users-list";
   import MemberWords from "plexus-ui:member-words";
+  // ACCESS-74: the grant editor both member pages open.
+  import GrantEditor from "plexus-ui:grant-editor";
+  // ACCESS-67: asking an organization for a role, and an admin deciding on it.
+  import AccessRequests from "plexus-ui:access-requests";
+  import AccessAsk from "plexus-ui:access-ask";
+  import PageList from "plexus-ui:page-list";
+  import WaitingNote from "plexus-ui:waiting-note";
   // V2-31: the quota pages.
   import PageQuota from "plexus-ui:page-quota";
   import PageUsage from "plexus-ui:page-usage";
@@ -114,6 +121,8 @@
   import CodeIdeTabs from "plexus-ui:code-ide-tabs";
   import CodeIdeView from "plexus-ui:code-ide-view";
   import CodeIdeFollow from "plexus-ui:code-ide-follow";
+  import CodeIdeKept from "plexus-ui:code-ide-kept";
+  import FlowTrace from "plexus-ui:flow-trace";
   import PageCode from "plexus-ui:page-code";
   // LAYERS-20: the kiln in a worker — its component, and its generated part (a module with no view).
   import KilnLive from "plexus-ui:kiln-live";
@@ -183,6 +192,15 @@
     src: [{ path: "src/cones.rs", name: "cones.rs", kind: "file", bytes: 400 }, { path: "src/lib.rs", name: "lib.rs", kind: "file", bytes: 40 }, { path: "src/log.rs", name: "log.rs", kind: "file", bytes: 120 }],
     ui: [{ path: "ui/routes.json", name: "routes.json", kind: "file", bytes: 30 }],
   } };
+  // LAYERS-35: flow-trace's hops, as tag-source hands a tag's children: two lanes, one hop both reach.
+  const hop = (lane, at, label, ms, text, same) => ({ tag: "flow-step", attrs: [["lane", lane], ["at", at], ["label", label], ["ms", ms], ...(same ? [["same", same]] : [])], text });
+  const FLOW = [
+    hop("person", "person", "presses Fire", "0", "presses the button named Fire"),
+    hop("person", "component", "fire(6)", "1.5", "the panel calls fire\n\n{\"cone\":6}", "fire"),
+    hop("agent", "agent", "kiln.act", "0", "asks the server to fire it"),
+    hop("agent", "surface", "finds the button", "3", "the surface finds the button"),
+    hop("agent", "component", "fire(6)", "4", "the panel calls fire\n\n{\"cone\":6}", "fire"),
+  ];
   const HOLD = {
     hover: ["[data-id]", "a[href]", "button:not([disabled])", "input", "select", "[role=option]", "[role=button]", "li", "summary", "label"],
     focus: ["[data-id]", "a[href]", "button:not([disabled])", "input", "select", "textarea", "[role=option]", "[tabindex]", "summary"],
@@ -235,7 +253,13 @@
     U("u-key", "deploy-bot", "*", "deployer", { has_key: true }),
     U("u-team", "Team release-crew", "under SHEET-1", "editor"),
     U("u-all", "Everyone signed in", "hypermemetic:DOCS", "viewer"),
-  ], waiting: [{ type: "waiting", principal: "oidc:workos/user_sheet", name: "Cleo Example", provider: "workos", since: AT }] };
+  ], waiting: [{ type: "waiting", principal: "oidc:workos/user_sheet", name: "Cleo Example", provider: "workos", since: AT, note: "I'm on the kiln team, I need the KILN tickets", noted_at: AT }] };
+  const GRANTING = { orgs: ["hypermemetic", "acme"], groups: [{ shortcode: "DOCS", address: "hypermemetic:DOCS" }, { shortcode: "KILN", address: "hypermemetic:KILN" }],
+    member: "u-ben", grant: { member: "u-ben", scope: "hypermemetic:DOCS", role: "viewer" } };
+  const R = (id, name, role, note, at, more = {}) => ({ id, member: "m-" + id, name, org: "hypermemetic", role, note, state: "open", asked_at: at, ...more });
+  const ASKED = [R(41, "Ada Example", "agent_user", "to attach my laptop", AT), R(38, "Ben Example", "agent_user", null, AT - 86400, { holds: "editor" })];
+  const ASKED_MINE = [R(41, null, "agent_user", "to attach my laptop", AT), R(29, null, "editor", "to fix the release notes", AT - 86400, { state: "declined", decided_at: AT - 3600, decided_by_name: "Cleo Example", decision_note: "Ask on DOCS instead." }),
+    R(17, null, "viewer", null, AT - 864000, { state: "granted", decided_at: AT - 860000, granted_scope: "hypermemetic:DOCS" }), R(12, null, "deployer", null, AT - 900000, { state: "withdrawn", decided_at: AT - 899000 })];
   const SHEET = [
     ["the board", [
       ["board-rows-sv", BoardRowsSv, F, ["hover", "focus", "selected", "checked"], fil],
@@ -315,6 +339,9 @@
       ["code-ide-tree", CodeIdeTree, () => ({ tree: CODE_TREE, open: ["src"], shown: "src/cones.rs", tabs: ["src/cones.rs", "src/log.rs"], crumb: "starts in src/" }), ["hover", "focus"], { loading: { sheet: "loading" }, empty: { query: "zzqq" } }, false, { hover: [".row"], focus: [".row"] }],
       ["code-ide-tabs", CodeIdeTabs, () => ({ tabs: [{ path: "src/cones.rs", mark: [5, 10] }, { path: "src/log.rs", mark: null }], shown: "src/cones.rs", gone: [] }), ["hover", "focus", "selected"], {}, false, { hover: [".tab"], focus: [".tab"], selected: ["[role=tab][aria-selected=false]"] }],
       ["code-ide-follow", CodeIdeFollow, () => ({ sheet: "sample" }), ["focus", "disabled"], {}, false, { focus: ["input[data-field=follow-who]"], disabled: ["input[data-action=follow]"] }],
+      // LAYERS-35: a project kept as one file (a module alone: it draws nothing), and a flow traced — the sheet's own hops, no call.
+      ["code-ide-kept", CodeIdeKept, F, [], {}],
+      ["flow-trace", FlowTrace, () => ({ intention: "Fire the kiln to cone 6", recorded: "kiln@abc1234", children: FLOW }), ["hover", "focus"], { empty: { children: [] } }, false, { hover: [".step"], focus: [".step"] }],
       // LAYERS-20: the kiln — the sheet's own firing, refusal and heat, no kiln started; its generated part draws nothing.
       ["kiln-live", KilnLive, () => ({ sheet: "sample" }), ["hover", "focus", "disabled"], { loading: { sheet: "loading" } }, false, { hover: ["[data-action=fire]"], focus: ["[data-action=fire]"], disabled: ["[data-action=heat]"] }],
       ["kiln-activation", KilnActivation, F, [], {}],
@@ -378,8 +405,20 @@
     ["the admin pages", [
       ["orgs-list", OrgsList, F, ["hover"], { loading: { sheet: "loading" } }],
       // ACCESS-71: made-up members, as the directory answers them (an entry a grant), and one waiting.
-      ["users-list", UsersList, () => ({ sample: JSON.stringify(USERS) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: "[]" } }, false, { hover: [".u-row"], focus: [".u-find"], disabled: [".u-side button"] }],
+      // ACCESS-74: and a removal asked in a row, Add access open in one, a waiting person being given a role.
+      ["users-list", UsersList, () => ({ sample: JSON.stringify(USERS) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: "[]" },
+        confirm: { sheet: "confirm" }, adding: { sheet: "adding" }, granting: { sheet: "granting" } }, false, { hover: [".u-row"], focus: [".u-find"], disabled: [".u-side button"] }],
+      // ACCESS-74: a role on a member's shortcode being changed, made-up organizations; a new grant for them.
+      ["grant-editor", GrantEditor, () => ({ sample: JSON.stringify(GRANTING) }), ["focus", "disabled"], { loading: { sheet: "loading", sample: null },
+        adding: { sample: JSON.stringify({ ...GRANTING, grant: null }) } }, false, { focus: ["button"], disabled: ["button"] }],
+      // ACCESS-67: made-up requests — two to decide (the second already holds editor there), and one person's own in every state.
+      ["access-requests", AccessRequests, () => ({ sample: JSON.stringify(ASKED) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: "[]" } }, false, { hover: ["[data-action=approve]"], focus: ["[data-action=decline]"], disabled: ["[data-action=approve]"] }],
+      ["access-ask", AccessAsk, () => ({ sample: JSON.stringify({ orgs: ["hypermemetic"], mine: ASKED_MINE }) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: JSON.stringify({ orgs: ["hypermemetic"], mine: [] }) } }, false, { hover: ["[data-action=withdraw]"], focus: ["[data-field=ask-note]"], disabled: ["[data-action=ask]"] }],
       ["member-words", MemberWords, () => ({ identity: JSON.stringify({ provider: "workos", method: "githuboauth" }) }), [], {}],
+      // ACCESS-73: someone who holds nothing, with the note they left; empty: none left yet.
+      ["waiting-note", WaitingNote, () => ({ sample: JSON.stringify({ note: "I'm on the kiln team, I need the KILN tickets", at: AT }) }), ["hover", "focus", "disabled"], { empty: { sample: "{}" } }, false, { hover: ["button"], focus: ["textarea"], disabled: ["button"] }],
+      // APP-119: the app's pages, the top bar's menu and the palette's `>` read from it.
+      ["page-list", PageList, F, ["hover", "focus"], {}],
       ["quota-usage", QuotaUsage, F, [], { loading: { sheet: "loading" } }],
       ["quota-total", QuotaTotal, F, ["hover", "focus"], { loading: { sheet: "loading" } }],
       ["quota-history", QuotaHistory, F, ["hover", "focus"], { loading: { sheet: "loading" } }],
@@ -442,6 +481,8 @@
     const out = [{ state: "plain", props, hold: null }];
     for (const s of held) out.push({ state: s, props: given[s] ? { ...props, ...fill(given[s], t) } : props, hold: s });
     for (const s of ["loading", "empty", "refused"]) if (given[s]) out.push({ state: s, props: { ...props, ...fill(given[s], t) }, hold: null });
+    // ACCESS-74: a member page's open states — a removal asked, an editor open — drawn by the props they give.
+    for (const s of ["confirm", "adding", "granting"]) if (given[s]) out.push({ state: s, props: { ...props, ...fill(given[s], t) }, hold: null });
     return out;
   }
 

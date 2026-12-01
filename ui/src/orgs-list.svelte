@@ -123,7 +123,7 @@
   .to { min-width: 0; flex: 1 1 180px; padding: 2px 6px; font: inherit; color: var(--ink); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
   button { padding: 1px 8px; font: inherit; font-size: 12px; color: var(--ink); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-sm); cursor: pointer; }
   button.quiet { margin-left: 6px; color: var(--muted); background: transparent; border-color: transparent; }
-  button:disabled { opacity: 0.6; cursor: default; }
+  button:disabled, button:global([data-sheet~=disabled]) { opacity: 0.6; cursor: default; }
   .said { flex-basis: 100%; font-size: 12px; font-weight: normal; }
   .meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .roots { display: flex; flex-wrap: wrap; gap: 4px; }

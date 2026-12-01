@@ -5,60 +5,30 @@
 <script>
   import OrgsList from "plexus-ui:orgs-list";
   import { onMount, tick } from "svelte";
-  import { organizationChoices } from "./orgs-list.svelte";
   import { memberLabel, signIn } from "./member-words.svelte";
   import SearchSelect from "./search-select.svelte";
-  import TicketPicker from "./ticket-picker.svelte";
-  import { bus, live } from "plexus-ui/host";
+  import GrantEditor, { ROLES, checked, setAccess as setAccessOf } from "./grant-editor.svelte";
+  import AccessRequests from "./access-requests.svelte";
+  import AccessAsk from "./access-ask.svelte";
+  import { bus } from "plexus-ui/host";
   const b = bus();
 
   let rows = $state([]);
   let loaded = $state(false);
+  // ACCESS-67: whether the viewer administers anything — the directory answers an admin alone; a
+  // refusal by the gate means a person who sees no grants, only how to ask for a role.
+  let admin = $state(null);
+  let reloads = $state(0);
   let busy = $state(false);
   let error = $state("");
   let notice = $state("");
   let revealed = $state({});
   let formMember = $state(null);
   let editing = $state(null);
-  let grantEditor = $state(null);
-  let ticketId = $state("");
-  let org = $state("");
-  let extent = $state("organization");
-  let target = $state("");
-  const orgs = live({ snapshot: "orgs.list", params: {}, key: "name", when: () => formMember !== null });
-  const groups = live({ snapshot: "tickets.nav.groups", params: {}, key: "shortcode",
-    when: () => formMember !== null && !!org && org !== "*" && extent === "shortcode" });
-  const shortcodes = $derived(groups.rows.filter(g => g.address?.startsWith(org + ":")));
-  const shortcodeChoices = $derived.by(() => {
-    const choices = shortcodes.map(g => ({ value: org + ":" + g.shortcode, label: g.address.slice(org.length + 1) }));
-    // A grant can name a shortcode before it has any tickets to list.
-    if (target && editing?.scope === target && !choices.some(c => c.value === target)) {
-      choices.push({ value: target, label: target.slice(org.length + 1) });
-    }
-    return choices;
-  });
-  const addScope = $derived.by(() => {
-    if (org === "*") return "*";
-    if (!org || !orgs.rows.some(o => o.name === org)) return "";
-    if (extent === "organization") return org + ":";
-    if (!target.startsWith(org + ":")) return "";
-    return extent === "subtree" ? "under " + target : target;
-  });
-  function selectOrg(value) {
-    org = value;
-    extent = "organization";
-    target = "";
-    ticketId = "";
-  }
-  function selectExtent(value) {
-    extent = value;
-    target = "";
-    ticketId = "";
-  }
-  let addRole = $state("viewer");
-  let newKind = $state("principal");
-  let newName = $state("");
-  const roles = ["viewer", "editor", "admin", "deployer", "chatter", "agent_user"];
+  // ACCESS-74: the editor is grant-editor's; this page says which grant it opens on, and where.
+  let focusScope = $state(false);
+  let grantName = $state("");
+  const roles = ROLES;
   const members = $derived.by(() => {
     const groups = new Map();
     for (const row of rows) {
@@ -73,44 +43,19 @@
     error = "";
     notice = "";
     editing = null;
+    focusScope = false;
+    grantName = "";
     formMember = member;
-    selectOrg("");
-    addRole = "viewer";
-    newName = "";
   }
 
-  async function startEditing(grant) {
+  function startEditing(grant, focus = false) {
     startAdding(grant.member);
     editing = grant;
-    addRole = grant.role;
-    if (grant.scope === "*") { selectOrg("*"); return; }
-    if (grant.scope.includes(":")) {
-      const [name, code] = grant.scope.split(":");
-      selectOrg(name);
-      if (code) { selectExtent("shortcode"); target = grant.scope; }
-      return;
-    }
-    // The directory stores a ticket scope by ID. Look up just its address.
-    const subtree = grant.scope.startsWith("under ");
-    const id = subtree ? grant.scope.slice(6) : grant.scope;
-    busy = true;
-    try {
-      const events = checked(await b.call("tickets.find", { query: id, order: "recent", fields: ["id", "address"], limit: 1 }));
-      const hit = events.flatMap(e => e.items ?? [e]).map(e => e.summary).find(t => t?.id === id);
-      if (!hit?.address) throw new Error("Choose a new scope to replace " + grant.scope + ".");
-      selectOrg(hit.address.split(":")[0]);
-      selectExtent(subtree ? "subtree" : "ticket");
-      target = hit.address;
-      ticketId = id;
-    } catch (e) { error = e.message; }
-    finally { busy = false; }
+    focusScope = focus;
   }
 
-  async function editScope(grant) {
-    await startEditing(grant);
-    await tick();
-    const field = !org || extent === "organization" ? "scope-org" : extent === "shortcode" ? "scope-code" : "scope-ticket";
-    grantEditor?.querySelector(`[data-field="${field}"]`)?.focus();
+  function editScope(grant) {
+    startEditing(grant, true);
   }
 
   function closeForm() {
@@ -118,15 +63,17 @@
     editing = null;
   }
 
-  function checked(result) {
-    const refusal = result.events?.find(e => e.type === "error" || e.type === "refused");
-    if (!result.ok || refusal) throw new Error(refusal?.message || result.message || "Request refused");
-    return result.events || [];
-  }
-
   async function readGrants() {
     revealed = {};
-    const events = checked(await b.call("members.directory", {}));
+    const result = await b.call("members.directory", {});
+    if (!result.ok && !result.events?.length && /^needs members\.directory\b/.test(result.message ?? "")) {
+      admin = false;
+      rows = [];
+      loaded = true;
+      return;
+    }
+    const events = checked(result);
+    admin = true;
     rows = events.filter(e => e.type === "entry");
     loaded = true;
   }
@@ -139,13 +86,7 @@
     finally { busy = false; }
   }
 
-  async function setAccess(subject, scope, role) {
-    const expected = role ? "saved" : "removed";
-    const events = checked(await b.call("members.set_access", { subject, scope, ...(role ? { role } : {}) }));
-    const ack = events.find(e => e.type === expected);
-    if (!ack) throw new Error("The server did not confirm the change. Refresh to check.");
-    return ack;
-  }
+  const setAccess = (subject, scope, role) => setAccessOf(b, subject, scope, role);
 
   async function change(write) {
     if (busy) return false;
@@ -167,46 +108,11 @@
     });
   }
 
-  async function submitGrant(event, member) {
-    event.preventDefault();
-    if (busy || !addScope) return;
-    const subject = member ? { member } : {
-      new: newKind === "everyone" ? "everyone" : newKind === "team" ? "team:" + newName.trim() : newName.trim()
-    };
-    const original = editing;
-    const destination = addScope;
-    const stored = ticketId ? (extent === "subtree" ? "under " : "") + ticketId : destination;
-    const role = addRole;
-    if (!original) {
-      if (await save(subject, destination, role)) closeForm();
-      return;
-    }
-    const moved = stored !== original.scope;
-    const ok = await change(async () => {
-      await readGrants();
-      const grants = rows.filter(g => g.member === member);
-      if (!grants.some(g => !g.operator && g.scope === original.scope && g.role === original.role)) {
-        closeForm();
-        throw new Error("The original grant changed. Open its current row to edit it.");
-      }
-      if (moved && grants.some(g => g.scope === stored)) {
-        throw new Error("This member already has a grant on " + stored + ". Edit that row or choose another scope.");
-      }
-      await setAccess(subject, destination, role);
-      if (moved) {
-        try { await setAccess(subject, original.scope); }
-        catch (e) {
-          closeForm();
-          throw new Error("Saved the grant on " + stored + ". Removal of the grant on " + original.scope + " was not confirmed. " + e.message);
-        }
-      }
-      return "Grant updated.";
-    });
-    if (ok) {
-      closeForm();
-      if (moved && rows.some(g => g.member === member && g.scope === original.scope)) {
-        notice = "Saved the grant on " + stored + ". A grant remains on " + original.scope + ".";
-      }
+  /** grant-editor's word that a write went: the form closes; a scope moved off a grant that is still there is said. */
+  function saved({ moved, stored, original }, member) {
+    closeForm();
+    if (moved && rows.some(g => g.member === member && g.scope === original.scope)) {
+      notice = "Saved the grant on " + stored + ". A grant remains on " + original.scope + ".";
     }
   }
 
@@ -246,8 +152,7 @@
     await refresh();
     if (principal) {
       startAdding("new");
-      newKind = "principal";
-      newName = principal;
+      grantName = principal;
     }
     await tick();
     if (marked) panel?.querySelector(`[data-member="${CSS.escape(marked)}"]`)?.scrollIntoView({ block: "start" });
@@ -266,43 +171,19 @@
 {#if permissions}
 <main class="page-orgs" data-surface="permissions" bind:this={panel}>
   <nav><a href="#/orgs">Organizations</a><a href="#/users">Users</a></nav>
-  <header><h1>Permissions</h1><button disabled={busy} onclick={refresh}>Refresh</button></header>
+  <header><h1>Permissions</h1><button disabled={busy} onclick={() => { reloads++; refresh(); }}>Refresh</button></header>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
   {#snippet grantForm(member)}
-    <form bind:this={grantEditor} aria-label={editing ? "Edit permission on " + editing.scope : "Add permission"} onsubmit={e => submitGrant(e, member)}>
-      {#if !member}
-        <div class="field">Grant to<SearchSelect label="Grant to" options={[{value: "principal", label: "Principal"}, {value: "team", label: "Team"}, {value: "everyone", label: "Everyone signed in"}]} bind:value={newKind}/></div>
-        {#if newKind !== "everyone"}<label>{newKind === "team" ? "Team name" : "Principal ID"}<input required bind:value={newName}/></label>{/if}
-      {/if}
-      <fieldset disabled={busy}>
-        <legend>Scope</legend>
-        <div class="field">Organization<SearchSelect field="scope-org" label="Organization" placeholder="Choose an organization" value={org} onpick={selectOrg}
-          options={organizationChoices(orgs.rows, { value: "*", label: "All organizations (*)" })}/></div>
-        {#if orgs.status === "error" || orgs.status === "refused"}<p role="alert">{orgs.message}</p>{/if}
-        {#if org && org !== "*"}
-          <div class="field">Applies to<SearchSelect label="Applies to" value={extent} onpick={selectExtent} options={[
-            { value: "organization", label: "Whole organization" }, { value: "shortcode", label: "Shortcode" },
-            { value: "ticket", label: "One ticket" }, { value: "subtree", label: "Ticket and descendants" }]}/></div>
-          {#if extent === "shortcode"}
-            <div class="field">Shortcode<SearchSelect field="scope-code" label="Shortcode" placeholder="Choose a shortcode" bind:value={target}
-              options={shortcodeChoices}/></div>
-            {#if groups.status === "live" && !shortcodes.length}<span>No visible shortcodes</span>{/if}
-            {#if groups.status === "error" || groups.status === "refused"}<p role="alert">{groups.message}</p>{/if}
-          {:else if extent === "ticket" || extent === "subtree"}
-            {#key [org, extent].join(":")}
-              <TicketPicker name="scope-ticket" label="Find a ticket" {org} onquery={() => { target = ""; ticketId = ""; }} onpicked={hit => { target = hit.address; ticketId = hit.id; }}/>
-            {/key}
-          {/if}
-        {/if}
-        {#if addScope}<output aria-label="Grant scope">{addScope}</output>{/if}
-      </fieldset>
-      <div class="field">Role<SearchSelect label="Role" disabled={busy} options={roles} bind:value={addRole}/></div>
-      <button disabled={busy || !addScope.trim() || (!member && newKind !== "everyone" && !newName.trim())}>{editing ? "Save changes" : "Save grant"}</button>
-      <button type="button" disabled={busy} onclick={closeForm}>Cancel</button>
-    </form>
+    {#key (editing ? editing.scope : "") + "|" + grantName}
+      <GrantEditor member={member} grant={editing} focus={focusScope} name={grantName} run={change} disabled={busy}
+        onsaved={info => saved(info, member)} oncancel={closeForm}/>
+    {/key}
   {/snippet}
-  {#if loaded}
+  {#if loaded && admin === false}
+    {#key reloads}<AccessAsk/>{/key}
+  {:else if loaded}
+    {#key reloads}<AccessRequests names={Object.fromEntries(members.map(m => [m.member, label(m)]))} ondecided={() => readGrants().catch(e => { error = e.message; })}/>{/key}
     {#each members as member (member.member)}
       <section class="member" data-member={member.member} aria-label={label(member)} data-marked={marked === member.member ? "" : null} aria-current={marked === member.member ? "true" : null}>
         <header>
@@ -364,6 +245,7 @@
     {:else}<p>No grants to display.</p>{/each}
     {#if formMember === "new"}{@render grantForm(null)}
     {:else}<button disabled={busy} onclick={() => startAdding("new")}>Grant access to someone new</button>{/if}
+    {#key reloads}<AccessAsk/>{/key}
   {:else if busy}<p role="status">Loading grants…</p>{/if}
 
 </main>
@@ -380,16 +262,11 @@
 
 <style>
   [data-surface="permissions"] { max-width: 1180px; margin: 0 auto; padding: 24px 24px 40px; }
-  header, form { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+  header { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
   [data-surface="permissions"] header { align-items: center; }
   [data-surface="permissions"] h1 { font: var(--weight-strong) 18px var(--font-display); margin: 0; }
   p, th { color: var(--muted); }
-  label, .field { display: grid; gap: 4px; }
-  form { margin: 16px 0; }
-  fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; min-width: 0; margin: 0; padding: 8px 12px; border: var(--border) solid var(--line); border-radius: var(--radius); }
-  .field { min-width: 0; max-width: 100%; }
-  output { flex-basis: 100%; overflow-wrap: anywhere; color: var(--muted); }
-  input, button { font: inherit; padding: 5px 8px; background: var(--panel); color: var(--ink); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
+  button { font: inherit; padding: 5px 8px; background: var(--panel); color: var(--ink); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
   button { cursor: pointer; }
   .member { margin-block: 14px; padding: 14px; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--panel); }
   .member h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }

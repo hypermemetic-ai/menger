@@ -46,6 +46,33 @@ export default async (ctx) => {
   }
   /** Revokes `principal`'s grant on `scope`. */
   const revoke = (principal, scope) => sy("members", "revoke", "--principal", principal, "--scope", scope);
+  /** ACCESS-74: the users page's rows, and the directory they are checked against. */
+  const users = {
+    /** An organization with a shortcode that roots a ticket (a dev user's own organization has none). */
+    org: () => ctx.groupsNow().find((g) => g.root).address.split(":")[0],
+    code: (org) => ctx.groupsNow().find((g) => g.root && g.address.startsWith(org + ":")),
+    /** The directory's entries now, read as the owner. */
+    dir: () => sy("members", "directory").filter((e) => e.type === "entry"),
+    /** The member ids holding `role` on `scope`. */
+    holding: (scope, role) => new Set(users.dir().filter((e) => e.scope === scope && e.role === role).map((e) => e.member)),
+    /** One member's grants as the directory says them, `{ scope: role }` as sorted JSON (a dev user holds its own organization too). */
+    of: (member) => JSON.stringify(Object.fromEntries(users.dir().filter((e) => e.member === member).map((e) => [e.scope, e.role]).sort())),
+    /** `grants` (`{ scope: role }`, a null role for none) laid over `before` (of()'s), as of() would say it. */
+    with: (before, grants) => JSON.stringify(Object.fromEntries(Object.entries({ ...JSON.parse(before), ...grants }).filter(([, r]) => r).sort())),
+    /** Picks `text` in the search-select labelled `label` inside `within`. */
+    async choose(page, within, label, text) {
+      const field = within.getByRole("combobox", { name: label, exact: true });
+      await field.click();
+      await field.fill(text);
+      // A search-select's list, not a native select's options.
+      await page.getByRole("listbox").getByRole("option", { name: text, exact: true }).waitFor();
+      await field.press("Enter");
+    },
+    /** How many members.set_access calls the page has sent. */
+    writes: async (page) => (await sentCalls(page)).filter((c) => c.method === "members.set_access").length,
+    /** Whether anything runs off the side. */
+    fits: (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  };
 
   await test("permission_keys_are_only_fetched_on_reveal", async () => {
     const { page, context } = await openPage("", { signedIn: false });
@@ -283,13 +310,29 @@ export default async (ctx) => {
       const waiting = page.locator("[data-surface=users-waiting]");
       await waiting.waitFor();
       const row = waiting.locator("[data-waiting]").filter({ hasText: w.name ?? "Unnamed" });
+      // ACCESS-74: her first role is given in her row — a button, her principal sent and never drawn.
       const grant = row.locator("[data-action=grant]");
       await grant.waitFor();
-      assert((await grant.getAttribute("href")) === `#/permissions?grant=${encodeURIComponent(kit.principal)}`, "a way to grant her");
+      assert((await grant.getAttribute("href")) === null, "a button, not a link to the permissions page");
       await grant.click();
-      const form = page.getByRole("form", { name: "Add permission" });
+      const org = users.org();
+      const before = users.holding(org + ":", "viewer");
+      const form = row.getByRole("form", { name: "Grant access to " + (w.name ?? "Unnamed") });
       await form.waitFor();
-      assert((await form.getByLabel("Principal ID").inputValue()) === kit.principal, "the grant form names her");
+      assert((await form.getByLabel("Principal ID").count()) === 0, "no field shows her principal");
+      await users.choose(page, form, "Organization", org);
+      await users.choose(page, form, "Role", "viewer");
+      await form.locator("[data-action=save-grant]").click();
+      await eventually("she leaves Waiting", async () => (await row.count()) === 0);
+      assert(!sy("members", "requests").some((e) => e.type === "waiting" && e.principal === kit.principal), "the service no longer says she waits");
+      const now = sy("members", "list").filter((e) => e.grant?.principal === kit.principal && e.grant.scope.startsWith(org + ":")).map((e) => e.grant);
+      assert(now.length === 1 && now[0].scope === org + ":" && now[0].role === "viewer", `viewer on ${org}: — ${JSON.stringify(now)}`);
+      const hers = [...users.holding(org + ":", "viewer")].filter((m) => !before.has(m));
+      assert(hers.length === 1, `one member more holds viewer on ${org}: ${JSON.stringify(hers)}`);
+      const person = page.locator(`[data-surface=users-list] [data-member="${hers[0]}"][data-kind=person]`);
+      await eventually("she is a row among the people, holding viewer there", async () => (await person.locator(`li.u-g[data-scope="${org}:"] select`).inputValue().catch(() => "")) === "viewer");
+      assert(!page.url().includes(encodeURIComponent(kit.principal)) && !page.url().includes(kit.principal), "her principal is not in the address");
+      assert(!(await page.content()).includes(kit.principal), "nor anywhere on the page");
 
       // A viewer administers nothing: told so in the service's words, nobody listed.
       const list = vals.page.locator("[data-surface=users-list]");
@@ -299,8 +342,386 @@ export default async (ctx) => {
       assert((await list.locator("[data-member]").count()) === 0 && (await list.locator("[data-waiting]").count()) === 0, "nobody listed");
     } finally {
       revoke(viewer.principal, "*");
+      revoke(kit.principal, users.org() + ":");
       await theirs.context.close();
       await vals.context.close();
+      await context.close();
+    }
+  });
+
+  // ACCESS-73: someone who signed in and holds nothing lands on `#/` and is told they wait for an
+  // admin, with a field for a note; one over 1 KiB is refused in the service's words and the note
+  // before stands; an admin of `*` reads it under Waiting on #/users; their first grant takes it away.
+  await test("a_person_who_holds_nothing_leaves_a_note_the_admin_reads", async () => {
+    const nia = await another("nia-waits");
+    const hers = await openAs(nia, "");
+    const { page, context } = await openPage("#/users");
+    const said = "I'm on the kiln team, I need the KILN tickets";
+    const listed = () => sy("members", "requests").find((e) => e.type === "waiting" && e.principal === nia.principal);
+    try {
+      const notice = hers.page.locator("[data-surface=waiting-note]");
+      await notice.waitFor();
+      assert((await text(notice.locator("h2"))).includes("waiting for access"), "she is told she waits");
+      assert((await hers.page.locator("[data-slot=editor-screen]").count()) === 0, "no notes surface under it");
+      const field = notice.locator("[data-field=note-text]");
+      const send = notice.locator("[data-action='members.note']");
+      // Over the limit: the service refuses it, naming the limit; nothing kept.
+      await field.fill("n".repeat(2048));
+      await send.click();
+      await notice.locator("[data-refused]").waitFor();
+      assert((await text(notice.locator("[data-refused]"))).includes("1024"), `the limit named: ${await text(notice.locator("[data-refused]"))}`);
+      assert(!listed()?.note, "nothing kept");
+      // Her note: kept, shown back to her, and on the waiting list.
+      await field.fill(said);
+      await send.click();
+      await notice.locator("[data-sent]").waitFor();
+      assert((await text(notice.locator("[data-field=kept-note] [data-field=note]"))) === said, "her note shown back");
+      // Too long again: refused, and the note before stands.
+      await field.fill("m".repeat(2048));
+      await send.click();
+      await notice.locator("[data-refused]").waitFor();
+      assert(listed()?.note === said, `the note before stands: ${JSON.stringify(listed())}`);
+      // Her page again: her note, read back from the service.
+      await hers.page.reload();
+      await eventually("her note after a reload", async () => (await hers.page.locator("[data-surface=waiting-note] [data-field=note]").count()) === 1
+        && (await text(hers.page.locator("[data-surface=waiting-note] [data-field=note]"))) === said);
+
+      // The admin of `*`: her row under Waiting carries the note, beside the way to grant her.
+      await page.reload();
+      // ACCESS-74: the way to grant is a button in the row now, so the row is found by her name.
+      const row = page.locator("[data-surface=users-waiting] [data-waiting]").filter({ hasText: listed()?.name ?? "Unnamed" });
+      await row.locator("[data-action=grant]").waitFor();
+      assert((await text(row.locator("[data-field=note]"))) === said, "the note on her row");
+
+      // Her first grant: no longer waiting, and the note goes with it.
+      assert(ok(sy("members", "grant", "--principal", nia.principal, "--scope", "*", "--role", "viewer"), "grant"), "granted");
+      await eventually("off the waiting list", async () => !listed());
+      await hers.page.reload();
+      await eventually("no notice for someone who holds a role", async () => (await hers.page.locator("[data-slot=editor-screen]").count()) === 1);
+      assert((await hers.page.locator("[data-surface=waiting-note]").count()) === 0, "no notice");
+      // That grant gave her her own organization too, so she never waits again; that the note left
+      // the file with it is tests/auth_protocol.rs's (a_newcomer_leaves_a_note_the_admins_read_through_a_restart).
+    } finally {
+      revoke(nia.principal, "*");
+      await hers.context.close();
+      await context.close();
+    }
+  });
+
+  // ACCESS-74: what a member holds is changed in their row on the users page. The member is a
+  // made-up principal granted by the owner; every change is made on the page and read back from the
+  // directory afresh. Changing a role, stepping back from a removal, removing, and the operator's grant.
+  await test("users_a_role_changed_and_a_grant_removed_in_the_row", async () => {
+    const org = users.org();
+    const tree = users.code(org);
+    assert(tree, `a shortcode in ${org}`);
+    const scope = org + ":", code = org + ":" + tree.shortcode;
+    const pia = devPrincipal("pia-users-edit");
+    assert(ok(sy("members", "grant", "--principal", pia, "--scope", scope, "--role", "viewer"), "grant"), "viewer on the organization");
+    assert(ok(sy("members", "grant", "--principal", pia, "--scope", code, "--role", "chatter"), "grant"), "chatter on a shortcode");
+    const { page, context } = await openPage("#/users");
+    try {
+      const [member] = [...users.holding(code, "chatter")];
+      assert(member, "pia in the directory");
+      const start = users.of(member);
+      assert(start === users.with(start, { [scope]: "viewer", [code]: "chatter" }), `her grants: ${start}`);
+      const row = page.locator(`[data-surface=users-list] [data-member="${member}"]`);
+      const role = (s) => row.getByRole("combobox", { name: "Role on " + s, exact: true });
+      await role(scope).waitFor();
+      assert((await role(scope).inputValue()) === "viewer" && (await role(code).inputValue()) === "chatter", "each grant's role is its select");
+
+      // Scenario: changing a role — editor picked on the organization's viewer grant.
+      await role(scope).selectOption("editor");
+      await eventually("the directory says editor", async () => users.of(member) === users.with(start, { [scope]: "editor" }));
+      await eventually("and the row", async () => (await role(scope).inputValue()) === "editor" && !(await role(scope).isDisabled()));
+      assert((await role(code).inputValue()) === "chatter", "her other grant as it was");
+
+      // Scenario: stepping back from a removal — nothing written, the row unchanged.
+      const writes = await users.writes(page);
+      const line = row.locator(`li.u-g[data-scope="${code}"]`);
+      await line.locator("[data-action=remove]").click();
+      const asked = line.getByRole("group", { name: `Remove chatter on ${code}?` });
+      await asked.waitFor();
+      assert(await role(code).isDisabled(), "the grant is held while the question stands");
+      await asked.locator("[data-action=remove-keep]").click();
+      await eventually("the question gone", async () => (await asked.count()) === 0);
+      assert((await users.writes(page)) === writes, "nothing written");
+      assert(users.of(member) === users.with(start, { [scope]: "editor" }), `the directory unchanged: ${users.of(member)}`);
+      assert((await role(code).inputValue()) === "chatter" && !(await role(code).isDisabled()), "the row unchanged");
+
+      // Scenario: removing a grant — confirmed in the row; the other grant as it was.
+      await line.locator("[data-action=remove]").click();
+      await asked.locator("[data-action=remove-confirm]").click();
+      await eventually("the grant gone from the row", async () => (await line.count()) === 0);
+      assert(users.of(member) === users.with(start, { [scope]: "editor", [code]: null }), `the directory: ${users.of(member)}`);
+      assert((await role(scope).inputValue()) === "editor", "her other grant still drawn");
+      assert((await users.writes(page)) === writes + 1, "one write");
+
+      // Scenario: the operator's grant — shown, marked, nothing to change or remove.
+      const op = users.dir().find((e) => e.operator);
+      assert(op, "the directory marks an operator's grant");
+      const opLine = page.locator(`[data-surface=users-list] [data-member="${op.member}"] li.u-g[data-operator][data-scope="${op.scope}"]`);
+      await opLine.waitFor();
+      assert((await text(opLine)).includes("operator"), "marked as the operator's");
+      assert((await opLine.locator("select, button").count()) === 0, "no way to change or remove it");
+    } finally {
+      revoke(pia, scope);
+      revoke(pia, code);
+      await context.close();
+    }
+  });
+
+  // ACCESS-74: "Add access" in a row gives a role on another scope; a change the service refuses is
+  // said in its words, and the row stays as the directory has it. The refusal is a real one: an admin
+  // of the organization alone, signed in for real, asks for a grant on `*`.
+  await test("users_access_added_in_the_row_and_a_refusal_said", async () => {
+    const org = users.org();
+    const tree = users.code(org);
+    const scope = org + ":", code = org + ":" + tree.shortcode;
+    const quinn = devPrincipal("quinn-users-add");
+    assert(ok(sy("members", "grant", "--principal", quinn, "--scope", scope, "--role", "deployer"), "grant"), "deployer on the organization");
+    const rae = await another("rae-org-admin", null);
+    assert(ok(sy("members", "grant", "--principal", rae.principal, "--scope", scope, "--role", "admin"), "grant"), "admin of the organization alone");
+    const { page, context } = await openPage("#/users");
+    const hers = await openAs(rae, "#/users");
+    try {
+      const [member] = [...users.holding(scope, "deployer")];
+      assert(member, "quinn in the directory");
+      const start = users.of(member);
+      const row = page.locator(`[data-surface=users-list] [data-member="${member}"]`);
+      await row.waitFor();
+
+      // Scenario: a role on another scope — an organization, one of its shortcodes, editor, saved.
+      await row.locator("[data-action=add-access]").click();
+      const form = row.getByRole("form", { name: /^Add access for / });
+      await form.waitFor();
+      await users.choose(page, form, "Organization", org);
+      await users.choose(page, form, "Applies to", "Shortcode");
+      await users.choose(page, form, "Shortcode", tree.address.slice(scope.length));
+      await users.choose(page, form, "Role", "editor");
+      assert((await text(form.locator("output"))) === code, `the scope said: ${await text(form.locator("output"))}`);
+      await form.locator("[data-action=save-grant]").click();
+      await eventually("the row shows editor on the shortcode", async () => (await row.getByRole("combobox", { name: "Role on " + code, exact: true }).inputValue().catch(() => "")) === "editor");
+      assert((await form.count()) === 0, "the editor closed");
+      assert(users.of(member) === users.with(start, { [code]: "editor" }), `the directory: ${users.of(member)}`);
+
+      // Scenario: the service refuses — said in its words, the row as the directory has it.
+      const theirs = hers.page.locator(`[data-surface=users-list] [data-member="${member}"]`);
+      await theirs.waitFor();
+      await theirs.locator("[data-action=add-access]").click();
+      const asked = theirs.getByRole("form", { name: /^Add access for / });
+      await users.choose(hers.page, asked, "Organization", "All organizations (*)");
+      await users.choose(hers.page, asked, "Role", "viewer");
+      await asked.locator("[data-action=save-grant]").click();
+      const refused = theirs.locator("[data-field=refused]");
+      await refused.waitFor();
+      const said = await text(refused);
+      assert(said.length > 0 && said !== "Request refused" && said !== "The server did not confirm the change. Refresh to check.", `the service's words: ${said}`);
+      assert(users.of(member) === users.with(start, { [code]: "editor" }), `nothing granted on *: ${users.of(member)}`);
+      assert((await theirs.getByRole("combobox", { name: "Role on *", exact: true }).count()) === 0, "no grant on * drawn");
+      assert((await theirs.getByRole("combobox", { name: "Role on " + scope, exact: true }).inputValue()) === "deployer", "the row as the directory has it");
+    } finally {
+      revoke(quinn, scope);
+      revoke(quinn, code);
+      revoke(quinn, "*");
+      revoke(rae.principal, scope);
+      await hers.context.close();
+      await context.close();
+    }
+  });
+
+  // ACCESS-74: on a phone — a role changed, a grant removed and access added at 390 wide, nothing
+  // running off the side at any step.
+  await test("users_changed_at_390_wide", async () => {
+    const org = users.org();
+    const tree = users.code(org);
+    const scope = org + ":", code = org + ":" + tree.shortcode, under = "under " + tree.root;
+    const rex = devPrincipal("rex-on-a-phone");
+    assert(ok(sy("members", "grant", "--principal", rex, "--scope", scope, "--role", "viewer"), "grant"), "viewer on the organization");
+    assert(ok(sy("members", "grant", "--principal", rex, "--scope", under, "--role", "agent_user"), "grant"), "agent_user under a ticket");
+    const { page, context } = await openPage("#/users");
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const [member] = [...users.holding(under, "agent_user")];
+      assert(member, "rex in the directory");
+      const start = users.of(member);
+      const row = page.locator(`[data-surface=users-list] [data-member="${member}"]`);
+      const role = (s) => row.getByRole("combobox", { name: "Role on " + s, exact: true });
+      await role(scope).waitFor();
+      await row.scrollIntoViewIfNeeded();
+      assert(await users.fits(page), "the page fits 390");
+
+      await role(scope).selectOption("editor");
+      await eventually("editor, said by the directory and the row", async () => users.of(member) === users.with(start, { [scope]: "editor" }) && (await role(scope).inputValue()) === "editor");
+
+      const line = row.locator(`li.u-g[data-scope="${under}"]`);
+      await line.locator("[data-action=remove]").click();
+      await line.locator("[data-action=remove-confirm]").waitFor();
+      assert(await users.fits(page), "the question fits");
+      await line.locator("[data-action=remove-confirm]").click();
+      await eventually("the grant gone", async () => (await line.count()) === 0 && users.of(member) === users.with(start, { [scope]: "editor", [under]: null }));
+
+      await row.locator("[data-action=add-access]").click();
+      const form = row.getByRole("form", { name: /^Add access for / });
+      await form.waitFor();
+      await users.choose(page, form, "Organization", org);
+      await users.choose(page, form, "Applies to", "Shortcode");
+      await users.choose(page, form, "Shortcode", tree.address.slice(scope.length));
+      assert(await users.fits(page), "the editor fits");
+      await form.locator("[data-action=save-grant]").click();
+      await eventually("viewer on the shortcode", async () => (await role(code).inputValue().catch(() => "")) === "viewer");
+      assert(await users.fits(page), "the page still fits");
+      assert(users.of(member) === users.with(start, { [scope]: "editor", [under]: null, [code]: "viewer" }), `the directory: ${users.of(member)}`);
+    } finally {
+      revoke(rex, scope);
+      revoke(rex, under);
+      revoke(rex, code);
+      await context.close();
+    }
+  });
+
+  // ACCESS-67: asking an organization for a role on the permissions page, and an admin deciding there.
+  // The person is a dev user signed in for real, holding viewer on one shortcode of the organization
+  // (a role in it, none on the whole of it); the owner is an admin of `*`. Every request is made,
+  // approved, declined and withdrawn through the pages, and read back from the service.
+  const asking = {
+    org: () => sy("orgs", "list").find((e) => e.type === "org").org.name,
+    code: (org) => ctx.groupsNow().find((g) => g.root && g.address.startsWith(org + ":")),
+    /** Picks `text` in the search-select labelled `label` inside `within`. */
+    async choose(page, within, label, text) {
+      const field = within.getByRole("combobox", { name: label, exact: true });
+      await field.click();
+      await field.fill(text);
+      await page.getByRole("option", { name: text, exact: true }).waitFor();
+      await field.press("Enter");
+    },
+    /** Asks `org` for `role` with `note` on the person's page, and the row it answers. */
+    async ask(page, org, role, note) {
+      const form = page.getByRole("form", { name: "Ask an organization for a role" });
+      await asking.choose(page, form, "Organization", org);
+      await asking.choose(page, form, "Role", role);
+      if (note) await form.locator("[data-field=ask-note]").fill(note);
+      await form.locator("[data-action=ask]").click();
+      const mine = page.locator("[data-surface=access-mine]");
+      const row = mine.locator("tr[data-request]").filter({ has: page.locator(`[data-field=role]:text-is("${role}")`) }).filter({ has: page.locator(`[data-field=org]:text-is("${org}")`) }).first();
+      await row.waitFor();
+      return row;
+    },
+    /** The service's own record of the request `id`, read as the owner (an admin of `*`). */
+    record: (id, state) => sy("members", "access", "list", "--state", state).find((e) => e.type === "request" && e.request.id === id)?.request,
+  };
+
+  await test("access_asked_approved_and_a_held_role_replaced", async () => {
+    const org = asking.org();
+    const tree = asking.code(org);
+    assert(tree, `a shortcode in ${org}`);
+    const shortcode = org + ":" + tree.shortcode;
+    const ada = await another("ada-asks-a-role", null);
+    assert(ok(sy("members", "grant", "--principal", ada.principal, "--scope", shortcode, "--role", "viewer"), "grant"), "viewer on one shortcode");
+    const hers = await openAs(ada, "#/permissions");
+    const { page, context } = await openPage("", { signedIn: false });
+    try {
+      // She administers nothing: no grants, no refusal, the way to ask.
+      const mine = hers.page.locator("[data-surface=access-mine]");
+      await mine.waitFor();
+      const perms = hers.page.locator("[data-surface=permissions]");
+      assert((await perms.locator("section[data-member]").count()) === 0, "no grants drawn for someone who administers nothing");
+      assert((await perms.locator("[data-surface=access-requests]").count()) === 0, "no requests to decide");
+      assert((await perms.getByRole("alert").count()) === 0, `no refusal shown: ${await perms.getByRole("alert").allTextContents()}`);
+
+      // Scenario: asked — open in her list, with Withdraw, and kept by the service.
+      const row = await asking.ask(hers.page, org, "agent_user", "to attach my laptop");
+      assert((await row.getAttribute("data-state")) === "open", "open");
+      assert((await text(row.locator("[data-field=note]"))) === "to attach my laptop", "her note");
+      assert((await row.locator("[data-action=withdraw]").count()) === 1, "Withdraw offered");
+      const id = Number(await row.getAttribute("data-request"));
+      const kept = asking.record(id, "open");
+      assert(kept && kept.role === "agent_user" && kept.org === org && kept.note === "to attach my laptop", `the service keeps it: ${JSON.stringify(kept)}`);
+
+      // The admin sees it named as the directory names her, and approves it.
+      await context.addCookies((await browserSession(server.origin, "owner")).cookies);
+      await page.goto(server.origin + "/app/#/permissions");
+      const requests = page.locator("[data-surface=access-requests]");
+      const req = requests.locator(`tr[data-request="${id}"]`);
+      await req.waitFor();
+      const dir = sy("members", "directory").filter((e) => e.type === "entry" && e.member === kept.member);
+      assert(dir.length > 0, "she is in the directory");
+      assert((await text(req.locator("[data-field=name]"))) === (dir[0].names[0] ?? "Unnamed member"), "named as the directory names her");
+      assert((await text(req.locator("[data-field=role]"))) === "agent_user" && (await text(req.locator("[data-field=org]"))) === org, "role and organization");
+      assert((await text(req.locator("[data-field=note]"))) === "to attach my laptop", "her note");
+      assert(!(await requests.innerText()).includes(ada.principal), "no principal on the admin's row");
+      await req.locator("[data-action=approve]").click();
+      await eventually("the request leaves the list", async () => (await req.count()) === 0);
+      const card = page.locator(`[data-surface=permissions] section[data-member="${kept.member}"]`);
+      const granted = card.getByRole("combobox", { name: "Role on " + org + ":", exact: true });
+      await eventually("she appears among the grants with that role", async () => (await granted.count()) === 1 && (await granted.inputValue()) === "agent_user");
+      assert(asking.record(id, "granted")?.granted_scope === org + ":", "the service says granted on the organization");
+      await hers.page.reload();
+      await eventually("her list says granted", async () => (await mine.locator(`tr[data-request="${id}"]`).getAttribute("data-state")) === "granted");
+
+      // Scenario: a role already held — the refusal names it, and offers to replace it.
+      const second = await asking.ask(hers.page, org, "editor", null);
+      const id2 = Number(await second.getAttribute("data-request"));
+      await page.locator("[data-surface=permissions] header").getByRole("button", { name: "Refresh" }).click();
+      const req2 = requests.locator(`tr[data-request="${id2}"]`);
+      await req2.waitFor();
+      await req2.locator("[data-action=approve]").click();
+      const refusal = requests.locator(`[data-sub="${id2}"] [data-held]`);
+      await refusal.waitFor();
+      const said = await text(refusal.getByRole("alert"));
+      assert(said.includes("already holds agent_user on " + org + ":"), `the refusal names the role held: ${said}`);
+      assert(asking.record(id2, "open"), "still open on the service");
+      assert((await granted.inputValue()) === "agent_user", "nothing replaced yet");
+      await refusal.locator("[data-action=replace]").click();
+      await eventually("replaced: the row gone, the grant editor", async () => (await req2.count()) === 0 && (await granted.inputValue()) === "editor");
+      const now = sy("members", "directory").filter((e) => e.type === "entry" && e.member === kept.member && e.scope === org + ":");
+      assert(now.length === 1 && now[0].role === "editor", `one grant on ${org}:, editor: ${JSON.stringify(now)}`);
+    } finally {
+      revoke(ada.principal, shortcode);
+      revoke(ada.principal, org + ":");
+      await hers.context.close();
+      await context.close();
+    }
+  });
+
+  await test("access_declined_with_a_note_and_withdrawn", async () => {
+    const org = asking.org();
+    const shortcode = org + ":" + asking.code(org).shortcode;
+    const bo = await another("bo-asks-a-role", null);
+    assert(ok(sy("members", "grant", "--principal", bo.principal, "--scope", shortcode, "--role", "viewer"), "grant"), "viewer on one shortcode");
+    const his = await openAs(bo, "#/permissions");
+    const { page, context } = await openPage("#/permissions");
+    try {
+      await his.page.locator("[data-surface=access-mine]").waitFor();
+      const row = await asking.ask(his.page, org, "deployer", "to run the deploy");
+      const id = Number(await row.getAttribute("data-request"));
+
+      // Scenario: declined with a note — his list says declined, and the note.
+      await page.reload();
+      const req = page.locator(`[data-surface=access-requests] tr[data-request="${id}"]`);
+      await req.waitFor();
+      await req.locator("[data-action=decline]").click();
+      const form = page.locator(`[data-decline="${id}"]`);
+      await form.locator("input").fill("not this quarter");
+      await form.locator("[data-action=decline-confirm]").click();
+      await eventually("the request leaves the admin's list", async () => (await req.count()) === 0);
+      assert(asking.record(id, "declined")?.decision_note === "not this quarter", "the service keeps the note");
+      await his.page.reload();
+      const his1 = his.page.locator(`[data-surface=access-mine] tr[data-request="${id}"]`);
+      await eventually("his list says declined", async () => (await his1.getAttribute("data-state")) === "declined");
+      assert((await text(his1.locator("[data-field=decision-note]"))) === "not this quarter", "and the note");
+      assert((await his1.locator("[data-action=withdraw]").count()) === 0, "nothing to withdraw on a decided one");
+
+      // Scenario: withdrawn — marked so, and the service agrees.
+      const other = await asking.ask(his.page, org, "chatter", null);
+      const id2 = Number(await other.getAttribute("data-request"));
+      await other.locator("[data-action=withdraw]").click();
+      await eventually("marked withdrawn", async () => (await other.getAttribute("data-state")) === "withdrawn");
+      assert(asking.record(id2, "withdrawn"), "withdrawn on the service");
+      assert(!asking.record(id2, "open"), "and no longer open");
+    } finally {
+      revoke(bo.principal, shortcode);
+      await his.context.close();
       await context.close();
     }
   });
