@@ -1052,3 +1052,33 @@ async fn a_grant_on_a_shortcode_or_a_ticket_is_not_one_on_its_organization() {
     let me = ctx(json!({}));
     assert!(a.verify_call(Some(&me), &GateReach::everywhere()).unwrap().on_an_org().is_err(), "fails closed");
 }
+
+/// ACCESS-69: a granted person's verified call notes how they signed in —
+/// the session's username, email, provider and sign-in method, never the
+/// token's kind — and someone still waiting for a grant is not noted.
+#[tokio::test]
+async fn a_granted_callers_sign_in_is_noted_and_a_waiting_ones_is_not() {
+    const BOB: &str = "idp:7d9f2c7e-1f0a-4b6e-9a51-3c2d8e4f6a10";
+    let a = login(vec![]);
+    let s = store().await;
+    s.grant(SYS, grant(ALICE, "IDENTITY", Role::Viewer)).await.unwrap();
+    a.attach(s.clone());
+    let said = json!({ "name": "Alice", "username": "alice", "email": "alice@example.com", "provider": "workos",
+        "sign_in_method": "githuboauth", "auth_method": "bearer", "auth_time": 1_800_000_000 });
+    let me = ctx(said.clone());
+    a.verify_call(Some(&me), &reach_of(&a, &me, "tickets.list")).unwrap();
+    a.verify_call(Some(&ctx_of(BOB, said)), &GateReach::everywhere()).unwrap();
+    for _ in 0..200 {
+        if s.member_identity(ALICE).is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let kept = s.member_identity(ALICE).expect("kept behind the call");
+    assert_eq!(
+        (kept.username.as_deref(), kept.email.as_deref(), kept.provider.as_deref(), kept.method.as_deref()),
+        (Some("alice"), Some("alice@example.com"), Some("workos"), Some("githuboauth"))
+    );
+    assert_eq!(a.waiting()[0].principal, BOB);
+    assert_eq!(s.member_identity(BOB), None, "someone waiting holds no grant: nothing is kept");
+}

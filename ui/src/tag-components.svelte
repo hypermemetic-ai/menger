@@ -30,7 +30,7 @@
   import { tick } from "svelte";
   import { expandableCard } from "./editor-place.svelte";
   import { childrenOf } from "./tag-source.svelte";
-  export const uses = ["tickets.components", "ui.components", "ui.watch", "ui.history", "ui.author"];
+  export const uses = ["ui.components", "ui.watch", "ui.history", "ui.author"];
 
   // ── definitions ────────────────────────────────────────────────────────
   const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
@@ -43,14 +43,7 @@
    *  `html`), or null. */
   export function defHead(info) {
     const m = DEF.exec(String(info ?? ""));
-    if (!m) return null;
-    const options = m[2] ?? "";
-    let scope = "";
-    for (const attr of options.matchAll(/(?:^|\s)([^\s=]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\s]*)))?/g)) {
-      if (attr[1] === "local-only") scope = "local-only";
-      if (attr[1] === "needed-by") scope = "needed-by=" + (attr[2] ?? attr[3] ?? attr[4] ?? "");
-    }
-    return { name: m[1], html: options.split(/\s+/)[0] === "html", scope };
+    return m ? { name: m[1], html: (m[2] ?? "").split(/\s+/)[0] === "html" } : null;
   }
 
   /** Whether `source` is v1's custom element (COMPS-5): plexus-ui's `element/1`. */
@@ -74,7 +67,7 @@
       if (head) {
         const source = lines.slice(i + 1, k).join("\n") + "\n";
         const v1 = !head.html && isV1(source);
-        out.push({ name: head.name, scope: head.scope, html: head.html || v1, v1, source });
+        out.push({ name: head.name, html: head.html || v1, v1, source });
       }
       i = k;
     }
@@ -84,7 +77,7 @@
   /** The definitions of `after` that `before` does not hold as they are (new, or their text changed). */
   export function changed(before, after) {
     const was = new Map(definitions(before).map((d) => [d.name, d]));
-    return definitions(after).filter((d) => was.get(d.name)?.source !== d.source || was.get(d.name)?.html !== d.html || was.get(d.name)?.v1 !== d.v1 || was.get(d.name)?.scope !== d.scope);
+    return definitions(after).filter((d) => was.get(d.name)?.source !== d.source || was.get(d.name)?.html !== d.html || was.get(d.name)?.v1 !== d.v1);
   }
 
   // ── the table: what a name resolves to, and what each save answered ─────
@@ -149,34 +142,10 @@
   // ── on save ────────────────────────────────────────────────────────────
   const first = (r) => (r?.events ?? []).find((e) => e && (e.type === "authored" || e.type === "refused" || e.type === "error")) ?? null;
 
-  // One replacement stream for all tags in a ticket. The last tag releases it.
-  const byBus = new WeakMap();
-  export function followPlacement(b, id) {
-    let placements = byBus.get(b);
-    if (!placements) { placements = new Map(); byBus.set(b, placements); }
-    let p = placements.get(id);
-    if (!p) {
-      p = { users: 0, rows: new Map(), ambiguous: new Set(), ready: false };
-      placements.set(id, p);
-      p.stream = b.stream("tickets.components", { id, watch: true }, item => {
-        if (placements.get(id) !== p || item.type === "progress") return;
-        const e = item.type === "data" ? item.content : null;
-        p.ready = true;
-        p.rows = new Map((e?.components ?? []).map(r => [r.name, r]));
-        p.ambiguous = new Set(e?.ambiguous ?? []);
-        say();
-      });
-    }
-    p.users++;
-    return { placement: p, stop() {
-      if (--p.users === 0) { placements.delete(id); p.stream.stop(); }
-    } };
-  }
-
   /** Each definition `after` changed from `before`, `ui.author`ed in turn (one at a time: a live author
    *  moves the pointer the next is built on); answered by name in `registry.results`. */
   export async function authorChanged(b, before, after) {
-    const defs = changed(before, after).filter(d => !d.scope);
+    const defs = changed(before, after);
     if (!defs.length || !b) return [];
     want(defs.map((d) => d.name));
     for (const d of defs) registry.results.set(d.name, { state: "saving", source: d.source });
@@ -357,30 +326,24 @@
     if (!found.length) return { destroy() {} };
     for (const f of found) f.e.setAttribute("data-tag-name", f.tag);
     want(found.map((f) => f.tag));
-    const followed = ctx?.of?.kind === "ticket" && ctx.of.id ? followPlacement(ctx.bus, ctx.of.id) : null;
     const clear = (f) => {
       if (!f.drawn) return;
       f.drawn.frame?.destroy();
       f.drawn.host.remove();
-      f.e.textContent = f.inner;
       f.drawn = null;
       f.e.removeAttribute("data-tag-drawn");
     };
     const draw = () => {
       for (const f of found) {
-        const p = followed?.placement;
-        const local = p?.rows.get(f.tag);
-        const { mode, row } = !p ? lookup(f.tag) : !p.ready ? { mode: "pending" }
-          : local ? { mode: "framed", row: local } : p.ambiguous.has(f.tag) ? { mode: "ambiguous" } : lookup(f.tag);
-        const want = row ? `${mode}:${row.version}:${row.origin ?? row.author ?? ""}` : mode;
+        const { mode, row } = lookup(f.tag);
+        const want = row ? `${mode}:${row.version}:${row.author ?? ""}` : mode;
         if (f.drawn?.want === want) continue;
         clear(f);
-        if (f.e.hasAttribute("data-unknown")) f.e.removeAttribute("title");
         f.e.removeAttribute("data-unknown");
         if (mode === "pending") continue;
-        if (mode === "unknown" || mode === "ambiguous") {
+        if (mode === "unknown") {
           f.e.setAttribute("data-unknown", "");
-          f.e.setAttribute("title", mode === "ambiguous" ? `Multiple tickets share ${f.tag} here` : `no component named ${f.tag}`);
+          f.e.setAttribute("title", `no component named ${f.tag}`);
           continue;
         }
         if (f.e.getAttribute("title") === `no component named ${f.tag}`) f.e.removeAttribute("title");
@@ -412,7 +375,7 @@
           host.style.position = "relative";
           host.setAttribute("data-tag-version", row.version);
           host.setAttribute("data-tag-props", JSON.stringify(props));
-          host.setAttribute("data-author", row.by ?? row.origin ?? row.author ?? "");
+          host.setAttribute("data-author", row.by ?? row.author ?? "");
           // COMPS-5: v1's custom element is plexus-ui's to draw (element/1).
           const opts = row.profile === "element/1"
             ? { element: { name: f.tag, source: row.source ?? "" }, props, theme: true, title: f.tag }
@@ -420,18 +383,11 @@
             ? { html: htmlDoc(f.tag, row.source ?? "", props), theme: true, title: f.tag }
             : { component: { version: row.version, name: f.tag }, props, theme: true, title: f.tag };
           try {
-            const frameBus = ctx?.bus ?? registry.bus;
-            if (!frameBus) throw new Error("no bus on this page to frame it with");
-            frame = frameBus.frame(host, opts);
+            if (!registry.bus) throw new Error("no bus on this page to frame it with");
+            frame = registry.bus.frame(host, opts);
           } catch (err) {
             host.textContent = `${f.tag}: ${err?.message ?? err}`;
           }
-        }
-        if (row.origin) {
-          const link = document.createElement("a");
-          link.href = "#/t/" + row.origin;
-          link.textContent = "Definition ticket";
-          host.append(link);
         }
         let surface = host;
         if (ctx?.of?.kind === "note" && registry.bus) {
@@ -449,7 +405,7 @@
     };
     draw();
     const off = listen(draw);
-    return { destroy() { off(); followed?.stop(); for (const f of found) clear(f); } };
+    return { destroy() { off(); for (const f of found) clear(f); } };
   }
 
   /** Each ```component fence's code under `node` (in the order of `src`'s definitions) given its line;

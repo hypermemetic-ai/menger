@@ -978,9 +978,28 @@ async fn member_directory_aliases_reveal_and_changes_are_scoped() {
     let scoped=as_key(s.port,&OTHER,"builder").await;
     assert_eq!(one(&scoped,"members.public_key",json!({"member":member})).await["type"],"error");
     assert_eq!(one(&scoped,"members.set_access",json!({"subject":{"member":member},"scope":"A","role":"editor"})).await["type"],"error");
+    // ACCESS-69: a person granted on B, and how they signed in as the store keeps it.
+    let ada = "idp:7d9f2c7e-1f0a-4b6e-9a51-3c2d8e4f6a10";
+    one(&boss,"members.grant",json!({"principal":ada,"scope":"B","role":"viewer"})).await;
     drop(s);
+    rusqlite::Connection::open(&db).unwrap().execute(
+        "INSERT INTO member_identities (principal,username,email,provider,method,signed_in_at) VALUES (?1,'ada','ada@example.com','workos','githuboauth',100)", [ada]).unwrap();
     let restarted=spawn(&db).await;
     let boss=as_key(restarted.port,&BOSS,"owner").await;
-    assert!(call(&boss,"members.directory",json!({})).await.iter().any(|r| r["member"] == *member && r["names"] == entry["names"]));
+    let rows=call(&boss,"members.directory",json!({})).await;
+    assert!(rows.iter().any(|r| r["member"] == *member && r["names"] == entry["names"]));
+    // ACCESS-69: each of her entries (her grant on B, and V2-41's own organization) says how she
+    // signs in; a key's entry is what it was, with no such field.
+    let hers: Vec<&Value>=rows.iter().filter(|r| r.get("identity").is_some()).collect();
+    assert!(hers.iter().any(|r| r["scope"].as_str().is_some_and(|s| s.ends_with(":B"))),"{rows:?}");
+    for row in &hers {
+        assert_eq!(row["identity"],json!({"username":"ada","email":"ada@example.com","provider":"workos","method":"githuboauth"}));
+        assert_eq!((&row["has_key"],&row["member"]),(&json!(false),&hers[0]["member"]),"one member, no key: {rows:?}");
+    }
+    assert!(rows.iter().filter(|r| r["has_key"]==json!(true)).all(|r| r.get("identity").is_none()),"{rows:?}");
+    assert!(!json!(rows).to_string().contains(ada),"the directory names no principal");
+    // An admin of A alone is answered nothing of a member who holds a grant only on B.
+    let scoped=as_key(restarted.port,&OTHER,"builder").await;
+    assert!(!json!(call(&scoped,"members.directory",json!({})).await).to_string().contains("ada@example.com"));
     assert_eq!(one(&boss,"members.set_access",json!({"subject":{"member":member},"scope":"B"})).await,json!({"type":"removed","existed":true}));
 }

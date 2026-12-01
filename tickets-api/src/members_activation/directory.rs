@@ -34,6 +34,15 @@ fn is_key(subject: &Grantee) -> bool {
     matches!(subject, Grantee::Principal(p) if p.as_str().starts_with("key:") || p.as_str().starts_with("nostr:"))
 }
 
+/// ACCESS-69: how a person signs in, as the store kept it from their own
+/// sign-in. A team and everyone sign in as nobody.
+fn identity(store: &Store, subject: &Grantee) -> Option<crate::members::MemberIdentity> {
+    match subject {
+        Grantee::Principal(p) => store.member_identity(p.as_str()),
+        _ => None,
+    }
+}
+
 pub(super) fn entries(store: &Store, access: &Access, user: &VerifiedUser) -> Vec<DirectoryEvent> {
     visible(store, access, user)
         .into_iter()
@@ -45,6 +54,7 @@ pub(super) fn entries(store: &Store, access: &Access, user: &VerifiedUser) -> Ve
             };
             DirectoryEvent::Entry {
                 member: id(&g.principal),
+                identity: identity(store, &g.principal),
                 names,
                 has_key: is_key(&g.principal),
                 scope: g.scope,

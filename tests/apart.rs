@@ -1194,6 +1194,15 @@ fn svelte_imports(src: &str) -> Vec<String> {
         .collect()
 }
 
+/// The components a real Svelte source places by a mark in its markup,
+/// `<div data-component="<name>">` — the contract's bound mark, which the
+/// host fills as it fills an imported one. A page places its one screen so
+/// (page-editor's editor-screen, page-sheet's sheet-page), and the part every
+/// page carries (agent-follow).
+fn svelte_marks(src: &str) -> Vec<String> {
+    src.split("data-component=\"").skip(1).filter_map(|rest| rest.split_once('"').map(|(name, _)| name.to_string())).collect()
+}
+
 /// What FRAME-11 finds wrong with a UI — its sources (a file name in
 /// `ui/src`, `<name>.rhx` or `<name>.svelte`, and its text), `routes.json`
 /// and `slots.json` as text: a name the routes or slots give that is no
@@ -1201,7 +1210,8 @@ fn svelte_imports(src: &str) -> Vec<String> {
 /// and a component nothing reaches (a route, a slot's layout or default, or
 /// a `<name` tag in a reached rhx source, or a sibling a reached svelte/1
 /// source imports, `import X from "./<name>.svelte"` — FRAME-19, FRAME-25 —
-/// or places by its bound mark, `import X from "plexus-ui:<name>"` — FRAME-29).
+/// or places by its bound mark, `import X from "plexus-ui:<name>"` — FRAME-29 —
+/// or by a mark in its markup, `data-component="<name>"`, ACCESS-69).
 fn ui_breaks(sources: &[(String, String)], routes: &str, slots: &str) -> Vec<String> {
     let mut out = Vec::new();
     let routes: Value = serde_json::from_str(routes).unwrap_or_else(|e| panic!("routes.json: {e}"));
@@ -1238,7 +1248,7 @@ fn ui_breaks(sources: &[(String, String)], routes: &str, slots: &str) -> Vec<Str
         let here = reached[at].clone();
         for (_, f, src) in components.iter().filter(|(c, _, _)| *c == here) {
             for (c, _, _) in &components {
-                let uses = if f.ends_with(".rhx") { draws_tag(src, c) } else { svelte_imports(src).iter().any(|i| i == c) };
+                let uses = if f.ends_with(".rhx") { draws_tag(src, c) } else { svelte_imports(src).iter().chain(&svelte_marks(src)).any(|i| i == c) };
                 if !reached.contains(c) && uses {
                     reached.push(c.clone());
                 }
@@ -1367,6 +1377,10 @@ fn the_dialect_is_svelte() {
     let importer = "<script module>\n  export const uses = [];\n</script>\n<script>\n  import Chip from \"./c-chip.svelte\";\n  import { live } from \"plexus-ui/host\";\n</script>\n<Chip/>\n";
     assert_eq!(svelte_imports(importer), ["c-chip"]);
     assert!(ui_breaks(&given(&[("a-layout.rhx", "<p/>"), ("b-rows.svelte", importer), ("c-chip.svelte", sv), ("x-page.rhx", "<p/>")]), routes, slots).is_empty());
+    // ACCESS-69: and so is one a reached svelte/1 source places by a mark in its markup.
+    let marker = "<script module>\n  export const uses = [];\n</script>\n<div data-slot=\"chip\" data-component=\"c-chip\" data-id={id}></div>\n";
+    assert_eq!(svelte_marks(marker), ["c-chip"]);
+    assert!(ui_breaks(&given(&[("a-layout.rhx", "<p/>"), ("b-rows.svelte", marker), ("c-chip.svelte", sv), ("x-page.rhx", "<p/>")]), routes, slots).is_empty());
     assert!(real_svelte(sv) && !real_svelte("<script>\n  prop(\"id\");\n</script>\n<p/>\n"));
     let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     assert!(retired_breaks(&names(&["a-page.svelte", "b-rows-sv.svelte", "page-ticket.svelte"]), &names(&["a-page.rhx", "b-rows.rhx", "ticket-page.rhx"])).is_empty());
@@ -1632,6 +1646,13 @@ const WRITE_PAUSE: [&str; 2] = ["editor-body.svelte", "image-pick.svelte"];
 /// here, as a write's pause is.
 const POINTER_WAIT: [&str; 2] = ["note-margin.svelte", "tag-components.svelte"];
 
+/// ACCESS-69: agent-follow as prod runs it — it tells the server where the
+/// page is (`ui.here`, a write) 50 ms after the address rests, asks again a
+/// few times when the server has not heard, and waits a frame for its host to
+/// be in the page before it looks at where it is placed. A write's pause and
+/// a mount's wait, neither a read's debounce. Named here, reviewed here.
+const HERE_PAUSE: [&str; 1] = ["agent-follow.svelte"];
+
 /// FRAME-73: a component that follows `tickets.watch` by hand and waits
 /// 100 ms before it asks a snapshot again. That is a read's debounce, the
 /// bus's to keep, and the bus cannot yet say it: FRAME-1 › bus's `refetch`
@@ -1645,16 +1666,6 @@ const REFETCH_WAIT: [&str; 2] = ["nav-tree-sv.svelte", "ticket-family.svelte"];
 /// no HTML on the page. Every other mark of a sanitizer is still refused
 /// there.
 const GRAMMAR_TAGS: [&str; 1] = ["code-html.svelte"];
-
-/// DESIGN.200-27: the Design notes workspace, taken into the app as it was
-/// written in the note's slot (owner, 2026-11-26: "deploy it to prod").
-/// ticket-reading-desk follows `tickets.watch` by hand and waits 250 ms
-/// before it asks its list again (REFETCH_WAIT's case, and the bus's to keep
-/// once `refetch` is built), and rests a typed search before it asks;
-/// workspace-search rests a typed term 160 ms before it hands it to the
-/// search page it places, which no `live` spec keeps for a child. Named
-/// until the workspace's reads are the bus's.
-const WORKSPACE_WAIT: [&str; 2] = ["ticket-reading-desk.svelte", "workspace-search.svelte"];
 
 /// Whether `code` draws a `<svelte:element …>` that spreads attributes
 /// (`{...`) — elements and attributes taken from data, the copied
@@ -1719,7 +1730,7 @@ fn bus_breaks(sources: &[(String, String)]) -> Vec<String> {
     let mut out = Vec::new();
     for (f, text) in sources.iter().filter(|(f, _)| f.ends_with(".svelte")) {
         let code = svelte_code(text);
-        if code.contains("live(") && ![&WRITE_PAUSE[..], &POINTER_WAIT[..], &REFETCH_WAIT[..], &WORKSPACE_WAIT[..]].concat().contains(&f.as_str()) {
+        if code.contains("live(") && ![&WRITE_PAUSE[..], &POINTER_WAIT[..], &REFETCH_WAIT[..], &HERE_PAUSE[..]].concat().contains(&f.as_str()) {
             for t in OWN_TIMERS.iter().filter(|t| code.contains(*t)) {
                 out.push(format!("ui/src/{f}: keeps time by hand (`{t}`) beside a live(: the bus's debounce_ms keeps the time (a focus or a scroll is Svelte's tick() or an action)"));
             }
@@ -2259,9 +2270,8 @@ fn the_tokens_are_whole() {
 /// alone for its browser cases. V2-25: `page-epics` (`#/epics`) and
 /// `page-me` (`#/me`) went with the `epics` activation and the owner's call
 /// on `session`'s page.
-const PAGES: [(&str, &[&str], &[&str]); 17] = [
-    // DESIGN.200-27: `#/` is the workspace's now; the editor's own screen, with no note named, is `#/notes`.
-    ("page-editor", &["#/notes", "#/edit/:id", "#/note/:note", "#/doc/:doc"], &["editor-screen"]),
+const PAGES: [(&str, &[&str], &[&str]); 16] = [
+    ("page-editor", &["#/", "#/edit/:id", "#/note/:note", "#/doc/:doc"], &["editor-screen"]),
     ("page-ticket", &["#/ticket/:id", "#/sv/ticket/:id"], &["ticket-head", "ticket-body", "ticket-edit", "ticket-relations", "ticket-actions", "ticket-commits", "ticket-history", "ticket-revisions"]),
     ("page-new", &["#/new", "#/new/:parent"], &["ticket-create"]),
     ("page-search", &["#/search", "#/search/:q", "#/search/:q/f/:filter"], &["search-page"]),
@@ -2277,8 +2287,6 @@ const PAGES: [(&str, &[&str], &[&str]); 17] = [
     ("page-actions", &["#/actions/:id"], &["ticket-actions"]),
     ("page-facets", &["#/facets", "#/facets/:filter"], &["nav-facets"]),
     ("page-counts", &["#/counts/:filter"], &["nav-counts"]),
-    // DESIGN.200-27: the first screen is the Design notes workspace — its shell carries its own navigation, so no top and no palette.
-    ("page-workspace", &["#/"], &["super-ego-study"]),
 ];
 
 /// The app's pages: [`PAGES`]' first nine, each with the top.

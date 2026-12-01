@@ -148,6 +148,55 @@ export default async (ctx) => {
     }
   });
 
+  // ACCESS-69: a person's row says how they sign in, as the directory answers it from their own
+  // sign-in; a key's row does not. The person is a dev user signed in for real, so what the page
+  // shows is what the throwaway's login said of them, read back over the wire and compared.
+  await test("permissions_say_how_a_person_signs_in", async () => {
+    const ada = await another("ada-signs-in", "viewer");
+    const hers = await openAs(ada, "#/board");
+    const { page, context } = await openPage("", { signedIn: false });
+    try {
+      // Her own verified call is what the service notes her sign-in from.
+      await eventually("her page has called", async () => hers.sent.some((f) => f.includes("tickets.")));
+      let entry;
+      await eventually("the directory says how she signs in", async () => {
+        entry = sy("members", "directory").find((e) => e.type === "entry" && e.identity && !e.has_key);
+        return !!entry;
+      });
+      const said = entry.identity;
+      assert(said.provider || said.method, `the login named a provider or a method: ${JSON.stringify(said)}`);
+      const keys = sy("members", "directory").filter((e) => e.type === "entry" && e.has_key);
+      assert(keys.length > 0 && keys.every((e) => !("identity" in e)), "a key's entry carries no identity");
+
+      await context.addCookies((await browserSession(server.origin, "owner")).cookies);
+      await page.goto(server.origin + "/app/#/permissions");
+      const panel = page.locator('[data-surface="permissions"]');
+      const row = panel.locator(`[data-member="${entry.member}"]`);
+      await row.waitFor();
+      const who = row.locator('[data-surface="member-sign-in"]');
+      await who.waitFor();
+      const shown = async (field) => ((await who.locator(`[data-field="${field}"]`).count()) ? text(who.locator(`[data-field="${field}"]`)) : null);
+      if (said.email) assert((await shown("email")) === said.email, `her email is shown: ${await shown("email")}`);
+      else assert((await shown("email")) === null, "no email answered, none shown");
+      const how = await shown("sign-in");
+      assert(how && how.length > 0, "how she signs in is shown");
+      if (said.method === "githuboauth") assert(how.startsWith("GitHub"), `GitHub in words: ${how}`);
+      // A username that is the row's own heading, or the email beside it, is not said twice.
+      const named = said.username === (entry.names[0] ?? "Unnamed member") || said.username === said.email;
+      assert((await text(row.locator("h2"))) === (entry.names[0] ?? "Unnamed member"), "the row is headed by her name");
+      assert(((await shown("username")) !== null) === (!!said.username && !named), "the username is shown when it says something new");
+      // A key's row keeps its button and says nothing of a sign-in.
+      const key = panel.locator("[data-member]").filter({ has: page.getByRole("button", { name: "Show public key" }) }).first();
+      await key.waitFor();
+      assert((await key.locator('[data-surface="member-sign-in"]').count()) === 0, "a key's row has no sign-in line");
+      assert((await row.getByRole("button", { name: "Show public key" }).count()) === 0, "a person's row has no key to show");
+    } finally {
+      revoke(ada.principal, "*");
+      await hers.context.close();
+      await context.close();
+    }
+  });
+
   await test("orgs_list", async () => {
     const orgs = sy("orgs", "list").filter((e) => e.type === "org").map((e) => e.org);
     assert(orgs.length > 0, "the owner reads an organization");

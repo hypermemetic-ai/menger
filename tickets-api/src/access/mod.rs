@@ -119,6 +119,17 @@ pub const SEES: &str = "tickets.get";
 /// The metadata a minted session keeps from the identity that asked for it.
 const KEPT_ON_MINT: &[&str] = &["principal", AGENT_KEY, "name", "username", "provider", "auth_method", "org_id", "tenant_id"];
 
+/// ACCESS-69: what a caller's own sign-in says of how it signed in — the
+/// provider's words, as the login put them in the session. `sign_in_method`
+/// is how (`githuboauth`); `auth_method` is the token's kind and is not read.
+/// The session's `auth_time` says when (0 for a session that names none), so
+/// the latest sign-in is the one kept.
+fn signed_in_as(ctx: &AuthContext) -> (crate::members::MemberIdentity, i64) {
+    let said = |key: &str| ctx.get_metadata_string(key);
+    let seen = crate::members::MemberIdentity { username: said("username"), email: said("email"), provider: said("provider"), method: said("sign_in_method") };
+    (seen, ctx.metadata.get("auth_time").and_then(|v| v.as_i64()).unwrap_or(0))
+}
+
 /// Whether a session the server issued still stands.
 pub trait SessionCheck: Send + Sync {
     fn alive(&self, key: &str) -> bool;
@@ -758,6 +769,10 @@ impl Access {
             self.book.granted(principal.as_str());
             if let (Some(store), Some(name)) = (self.book.store(), name.as_deref()) {
                 store.observe_member_name(principal.as_str(), name);
+            }
+            // ACCESS-69: and how it signed in, for the permissions page.
+            if let Some(store) = self.book.store() {
+                store.observe_member_identity(principal.as_str(), || signed_in_as(ctx));
             }
         }
         Ok(VerifiedUser::verified(principal, name, reach, ctx.clone()))

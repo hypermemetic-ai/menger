@@ -36,8 +36,6 @@
   import HelloList from "plexus-ui:hello-list";
   import JumpPaletteSv from "plexus-ui:jump-palette-sv";
   import KeysGlobal from "plexus-ui:keys-global";
-  import NotePhotoEditor from "plexus-ui:note-photo-editor";
-  import NoteKeyboard from "plexus-ui:note-keyboard";
   import ImageZoom from "plexus-ui:image-zoom";
   import TicketMenu from "plexus-ui:ticket-menu";
   import KeysHelp from "plexus-ui:keys-help";
@@ -54,15 +52,6 @@
   import PageBlockers from "plexus-ui:page-blockers";
   import PageBulk from "plexus-ui:page-bulk";
   import PageCounts from "plexus-ui:page-counts";
-  import PageWorkspace from "plexus-ui:page-workspace";
-  import SuperEgoStudy from "plexus-ui:super-ego-study";
-  import TicketReadingDesk from "plexus-ui:ticket-reading-desk";
-  import WorkspaceNotes from "plexus-ui:workspace-notes";
-  import WorkspaceSearch from "plexus-ui:workspace-search";
-  import WorkspaceDestinations from "plexus-ui:workspace-destinations";
-  import NoteWorkActivity from "plexus-ui:note-work-activity";
-  import SlotBuildMarks from "plexus-ui:slot-build-marks";
-  import WorkspaceNoteSlot from "plexus-ui:workspace-note-slot";
   import PageEdit from "plexus-ui:page-edit";
   import PageFacets from "plexus-ui:page-facets";
   import PageFilters from "plexus-ui:page-filters";
@@ -79,7 +68,6 @@
   import QuotaHistory from "plexus-ui:quota-history";
   import PageReady from "plexus-ui:page-ready";
   import PageComponents from "plexus-ui:page-components";
-  import AppDock from "plexus-ui:app-dock";
   import AgentFollow from "plexus-ui:agent-follow";
   import StudioOpen from "plexus-ui:studio-open";
   import PageStudio from "plexus-ui:page-studio";
@@ -114,6 +102,12 @@
   import CodeCss from "plexus-ui:code-css";
   import CodeLegacy from "plexus-ui:code-legacy";
   // CODE-3: a repository in a body, its parts, and its page.
+  import CodeIde from "plexus-ui:code-ide";
+  import CodeIdeTree from "plexus-ui:code-ide-tree";
+  import CodeIdeTabs from "plexus-ui:code-ide-tabs";
+  import CodeIdeView from "plexus-ui:code-ide-view";
+  import CodeIdeFollow from "plexus-ui:code-ide-follow";
+  import PageCode from "plexus-ui:page-code";
   // LAYERS-20: the kiln in a worker — its component, and its generated part (a module with no view).
   import KilnLive from "plexus-ui:kiln-live";
   import MengerTile from "plexus-ui:menger-tile";
@@ -135,8 +129,6 @@
   import SpecTasks from "plexus-ui:spec-tasks";
   import TagSource from "plexus-ui:tag-source";
   import EditorBody from "plexus-ui:editor-body";
-  import EditorPlace from "plexus-ui:editor-place";
-  import NoteFoldMenu from "plexus-ui:note-fold-menu";
   import NoteMargin from "plexus-ui:note-margin";
   import NoteSlot from "plexus-ui:note-slot";
   import MediaDraw from "plexus-ui:media-draw";
@@ -144,13 +136,19 @@
   import EditorScreen from "plexus-ui:editor-screen";
   import PageEditor from "plexus-ui:page-editor";
   import TicketHead from "plexus-ui:ticket-head";
-  import TicketFamily from "plexus-ui:ticket-family";
   import TicketHistory from "plexus-ui:ticket-history";
   import SearchSelect from "plexus-ui:search-select";
+  import ThemePicker from "plexus-ui:theme-picker";
   import TicketPicker from "plexus-ui:ticket-picker";
   import TicketRelations from "plexus-ui:ticket-relations";
   import TicketRevisions from "plexus-ui:ticket-revisions";
   import RevisionLabel from "plexus-ui:revision-label";
+  import TicketQuestions from "plexus-ui:ticket-questions";
+  import EditorPlace from "plexus-ui:editor-place";
+  import NoteFoldMenu from "plexus-ui:note-fold-menu";
+  import TicketFamily from "plexus-ui:ticket-family";
+  import QueuePage from "plexus-ui:queue-page";
+  import PageQueue from "plexus-ui:page-queue";
   import TicketSubtasks from "plexus-ui:ticket-subtasks";
   import UiVersions from "plexus-ui:ui-versions";
   import UiVariants from "plexus-ui:ui-variants";
@@ -222,9 +220,6 @@
   ];
   const HOLD_Q = { hover: [".tq-opt"], focus: [".tq-opt"], selected: [".tq-opt"], checked: [".tq-opt"] };
   const HOLD_ROW = { hover: [".q-row"], focus: [".q-id"], selected: [".q-row"] };
-  const slotProps = props => Object.fromEntries(Object.entries(props).filter(([,v]) => v != null)
-    .map(([key, value]) => ["data-" + key, typeof value === "string" ? value : JSON.stringify(value)]));
-
   const SHEET = [
     ["the board", [
       ["board-rows-sv", BoardRowsSv, F, ["hover", "focus", "selected", "checked"], fil],
@@ -237,8 +232,6 @@
       // The global keys, drawn as their list: every page-wide chord and the action it emits.
       ["keys-global", KeysGlobal, (t) => ({ sheet: "list" }), [], {}],
       // EDITOR-31: an image in a body, opened large — the modal as a click on one draws it.
-      ["note-photo-editor", NotePhotoEditor, F, [], {}],
-      ["note-keyboard", NoteKeyboard, F, [], {}],
       ["image-zoom", ImageZoom, (t) => ({ sheet: "open" }), ["hover", "focus"], {}],
       // SHELL.176-8: the right-click menu, open on a sample ticket with its status group and a section.
       ["ticket-menu", TicketMenu, (t) => ({ sheet: "open" }), ["hover", "focus", "checked", "disabled"], {}, false, { hover: [".tm-item"], focus: [".tm-item"], checked: [".tm-opt"], disabled: [".tm-item"] }],
@@ -268,8 +261,6 @@
     ]],
     ["the ticket", [
       ["ticket-head", TicketHead, ID, ["hover", "focus"], gone],
-      // SURFACE-26: a ticket's parent, siblings and children, alone — the sheet's ticket has none: its parent line.
-      ["ticket-family", TicketFamily, ID, [], {}],
       // V2-50: the collision page and a name's resolution, by the sheet's id (one ticket: no rows; its empty, a name none fits).
       ["ticket-collision", TicketCollision, ID, [], gone],
       ["ticket-by-name", TicketByName, ID, [], {}],
@@ -304,16 +295,16 @@
       ["code-css", CodeCss, (t) => ({ code: ".x { color: red; }" }), [], {}],
       ["code-legacy", CodeLegacy, (t) => ({ code: "cargo test -p menger --test apart  # a selection", lang: "shell" }), [], {}],
       // CODE-3: a repository in a body — the sheet's own, drawn with no call — and its parts alone.
-      ["code-ide", null, () => ({ sheet: "sample", repo: "hypermemetic-ai/kiln", ref: "main", dir: "src", open: "src/cones.rs#L5-L10, src/log.rs", height: "360px" }), ["hover", "focus"], { loading: { sheet: "loading" } }, false, { hover: [".row", ".ctl"], focus: [".row", "input[data-finder]"] }],
-      ["code-ide-tree", null, () => ({ tree: CODE_TREE, open: ["src"], shown: "src/cones.rs", tabs: ["src/cones.rs", "src/log.rs"], crumb: "starts in src/" }), ["hover", "focus"], { loading: { sheet: "loading" }, empty: { query: "zzqq" } }, false, { hover: [".row"], focus: [".row"] }],
-      ["code-ide-tabs", null, () => ({ tabs: [{ path: "src/cones.rs", mark: [5, 10] }, { path: "src/log.rs", mark: null }], shown: "src/cones.rs", gone: [] }), ["hover", "focus", "selected"], {}, false, { hover: [".tab"], focus: [".tab"], selected: ["[role=tab][aria-selected=false]"] }],
-      ["code-ide-follow", null, () => ({ sheet: "sample" }), ["focus", "disabled"], {}, false, { focus: ["input[data-field=follow-who]"], disabled: ["input[data-action=follow]"] }],
+      ["code-ide", CodeIde, () => ({ sheet: "sample", repo: "hypermemetic-ai/kiln", ref: "main", dir: "src", open: "src/cones.rs#L5-L10, src/log.rs", height: "360px" }), ["hover", "focus"], { loading: { sheet: "loading" } }, false, { hover: [".row", ".ctl"], focus: [".row", "input[data-finder]"] }],
+      ["code-ide-tree", CodeIdeTree, () => ({ tree: CODE_TREE, open: ["src"], shown: "src/cones.rs", tabs: ["src/cones.rs", "src/log.rs"], crumb: "starts in src/" }), ["hover", "focus"], { loading: { sheet: "loading" }, empty: { query: "zzqq" } }, false, { hover: [".row"], focus: [".row"] }],
+      ["code-ide-tabs", CodeIdeTabs, () => ({ tabs: [{ path: "src/cones.rs", mark: [5, 10] }, { path: "src/log.rs", mark: null }], shown: "src/cones.rs", gone: [] }), ["hover", "focus", "selected"], {}, false, { hover: [".tab"], focus: [".tab"], selected: ["[role=tab][aria-selected=false]"] }],
+      ["code-ide-follow", CodeIdeFollow, () => ({ sheet: "sample" }), ["focus", "disabled"], {}, false, { focus: ["input[data-field=follow-who]"], disabled: ["input[data-action=follow]"] }],
       // LAYERS-20: the kiln — the sheet's own firing, refusal and heat, no kiln started; its generated part draws nothing.
       ["kiln-live", KilnLive, () => ({ sheet: "sample" }), ["hover", "focus", "disabled"], { loading: { sheet: "loading" } }, false, { hover: ["[data-action=fire]"], focus: ["[data-action=fire]"], disabled: ["[data-action=heat]"] }],
       ["kiln-activation", KilnActivation, F, [], {}],
       // LAYERS-31: the kinds of held child — the built one, and a sketch as `sketch`.
       ["held-kinds", HeldKinds, () => ({}), ["hover", "selected"], { sketch: { kind: "keyed" } }, false, { hover: ["[data-kind-tab=interface]"], selected: ["[data-kind-tab=interface]"] }],
-      ["code-ide-view", null, () => ({ text: "fn main() {\n    let cone = \"6\";\n    println!(\"{}\", cone);\n}\n", key: "sheet:src/main.rs", path: "src/main.rs", mark: [2, 2] }), [], {}],
+      ["code-ide-view", CodeIdeView, () => ({ text: "fn main() {\n    let cone = \"6\";\n    println!(\"{}\", cone);\n}\n", key: "sheet:src/main.rs", path: "src/main.rs", mark: [2, 2] }), [], {}],
       ["ticket-relations", TicketRelations, ID, ["hover", "focus"], { loading: { sheet: "loading" } }],
       ["ticket-subtasks", TicketSubtasks, ID, ["hover", "focus"], { loading: { sheet: "loading" } }],
       ["ticket-commits", TicketCommits, ID, ["hover", "focus"], {}],
@@ -337,14 +328,13 @@
       ["tag-source", TagSource, (t) => ({}), [], {}],
       // V2-30: a note's margin, alone — its threads as a list (a ticket's id: none).
       ["note-margin", NoteMargin, ID, [], {}],
+      ["ticket-family", TicketFamily, ID, [], {}],
+      ["editor-place", EditorPlace, (t) => ({}), [], {}],
+      ["note-fold-menu", NoteFoldMenu, (t) => ({}), [], {}],
       // NOTES-4: a note's slot, alone — no note of that id here: empty, its ‹ › and its rows hovered when filled.
       ["note-slot", NoteSlot, (t) => ({ note: "zzqqxxjj" }), ["hover", "focus"], {}],
       // EDITOR-8: the rendering as the editor; hover and focus held on its revisions link (EDITOR-9: a block has no highlight).
       ["editor-body", EditorBody, ID, ["hover", "focus"], { loading: { sheet: "loading" }, ...gone }, false, { hover: [".revs"], focus: [".revs"] }],
-      // SURFACE-26: where an editor's caret and scroll wait through a push — a helper: it draws nothing.
-      ["editor-place", EditorPlace, (t) => ({}), [], {}],
-      // SURFACE-26: the selection's menu, alone — closed, as it is until a passage is selected in a note.
-      ["note-fold-menu", NoteFoldMenu, (t) => ({}), [], {}],
       // EDITOR-10: what a doc absorbed, drawn — a file that is none here stays its link; the ingest draws nothing of its own.
       ["media-draw", MediaDraw, () => ({ body: `[deck.pdf](media:${"0".repeat(64)})\n\nA doc absorbs anything from outside.` }), [], {}],
       ["media-ingest", MediaIngest, F, [], {}],
@@ -360,8 +350,8 @@
       ["ticket-picker", TicketPicker, (t) => ({ name: "sheet", label: "a ticket" }), ["hover", "focus"], {}],
     ]],
     ["the queue", [
-      ["ticket-questions", null, (t) => ({ id: t, sample: JSON.stringify(QUESTIONS(t)) }), ["hover", "focus", "selected", "checked"], { loading: { sheet: "loading", sample: null }, empty: { id: NONE, sample: null } }, false, HOLD_Q],
-      ["queue-page", null, () => ({ sample: JSON.stringify(QUEUED) }), ["hover", "focus", "selected"], { loading: { sheet: "loading", sample: "[]" }, empty: { sample: "[]" } }, true, HOLD_ROW],
+      ["ticket-questions", TicketQuestions, (t) => ({ id: t, sample: JSON.stringify(QUESTIONS(t)) }), ["hover", "focus", "selected", "checked"], { loading: { sheet: "loading", sample: null }, empty: { id: NONE, sample: null } }, false, HOLD_Q],
+      ["queue-page", QueuePage, () => ({ sample: JSON.stringify(QUEUED) }), ["hover", "focus", "selected"], { loading: { sheet: "loading", sample: "[]" }, empty: { sample: "[]" } }, true, HOLD_ROW],
     ]],
     ["the order of work", [
       ["work-ready", WorkReady, F, ["hover", "focus"], { loading: { sheet: "loading" }, ...fil }],
@@ -384,7 +374,7 @@
       // V2-50: the key's page under page-t, and a name of several segments (#/sheet's own address names none: not found).
       ["page-t-key", PageTKey, (t) => ({ key: t }), [], {}, true],
       ["page-named", PageNamed, ID, [], {}, true],
-      ["page-queue", null, F, [], {}, true],
+      ["page-queue", PageQueue, F, [], {}, true],
       ["page-new", PageNew, (t) => ({ parent: t }), [], {}, true],
       ["page-search", PageSearch, (t) => ({ q: t }), [], { empty: { q: "zzqqxxjj" } }, true],
       ["page-ready", PageReady, F, [], fil, true],
@@ -394,13 +384,13 @@
       ["page-usage", PageUsage, F, [], {}, true],
       ["page-quota", PageQuota, F, [], {}, true],
       ["page-components", PageComponents, () => ({ sheet: "loading" }), [], {}, true],
-      ["app-dock", AppDock, () => ({ sheet: "sample" }), [], {}],
       ["agent-follow", AgentFollow, () => ({ sheet: "sample" }), [], {}],
+      ["theme-picker", ThemePicker, () => ({ sheet: "sample" }), ["hover", "focus"], {}],
       ["studio-open", StudioOpen, F, [], {}],
       ["page-studio", PageStudio, () => ({ sheet: "loading" }), [], {}, true],
       ["page-releases", PageReleases, F, [], {}, true],
       ["page-media", PageMedia, F, [], { loading: { sheet: "loading" } }, true],
-      ["page-code", null, () => ({ owner: "hypermemetic-ai", name: "kiln", sheet: "sample" }), [], { loading: { sheet: "loading" } }, true],
+      ["page-code", PageCode, () => ({ owner: "hypermemetic-ai", name: "kiln", sheet: "sample" }), [], { loading: { sheet: "loading" } }, true],
       ["page-bulk", PageBulk, (t) => ({ ids: t }), [], {}, true],
       ["page-blockers", PageBlockers, ID, [], {}, true],
       ["page-edit", PageEdit, ID, [], {}, true],
@@ -408,21 +398,6 @@
       ["page-actions", PageActions, ID, [], {}, true],
       ["page-facets", PageFacets, (t) => ({ filter: "status Ready" }), [], fil, true],
       ["page-counts", PageCounts, (t) => ({ filter: "status Ready" }), [], fil, true],
-    ]],
-    // DESIGN.200-27: the Design notes workspace, the app's first screen — its page, its shell and each part alone.
-    ["the workspace", [
-      ["page-workspace", PageWorkspace, F, [], {}, true],
-      ["super-ego-study", SuperEgoStudy, F, [], {}, true],
-      ["ticket-reading-desk", TicketReadingDesk, F, [], {}, true],
-      ["workspace-notes", WorkspaceNotes, F, [], {}, true],
-      // the sheet's ticket as the term: its tickets by search-page, and the note titles that say it (none)
-      ["workspace-search", WorkspaceSearch, (t) => ({ query: t }), [], {}],
-      ["workspace-destinations", WorkspaceDestinations, F, [], {}],
-      // the sheet's ticket as a work scope: the work under it
-      ["note-work-activity", NoteWorkActivity, (t) => ({ parent: t }), [], {}],
-      // no note of that id here: the build's marks at rest, and an empty slot
-      ["slot-build-marks", SlotBuildMarks, (t) => ({ note: "zzqqxxjj" }), [], {}],
-      ["workspace-note-slot", WorkspaceNoteSlot, (t) => ({ note: "zzqqxxjj" }), [], {}],
     ]],
     ["the layouts", [
       ["board-frame", BoardFrame, F, [], {}, true],
@@ -493,9 +468,7 @@
                     <figure class="tile" data-sheet-state={tile.state}>
                       <figcaption>{tile.state}</figcaption>
                       <div class="frame" data-sheet-hold={tile.hold}>
-                        {#if C}<C {...tile.props}/>{:else}
-                          <div data-slot={entry[0]} {...slotProps(tile.props)}></div>
-                        {/if}
+                        <C {...tile.props}/>
                       </div>
                     </figure>
                   {/each}
