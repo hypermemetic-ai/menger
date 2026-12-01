@@ -127,7 +127,7 @@ impl OrgsActivation {
     }
 
     /// Makes the organization `name`, empty — lower-case letters, digits
-    /// and `-`, unique app-wide (among every name an organization has or
+    /// and `-`, or an email in lower case, unique app-wide (among every name an organization has or
     /// had). `admin` names its first admin, who holds admin on `name:`
     /// from this grant. Needs admin on `*`. Yields `created { org, admin }`.
     #[plexus_macros::method(
@@ -135,7 +135,7 @@ impl OrgsActivation {
         everywhere,
         description = "Make an organization (admin on *), naming its first admin",
         params(
-            name = "Its name: lower-case letters, digits and -, unique, e.g. acme",
+            name = "Its name: lower-case letters, digits and -, or an email in lower case; unique, e.g. acme",
             admin = "The Plexus principal who administers it, e.g. key:9f… (optional: else only the site's admins do)"
         ),
         example(note = "acme, administered by one key", params = r#"{"name": "acme", "admin": "key:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}"#)
@@ -176,7 +176,7 @@ impl OrgsActivation {
     #[plexus_macros::method(
         group = "admin",
         description = "Rename an organization (admin, or the owner of your own); its old name keeps resolving",
-        params(name = "The organization, e.g. acme", to = "Its new name: lower-case letters, digits and -, unique")
+        params(name = "The organization, e.g. acme", to = "Its new name: lower-case letters, digits and -, or an email in lower case; unique")
     )]
     pub async fn rename(&self, auth: Option<&AuthContext>, reach: Reach, name: OrgId, to: OrgId) -> impl Stream<Item = OrgsEvent> + Send + 'static {
         let _ = plexus_rpc::core::call::follows_its_reach(); // ACCESS-72: its write moves the caller's own grant off `name:`; its one answer is of what they hold

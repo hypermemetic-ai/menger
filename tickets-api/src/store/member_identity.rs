@@ -20,6 +20,12 @@ pub(super) struct Kept {
 
 pub(super) type Identities = BTreeMap<String, Kept>;
 
+/// ACCESS-72: the email kept of `principal`'s sign-in, if any — what names
+/// their own organization ([`super::personal`]).
+pub(super) fn email_of<'a>(kept: &'a Identities, principal: &str) -> Option<&'a str> {
+    kept.get(principal)?.seen.email.as_deref()
+}
+
 pub(super) fn load(conn: &rusqlite::Connection) -> rusqlite::Result<Identities> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS member_identities (
@@ -107,18 +113,33 @@ impl Store {
     /// is most calls. A call whose sign-in says what is kept already reads
     /// the cache and writes nothing; one that moves something is kept behind
     /// the call, which does not wait.
+    ///
+    /// ACCESS-72: and when the person's own organization still has the
+    /// name the service made and an email is known — this sign-in's or a
+    /// kept one — it is named by it behind the call too, after the keep
+    /// ([`Store::name_own_org`]): once, so later calls read the cache alone.
     pub(crate) fn observe_member_identity(self: &Arc<Self>, principal: &str, said: impl FnOnce() -> (Identity, i64)) {
         if is_key(principal) {
             return;
         }
         let (seen, at) = said();
         let seen = seen.fit();
-        if seen.is_empty() || self.identity_moved(principal, &seen, at).is_none() {
+        let moved = !seen.is_empty() && self.identity_moved(principal, &seen, at).is_some();
+        let emailed = seen.email.is_some() || self.member_identity(principal).is_some_and(|k| k.email.is_some());
+        let naming = emailed && self.names_unmade(principal);
+        if !moved && !naming {
             return;
         }
         let (store, principal) = (self.clone(), principal.to_owned());
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move { store.keep_member_identity(principal, seen, at).await });
+            runtime.spawn(async move {
+                if moved {
+                    store.keep_member_identity(principal.clone(), seen, at).await;
+                }
+                if naming {
+                    store.name_own_org(&principal).await;
+                }
+            });
         }
     }
 

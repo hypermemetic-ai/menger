@@ -611,10 +611,9 @@ async fn org_4_a_reader_of_one_org_sees_nothing_of_the_other() {
 }
 
 /// ACCESS-72: the owner of a person's own organization renames it through
-/// `orgs.rename` — an editor's grant the method narrows: to a plain name,
-/// its tickets' addresses moving and the old name still resolving; never
-/// anyone else's, nor a shared organization they only edit, nor to a taken
-/// name; and this release writes no email as a name.
+/// `orgs.rename` — an editor's grant the method narrows: to an email, its
+/// tickets' addresses moving and the old name still resolving; never anyone
+/// else's, nor a shared organization they only edit, nor to a taken name.
 #[tokio::test]
 async fn the_owner_renames_their_own_organization_and_no_other() {
     let w = start().await;
@@ -629,29 +628,26 @@ async fn the_owner_renames_their_own_organization_and_no_other() {
     let bob = as_(&w, BOB, "bob").await;
     let made = call(&bob, "tickets.create", json!({ "epic": format!("{his}:NOTES"), "title": "notes", "kind": "scope" })).await;
     assert_eq!(made[0]["ticket"]["address"], format!("{his}:NOTES-1"), "{made:?}");
-    // An email: refused in words, this release writes none.
-    let email = call(&bob, "orgs.rename", json!({ "name": his, "to": "bob@example.com" })).await;
-    assert!(email[0]["message"].as_str().is_some_and(|m| m.contains("does not name one so yet")), "{email:?}");
-    // His own, to a plain name: renamed; the old name is an alias that still opens it.
-    let renamed = call(&bob, "orgs.rename", json!({ "name": his, "to": "bob-lab" })).await;
-    assert_eq!((renamed[0]["type"].as_str(), renamed[0]["org"]["name"].as_str()), (Some("renamed"), Some("bob-lab")), "{renamed:?}");
+    // His own, to an email: renamed; the old name is an alias that still opens it.
+    let renamed = call(&bob, "orgs.rename", json!({ "name": his, "to": "bob@example.com" })).await;
+    assert_eq!((renamed[0]["type"].as_str(), renamed[0]["org"]["name"].as_str()), (Some("renamed"), Some("bob@example.com")), "{renamed:?}");
     assert_eq!(renamed[0]["org"]["aliases"], json!([his]));
     let old = call(&bob, "tickets.get", json!({ "id": format!("{his}:NOTES-1") })).await;
-    assert_eq!(old[0]["ticket"]["address"], "bob-lab:NOTES-1", "{old:?}");
-    let listed = call(&bob, "tickets.list", json!({ "filter": "under bob-lab:" })).await;
+    assert_eq!(old[0]["ticket"]["address"], "bob@example.com:NOTES-1", "{old:?}");
+    let listed = call(&bob, "tickets.list", json!({ "filter": "under bob@example.com:" })).await;
     assert_eq!(ids(&listed).len(), 1, "{listed:?}");
     let named: Vec<String> = call(&bob, "orgs.list", json!({})).await.iter().filter_map(|e| e["org"]["name"].as_str().map(str::to_string)).collect();
-    assert!(named.contains(&"bob-lab".to_string()), "{named:?}");
+    assert!(named.contains(&"bob@example.com".to_string()), "{named:?}");
     // Someone else's: he holds no role there, so it is none he can see; nothing moved.
     assert_eq!(call(&bob, "orgs.rename", json!({ "name": hers, "to": "mine" })).await[0]["type"], "not_found");
     // A shared organization he edits: refused, in words.
     let shared = call(&bob, "orgs.rename", json!({ "name": "hypermemetic", "to": "mine" })).await;
     assert!(shared[0]["message"].as_str().is_some_and(|m| m.contains("needs admin")), "{shared:?}");
     // A taken name: refused, naming no one else's organization.
-    let taken = call(&bob, "orgs.rename", json!({ "name": "bob-lab", "to": "hypermemetic" })).await;
+    let taken = call(&bob, "orgs.rename", json!({ "name": "bob@example.com", "to": "hypermemetic" })).await;
     assert!(taken[0]["message"].as_str().is_some_and(|m| m.contains("is taken")), "{taken:?}");
     let all: Vec<String> = call(&ada, "orgs.list", json!({})).await.iter().filter_map(|e| e["org"]["name"].as_str().map(str::to_string)).collect();
-    for name in ["hypermemetic", "bob-lab", hers.as_str()] {
+    for name in ["hypermemetic", "bob@example.com", hers.as_str()] {
         assert!(all.iter().any(|n| n == name), "{name} in {all:?}");
     }
     assert!(!all.iter().any(|n| n == "mine"), "{all:?}");
