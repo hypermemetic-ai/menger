@@ -8,7 +8,8 @@
      public key on asking (`members.public_key`), as the permissions page does. The find field
      narrows by name, username, email, sign-in or role. Waiting: `members.requests`, the people
      who signed in and hold nothing yet — answered to an admin of `*` alone; anyone else is not
-     told of it, and the list is not drawn. A reader who administers nothing is told so in the
+     told of it, and the list is not drawn. ACCESS-73: each with the note they left the admins
+     (`note`, `noted_at`), under the row and beside the way to grant them access. A reader who administers nothing is told so in the
      service's words, and sees nobody.
      ACCESS-74: what a member holds is changed in their row. Each grant is its scope and its role
      as a select that writes on change; Remove beside it asks once, in the row; "Add access" opens
@@ -78,7 +79,7 @@
   }
   const needle = $derived(query.trim().toLowerCase());
   const shown = $derived(members.filter((m) => !needle || words(m).includes(needle)));
-  const waitingShown = $derived((waiting ?? []).filter((w) => !needle || [w.name, w.provider, providerWords(w.provider), "waiting"].filter(Boolean).join(" ").toLowerCase().includes(needle)));
+  const waitingShown = $derived((waiting ?? []).filter((w) => !needle || [w.name, w.provider, providerWords(w.provider), w.note, "waiting"].filter(Boolean).join(" ").toLowerCase().includes(needle)));
 
   const count = (k) => members.filter((m) => m.kind === k).length;
   const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
@@ -232,6 +233,8 @@
   .u-said { grid-column: 1 / -1; margin: 0; color: var(--muted); overflow-wrap: anywhere; }
   .u-edit { grid-column: 1 / -1; min-width: 0; padding: 0 10px; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--card); }
   .u-row[data-open] { background: var(--row-sel); }
+  .u-note { grid-column: 1 / -1; margin: 2px 0 0; color: var(--muted); }
+  .u-note blockquote { margin: 3px 0 0; padding: 4px 10px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--card); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); }
   .u-key { grid-column: 1 / -1; display: block; overflow-wrap: anywhere; color: var(--muted); }
   .u-badge { justify-self: start; padding: 1px 8px; border-radius: var(--radius-md); background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .u-empty { color: var(--muted); margin: 18px 0; }
@@ -326,6 +329,9 @@
             <div class="u-how">{providerWords(w.provider)}</div>
             <div class="u-holds"><span class="u-badge">holds nothing yet</span></div>
             <div class="u-side"><button data-action="grant" aria-expanded={granting === w.principal} onclick={() => (granting = granting === w.principal ? null : w.principal)}>Grant access</button></div>
+            {#if w.note}
+              <figure class="u-note"><figcaption>Their note, written <span data-field="noted-at">{since(w.noted_at)}</span>:</figcaption><blockquote data-field="note">{w.note}</blockquote></figure>
+            {/if}
             {#if said["w:" + w.principal]?.error}<p class="u-said" role="alert" data-field="refused">{said["w:" + w.principal].error}</p>{/if}
             {#if granting === w.principal}
               <div class="u-edit">

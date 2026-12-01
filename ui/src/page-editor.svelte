@@ -10,7 +10,8 @@
      `#/t/:uid/:tail/edit` — a ticket by its uid; editor-screen resolves it.
      SV-4: real Svelte (svelte/1), page-editor.rhx's port (ui/retired-rhx/).
      UI-20: the `tile` section (menger-tile by ui/slots.json) covers the
-     surface until editor-screen says what it opened is drawn. -->
+     surface until editor-screen says what it opened is drawn. ACCESS-73: for someone who holds
+     nothing (waiting-note's sticky `access.waiting`), neither is drawn: the top's notice is the page. -->
 <script module>
   export const uses = [];
 </script>
@@ -26,12 +27,18 @@
   const want = $derived(note ?? doc ?? id ?? null);
   const ready = $derived(said != null && (want == null || said.id === want));
   let topH = $state(0);
+  // ACCESS-73: someone who holds nothing has no notes to write here: waiting-note (in the top) says so,
+  // and the surface is not drawn under it.
+  let waiting = $state(false);
+  b.on("access.waiting", (d) => (waiting = !!d?.waiting), { last: true });
 </script>
 
 <section class="page page-editor">
   <div data-slot="top" data-here="editor" bind:clientHeight={topH}></div>
-  <div data-slot="editor-screen" data-component="editor-screen" data-id={id} data-note={note ?? doc} data-uid={uid}></div>
-  <div class="pe-tile" data-slot="tile" data-ready={ready ? "true" : "false"} style:top={`${topH}px`}></div>
+  {#if !waiting}
+    <div data-slot="editor-screen" data-component="editor-screen" data-id={id} data-note={note ?? doc} data-uid={uid}></div>
+    <div class="pe-tile" data-slot="tile" data-ready={ready ? "true" : "false"} style:top={`${topH}px`}></div>
+  {/if}
   <div data-slot="palette"></div>
 </section>
 

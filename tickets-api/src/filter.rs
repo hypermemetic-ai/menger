@@ -1767,11 +1767,12 @@ fn read_field(rest: &str) -> Result<Field, String> {
         // ORG-3: an id, a shortcode or any address — `org:ROOT/…/SC-N`,
         // `MENGER/THEME`, a path address — spelled as the store spells it
         // ([`crate::address::folded`]: its codes upper case, its org and
-        // path as written); the store resolves it to one.
+        // path as written); the store resolves it to one. ACCESS-72: an
+        // organization named by an email, `under ada@example.com:`.
         "under" => {
             let v = value()?;
             let ok = v.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
-                && v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':' | b'/'));
+                && v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':' | b'/' | b'@' | b'+'));
             match ok {
                 true => Ok(Field::Under(crate::address::folded(v))),
                 false => Err(format!("`under` takes an id, a shortcode or an address, as `under SCALE-13` — not `{v}`")),

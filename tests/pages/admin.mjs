@@ -349,6 +349,65 @@ export default async (ctx) => {
     }
   });
 
+  // ACCESS-73: someone who signed in and holds nothing lands on `#/` and is told they wait for an
+  // admin, with a field for a note; one over 1 KiB is refused in the service's words and the note
+  // before stands; an admin of `*` reads it under Waiting on #/users; their first grant takes it away.
+  await test("a_person_who_holds_nothing_leaves_a_note_the_admin_reads", async () => {
+    const nia = await another("nia-waits");
+    const hers = await openAs(nia, "");
+    const { page, context } = await openPage("#/users");
+    const said = "I'm on the kiln team, I need the KILN tickets";
+    const listed = () => sy("members", "requests").find((e) => e.type === "waiting" && e.principal === nia.principal);
+    try {
+      const notice = hers.page.locator("[data-surface=waiting-note]");
+      await notice.waitFor();
+      assert((await text(notice.locator("h2"))).includes("waiting for access"), "she is told she waits");
+      assert((await hers.page.locator("[data-slot=editor-screen]").count()) === 0, "no notes surface under it");
+      const field = notice.locator("[data-field=note-text]");
+      const send = notice.locator("[data-action='members.note']");
+      // Over the limit: the service refuses it, naming the limit; nothing kept.
+      await field.fill("n".repeat(2048));
+      await send.click();
+      await notice.locator("[data-refused]").waitFor();
+      assert((await text(notice.locator("[data-refused]"))).includes("1024"), `the limit named: ${await text(notice.locator("[data-refused]"))}`);
+      assert(!listed()?.note, "nothing kept");
+      // Her note: kept, shown back to her, and on the waiting list.
+      await field.fill(said);
+      await send.click();
+      await notice.locator("[data-sent]").waitFor();
+      assert((await text(notice.locator("[data-field=kept-note] [data-field=note]"))) === said, "her note shown back");
+      // Too long again: refused, and the note before stands.
+      await field.fill("m".repeat(2048));
+      await send.click();
+      await notice.locator("[data-refused]").waitFor();
+      assert(listed()?.note === said, `the note before stands: ${JSON.stringify(listed())}`);
+      // Her page again: her note, read back from the service.
+      await hers.page.reload();
+      await eventually("her note after a reload", async () => (await hers.page.locator("[data-surface=waiting-note] [data-field=note]").count()) === 1
+        && (await text(hers.page.locator("[data-surface=waiting-note] [data-field=note]"))) === said);
+
+      // The admin of `*`: her row under Waiting carries the note, beside the way to grant her.
+      await page.reload();
+      // ACCESS-74: the way to grant is a button in the row now, so the row is found by her name.
+      const row = page.locator("[data-surface=users-waiting] [data-waiting]").filter({ hasText: listed()?.name ?? "Unnamed" });
+      await row.locator("[data-action=grant]").waitFor();
+      assert((await text(row.locator("[data-field=note]"))) === said, "the note on her row");
+
+      // Her first grant: no longer waiting, and the note goes with it.
+      assert(ok(sy("members", "grant", "--principal", nia.principal, "--scope", "*", "--role", "viewer"), "grant"), "granted");
+      await eventually("off the waiting list", async () => !listed());
+      await hers.page.reload();
+      await eventually("no notice for someone who holds a role", async () => (await hers.page.locator("[data-slot=editor-screen]").count()) === 1);
+      assert((await hers.page.locator("[data-surface=waiting-note]").count()) === 0, "no notice");
+      // That grant gave her her own organization too, so she never waits again; that the note left
+      // the file with it is tests/auth_protocol.rs's (a_newcomer_leaves_a_note_the_admins_read_through_a_restart).
+    } finally {
+      revoke(nia.principal, "*");
+      await hers.context.close();
+      await context.close();
+    }
+  });
+
   // ACCESS-74: what a member holds is changed in their row on the users page. The member is a
   // made-up principal granted by the owner; every change is made on the page and read back from the
   // directory afresh. Changing a role, stepping back from a removal, removing, and the operator's grant.
@@ -695,6 +754,53 @@ export default async (ctx) => {
       });
       assert((await accent()) === token, `the name wears the dark --accent: ${await accent()} (the token ${token}; light ${light})`);
     } finally {
+      await context.close();
+    }
+  });
+
+  // ACCESS-72: a person renames their own organization (V2-41) on its row — the old name kept as an alias
+  // and the switcher drawing the new name at once; a taken name and an email (this release writes none as a
+  // name) refused in the service's words; no other row offers it.
+  await test("orgs_the_owner_renames_their_own", async () => {
+    const who = await another("ren-owns", "viewer");
+    const own = () => sy("orgs", "list").filter((e) => e.type === "org").map((e) => e.org).find((o) => o.owner === who.principal);
+    const was = own()?.name;
+    assert(was, `${who.principal} has an organization of their own`);
+    const { page, context } = await openAs(who, "#/orgs");
+    const root = page.locator("[data-surface=orgs-list]");
+    try {
+      const row = root.locator(`[data-id="${was}"]`);
+      await row.locator("[data-action=rename]").waitFor();
+      assert((await root.locator("[data-action=rename]").count()) === 1, "only their own row offers a rename");
+      assert((await row.getAttribute("data-own")) !== null, "their row is marked theirs");
+      // A taken name: refused as the service words it, nothing renamed.
+      await row.locator("[data-action=rename]").click();
+      await row.locator("[data-field=to]").fill("hypermemetic");
+      await row.locator("[data-action=save]").click();
+      await row.locator("[data-refused]").waitFor();
+      const said = await text(row.locator("[data-refused]"));
+      assert(said.includes("is taken"), `the service's words: ${said}`);
+      assert(own().name === was, "nothing renamed");
+      await row.locator("[data-field=to]").fill("ren@example.com");
+      await row.locator("[data-action=save]").click();
+      await eventually("the email's refusal", async () => (await text(row.locator("[data-refused]"))).includes("does not name one so yet"));
+      assert(own().name === was, "nothing renamed");
+      // A plain name: renamed, the row and the switcher saying it at once.
+      await row.locator("[data-field=to]").fill("ren-lab");
+      await row.locator("[data-field=to]").press("Enter");
+      const now = root.locator('[data-id="ren-lab"]');
+      await now.locator("[data-field=aliases]").waitFor();
+      assert((await text(now.locator("[data-field=aliases]"))) === was, "the old name is its alias");
+      const after = own();
+      assert(after.name === "ren-lab" && after.aliases.includes(was), `the service has it: ${JSON.stringify(after)}`);
+      const pick = page.getByRole("combobox", { name: "Active organization" });
+      await pick.click();
+      const option = page.locator('[role=option][data-value="ren-lab"]');
+      await option.waitFor();
+      assert((await text(option)) === "ren-lab (personal)", `the switcher: ${await text(option)}`);
+      assert((await page.locator(`[role=option][data-value="${was}"]`).count()) === 0, "the old name is no option");
+    } finally {
+      revoke(who.principal, "*");
       await context.close();
     }
   });

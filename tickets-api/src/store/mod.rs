@@ -1743,6 +1743,8 @@ struct Cache {
     member_names: member_names::Names,
     /// ACCESS-69: how each member signs in ([`member_identity::Identity`]).
     member_identities: member_identity::Identities,
+    /// ACCESS-73: the notes people who hold nothing left for the admins.
+    waiting_notes: waiting_notes::WaitingNotes,
     order: BTreeMap<OrderKey, Row>,
     at: HashMap<String, OrderKey>,
     /// WAVE-10: the path addresses ([`Paths`]).
@@ -2138,6 +2140,7 @@ impl Cache {
             members: members::Members::default(),
             member_names: Default::default(),
             member_identities: Default::default(),
+            waiting_notes: Default::default(),
             // AUTH-7: and the edited roles.
             roles: roles::RoleEdits::new(),
             // MENGER-13: and the transition log.
@@ -2217,6 +2220,7 @@ impl Cache {
             members: members::Members::default(),
             member_names: Default::default(),
             member_identities: Default::default(),
+            waiting_notes: Default::default(),
             // AUTH-7: and the edited roles.
             roles: roles::RoleEdits::new(),
             // MENGER-13: and the transition log.
@@ -3156,6 +3160,7 @@ impl Store {
         // ORG-4: every grant from before organizations moved into its own.
         cache.member_names = member_names::load(conn)?;
         cache.member_identities = member_identity::load(conn)?;
+        cache.waiting_notes = waiting_notes::load(conn, waiting_notes::NOTES_MAX)?;
         cache.members = orgs::settle(conn, &cache, grant_rows)?;
         // V2-41: whose own each personal organization is.
         personal::load(conn, &mut cache.shortcodes)?;
@@ -5012,6 +5017,11 @@ mod member_names;
 mod member_identity;
 #[cfg(test)]
 mod tests_member_identity;
+/// ACCESS-73: the notes people who hold nothing leave for the admins.
+mod waiting_notes;
+pub use waiting_notes::WaitingNote;
+#[cfg(test)]
+mod tests_waiting_notes;
 /// ACCESS-22: the teams — a named set of principals holding grants as one.
 mod teams;
 pub use teams::OnTeam;

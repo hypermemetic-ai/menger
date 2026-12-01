@@ -43,6 +43,7 @@
   import ImageZoom from "plexus-ui:image-zoom";
   import NoteQuick from "plexus-ui:note-quick";
   import TicketMenu from "plexus-ui:ticket-menu";
+  import WaitingNote from "plexus-ui:waiting-note";
   import { capsOf } from "./keys-global.svelte";
   import { livePages, pagesOf } from "./page-list.svelte";
 
@@ -63,7 +64,15 @@
   const door = live({ snapshot: "auth.whoami", params: {}, key: "principal", on: {} });
   const organizations = live({ snapshot: "orgs.list", params: {}, key: "name", on: {} });
   const principal = $derived(door.rows[0]?.principal);
-  const options = $derived(organizations.rows.filter(o => o.name));
+  // ACCESS-72: an organization renamed on this page (orgs-list says it) is drawn by its new name at once;
+  // the shared `orgs.list` read has no watch to hear it by.
+  let renamed = $state({});
+  b.on("organization.renamed", (e) => {
+    if (!e?.from || !e?.org?.name) return;
+    const listed = organizations.rows.find(o => o.name === e.from || renamed[o.name]?.name === e.from)?.name ?? e.from;
+    renamed = { ...renamed, [listed]: e.org };
+  });
+  const options = $derived(organizations.rows.filter(o => o.name).map(o => renamed[o.name] ?? o));
   const orgReady = $derived(organizations.status === "live" && !!principal);
   let picked = $state(null);
   const preference = $derived("menger.org." + principal);
@@ -195,6 +204,8 @@
   <ImageZoom/>
   <TicketMenu/>
 </header>
+<!-- ACCESS-73: someone who holds nothing is told so under the bar of every page, with a note for the admins. -->
+<WaitingNote/>
 
 <style>
   .app-top { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 max(14px, env(safe-area-inset-left)); background: var(--panel); border-bottom: var(--border) solid var(--line); white-space: nowrap; }
