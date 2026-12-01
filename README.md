@@ -587,6 +587,26 @@ tabs, read-only, at `height` (70vh); the same view fills the page at
 `#/code/<owner>/<name>/<ref>/<view>`. "`code`" › "The view" has its
 attributes and its address. `tests/pages/code-ide.mjs`.
 
+**A project kept as one file** (LAYERS-35). `<code-ide files="media:<hash>"
+name="…" open="…">` is the same view over a file the media service keeps
+(`media put --ticket T --name project.tar --data @project.b64`): a tar
+(ustar, as `git archive` and `tar` write it, gzipped or not) is a project,
+its regular files the tree; any other file is a project of one file, a
+script. It is read once a page (`media.get`, by the reader's own grant on
+the ticket), pinned at its hash, and GitHub is asked nothing.
+`ui/src/code-kept.svelte` reads it.
+
+**A flow, traced** (LAYERS-35). `<flow-trace intention="…"
+files="media:<hash>" recorded="…">`, its open and close lines each alone and
+a `<flow-step lane="person|agent" at="…" label="…" ms="…" wire="…"
+code="path#L5-L10" same="…">` a hop between them, draws one intention
+carried out two ways: a lane each, a hop both lanes reach marked in each,
+and the chosen hop's words, what it carried (the step's text after a blank
+line; JSON is laid out) and its file at its lines, from the kept project.
+`proposed` marks a trace of what is expected and not built; `person` and
+`agent` rename the lanes. `ui/src/flow-trace.svelte` has every attribute.
+`tests/pages/flow-trace.mjs` holds both.
+
 **v1's definitions** (COMPS-5). A fence with no `html` holding v1's custom
 element — a `<template>`, or a script reading `this.root`, `this.menger` or
 `this.attr` (rhx drops `<template>`; its own `<script>` and `<style>` say
