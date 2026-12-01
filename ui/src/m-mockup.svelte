@@ -276,10 +276,13 @@
 .mockframe .screen { background: var(--panel, #fff); }
 .none, .none > .screen { display: contents; }
 .none > :not(.screen) { display: none; }`;
-  // The parts the art draws, in the order its own component writes them; the screen holds the slot.
-  const PARTS = '<div class="inner"></div><div class="dynamic-island"><div class="camera"></div></div><div class="action"></div>'
-    + ["top-bar", "sleep", "bottom-bar", "volume", "camera", "sensor", "speaker", "sensors", "more-sensors", "inner-shadow"].map((c) => `<div class="${c}"></div>`).join("")
-    + '<div class="screen"><slot></slot></div><div class="home"></div>';
+  // The parts the art draws, in the order its own component writes them: the island holds its camera, the screen
+  // the slot. Each is an element made here, none of it markup: a component writes no HTML of its own (FRAME-25).
+  const PARTS = ["inner", "dynamic-island", "action", "top-bar", "sleep", "bottom-bar", "volume", "camera", "sensor", "speaker", "sensors", "more-sensors", "inner-shadow", "screen", "home"];
+  function parts() {
+    const part = (name, ...held) => { const e = document.createElement("div"); e.className = name; e.append(...held); return e; };
+    return PARTS.map((name) => (name === "dynamic-island" ? part(name, part("camera")) : name === "screen" ? part(name, document.createElement("slot")) : part(name)));
+  }
   let shared = null;
   /** The one sheet every phone's tree adopts; null where a sheet cannot be constructed. */
   function sheet() {
@@ -459,7 +462,7 @@
       root.adoptedStyleSheets = [css];
       const frame = document.createElement("div");
       frame.className = "none";
-      frame.innerHTML = PARTS;
+      frame.append(...parts());
       root.replaceChildren(frame);
       tree = { host, frame };
       art = true;
