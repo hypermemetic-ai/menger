@@ -594,7 +594,7 @@ name="…" open="…">` is the same view over a file the media service keeps
 its regular files the tree; any other file is a project of one file, a
 script. It is read once a page (`media.get`, by the reader's own grant on
 the ticket), pinned at its hash, and GitHub is asked nothing.
-`ui/src/code-kept.svelte` reads it.
+`ui/src/code-ide-kept.svelte` (real Svelte, `svelte/1`) reads it.
 
 **A flow, traced** (LAYERS-35). `<flow-trace intention="…"
 files="media:<hash>" recorded="…">`, its open and close lines each alone and
@@ -604,7 +604,8 @@ carried out two ways: a lane each, a hop both lanes reach marked in each,
 and the chosen hop's words, what it carried (the step's text after a blank
 line; JSON is laid out) and its file at its lines, from the kept project.
 `proposed` marks a trace of what is expected and not built; `person` and
-`agent` rename the lanes. `ui/src/flow-trace.svelte` has every attribute.
+`agent` rename the lanes. `ui/src/flow-trace.svelte` (real Svelte, `svelte/1`) has
+every attribute.
 `tests/pages/flow-trace.mjs` holds both.
 
 **v1's definitions** (COMPS-5). A fence with no `html` holding v1's custom
