@@ -111,7 +111,34 @@
   let q = $state("");
   const found = live({ snapshot: "notes.search", params: () => ({ query: q.trim(), org: organization.name || null, limit: 20 }),
                        on: { search_hit: "upsert:." }, key: "id", when: () => q.trim().length > 0, debounce_ms: 150 });
-  const hits = $derived(q.trim() ? found.rows.filter((r) => r.id && r.title != null && belongs(r)) : []);
+  // The search is live and reads the notes' words: the titles you read that hold every word show at
+  // once, and `notes.search`'s hits (title and body, best first) replace them as it answers, each with
+  // the passage it matched and the words found marked in it.
+  const words = $derived(q.trim().toLowerCase().split(/\s+/).filter(Boolean));
+  const quick = $derived(words.length ? theirs.filter((r) => words.every((w) => r.title.toLowerCase().includes(w))).slice(0, 20) : []);
+  const served = $derived(q.trim() && found.status !== "pending" ? found.rows.filter((r) => r.id && r.title != null && belongs(r)) : []);
+  const hits = $derived.by(() => {
+    const seen = new Set(served.map((r) => r.id));
+    return [...served.map((r) => ({ ...r, title: titled.get(r.id) ?? r.title })), ...quick.filter((r) => !seen.has(r.id))];
+  });
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  /** A text cut where the query's words are, each part `{ s, hit }`. */
+  const marked = (text, ws) => {
+    if (!text || !ws.length) return [{ s: text ?? "", hit: false }];
+    return text.split(new RegExp("(" + ws.map(esc).join("|") + ")", "gi")).map((s, i) => ({ s, hit: i % 2 === 1 })).filter((p) => p.s);
+  };
+  /** A snippet as one plain line: markdown's marks and runs of space out. */
+  const plain = (s) => (s ?? "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*#>_~|]+/g, " ").replace(/\s+/g, " ").trim();
+  let listBox = $state(null);
+  function findKey(e) {
+    if (e.key === "Enter" && hits.length) { e.preventDefault(); open({ kind: "note", id: hits[0].id }); }
+    else if (e.key === "ArrowDown") { const first = listBox?.querySelector("[data-hit]"); if (first) { e.preventDefault(); first.focus(); } }
+  }
+  function hitKey(e) {
+    const go = e.key === "ArrowDown" ? e.currentTarget.nextElementSibling : e.key === "ArrowUp" ? e.currentTarget.previousElementSibling : null;
+    if (go?.matches?.("[data-hit]")) { e.preventDefault(); go.focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); searchBox?.focus(); }
+  }
   let drawer = $state(false);
   // NOTES-4: under 760 px the note and its slot are two tabs, the note first.
   let tab = $state("note");
@@ -240,13 +267,16 @@
     {#if refused}<p class="refused" data-refused role="alert">{refused}</p>{/if}
   </div>
   <div class="main">
-    <nav class="list" data-field="notes" aria-label="notes">
+    <nav class="list" data-field="notes" aria-label="notes" bind:this={listBox}>
       <button type="button" class="btn primary new" data-action="new" disabled={making || organization.name === undefined || sheet === "loading"} onclick={create}>+ new note <kbd>n</kbd></button>
-      <input class="find" data-field="find" type="search" placeholder="find a note…" aria-label="find a note" autocomplete="off" spellcheck="false" bind:value={q} bind:this={searchBox}/>
+      <input class="find" data-field="find" type="search" placeholder="search titles and text…" aria-label="find a note" autocomplete="off" spellcheck="false" bind:value={q} bind:this={searchBox} onkeydown={findKey}/>
       {#if q.trim()}
-        <p class="head">found</p>
+        <p class="head">found{#if hits.length} · {hits.length}{/if}{#if found.status === "pending"}<span class="finding" data-finding> · searching the text…</span>{/if}</p>
         {#each hits as r (r.id)}
-          <button type="button" class="note" data-note={r.id} data-current={r.id === current ? "" : undefined} onclick={() => open({ kind: "note", id: r.id })}>{r.title}</button>
+          <button type="button" class="note hit" data-note={r.id} data-hit data-current={r.id === current ? "" : undefined} onclick={() => open({ kind: "note", id: r.id })} onkeydown={hitKey}>
+            <span class="title">{#each marked(r.title, words) as p}{#if p.hit}<mark>{p.s}</mark>{:else}{p.s}{/if}{/each}</span>
+            {#if plain(r.snippet)}<span class="snip" data-field="snippet">{#each marked(plain(r.snippet), words) as p}{#if p.hit}<mark>{p.s}</mark>{:else}{p.s}{/if}{/each}</span>{/if}
+          </button>
         {:else}
           <p class="none">{found.status === "pending" ? "finding…" : found.status === "error" || found.status === "refused" ? found.message ?? "Note search unavailable" : "nothing found"}</p>
         {/each}
@@ -341,6 +371,14 @@
   .note:hover, .note:global([data-sheet~=hover]) { background: var(--hover); }
   .note:focus-visible, .note:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
   .note[data-current], .note:global([data-sheet~=selected]) { background: var(--row-sel); }
+  /* The list scrolls; its rows keep their height (a shrunk row clipped its title to a sliver). */
+  .list > * { flex: none; }
+  .note.hit { display: flex; flex-direction: column; gap: 3px; white-space: normal; }
+  .hit .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hit .snip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+  .hit mark { color: inherit; background: none; font-weight: 600; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 2px; }
+  .hit .title mark { color: var(--accent); text-decoration: none; }
+  .finding { text-transform: none; letter-spacing: 0; }
   .scrim { display: none; }
   .page { min-width: 0; min-height: 0; overflow: auto; }
   .sheet { max-width: 760px; margin: 0 auto; padding: 24px 28px 64px; }

@@ -461,6 +461,13 @@ graph TD
       sy("notes", "rename", "--id", made, "--title", "The kiln, weekly");
       await screen.locator("[data-field=find]").fill("kiln week");
       await eventually("found", async () => (await screen.locator(`[data-field=notes] [data-note="${made}"]`).count()) === 1, 5_000);
+      // And by its words: a word of the body alone finds it, with the passage it matched, the word marked.
+      await screen.locator("[data-field=find]").fill("more");
+      await eventually("found by its text, the passage shown", async () =>
+        (await screen.locator(`[data-field=notes] [data-note="${made}"] [data-field=snippet] mark`).allInnerTexts()).some((t) => t.toLowerCase() === "more"), 5_000);
+      // Its rows keep their height: none is shrunk to a sliver.
+      const heights = await screen.locator("[data-field=notes] .note").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+      assert(heights.every((h) => h >= 24), `every row its own height: ${heights.join(",")}`);
       await shoot(page, "editor-notes");
     } finally {
       await context.close();
