@@ -6,6 +6,7 @@
   import OrgsList from "plexus-ui:orgs-list";
   import { onMount, tick } from "svelte";
   import { organizationChoices } from "./orgs-list.svelte";
+  import { memberLabel, signIn } from "./member-words.svelte";
   import SearchSelect from "./search-select.svelte";
   import TicketPicker from "./ticket-picker.svelte";
   import { bus, live } from "plexus-ui/host";
@@ -66,26 +67,8 @@
     }
     return [...groups.values()];
   });
-  const label = member => member.names[0] ?? (member.has_key ? "Unnamed key" : "Unnamed member");
-  // ACCESS-69: how a member signs in, as the directory answers it (`identity`, absent when the
-  // service has kept nothing). The login provider names the method in its own word (WorkOS:
-  // githuboauth); the ones known are said in words, another as the service spelled it.
-  const METHODS = { githuboauth: "GitHub", googleoauth: "Google", microsoftoauth: "Microsoft", appleoauth: "Apple",
-    password: "Password", magicauth: "Email code", emailcode: "Email code", emailverification: "Email code",
-    sso: "Single sign-on", passkey: "Passkey" };
-  const PROVIDERS = { workos: "WorkOS", auth0: "Auth0", idp: "Plexus IdP" };
-  const plain = word => word.toLowerCase().replace(/[^a-z0-9]/g, "");
-  function signIn(member) {
-    const seen = member.identity;
-    if (!seen) return null;
-    const method = seen.method ? METHODS[plain(seen.method)] ?? seen.method : "";
-    const provider = seen.provider ? PROVIDERS[plain(seen.provider)] ?? seen.provider : "";
-    // The provider is said beside the method when it is another name: GitHub, through WorkOS.
-    const how = method && provider && plain(method) !== plain(provider) ? method + ", through " + provider : method || provider;
-    // A username that is the row's own heading, or the email beside it, is not said twice.
-    const username = seen.username && seen.username !== label(member) && seen.username !== seen.email ? seen.username : "";
-    return username || seen.email || how ? { username, email: seen.email ?? "", how } : null;
-  }
+  // ACCESS-69's words for a member and how they sign in, shared with the users page (ACCESS-71: member-words).
+  const label = memberLabel;
   function startAdding(member) {
     error = "";
     notice = "";
@@ -252,20 +235,37 @@
 
   const onPermissions = () => location.hash.split("?")[0] === "#/permissions";
   let permissions = $state(onPermissions());
+  // ACCESS-71: the address may name a member (`?member=<id>`, the users page's row): the page opens
+  // at their card, marked; or a person waiting (`?grant=<principal>`): the form to grant them opens.
+  const asked = name => new URLSearchParams(location.hash.split("?")[1] ?? "").get(name);
+  let marked = $state(asked("member"));
+  let panel = $state(null);
+  async function openAsked() {
+    marked = asked("member");
+    const principal = asked("grant");
+    await refresh();
+    if (principal) {
+      startAdding("new");
+      newKind = "principal";
+      newName = principal;
+    }
+    await tick();
+    if (marked) panel?.querySelector(`[data-member="${CSS.escape(marked)}"]`)?.scrollIntoView({ block: "start" });
+  }
   onMount(() => {
     function followRoute() {
       permissions = onPermissions();
-      if (permissions) refresh();
+      if (permissions) openAsked();
     }
-    if (permissions) refresh();
+    if (permissions) openAsked();
     window.addEventListener("hashchange", followRoute);
     return () => window.removeEventListener("hashchange", followRoute);
   });
 </script>
 
 {#if permissions}
-<main class="page-orgs" data-surface="permissions">
-  <nav><a href="#/orgs">Organizations</a></nav>
+<main class="page-orgs" data-surface="permissions" bind:this={panel}>
+  <nav><a href="#/orgs">Organizations</a><a href="#/users">Users</a></nav>
   <header><h1>Permissions</h1><button disabled={busy} onclick={refresh}>Refresh</button></header>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
@@ -304,7 +304,7 @@
   {/snippet}
   {#if loaded}
     {#each members as member (member.member)}
-      <section class="member" data-member={member.member} aria-label={label(member)}>
+      <section class="member" data-member={member.member} aria-label={label(member)} data-marked={marked === member.member ? "" : null} aria-current={marked === member.member ? "true" : null}>
         <header>
           <h2>{label(member)}</h2>
           {#if !member.names.length || members.some(m => m.member !== member.member && label(m) === label(member))}
@@ -416,7 +416,8 @@
   td, th { padding: 6px; border-bottom: var(--border) solid var(--line); overflow-wrap: anywhere; }
   [role=alert] { color: var(--warn); }
   .page-orgs { min-height: 100vh; min-height: 100dvh; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
-  nav { margin-bottom: 16px; }
+  nav { display: flex; gap: 14px; margin-bottom: 16px; }
+  .member[data-marked] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); scroll-margin-top: 16px; }
   a { color: var(--accent); }
   code { display: block; overflow-wrap: anywhere; }
   .page-title { max-width: 1180px; margin: 0 auto; padding: 16px 24px 0; }

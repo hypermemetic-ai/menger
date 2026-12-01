@@ -52,6 +52,10 @@
     "top": "app-top",
     "palette": "jump-palette-sv"
   },
+  "page-users": {
+    "top": "app-top",
+    "palette": "jump-palette-sv"
+  },
   "page-releases": {
     "top": "app-top",
     "palette": "jump-palette-sv"

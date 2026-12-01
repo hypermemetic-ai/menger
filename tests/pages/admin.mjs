@@ -197,6 +197,114 @@ export default async (ctx) => {
     }
   });
 
+  // ACCESS-71: the users page (#/users, users-list) — one row a member, what the directory said of
+  // them, a find field, a row that opens the permissions page on its member, and Waiting. The
+  // people are dev users signed in for real, so a row is checked against the directory's answer.
+  await test("users_one_row_a_member_found_and_opened", async () => {
+    const ivy = await another("ivy-users-page", "viewer");
+    assert(ok(sy("members", "grant", "--principal", ivy.principal, "--scope", "hypermemetic:", "--role", "editor"), "grant"), "a second grant for her");
+    const hers = await openAs(ivy, "#/board");
+    const { page, context } = await openPage("#/users");
+    try {
+      await eventually("her page has called", async () => hers.sent.some((f) => f.includes("tickets.")));
+      let dir, entry;
+      await eventually("the directory says who she is", async () => {
+        dir = sy("members", "directory").filter((e) => e.type === "entry");
+        const mine = new Set(dir.filter((e) => e.identity && !e.has_key && e.scope === "hypermemetic:" && e.role === "editor").map((e) => e.member));
+        entry = dir.find((e) => mine.has(e.member) && e.scope === "*");
+        return !!entry;
+      });
+      const members = new Set(dir.map((e) => e.member));
+      const list = page.locator("[data-surface=users-list]");
+      await eventually("every member is one row", async () => (await list.locator("[data-member]").count()) === members.size);
+      const row = list.locator(`[data-member="${entry.member}"]`);
+      assert((await row.count()) === 1, "a member with two grants is one row");
+      const holds = await text(row.locator("[data-field=holds]"));
+      assert(holds.includes("viewer") && holds.includes("editor") && holds.includes("hypermemetic:"), `both grants said: ${holds}`);
+      assert((await text(row.locator("[data-field=name]"))) === (entry.names[0] ?? "Unnamed member"), "her name heads the row");
+      const said = entry.identity;
+      const field = async (f) => ((await row.locator(`[data-field=${f}]`).count()) ? text(row.locator(`[data-field=${f}]`)) : null);
+      if (said.email) assert((await field("email")) === said.email, `her email is shown: ${await field("email")}`);
+      else assert((await field("email")) === null, "no email answered, none shown");
+      assert(((await field("sign-in")) ?? "").length > 0, "how she signs in is said");
+      // Counts: people first, keys after; a key's row offers its public key and says it is a key.
+      const kinds = await list.locator("[data-member]").evaluateAll((rows) => rows.map((r) => r.dataset.kind));
+      const order = ["person", "key", "team", "everyone"];
+      assert(kinds.every((k, i) => i === 0 || order.indexOf(kinds[i - 1]) <= order.indexOf(k)), `people, then keys, then teams and everyone: ${kinds}`);
+      const key = list.locator("[data-member][data-kind=key]").first();
+      if (await key.count()) {
+        assert((await text(key.locator("[data-field=sign-in]"))) === "A key", "a key's row says it is a key");
+        await key.getByRole("button", { name: "Show public key" }).click();
+        await eventually("its public key shown", async () => (await key.locator("[data-field=public-key]").count()) === 1);
+        assert((await text(key.locator("[data-field=public-key]"))).startsWith("key:"), "the key's principal");
+      }
+      // Typing narrows: part of her email (else her name), whatever its case.
+      const part = (said.email ? said.email.split("@")[0] : entry.names[0]).slice(0, 8).toUpperCase();
+      await list.locator("[data-field=find]").fill(part);
+      await eventually("only the members it matches", async () => (await list.locator("[data-member]").count()) >= 1 && (await row.count()) === 1);
+      const left = await list.locator("[data-member]").count();
+      assert(left < members.size, `the list narrowed: ${left} of ${members.size}`);
+      await list.locator("[data-field=find]").fill("zz-nobody-zz");
+      await eventually("nobody matches, said", async () => (await list.locator("[data-empty]").count()) === 1 && (await list.locator("[data-member]").count()) === 0);
+      await list.locator("[data-field=find]").fill(part);
+      // A row opens the permissions page at that member's card, marked.
+      await row.locator("[data-field=name]").click();
+      await eventually("the address names her", async () => page.url().includes(`#/permissions?member=${entry.member}`));
+      const card = page.locator(`[data-surface=permissions] [data-member="${entry.member}"]`);
+      await card.waitFor();
+      await eventually("her card is marked and in view", async () => (await card.getAttribute("data-marked")) !== null && (await card.isVisible())
+        && (await card.evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= -1 && r.top < innerHeight; })));
+      assert((await page.locator("[data-surface=permissions] [data-marked]").count()) === 1, "one card marked");
+      // And the permissions page links back.
+      await page.locator("[data-surface=permissions] nav").getByRole("link", { name: "Users" }).click();
+      await eventually("back on the users page", async () => (await page.locator("[data-surface=users-list] [data-member]").count()) === members.size);
+    } finally {
+      revoke(ivy.principal, "*");
+      revoke(ivy.principal, "hypermemetic:");
+      await hers.context.close();
+      await context.close();
+    }
+  });
+
+  await test("users_waiting_and_someone_who_administers_nothing", async () => {
+    // Someone who signed in and holds nothing is waiting: the owner (an admin of `*`) sees them.
+    const kit = await another("kit-waits");
+    const theirs = await openAs(kit, "#/board");
+    const { page, context } = await openPage("#/users");
+    const viewer = await another("val-views", "viewer");
+    const vals = await openAs(viewer, "#/users");
+    try {
+      let w;
+      await eventually("the service says she waits", async () => {
+        w = sy("members", "requests").find((e) => e.type === "waiting" && e.principal === kit.principal);
+        return !!w;
+      });
+      await page.reload();
+      const waiting = page.locator("[data-surface=users-waiting]");
+      await waiting.waitFor();
+      const row = waiting.locator("[data-waiting]").filter({ hasText: w.name ?? "Unnamed" });
+      const grant = row.locator("[data-action=grant]");
+      await grant.waitFor();
+      assert((await grant.getAttribute("href")) === `#/permissions?grant=${encodeURIComponent(kit.principal)}`, "a way to grant her");
+      await grant.click();
+      const form = page.getByRole("form", { name: "Add permission" });
+      await form.waitFor();
+      assert((await form.getByLabel("Principal ID").inputValue()) === kit.principal, "the grant form names her");
+
+      // A viewer administers nothing: told so in the service's words, nobody listed.
+      const list = vals.page.locator("[data-surface=users-list]");
+      await list.locator("[data-refused]").waitFor();
+      const said = await text(list.locator("[data-refused]"));
+      assert(said.length > 0 && said !== "Request refused", `the service's refusal: ${said}`);
+      assert((await list.locator("[data-member]").count()) === 0 && (await list.locator("[data-waiting]").count()) === 0, "nobody listed");
+    } finally {
+      revoke(viewer.principal, "*");
+      await theirs.context.close();
+      await vals.context.close();
+      await context.close();
+    }
+  });
+
   await test("orgs_list", async () => {
     const orgs = sy("orgs", "list").filter((e) => e.type === "org").map((e) => e.org);
     assert(orgs.length > 0, "the owner reads an organization");

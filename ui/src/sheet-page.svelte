@@ -57,6 +57,10 @@
   import PageFilters from "plexus-ui:page-filters";
   import PageNew from "plexus-ui:page-new";
   import PageOrgs from "plexus-ui:page-orgs";
+  // ACCESS-71: the users page, its list and the words for a member it shares with page-orgs.
+  import PageUsers from "plexus-ui:page-users";
+  import UsersList from "plexus-ui:users-list";
+  import MemberWords from "plexus-ui:member-words";
   // V2-31: the quota pages.
   import PageQuota from "plexus-ui:page-quota";
   import PageUsage from "plexus-ui:page-usage";
@@ -220,6 +224,15 @@
   ];
   const HOLD_Q = { hover: [".tq-opt"], focus: [".tq-opt"], selected: [".tq-opt"], checked: [".tq-opt"] };
   const HOLD_ROW = { hover: [".q-row"], focus: [".q-id"], selected: [".q-row"] };
+  const U = (member, name, scope, role, more = {}) => ({ type: "entry", member, names: [name], scope, role, operator: false, has_key: false, ...more });
+  const USERS = { entries: [
+    U("u-ada", "Ada Example", "*", "admin", { operator: true, identity: { username: "ada", email: "ada@example.com", provider: "workos", method: "githuboauth" } }),
+    U("u-ben", "Ben Example", "hypermemetic:", "editor", { identity: { email: "ben@example.com", provider: "workos", method: "magicauth" } }),
+    U("u-ben", "Ben Example", "hypermemetic:DOCS", "viewer", { identity: { email: "ben@example.com", provider: "workos", method: "magicauth" } }),
+    U("u-key", "deploy-bot", "*", "deployer", { has_key: true }),
+    U("u-team", "Team release-crew", "under SHEET-1", "editor"),
+    U("u-all", "Everyone signed in", "hypermemetic:DOCS", "viewer"),
+  ], waiting: [{ type: "waiting", principal: "oidc:workos/user_sheet", name: "Cleo Example", provider: "workos", since: AT }] };
   const SHEET = [
     ["the board", [
       ["board-rows-sv", BoardRowsSv, F, ["hover", "focus", "selected", "checked"], fil],
@@ -360,6 +373,9 @@
     ]],
     ["the admin pages", [
       ["orgs-list", OrgsList, F, ["hover"], { loading: { sheet: "loading" } }],
+      // ACCESS-71: made-up members, as the directory answers them (an entry a grant), and one waiting.
+      ["users-list", UsersList, () => ({ sample: JSON.stringify(USERS) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: "[]" } }, false, { hover: [".u-row"], focus: [".u-find"], disabled: [".u-side button"] }],
+      ["member-words", MemberWords, () => ({ identity: JSON.stringify({ provider: "workos", method: "githuboauth" }) }), [], {}],
       ["quota-usage", QuotaUsage, F, [], { loading: { sheet: "loading" } }],
       ["quota-total", QuotaTotal, F, ["hover", "focus"], { loading: { sheet: "loading" } }],
       ["quota-history", QuotaHistory, F, ["hover", "focus"], { loading: { sheet: "loading" } }],
@@ -381,6 +397,7 @@
       ["page-waves", PageWaves, ID, [], {}, true],
       ["page-filters", PageFilters, F, [], {}, true],
       ["page-orgs", PageOrgs, F, [], {}, true],
+      ["page-users", PageUsers, F, [], {}, true],
       ["page-usage", PageUsage, F, [], {}, true],
       ["page-quota", PageQuota, F, [], {}, true],
       ["page-components", PageComponents, () => ({ sheet: "loading" }), [], {}, true],
