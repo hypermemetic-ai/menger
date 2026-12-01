@@ -56,7 +56,24 @@
      only under the pointer or the focus; COMPS-20: `[data-action=side]`
      draws every size at once (`[data-field=side]`, a pane each, one scale),
      and `[data-action=full]` the page alone over the whole screen
-     (`[data-action=close-full]`, or Escape); COMPS-26: `[data-action=site]`
+     (`[data-action=close-full]`, or Escape); COMPS-27: a phone's width is
+     drawn in a real phone — its body, buttons and camera, the page its
+     screen: the newest iPhone unless `device=` names another of PHONES (by
+     id or name: `Pixel 10`, `galaxy-s25`), `color=` one of its finishes; a
+     whole page says them in `<meta name="menger-device">` and
+     `menger-device-color`. `[data-phone]` is its id, `[data-field=phone]` in
+     the bar the choice of them, `[data-surface=phone-frame]` the phone
+     (`data-color`; `data-art` once its art is drawn). The art is
+     react-mockframe 1.3.0's (github.com/mbdev3/react-mockframe, MIT; adapted
+     from Marvel's devices.css, MIT), measured by its author from the makers'
+     product pictures: its minified sheets' base rules, every rule naming the
+     iPhone 17 or the iPhone 18 Pro, and its Android family whole (Pixel 10,
+     Galaxy S25), unchanged, with the markup its React component writes. It
+     is carried as text, not imported by name: a package a bundle imports is
+     pinned in plexus-ui's own package.json, a change to the framework. Its
+     colours are the phones' own, never the theme's, so they live in a shadow
+     tree of the phone's element: that sheet reaches nothing else, and
+     nothing of the app's reaches the art. COMPS-26: `[data-action=site]`
      the page alone filling the tab, as a site, at an address of its own
      (`?site`, `?site=N` for its body's Nth mockup; `[data-site]` while it is
      open, closed by `close`, Escape or the browser's Back); COMPS-21: several pages in one
@@ -83,7 +100,7 @@
     return out;
   }
 
-  const PAGE_ATTRS = ["label", "title", "description", "width", "height", "widths", "page", "variants"];
+  const PAGE_ATTRS = ["label", "title", "description", "width", "height", "widths", "page", "variants", "device"];
   /** A fence's info string as a page — ```mockup, ```page, ```live, or ```html with a page's attributes — else null. */
   export function fencePage(info) {
     const m = /^\s*([\w-]+)(.*)$/.exec(String(info ?? ""));
@@ -160,6 +177,9 @@
       const meta = (name) => new RegExp(`<meta\\s+name=["']?${name}["']?\\s+content=["']([^"']*)["']`, "i").exec(src)?.[1];
       const widths = meta("menger-widths");
       if (widths) attrs.widths = widths;
+      const device = meta("menger-device"), color = meta("menger-device-color");
+      if (device) attrs.device = device;
+      if (color) attrs.color = color;
       const title = /<title[^>]*>([^<]*)<\/title>/i.exec(src)?.[1]?.trim();
       if (title) attrs.title = title;
       return { kind: "page", attrs, html: src, whole: true };
@@ -212,12 +232,68 @@
   }
   /** COMPS-17: the device a named width is drawn in — its body around the frame. */
   export const deviceOf = (w) => (w <= 480 ? "phone" : w <= 1024 ? "tablet" : "screen");
-  /** The device's edge, in the page's own pixels (it scales with the frame). */
-  const EDGE = { phone: 12, tablet: 14, screen: 10 };
+  /** The device's edge, in the page's own pixels (it scales with the frame). COMPS-27: a phone's is its own
+   *  bezel, and room at its sides for its buttons (`edgesOf`). */
+  const EDGE = { tablet: 14, screen: 10 };
+
+  /** The phones, the newest iPhone first: the one drawn when none is named. `cls` and `colors` are the art's own
+   *  names (the first colour is the one drawn when none is named: a light one, seen on a dark page too);
+   *  `bezel` the art's padding around the screen, top and bottom then the sides; `island` whether it has one. */
+  export const PHONES = [
+    { id: "iphone-18-pro", name: "iPhone 18 Pro", cls: "iphone18pro", island: true, bezel: [15.67, 15.83], colors: ["silver", "black", "glacier", "burgundy", "gold", "natural-titanium"] },
+    { id: "iphone-17", name: "iPhone 17", cls: "iphone17", island: true, bezel: [14.33, 14.67], colors: ["white", "black", "mist-blue", "sage", "lavender", "cosmic-orange", "deep-blue"] },
+    { id: "pixel-10", name: "Pixel 10", cls: "pixel10", island: false, bezel: [21.5, 21.5], colors: ["frost", "obsidian", "indigo", "lemongrass"] },
+    { id: "galaxy-s25", name: "Galaxy S25", cls: "galaxy-s25", island: false, bezel: [12.5, 12.5], colors: ["silver-shadow", "blue-black", "icy-blue", "navy", "mint", "coral-red", "pink-gold"] },
+  ];
+  /** How far a phone's buttons stand out of its body, each side, in px. */
+  export const BUTTONS = 3;
+  const key = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  /** The phone a name means — its id, its name or the art's class, however written — else the first. */
+  export const phoneOf = (name) => PHONES.find((p) => [p.id, p.name, p.cls].some((n) => key(n) === key(name))) ?? PHONES[0];
+  /** The colour drawn for a phone: the one named when it has it, else its first. */
+  export const colorOf = (phone, name) => phone.colors.find((c) => key(c) === key(name)) ?? phone.colors[0];
+
+  /*! MockFrame device styles — react-mockframe 1.3.0 (https://github.com/mbdev3/react-mockframe)
+   *  Adapted from Marvel devices.css (https://github.com/marvelapp/devices.css)
+   *  Original work Copyright (c) 2014 Marvelapp — MIT License
+   *  Modifications Copyright (c) 2026 Mohammed Banani — MIT License
+   *
+   *  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+   *  documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+   *  the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+   *  to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above
+   *  copyright notice and this permission notice shall be included in all copies or substantial portions of the
+   *  Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+   *  LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+   *  SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+   *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+   *  DEALINGS IN THE SOFTWARE. */
+  const ART = `/*! MockFrame device styles (react-mockframe 1.3.0), adapted from Marvel devices.css — (c) 2014 Marvelapp, (c) 2026 Mohammed Banani — MIT License */
+.mockframe{display:inline-block;position:relative;box-sizing:content-box!important}.mockframe .screen{z-index:3;background:#fff;border-radius:1px;width:100%;height:100%;display:block;position:relative;overflow:hidden;box-shadow:0 0 0 3px #111}.mockframe .top-bar,.mockframe .bottom-bar{background:#000;width:100%;height:3px;display:block}.mockframe .middle-bar{background:#000;width:3px;height:4px;position:absolute;top:0;left:90px}.mockframe.iphone17{width:402px;height:874px;box-shadow:inset 0 0 0 .667px var(--mf-b1),inset 0 0 0 1.333px var(--mf-b2),inset 0 0 0 2px var(--mf-b3),inset 0 0 0 2.667px var(--mf-b4),inset 0 0 0 3.333px var(--mf-b5),inset 0 0 0 3.667px var(--mf-b6),inset 0 0 0 4px var(--mf-b7),inset 0 0 0 4.333px var(--mf-b8),inset 0 0 0 4.667px var(--mf-b9),inset 0 0 0 5px var(--mf-b10),inset 0 0 0 5.333px var(--mf-b11),inset 0 0 0 5.667px var(--mf-b12),inset 0 0 3px 8.5px var(--mf-glass);--mf-b1:#333536;--mf-b2:#434445;--mf-b3:#555657;--mf-b4:#656667;--mf-b5:#767778;--mf-b6:#898a8b;--mf-b7:#999a9a;--mf-b8:#a7a8a8;--mf-b9:#999a9b;--mf-b10:#737575;--mf-b11:#4d4e4f;--mf-b12:#353636;--mf-glass:#393939;background:#000;border-radius:78.4px;padding:14.33px 14.67px}.mockframe.iphone17 .screen{box-shadow:none;border-radius:63.5px}.mockframe.iphone17 .dynamic-island{z-index:10;background:#000;border-radius:18px;width:124.67px;height:36px;margin-left:-62.33px;position:absolute;top:28.67px;left:50%}.mockframe.iphone17 .dynamic-island:before,.mockframe.iphone17 .dynamic-island:after{content:"";position:absolute}.mockframe.iphone17 .dynamic-island:before{background:#060606;border-radius:17px;width:78px;height:34px;top:1px;left:.33px}.mockframe.iphone17 .dynamic-island:after{background:#000;border-radius:11px;width:65.67px;height:22px;top:7px;left:6.67px}.mockframe.iphone17 .dynamic-island .camera{top:13px;right:13px;box-shadow:0 0 0 4.5px #0a0d10,0 0 0 12.33px #060606}.mockframe.iphone17:before{background:#0d0d0d;width:85.33px;height:3px;margin-left:-42.67px;top:5.67px}.mockframe.iphone17 .action{height:41.67px;top:185px}.mockframe.iphone17 .volume{height:67.67px;top:257.33px}.mockframe.iphone17 .sleep{height:106.67px;top:280.67px}.mockframe.iphone17.white{--mf-b1:#8e8e8d;--mf-b2:#989796;--mf-b3:#a7a6a5;--mf-b4:#bbbab9;--mf-b5:#cbcbca;--mf-b6:#d8d8d7;--mf-b7:#e1e1e0;--mf-b8:#e8e8e8;--mf-b9:#dfdfde;--mf-b10:#c9c8c8;--mf-b11:#9d9d9c;--mf-b12:#555;--mf-glass:#494949}.mockframe.iphone17.mist-blue{--mf-b1:#5e6c83;--mf-b2:#728198;--mf-b3:#8897af;--mf-b4:#9cabc5;--mf-b5:#aab9d2;--mf-b6:#b7c5dd;--mf-b7:#c1cee4;--mf-b8:#cbd7ea;--mf-b9:#c1cde2;--mf-b10:#a8b6ce;--mf-b11:#818ea2;--mf-b12:#4a4f57;--mf-glass:#494949}.mockframe.iphone17.sage{--mf-b1:#5d694d;--mf-b2:#6e7a5b;--mf-b3:#7a8867;--mf-b4:#869572;--mf-b5:#99a884;--mf-b6:#b0bf9c;--mf-b7:#c1cfae;--mf-b8:#cedbbe;--mf-b9:#bfccad;--mf-b10:#9fad89;--mf-b11:#778365;--mf-b12:#4b5042;--mf-glass:#393939}.mockframe.iphone17.lavender{--mf-b1:#91879c;--mf-b2:#9e95aa;--mf-b3:#b0a6bb;--mf-b4:#beb5ca;--mf-b5:#cac1d5;--mf-b6:#d8d1e1;--mf-b7:#e4deea;--mf-b8:#ece8f1;--mf-b9:#e5e0eb;--mf-b10:#d2cada;--mf-b11:#a49dad;--mf-b12:#57545b;--mf-glass:#494949}.mockframe.iphone17.cosmic-orange{--mf-b1:#c14e23;--mf-b2:#da6837;--mf-b3:#ea824d;--mf-b4:#f59d67;--mf-b5:#fbb885;--mf-b6:#fdcca1;--mf-b7:#fed8b6;--mf-b8:#fee0c5;--mf-b9:#fedfc6;--mf-b10:#f4ba97;--mf-b11:#d3784f;--mf-b12:#a84825;--mf-glass:#535252}.mockframe.iphone17.deep-blue{--mf-b1:#252b3b;--mf-b2:#353b4c;--mf-b3:#444b5e;--mf-b4:#585f73;--mf-b5:#727a90;--mf-b6:#8c93aa;--mf-b7:#9fa6be;--mf-b8:#aeb5cd;--mf-b9:#adb4cc;--mf-b10:#7c8399;--mf-b11:#3d4355;--mf-b12:#212736;--mf-glass:#3b3b3b}.mockframe.iphone17.landscape{width:874px;height:402px;padding:14.67px 14.33px}.mockframe.iphone17.landscape:before{width:3px;height:85.33px;margin:-42.67px 0 0;top:50%;left:5.67px}.mockframe.iphone17.landscape .dynamic-island{width:36px;height:124.67px;margin:-62.33px 0 0;top:50%;left:28.67px}.mockframe.iphone17.landscape .dynamic-island:before{width:34px;height:78px;top:auto;bottom:.33px;left:1px}.mockframe.iphone17.landscape .dynamic-island:after{width:22px;height:65.67px;top:auto;bottom:6.67px;left:7px}.mockframe.iphone17.landscape .dynamic-island .camera{top:13px;left:13px;right:auto}.mockframe.iphone17.landscape .action{width:41.67px;left:185px}.mockframe.iphone17.landscape .volume{width:67.67px;left:257.33px}.mockframe.iphone17.landscape .sleep{width:106.67px;left:280.67px}.mockframe.iphone18pro{width:402px;height:874px;box-shadow:inset 0 0 0 .667px var(--mf-b1),inset 0 0 0 1.333px var(--mf-b2),inset 0 0 0 2px var(--mf-b3),inset 0 0 0 2.667px var(--mf-b4),inset 0 0 0 3.333px var(--mf-b5),inset 0 0 0 4px var(--mf-b6),inset 0 0 0 4.333px var(--mf-b7),inset 0 0 0 4.667px var(--mf-b8),inset 0 0 0 5px var(--mf-b9),inset 0 0 0 5.333px var(--mf-b10),inset 0 0 0 5.667px var(--mf-b11),inset 0 0 0 6.333px var(--mf-b12),inset 0 0 3px 9.3px var(--mf-glass);--mf-b1:#141314;--mf-b2:#161516;--mf-b3:#1b191b;--mf-b4:#222022;--mf-b5:#2e2c2e;--mf-b6:#444144;--mf-b7:#605d60;--mf-b8:#747173;--mf-b9:#747174;--mf-b10:#4f4c4f;--mf-b11:#272527;--mf-b12:#232223;--mf-glass:#3d3d3d;background:#000;border-radius:80.5px;padding:15.67px 15.83px}.mockframe.iphone18pro .screen{box-shadow:none;border-radius:63.6px}.mockframe.iphone18pro .dynamic-island{z-index:10;background:#000;border-radius:18px;width:94px;height:36px;margin-left:-47px;position:absolute;top:30px;left:50%}.mockframe.iphone18pro .dynamic-island .camera{top:13px;right:13px;box-shadow:0 0 0 5.5px #080a0c}.mockframe.iphone18pro:before{background:#020202;width:162px;height:2.33px;margin-left:-81px;top:6.33px}.mockframe.iphone18pro .action{height:41.67px;top:186px}.mockframe.iphone18pro .volume{height:67.67px;top:258.33px}.mockframe.iphone18pro .sleep{height:107px;top:281.67px}.mockframe.iphone18pro.silver{--mf-b1:#727272;--mf-b2:#8c8c8c;--mf-b3:#a4a4a4;--mf-b4:#b9b9b9;--mf-b5:#c9c9c9;--mf-b6:#d7d7d7;--mf-b7:#e2e2e2;--mf-b8:#e8e8e8;--mf-b9:#e8e8e8;--mf-b10:#d4d4d4;--mf-b11:#aaa;--mf-b12:#777;--mf-glass:#3d3d3d}.mockframe.iphone18pro.glacier{--mf-b1:#788598;--mf-b2:#8a97aa;--mf-b3:#9daabe;--mf-b4:#b0bccf;--mf-b5:#bfcada;--mf-b6:#cdd6e5;--mf-b7:#d9e1ed;--mf-b8:#e0e7f1;--mf-b9:#dfe6f0;--mf-b10:#cad4e2;--mf-b11:#a1adbf;--mf-b12:#6f7c8f;--mf-glass:#3d3d3d}.mockframe.iphone18pro.burgundy{--mf-b1:#341d21;--mf-b2:#392024;--mf-b3:#402529;--mf-b4:#4a2c31;--mf-b5:#58373c;--mf-b6:#70494f;--mf-b7:#8d6068;--mf-b8:#a3727a;--mf-b9:#a4737b;--mf-b10:#7e555c;--mf-b11:#503036;--mf-b12:#381f24;--mf-glass:#3d3d3d}.mockframe.iphone18pro.gold{--mf-b1:#797262;--mf-b2:#948c78;--mf-b3:#aea48c;--mf-b4:#c4b99f;--mf-b5:#d3c9b1;--mf-b6:#dfd7c3;--mf-b7:#e8e2d4;--mf-b8:#ede8dc;--mf-b9:#ede8dc;--mf-b10:#ddd4be;--mf-b11:#b4aa91;--mf-b12:#7e7766;--mf-glass:#3d3d3d}.mockframe.iphone18pro.natural-titanium{--mf-b1:#5e5a53;--mf-b2:#69645e;--mf-b3:#77716b;--mf-b4:#8d8780;--mf-b5:#afa89f;--mf-b6:#d0cac1;--mf-b7:#dfd9d0;--mf-b8:#e4ded5;--mf-b9:#dad4cb;--mf-b10:#b6afa7;--mf-b11:#7d7770;--mf-b12:#403c37;--mf-glass:#393939}.mockframe.iphone18pro.landscape{width:874px;height:402px;padding:15.83px 15.67px}.mockframe.iphone18pro.landscape:before{width:2.33px;height:162px;margin:-81px 0 0;top:50%;left:6.33px}.mockframe.iphone18pro.landscape .dynamic-island{width:36px;height:94px;margin:-47px 0 0;top:50%;left:30px}.mockframe.iphone18pro.landscape .dynamic-island .camera{top:13px;left:13px;right:auto}.mockframe.iphone18pro.landscape .action{width:41.67px;left:186px}.mockframe.iphone18pro.landscape .volume{width:67.67px;left:258.33px}.mockframe.iphone18pro.landscape .sleep{width:107px;left:281.67px}:is(.mockframe.iphone17,.mockframe.iphone18pro):before{content:"";border-radius:0 0 2px 2px;position:absolute;left:50%}:is(.mockframe.iphone17,.mockframe.iphone18pro).landscape:before{border-radius:0 2px 2px 0}:is(.mockframe.iphone17,.mockframe.iphone18pro) .dynamic-island .camera{background:radial-gradient(circle at 50% 40%,#3b3a8f 0%,#1f1c63 25%,#0d0b30 50%,#12394a 66%,#0a1118 80%,#05070a 100%);border-radius:50%;width:10px;height:10px;position:absolute}:is(.mockframe.iphone17,.mockframe.iphone18pro) .action,:is(.mockframe.iphone17,.mockframe.iphone18pro) .volume,:is(.mockframe.iphone17,.mockframe.iphone18pro) .sleep{z-index:0;position:absolute}:is(.mockframe.iphone17,.mockframe.iphone18pro) .action,:is(.mockframe.iphone17,.mockframe.iphone18pro) .volume{background:linear-gradient(to left,var(--mf-b1)0%,var(--mf-b3)25%,var(--mf-b4)50%,var(--mf-b6)68%,var(--mf-b8)80%,var(--mf-b10)100%);border-radius:1.5px 0 0 1.5px;width:3px;left:-3px;box-shadow:inset 0 1px .5px #ffffff4d,inset 0 -1px .5px #ffffff4d}:is(.mockframe.iphone17,.mockframe.iphone18pro) .volume:before{content:"";border-radius:inherit;background:inherit;width:100%;height:100%;box-shadow:inherit;position:absolute;top:85.67px;left:0}:is(.mockframe.iphone17,.mockframe.iphone18pro) .sleep{background:linear-gradient(to right,var(--mf-b1)0%,var(--mf-b3)25%,var(--mf-b4)50%,var(--mf-b6)68%,var(--mf-b8)80%,var(--mf-b10)100%);border-radius:0 1.5px 1.5px 0;width:2.67px;right:-2.67px;box-shadow:inset 0 1px .5px #ffffff4d,inset 0 -1px .5px #ffffff4d}:is(.mockframe.iphone17,.mockframe.iphone18pro).landscape .action,:is(.mockframe.iphone17,.mockframe.iphone18pro).landscape .volume{background:linear-gradient(to bottom,var(--mf-b1)0%,var(--mf-b3)25%,var(--mf-b4)50%,var(--mf-b6)68%,var(--mf-b8)80%,var(--mf-b10)100%);border-radius:0 0 1.5px 1.5px;height:3px;top:auto;bottom:-3px;box-shadow:inset 1px 0 .5px #ffffff4d,inset -1px 0 .5px #ffffff4d}:is(.mockframe.iphone17,.mockframe.iphone18pro).landscape .volume:before{top:0;left:85.67px}:is(.mockframe.iphone17,.mockframe.iphone18pro).landscape .sleep{background:linear-gradient(to top,var(--mf-b1)0%,var(--mf-b3)25%,var(--mf-b4)50%,var(--mf-b6)68%,var(--mf-b8)80%,var(--mf-b10)100%);border-radius:1.5px 1.5px 0 0;height:2.67px;top:-2.67px;right:auto;box-shadow:inset 1px 0 .5px #ffffff4d,inset -1px 0 .5px #ffffff4d}:is(.mockframe.iphone17,.mockframe.iphone18pro)>.camera,:is(.mockframe.iphone17,.mockframe.iphone18pro) .top-bar,:is(.mockframe.iphone17,.mockframe.iphone18pro) .bottom-bar,:is(.mockframe.iphone17,.mockframe.iphone18pro) .home,:is(.mockframe.iphone17,.mockframe.iphone18pro) .sensor,:is(.mockframe.iphone17,.mockframe.iphone18pro) .speaker,:is(.mockframe.iphone17,.mockframe.iphone18pro) .sensors,:is(.mockframe.iphone17,.mockframe.iphone18pro) .more-sensors,:is(.mockframe.iphone17,.mockframe.iphone18pro) .inner,:is(.mockframe.iphone17,.mockframe.iphone18pro) .inner-shadow{display:none}.mockframe.pixel10{width:412px;height:924px;box-shadow:inset 0 0 0 .75px #0000004d,inset 0 0 2px 2.5px #ffffff29,inset 0 0 0 6px var(--mf-frame),inset 0 0 3px 7.5px #1c1c1c;--mf-frame:#4a4d4d;background:#000;border-radius:74px;padding:21.5px}.mockframe.pixel10 .screen{box-shadow:none;border-radius:50px}.mockframe.pixel10 .camera{z-index:5;background:radial-gradient(circle,#2a2c3c 0,#15161f 22%,#2b2b2e 38%,#0b0b0c 50%,#000 70%);border-radius:50%;width:28px;height:28px;margin-left:-14px;position:absolute;top:36.5px;left:50%}.mockframe.pixel10 .sleep,.mockframe.pixel10 .volume{background:var(--mf-frame);border-radius:0 2px 2px 0;width:3px;position:absolute;right:-3px;box-shadow:inset -1px 0 1px #fff3,inset 1px 0 1px #00000040}.mockframe.pixel10 .sleep{height:75.3px;top:269.7px}.mockframe.pixel10 .volume{height:131.7px;top:390.6px}.mockframe.pixel10.frost{--mf-frame:#d1d8ed}.mockframe.pixel10.indigo{--mf-frame:#5585e0}.mockframe.pixel10.lemongrass{--mf-frame:#dfe1c3}.mockframe.pixel10.porcelain{--mf-frame:#e8e5e1}.mockframe.pixel10.mint{--mf-frame:#afdbc5}.mockframe.pixel10.rose{--mf-frame:#e8c4c4}.mockframe.pixel10.landscape{width:924px;height:412px}.mockframe.pixel10.landscape .camera{margin:-14px 0 0;top:50%;left:36.5px}.mockframe.pixel10.landscape .sleep,.mockframe.pixel10.landscape .volume{border-radius:2px 2px 0 0;height:3px;top:-3px;right:auto;box-shadow:inset 0 1px 1px #fff3,inset 0 -1px 1px #00000040}.mockframe.pixel10.landscape .sleep{width:75.3px;left:269.7px}.mockframe.pixel10.landscape .volume{width:131.7px;left:390.6px}.mockframe.pixel10 .top-bar,.mockframe.pixel10 .bottom-bar,.mockframe.pixel10 .sensor,.mockframe.pixel10 .speaker,.mockframe.pixel10 .sensors,.mockframe.pixel10 .more-sensors,.mockframe.pixel10 .inner-shadow,.mockframe.pixel10 .home,.mockframe.pixel10 .inner{display:none}.mockframe.galaxy-s25{width:360px;height:780px;box-shadow:inset 0 0 0 .75px #0000004d,inset 0 0 1.5px 1.5px #ffffff24,inset 0 0 0 5.5px var(--mf-frame),inset 0 0 2px 6.5px #1a1a1a;--mf-frame:#3a3e48;background:#000;border-radius:49px;padding:12.5px}.mockframe.galaxy-s25 .screen{box-shadow:none;border-radius:36px}.mockframe.galaxy-s25 .camera{z-index:5;background:radial-gradient(circle,#1e2030 0,#0d0e16 35%,#030304 60%,#000 100%);border-radius:50%;width:16px;height:16px;margin-left:-8px;position:absolute;top:23.5px;left:50%}.mockframe.galaxy-s25 .speaker{z-index:4;background:#0a0a0a;border-radius:0 0 1.5px 1.5px;width:55px;height:1.5px;margin-left:-27.5px;position:absolute;top:5.5px;left:50%}.mockframe.galaxy-s25 .sleep,.mockframe.galaxy-s25 .volume{background:var(--mf-frame);border-radius:0 2px 2px 0;width:2.5px;position:absolute;right:-2.5px;box-shadow:inset -1px 0 1px #ffffff2e,inset 1px 0 1px #00000040}.mockframe.galaxy-s25 .volume{height:109.4px;top:146.7px}.mockframe.galaxy-s25 .sleep{height:59.9px;top:308.9px}.mockframe.galaxy-s25.icy-blue{--mf-frame:#bdc4d5}.mockframe.galaxy-s25.navy{--mf-frame:#283a5e}.mockframe.galaxy-s25.mint{--mf-frame:#bdcfc3}.mockframe.galaxy-s25.silver-shadow,.mockframe.galaxy-s25.silver{--mf-frame:#a7a8ab}.mockframe.galaxy-s25.coral-red{--mf-frame:#ea646b}.mockframe.galaxy-s25.pink-gold{--mf-frame:#e8d7cd}.mockframe.galaxy-s25.phantom-black{--mf-frame:#2a2a2c}.mockframe.galaxy-s25.landscape{width:780px;height:360px}.mockframe.galaxy-s25.landscape .camera{margin:-8px 0 0;top:50%;left:23.5px}.mockframe.galaxy-s25.landscape .speaker{border-radius:0 1.5px 1.5px 0;width:1.5px;height:55px;margin:-27.5px 0 0;top:50%;left:5.5px}.mockframe.galaxy-s25.landscape .sleep,.mockframe.galaxy-s25.landscape .volume{border-radius:2px 2px 0 0;height:2.5px;top:-2.5px;right:auto;box-shadow:inset 0 1px 1px #ffffff2e,inset 0 -1px 1px #00000040}.mockframe.galaxy-s25.landscape .volume{width:109.4px;left:146.7px}.mockframe.galaxy-s25.landscape .sleep{width:59.9px;left:308.9px}.mockframe.galaxy-s25 .top-bar,.mockframe.galaxy-s25 .bottom-bar,.mockframe.galaxy-s25 .sensor,.mockframe.galaxy-s25 .sensors,.mockframe.galaxy-s25 .more-sensors,.mockframe.galaxy-s25 .inner-shadow,.mockframe.galaxy-s25 .home,.mockframe.galaxy-s25 .inner{display:none}`;
+  // The mockup's own, after the art: the screen waits in the theme's panel where the art's is white; and with
+  // no phone the tree is its slot alone.
+  const OWN = `
+.mockframe .screen { background: var(--panel, #fff); }
+.none, .none > .screen { display: contents; }
+.none > :not(.screen) { display: none; }`;
+  // The parts the art draws, in the order its own component writes them; the screen holds the slot.
+  const PARTS = '<div class="inner"></div><div class="dynamic-island"><div class="camera"></div></div><div class="action"></div>'
+    + ["top-bar", "sleep", "bottom-bar", "volume", "camera", "sensor", "speaker", "sensors", "more-sensors", "inner-shadow"].map((c) => `<div class="${c}"></div>`).join("")
+    + '<div class="screen"><slot></slot></div><div class="home"></div>';
+  let shared = null;
+  /** The one sheet every phone's tree adopts; null where a sheet cannot be constructed. */
+  function sheet() {
+    if (shared) return shared;
+    try { const s = new CSSStyleSheet(); s.replaceSync(ART + OWN); shared = s; } catch { shared = null; }
+    return shared;
+  }
+  /** The phone chosen in a bar is its mockup's, so every pane and the row's proportions follow it: a pane reaches
+   *  its mockup's choice through the context. */
+  const CHOICE = "m-mockup:phone";
 </script>
 
 <script>
-  import { untrack } from "svelte";
+  import { untrack, getContext, setContext } from "svelte";
   import { bus as member } from "plexus-ui/host";
   import { ticketHref } from "./ticket-links.svelte";
   import Self from "./m-mockup.svelte";
@@ -357,8 +433,51 @@
   // it's inside a phone"): a named width is a device — its screen's height unless the page names one, its body
   // drawn around the frame, and a longer page scrolls inside it.
   const device = $derived(sized && !full ? deviceOf(W) : null);
-  const edge = $derived(device ? EDGE[device] : 0);
-  const scale = $derived(full ? 1 : sized && col > 0 ? Math.min(1, col / ((drag?.w ?? W) + 2 * edge)) : 1);
+  // COMPS-27 (the owner: "make it so the phone mockup renders inside a real looking phone … we default to the
+  // most recent iphone"): a phone's width is drawn in a real phone — the one chosen in the bar, else the one the
+  // mockup names (`device=`), else the newest iPhone. Its edge is its own bezel, with room for its buttons.
+  const above = getContext(CHOICE), mine = $state({ phone: null });
+  setContext(CHOICE, mine);
+  const choice = $derived(only != null && above ? above : mine);
+  const named = $derived(phoneOf(choice.phone ?? spec?.attrs?.device));
+  const pickPhone = (id) => { choice.phone = id; };
+  const phone = $derived(device === "phone" ? named : null);
+  const finish = $derived(phone ? colorOf(phone, spec?.attrs?.color) : null);
+  // The phone's tree is made once for its element and kept: the screen, and so the page in it, never leaves the
+  // document as the phone, its colour or its size change, or as it goes (full screen, a wider size) and returns.
+  let phoneHost = $state(null);
+  let art = $state(false);
+  let tree = null;
+  $effect(() => {
+    const host = phoneHost;
+    if (!host) { tree = null; art = false; return; }
+    if (tree?.host === host) return;
+    const css = sheet();
+    if (!css || !host.attachShadow) return;
+    try {
+      const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
+      root.adoptedStyleSheets = [css];
+      const frame = document.createElement("div");
+      frame.className = "none";
+      frame.innerHTML = PARTS;
+      root.replaceChildren(frame);
+      tree = { host, frame };
+      art = true;
+    } catch { tree = null; art = false; }
+  });
+  $effect(() => {
+    const p = phone, c = finish, w = Wv, h = Hv;
+    if (!art || !tree) return;
+    tree.frame.className = p ? `mockframe ${p.cls} ${c}` : "none";
+    tree.frame.style.width = p ? `${w}px` : "";
+    tree.frame.style.height = p ? `${h}px` : "";
+    for (const part of tree.frame.querySelectorAll(":scope > .dynamic-island, :scope > .action")) part.hidden = !p?.island;
+  });
+  /** A device's edges around a `w`-wide screen, the sides' then the top's and bottom's. */
+  const edgesOf = (w) => { const d = deviceOf(w); return d === "phone" ? [named.bezel[1] + BUTTONS + 1, named.bezel[0]] : [EDGE[d], EDGE[d]]; };
+  const edges = $derived(device ? edgesOf(W) : [0, 0]);
+  const edgeX = $derived(edges[0]), edgeY = $derived(edges[1]);
+  const scale = $derived(full ? 1 : sized && col > 0 ? Math.min(1, col / ((drag?.w ?? W) + 2 * edgeX)) : 1);
   const framed = $derived(spec?.kind === "page" || spec?.kind === "body");
   // A height the page names (`WxH`, or `height=`) is kept; else the device's screen at a named width; else the content's.
   const fixed = $derived(full?.h ?? own?.h ?? size?.h ?? (Number(spec?.attrs?.height) > 0 ? Math.round(Number(spec.attrs.height)) : size ? startHeight(size.w, true) : null));
@@ -428,7 +547,7 @@
 {/snippet}
 
 {#if spec && spec.kind !== "live"}
-<figure class="pf" bind:this={root} bind:clientWidth={available} data-surface="page-frame" data-mockup={only == null && framed ? "" : undefined} data-site={site ? "" : undefined} data-kind={spec.kind} data-state={framed ? visiblePhase : "note"} data-width={size?.w ?? undefined} data-device={device ?? undefined}>
+<figure class="pf" bind:this={root} bind:clientWidth={available} data-surface="page-frame" data-mockup={only == null && framed ? "" : undefined} data-site={site ? "" : undefined} data-kind={spec.kind} data-state={framed ? visiblePhase : "note"} data-width={size?.w ?? undefined} data-device={device ?? undefined} data-phone={phone?.id}>
   {#if only == null && (label || about || sizes.length > 1 || pages.length)}
     <figcaption class="pf-head">
       {#if label}<span class="pf-label" data-field="label">{label}</span>{/if}
@@ -450,14 +569,18 @@
     <p class="pf-note" data-field="note">The page is <a href={ticketHref({ id: encodeURIComponent(spec.attrs.ref) })}>{spec.attrs.ref}</a>'s body; open it there.</p>
   {:else if side && only == null && all.length > 1}
     <div class="pf-row" data-field="side">
-      {#each all as s, i (i)}<div class="pf-pane" style:flex={`${s.w + 2 * EDGE[deviceOf(s.w)]} 1 0`}><Self {source} {doc} {prepare} only={i} pageName={displayedName} onNavigate={selectPage} onSite={openSite} onPhase={value => { panePhases[i] = value; }}/></div>{/each}
+      {#each all as s, i (i)}<div class="pf-pane" style:flex={`${s.w + 2 * edgesOf(s.w)[0]} 1 0`}><Self {source} {doc} {prepare} only={i} pageName={displayedName} onNavigate={selectPage} onSite={openSite} onPhase={value => { panePhases[i] = value; }}/></div>{/each}
     </div>
   {:else}
     <div class="pf-stage" bind:clientWidth={col}>
       <div class="pf-box" bind:this={box} class:bare={spec.kind === "body" || !!device} class:held={!!drag} class:full={!!full} class:site={site} popover={site ? "manual" : undefined}
-           style:width={sized ? `${Math.round((Wv + 2 * edge) * scale)}px` : "100%"} style:height={`${Math.round((Hv + 2 * edge) * scale)}px`}>
-        <div class="pf-dev" data-device={device ?? undefined} style:width={sized ? `${Wv + 2 * edge}px` : "100%"} style:padding={edge ? `${edge}px` : null} style:transform={scale < 1 ? `scale(${scale})` : null}>
-          <div class="pf-frames" bind:this={stage} style:width={sized ? `${Wv}px` : "100%"} style:height={`${Hv}px`}></div>
+           style:width={sized ? `${Math.round((Wv + 2 * edgeX) * scale)}px` : "100%"} style:height={`${Math.round((Hv + 2 * edgeY) * scale)}px`}>
+        <div class="pf-dev" data-device={device ?? undefined} style:width={sized ? `${Wv + 2 * edgeX}px` : "100%"} style:padding={phone ? `0 ${BUTTONS + 1}px` : edgeX ? `${edgeX}px` : null} style:transform={scale < 1 ? `scale(${scale})` : null}>
+          <!-- One element holds the frame in a phone and out of it: the page is never moved, so never loaded again. -->
+          <div class="pf-phone" bind:this={phoneHost} data-surface="phone-frame" data-phone={phone?.id} data-color={finish ?? undefined} data-art={art && phone ? "" : undefined}
+               class:none={!phone} class:plain={!!phone && !art} style:padding={phone && !art ? `${phone.bezel[0]}px ${phone.bezel[1]}px` : null}>
+            <div class="pf-frames" bind:this={stage} style:width={sized ? `${Wv}px` : "100%"} style:height={`${Hv}px`}></div>
+          </div>
         </div>
         {#if full}<button type="button" class="pf-close pf-again" data-action="reload" onclick={reload}>reload</button><button type="button" class="pf-close" data-action="close-full" onclick={closeFull}>close</button>{/if}
         {#if framed && !full && only == null}{@render resizeGrip()}{/if}
@@ -468,6 +591,7 @@
           <label>w <input type="number" data-field="w" min="200" max="2560" step="10" value={Wv} onchange={(e) => setSize(e.currentTarget.value, H)}/></label>
           <label>h <input type="number" data-field="h" min="120" max={LIMIT} step="10" value={Hv} onchange={(e) => setSize(W, e.currentTarget.value)}/></label>
           {#if scale < 1}<span data-field="scale">{Math.round(scale * 100)}%</span>{/if}
+          {#if phone}<select data-field="phone" aria-label="The phone it is drawn in" value={phone.id} onchange={(e) => pickPhone(e.currentTarget.value)}>{#each PHONES as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select>{/if}
           {#if own}<button type="button" data-action="reset-size" onclick={() => (own = null)}>reset</button>{/if}
           <button type="button" data-action="reload" onclick={reload}>reload</button>
           <button type="button" data-action="full" onclick={openFull}>full screen</button>
@@ -519,6 +643,7 @@
   .pf-win { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; min-height: 26px; font-family: var(--font-text); font-size: 11px; color: var(--muted); opacity: 0; }
   .pf-win label { display: inline-flex; gap: 4px; align-items: center; }
   .pf-win input { width: 7ch; padding: 1px 4px; font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
+  .pf-win select { padding: 0 4px; font: inherit; line-height: 18px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
   .pf-win button { padding: 0 7px; font: inherit; line-height: 18px; color: var(--muted); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
   .pf-win button:hover { color: var(--ink); }
   .pf-grip { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-sm) 0 0 0; background: var(--accent); cursor: nwse-resize; opacity: 0; touch-action: none; }
@@ -529,10 +654,14 @@
   @media (hover: none) { .pf-win, .pf-grip { opacity: 1; } }
   .pf-frames { position: relative; }
   /* COMPS-17: the device's body — the frame is its screen; it scales with the frame. */
-  .pf-dev[data-device] { background: var(--ink); }
+  .pf-dev[data-device=tablet], .pf-dev[data-device=screen] { background: var(--ink); }
   .pf-dev[data-device] .pf-frames { overflow: hidden; background: var(--panel); }
-  .pf-dev[data-device=phone] { border-radius: 40px; }
-  .pf-dev[data-device=phone] .pf-frames { border-radius: 28px; }
+  /* COMPS-27: the phone — its art is in its own tree; here, only that it takes its body's size, that it is
+     nothing at all around a page with no phone, and the plain body of a browser that cannot draw the art. */
+  .pf-phone { display: inline-block; vertical-align: top; }
+  .pf-phone.none { display: contents; }
+  .pf-phone.plain { background: var(--ink); border-radius: 56px; }
+  .pf-phone.plain .pf-frames { border-radius: 42px; }
   .pf-dev[data-device=tablet] { border-radius: 26px; }
   .pf-dev[data-device=tablet] .pf-frames { border-radius: 12px; }
   .pf-dev[data-device=screen] { border-radius: 12px; }
