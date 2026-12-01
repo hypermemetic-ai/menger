@@ -57,7 +57,7 @@
   let addRole = $state("viewer");
   let newKind = $state("principal");
   let newName = $state("");
-  const roles = ["viewer", "editor", "admin", "deployer", "chatter"];
+  const roles = ["viewer", "editor", "admin", "deployer", "chatter", "agent_user"];
   const members = $derived.by(() => {
     const groups = new Map();
     for (const row of rows) {
@@ -67,6 +67,25 @@
     return [...groups.values()];
   });
   const label = member => member.names[0] ?? (member.has_key ? "Unnamed key" : "Unnamed member");
+  // ACCESS-69: how a member signs in, as the directory answers it (`identity`, absent when the
+  // service has kept nothing). The login provider names the method in its own word (WorkOS:
+  // githuboauth); the ones known are said in words, another as the service spelled it.
+  const METHODS = { githuboauth: "GitHub", googleoauth: "Google", microsoftoauth: "Microsoft", appleoauth: "Apple",
+    password: "Password", magicauth: "Email code", emailcode: "Email code", emailverification: "Email code",
+    sso: "Single sign-on", passkey: "Passkey" };
+  const PROVIDERS = { workos: "WorkOS", auth0: "Auth0", idp: "Plexus IdP" };
+  const plain = word => word.toLowerCase().replace(/[^a-z0-9]/g, "");
+  function signIn(member) {
+    const seen = member.identity;
+    if (!seen) return null;
+    const method = seen.method ? METHODS[plain(seen.method)] ?? seen.method : "";
+    const provider = seen.provider ? PROVIDERS[plain(seen.provider)] ?? seen.provider : "";
+    // The provider is said beside the method when it is another name: GitHub, through WorkOS.
+    const how = method && provider && plain(method) !== plain(provider) ? method + ", through " + provider : method || provider;
+    // A username that is the row's own heading, or the email beside it, is not said twice.
+    const username = seen.username && seen.username !== label(member) && seen.username !== seen.email ? seen.username : "";
+    return username || seen.email || how ? { username, email: seen.email ?? "", how } : null;
+  }
   function startAdding(member) {
     error = "";
     notice = "";
@@ -295,6 +314,14 @@
             <button class="key" disabled={busy} aria-expanded={!!revealed[member.member]} onclick={() => reveal(member)}>{revealed[member.member] ? "Hide public key" : "Show public key"}</button>
           {/if}
         </header>
+        {#if signIn(member)}
+          {@const who = signIn(member)}
+          <dl class="who" data-surface="member-sign-in" aria-label={"How " + label(member) + " signs in"}>
+            {#if who.username}<div><dt>Username</dt><dd data-field="username">{who.username}</dd></div>{/if}
+            {#if who.email}<div><dt>Email</dt><dd data-field="email">{who.email}</dd></div>{/if}
+            {#if who.how}<div><dt>Signs in with</dt><dd data-field="sign-in">{who.how}</dd></div>{/if}
+          </dl>
+        {/if}
         {#if revealed[member.member]}<code>{revealed[member.member]}</code>{/if}
         {#if member.names.length > 1}
           <details><summary>Activity names ({member.names.length})</summary>
@@ -367,6 +394,10 @@
   .member { margin-block: 14px; padding: 14px; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--panel); }
   .member h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
   .member details, .member code { margin-top: 8px; }
+  .who { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 8px 0 0; }
+  .who div { display: flex; gap: 6px; min-width: 0; }
+  .who dt { color: var(--muted); }
+  .who dd { margin: 0; overflow-wrap: anywhere; }
   .member summary { color: var(--muted); cursor: pointer; }
   .member ul { display: flex; gap: 4px 12px; flex-wrap: wrap; padding: 0; list-style: none; }
   .member li { overflow-wrap: anywhere; }

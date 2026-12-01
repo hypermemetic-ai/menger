@@ -865,7 +865,7 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `members list` | `[--scope]` | the grants on the scopes you administer |
 | `members grant` | `--scope --role [--principal] [--team] [--everyone]` | a role on a scope |
 | `members revoke` | `--scope [--principal] [--team] [--everyone]` | take it away |
-| `members directory` | — | manageable grants with display names and opaque member IDs, used by `#/permissions` |
+| `members directory` | — | manageable grants with display names and opaque member IDs, used by `#/permissions`; ACCESS-69: a person's entries carry `identity { username, email, provider, method }` — how their latest sign-in said they sign in (`method` is the login provider's word, `githuboauth`), each field only when the provider gave it, the whole field absent when nothing is kept (a key, a team, everyone, someone not seen since) |
 | `members public_key` | `--member` | explicitly reveal one visible member’s public key |
 | `members set_access` | `--subject --scope [--role]` | set a grant by member ID or explicit new grantee, or revoke an existing member’s grant by omitting the role |
 | `members requests` | | who signed in holding nothing (admin of `*`) |

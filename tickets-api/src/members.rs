@@ -577,11 +577,39 @@ impl plexus_client::FromClientError for MembersEvent {
     }
 }
 
+/// ACCESS-69: how a member signs in, as their own last sign-in said it. A
+/// provider says what it knows, so any of the four may be missing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct MemberIdentity {
+    /// The username the login provider gave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    /// The email the login provider gave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// The login provider, e.g. workos.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    /// How they signed in there, in the provider's word, e.g. githuboauth.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+}
+
 /// Permissions page results. Only an explicit reveal includes a public principal.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DirectoryEvent {
-    Entry { member: crate::vocab::MemberId, names: Vec<String>, scope: Scope, role: Role, operator: bool, has_key: bool },
+    Entry {
+        member: crate::vocab::MemberId,
+        names: Vec<String>,
+        scope: Scope,
+        role: Role,
+        operator: bool,
+        has_key: bool,
+        /// ACCESS-69: how this member signs in; absent when the service has kept nothing of it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        identity: Option<MemberIdentity>,
+    },
     PublicKey { principal: Principal },
     Saved,
     Removed { existed: bool },

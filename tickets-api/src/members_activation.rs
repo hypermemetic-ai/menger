@@ -105,7 +105,7 @@ impl MembersActivation {
         list_stream(self.store.clone(), self.access.clone(), user, scope.map(String::from))
     }
 
-    /// Grants this admin can manage, with display names and opaque member IDs.
+    /// Grants this admin can manage, with display names, opaque member IDs and how each person signs in.
     #[plexus_macros::method(group = "admin")]
     pub async fn directory(&self, #[from_auth(self.access.verify)] user: VerifiedUser) -> impl Stream<Item = DirectoryEvent> + Send + 'static {
         futures::stream::iter(directory::entries(&self.store, &self.access, &user))
