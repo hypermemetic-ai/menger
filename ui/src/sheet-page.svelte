@@ -68,7 +68,6 @@
   import QuotaHistory from "plexus-ui:quota-history";
   import PageReady from "plexus-ui:page-ready";
   import PageComponents from "plexus-ui:page-components";
-  import AppDock from "plexus-ui:app-dock";
   import AgentFollow from "plexus-ui:agent-follow";
   import StudioOpen from "plexus-ui:studio-open";
   import PageStudio from "plexus-ui:page-studio";
@@ -378,7 +377,6 @@
       ["page-usage", PageUsage, F, [], {}, true],
       ["page-quota", PageQuota, F, [], {}, true],
       ["page-components", PageComponents, () => ({ sheet: "loading" }), [], {}, true],
-      ["app-dock", AppDock, () => ({ sheet: "sample" }), [], {}],
       ["agent-follow", AgentFollow, () => ({ sheet: "sample" }), [], {}],
       ["studio-open", StudioOpen, F, [], {}],
       ["page-studio", PageStudio, () => ({ sheet: "loading" }), [], {}, true],
