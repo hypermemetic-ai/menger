@@ -550,6 +550,83 @@ export default async (ctx) => {
     }
   });
 
+  // COMPS-28 (the owner: "esc should take me back to the ticket if I loaded it from the ticket. generally it
+  // should load in the previous page but should have a way to go into the ticket from it"): close and Escape
+  // go back to the page the reader was on before the site, adding no step to the tab's history; Escape is heard
+  // from inside the page; `[data-action=host]` opens the page the mockup is on.
+  await test("leaving_a_site_goes_back_to_where_it_was_opened_from", async () => {
+    const { context, page } = await openPage("#/board");
+    const S = "[data-surface=ticket-page]";
+    try {
+      const pf = page.locator(`${S} ${PF}[data-mockup]`).first();
+      const vp = page.viewportSize();
+      const hash = () => page.evaluate(() => location.hash);
+      const go = (h) => page.evaluate((x) => { location.hash = x; }, h);
+      const panes = () => pf.locator(`[data-field=side] ${PF}[data-state=drawn]`).count();
+      const onBoard = (what) => eventually(what, async () => (await page.locator("[data-board-layout]").count()) === 1 && (await page.locator(S).count()) === 0 && !(await hash()).includes("site"), 10_000);
+      const onTicket = (what) => eventually(what, async () => !(await hash()).includes("site") && (await pf.getAttribute("data-site")) === null && (await panes()) === 3, 10_000);
+      const isSite = (what) => eventually(what, async () => (await hash()).includes("?site") && (await pf.getAttribute("data-site")) === "", 15_000);
+      const asSite = async () => { const pane = pf.locator(`[data-field=side] ${PF}`).first(); await pane.hover(); await pane.locator("[data-action=site]").click(); await isSite("the site is open"); };
+      await onBoard("the board draws");
+      // Opened from the ticket: Escape is back on the ticket, and Back from there is the board, not the site.
+      await go(`#/ticket/${wid}`);
+      await onTicket("the ticket draws its mockup");
+      await asSite();
+      await page.keyboard.press("Escape");
+      await onTicket("Escape is back on the ticket");
+      await page.goBack();
+      await onBoard("Back from the ticket is the board: leaving the site added no step");
+      // Followed from another page: close is back on that page.
+      await go(`#/ticket/${wid}?site`);
+      await isSite("the address followed from the board opens the site");
+      await pf.locator("[data-action=close-full]").click();
+      await onBoard("close is back on the board it was followed from");
+      // Escape pressed inside the page is heard.
+      await go(`#/ticket/${wid}`);
+      await onTicket("the ticket again");
+      await asSite();
+      const within = await inner(page, S, 0);
+      await within.locator("#ran").click();
+      await eventually("the caret is inside the page", async () => page.evaluate(() => document.activeElement?.tagName === "IFRAME"), 5_000);
+      await page.keyboard.press("Escape");
+      await onTicket("Escape pressed inside the page leaves the site");
+      // The third control, at the foot, opens the page the mockup is on; that is a step forward.
+      await asSite();
+      const host = pf.locator("[data-action=host]");
+      assert((await host.textContent()) === "ticket", `the control is named for what holds the page: ${await host.textContent()}`);
+      const [hb, rb] = [await host.boundingBox(), await pf.locator("[data-action=reload].pf-close").boundingBox()];
+      assert(hb && rb && hb.y > vp.height - 60 && hb.x + hb.width <= rb.x, `it stands at the foot, left of reload: ${JSON.stringify([hb, rb])}`);
+      if (process.env.SITE_SHOTS) { await host.hover(); await page.screenshot({ path: `${process.env.SITE_SHOTS}/site-foot.png` }); }
+      await host.click();
+      await onTicket("the ticket the mockup is in");
+      await page.goBack();
+      await isSite("Back from there is the site again");
+      await page.keyboard.press("Escape");
+      await onTicket("and Escape leaves it for the ticket it was opened from");
+    } finally {
+      await context.close();
+    }
+    // A page that takes Escape for itself keeps the site.
+    const KEEPS = `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="menger-view" content="mockup"><title>Keeps Escape</title></head>\n<body><p id="said">no key yet</p><script>addEventListener("keydown", function (e) { if (e.key === "Escape") { e.preventDefault(); document.getElementById("said").textContent = "kept"; } });</script></body></html>`;
+    const kid = made("a page that keeps escape", KEEPS, root);
+    const kept = await openPage(`#/ticket/${kid}?site`);
+    try {
+      const pf = kept.page.locator(`${S} ${PF}[data-mockup]`).first();
+      await eventually("its site is open", async () => (await pf.getAttribute("data-site")) === "", 15_000);
+      const within = await inner(kept.page, S, 0);
+      await within.locator("#said").click();
+      await kept.page.keyboard.press("Escape");
+      await eventually("the page took the key", async () => (await within.locator("#said").textContent()) === "kept", 5_000);
+      await sleep(500);
+      assert((await pf.getAttribute("data-site")) === "", "a key the page took does not leave the site");
+      // Nothing before it: close goes to the ticket the mockup is in.
+      await pf.locator("[data-action=close-full]").click();
+      await eventually("close, with no page before the site, is the ticket", async () => !(await kept.page.evaluate(() => location.hash)).includes("site") && (await pf.getAttribute("data-site")) === null, 8_000);
+    } finally {
+      await kept.context.close();
+    }
+  });
+
   await test("in_the_editor_a_page_is_a_widget_and_the_caret_shows_its_source", async () => {
     const { context, page } = await openPage(`#/edit/${tid}`);
     const S = "[data-surface=editor-screen]";

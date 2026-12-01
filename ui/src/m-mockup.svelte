@@ -76,7 +76,16 @@
      nothing of the app's reaches the art. COMPS-26: `[data-action=site]`
      the page alone filling the tab, as a site, at an address of its own
      (`?site`, `?site=N` for its body's Nth mockup; `[data-site]` while it is
-     open, closed by `close`, Escape or the browser's Back); COMPS-21: several pages in one
+     open, closed by `close`, Escape or the browser's Back); COMPS-28 (the
+     owner: "esc should take me back to the ticket if I loaded it from the
+     ticket. generally it should load in the previous page but should have a
+     way to go into the ticket from it"): `close` and Escape leave a site for
+     the page the reader was on before it, going back in the tab's history
+     to that page and adding no step; with no page of the app before it, for
+     the page the mockup is on. Escape is heard from inside the page too (a
+     line the page's document carries tells of it, unless the page took the
+     key). `[data-action=host]`, at the foot beside reload and close, opens
+     the page the mockup is on: `ticket`, or `note`; COMPS-21: several pages in one
      mockup — a whole document each under a comment line `page: NAME`, the
      first shown; a link to `page:NAME` turns to another inside the same frame,
      and `[data-action=page]` opens one from the head. With the bare attribute
@@ -218,8 +227,11 @@
   /** The document a frame is handed for several pages: it holds them all and shows one, in a frame of its own
    *  that fills it. A page's `<a href="page:NAME">` asks it for another — a message taken only from that inner
    *  frame's own window — so the pages turn inside the one sandboxed frame, and nothing new reaches the app. */
+  /** COMPS-28: the line a handed document carries so that Escape pressed inside it is heard outside it: a key
+   *  pressed in a sandboxed frame is the frame's alone. It says nothing when the page took the key itself. */
+  export const KEY_HOOK = '<script>addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.defaultPrevented)parent.postMessage({type:"menger:mockup-key",key:"Escape"},"*");});<\/script>';
   export function pagesDoc(pages, start) {
-    const hook = '<script>document.addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=a.getAttribute("href")||"";if(h.indexOf("page:")===0){e.preventDefault();parent.postMessage({plexusPage:decodeURIComponent(h.slice(5))},"*");}});<\/script>';
+    const hook = KEY_HOOK + '<script>document.addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=a.getAttribute("href")||"";if(h.indexOf("page:")===0){e.preventDefault();parent.postMessage({plexusPage:decodeURIComponent(h.slice(5))},"*");}});<\/script>';
     const map = {};
     for (const pg of pages) map[pg.name] = pg.html;
     const json = JSON.stringify(map).replace(/</g, "\\u003c");
@@ -227,7 +239,8 @@
       + '<style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}</style></head><body><iframe id="p" title="page"></iframe>'
       + '<script>var P=' + json + ',f=document.getElementById("p"),H=' + JSON.stringify(hook).replace(/</g, "\\u003c") + ';'
       + 'function show(n){if(Object.prototype.hasOwnProperty.call(P,n)){f.setAttribute("data-page",n);f.srcdoc=P[n]+H;}}'
-      + 'addEventListener("message",function(e){if(e.source===f.contentWindow&&e.data&&Object.prototype.hasOwnProperty.call(P,e.data.plexusPage)){show(e.data.plexusPage);parent.postMessage({type:"menger:mockup-page",name:e.data.plexusPage},"*");}});'
+      + 'addEventListener("message",function(e){if(e.source===f.contentWindow&&e.data&&Object.prototype.hasOwnProperty.call(P,e.data.plexusPage)){show(e.data.plexusPage);parent.postMessage({type:"menger:mockup-page",name:e.data.plexusPage},"*");}'
+      + 'else if(e.source===f.contentWindow&&e.data&&e.data.type==="menger:mockup-key"){parent.postMessage({type:"menger:mockup-key",key:e.data.key},"*");}});'
       + 'show(' + JSON.stringify(start).replace(/</g, "\\u003c") + ');<\/script></body></html>';
   }
   /** COMPS-17: the device a named width is drawn in — its body around the frame. */
@@ -389,8 +402,34 @@
     full = screenSize();
     try { box?.requestFullscreen?.()?.catch?.(() => {}); } catch { /* the overlay alone */ }
   }
+  /** COMPS-28: the page the reader was on before this site — the nearest earlier step of the tab's history that
+   *  is a page of this app and not this same site. Read from the Navigation API, which lists the tab's own steps
+   *  and none that the framed page's links made; null where there is none, or no such API. */
+  function before() {
+    try {
+      const nav = window.navigation, at = nav?.currentEntry?.index;
+      if (!nav || !(at > 0)) return null;
+      const here = new URL(location.href), mine = siteHash(0).split("?")[0], steps = nav.entries();
+      for (let i = at - 1; i >= 0; i--) {
+        const u = new URL(steps[i].url);
+        if (u.origin !== here.origin || u.pathname !== here.pathname) return null;   // another document: no page of the app
+        const [path, query = ""] = u.hash.split("?");
+        if (path !== mine || !query.split("&").some(p => /^site(=|$)/.test(p))) return steps[i];
+      }
+    } catch { /* no Navigation API here */ }
+    return null;
+  }
+  /** The page the mockup is on: the site's own address without `?site`. A step forward, so Back returns here. */
+  function openHost() { site = false; if (siteAsked()) location.hash = siteHash(0); }
+  /** `close` and Escape: back to the page before the site, by its key (past any step the page's own links
+   *  made, which Back alone would only undo one at a time); with none before it, to the page the mockup is on. */
+  function leaveSite() {
+    const to = before();
+    if (to) { try { window.navigation.traverseTo(to.key).committed.catch(openHost); return; } catch { /* as with none */ } }
+    openHost();
+  }
   function closeFull() {
-    if (site) { site = false; if (siteAsked()) location.hash = siteHash(0); return; }
+    if (site) { leaveSite(); return; }
     full = null; wasFs = false;
     try { if (document.fullscreenElement) document.exitFullscreen?.()?.catch?.(() => {}); } catch { /* already out */ }
   }
@@ -398,10 +437,30 @@
     if (!full) return;
     const fit = () => { full = screenSize(); };
     const fs = () => { if (document.fullscreenElement) { wasFs = true; fit(); } else if (wasFs) closeFull(); };
-    const key = (e) => { if (e.key === "Escape") closeFull(); };
-    window.addEventListener("resize", fit); document.addEventListener("fullscreenchange", fs); window.addEventListener("keydown", key);
-    return () => { window.removeEventListener("resize", fit); document.removeEventListener("fullscreenchange", fs); window.removeEventListener("keydown", key); };
+    window.addEventListener("resize", fit); document.addEventListener("fullscreenchange", fs);
+    return () => { window.removeEventListener("resize", fit); document.removeEventListener("fullscreenchange", fs); };
   });
+  // COMPS-28: Escape is the host's chord, declared while the page fills the tab or the screen and taken by it
+  // alone (`only`), as an open image's and the code's are. A listener of the component's own heard the key
+  // beside the page under it, so the ticket's own `escape` ran too and Escape from a site ended on the board.
+  const filling = $derived(!!full);
+  $effect(() => {
+    if (!filling) return;
+    return untrack(() => bus.keys({ escape: { to: () => closeFull(), label: "leave the page that fills the tab", in_inputs: true, only: true } }));
+  });
+  // COMPS-28: Escape pressed inside the page, as its own line tells it (KEY_HOOK): taken only from this
+  // mockup's shown frame, and only while the page fills the tab or the screen.
+  $effect(() => {
+    if (!full || !stage) return;
+    const told = (event) => {
+      const frame = stage?.querySelector('iframe[data-buffer="shown"]');
+      if (frame && event.source === frame.contentWindow && event.data?.type === "menger:mockup-key" && event.data.key === "Escape") closeFull();
+    };
+    window.addEventListener("message", told);
+    return () => window.removeEventListener("message", told);
+  });
+  /** What the page the mockup is on is called at the site's foot. */
+  const holder = () => (/^#\/(sv\/)?(t|ticket|edit)\//.test(location.hash) ? "ticket" : /^#\/(note|doc)\//.test(location.hash) ? "note" : "page");
   $effect(() => {
     if (only != null || !framed || !root) return;
     const follow = () => { const n = siteAsked(); site = n > 0 && n === place(); };
@@ -529,8 +588,9 @@
     untrack(() => {
       linkedPage = null;
       const n = ++asked;
-      const hand = (page) => {
+      const hand = (given) => {
         if (n !== asked) return;
+        const page = given + KEY_HOOK;
         if (!f) {
           f = bus.frame(stage, { html: page, width, height, max: LIMIT, start, title, popups: body, theme: body, uses: READS,
             onsize: (h) => (said = h), onstate: (s) => { if (s !== "loading") phase = s; } });
@@ -585,7 +645,7 @@
             <div class="pf-frames" bind:this={stage} style:width={sized ? `${Wv}px` : "100%"} style:height={`${Hv}px`}></div>
           </div>
         </div>
-        {#if full}<button type="button" class="pf-close pf-again" data-action="reload" onclick={reload}>reload</button><button type="button" class="pf-close" data-action="close-full" onclick={closeFull}>close</button>{/if}
+        {#if full}{#if site}<button type="button" class="pf-close pf-host" data-action="host" title={`open the ${holder()} this page is in`} onclick={openHost}>{holder()}</button>{/if}<button type="button" class="pf-close pf-again" data-action="reload" onclick={reload}>reload</button><button type="button" class="pf-close" data-action="close-full" onclick={closeFull}>close</button>{/if}
         {#if framed && !full && only == null}{@render resizeGrip()}{/if}
       </div>
       {#if framed}
@@ -636,6 +696,7 @@
   .pf-close { position: fixed; top: 10px; right: 10px; z-index: 2147483001; padding: 2px 10px; font-family: var(--font-text); font-size: 12px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; opacity: .35; }
   .pf-close:hover, .pf-close:focus-visible { opacity: 1; }
   .pf-again { right: 72px; }
+  .pf-host { right: 141px; }
   /* COMPS-26: as a site the two controls leave the page's own bar alone — at the foot, shown as it opens, then
      gone until the pointer is on them again; always shown where there is no pointer. */
   .pf-box.site { margin: 0; padding: 0; }
