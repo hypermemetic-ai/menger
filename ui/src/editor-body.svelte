@@ -146,8 +146,6 @@
   /** A drawn file's own controls — a player, a viewer, a download, a card's source — used where they are:
    *  the caret stays out and the browser keeps the click (EDITOR-10, EDITOR-28). */
   const FILE_OWN = "[data-media-live] :is(video, audio, iframe, a[download]), [data-media-live] a.mx-src";
-  /** What takes the focus itself when pressed (a press on anything else in a drawn block leaves the focus be). */
-  const TAKES_FOCUS = "a[href], button, input, select, textarea, summary, label, iframe, video, audio, object, embed, [tabindex], [contenteditable=true], [contenteditable=''], [contenteditable=plaintext-only]";
 
   // EDITOR-26: undo and redo, whatever has focus. Every editor on the page registers here (a sheet may hold
   // more than one); each binds the keys with `only`, so one press runs one of these functions, which picks:
@@ -201,7 +199,7 @@
   import { markdown as markdownSupport, markdownKeymap, markdownLanguage } from "@codemirror/lang-markdown";
   import { syntaxTree } from "@codemirror/language";
   import * as Y from "yjs";
-  import { yCollab, ySyncAnnotation, yUndoManagerKeymap } from "y-codemirror.next";
+  import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
   import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
   import { langOf } from "./code-card.svelte";
   import { authorChanged } from "./tag-components.svelte";
@@ -217,7 +215,6 @@
   // Yjs CRDT, live). Fixed at mount, as the document is.
   const isNote = untrack(() => kind === "note");
   const b = bus();
-  setContext("menger:tag-bus", b);
   // COMPS-2: the blocks it mounts draw their pages through the bus (page-frame), so they get its context.
   // EDITOR-20: every block drawn here gives its ticket ids as pills (ticket-pills), the blocks it mounts too.
   providePills();
@@ -677,7 +674,6 @@
   /** Every transaction: when it changes what is shown as markdown, sent pinned and without scrolling. */
   function dispatched(trs, v) {
     const last = trs[trs.length - 1];
-    if (trs.some(tr => tr.effects.some(e => e.is(choosePage)))) { v.update(trs); return; }
     let pin = trs.map((t) => t.annotation(Pin)).find(Boolean) ?? null;
     if (!pin && !trs.some((t) => t.docChanged) && shownKey(v.state) !== shownKey(last.state)) {
       const was = v.state.selection.main.head, now = last.state.selection.main.head;
@@ -711,97 +707,9 @@
     v.dispatch({ selection: { anchor: to }, scrollIntoView: true, userEvent: "select" });
     return true;
   }
-  // Page breaks live in the shared text so agents, history and anchored comments use the same offsets.
-  const pageCache = new WeakMap();
-  const choosePage = StateEffect.define();
-  const pageId = StateField.define({
-    create: () => "first",
-    update: (id, tr) => tr.effects.find(e => e.is(choosePage))?.value ?? id,
-  });
-  let pageList = $state.raw([]);
-  let selectedId = $state("first");
-  let pageForm = $state("");
-  let pageName = $state("");
-  function pagesOf(doc) {
-    if (pageCache.has(doc)) return pageCache.get(doc);
-    const text = doc.toString();
-    const pages = [];
-    // The UUID and the complete, reserved line distinguish a page break from ordinary Markdown.
-    const marker = /^<!-- menger-page ([0-9a-f-]{36}) ([^\n]+?) -->$/gm;
-    for (const m of text.matchAll(marker)) {
-      if (!pages.length && m.index > 0) pages.push({ id: "first", title: "Page 1", from: 0 });
-      if (pages.length) pages.at(-1).to = Math.max(pages.at(-1).from, m.index - 1);
-      const end = m.index + m[0].length;
-      pages.push({ id: m[1], title: m[2], marker: m.index, markerEnd: end, from: Math.min(doc.length, end + 1) });
-    }
-    if (pages.length) pages.at(-1).to = doc.length;
-    pageCache.set(doc, pages);
-    return pages;
-  }
-  function pageOf(doc, id) {
-    const pages = pagesOf(doc);
-    return pages.find(p => p.id === id) ?? pages[0];
-  }
-  function selectPage(id) {
-    const page = pageOf(view.state.doc, id);
-    if (!page) return;
-    view.dispatch({ effects: choosePage.of(page.id), selection: { anchor: page.from }, scrollIntoView: true });
-    pageForm = "";
-  }
-  function savePageName() {
-    const title = pageName.trim().replace(/[\r\n]+/g, " ").replaceAll("-->", "→");
-    if (!view || !title) return;
-    const doc = view.state.doc;
-    const current = pageOf(doc, selectedId);
-    const rename = pageForm === "Rename page";
-    const id = rename && current?.marker != null ? current.id : crypto.randomUUID();
-    const marker = `<!-- menger-page ${id} ${title} -->`;
-    let changes;
-    if (rename) {
-      changes = current?.marker != null
-        ? { from: current.marker, to: current.markerEnd, insert: marker }
-        : { from: 0, insert: marker + "\n" };
-    } else {
-      // The implicit first page exists even when the note starts empty.
-      changes = { from: doc.length, insert: "\n" + marker + "\n" };
-    }
-    yUndoMgr?.stopCapturing();
-    view.dispatch({ changes, effects: choosePage.of(id), selection: { anchor: rename ? changes.from + marker.length + (changes.to == null ? 1 : 0) : doc.length + changes.insert.length } });
-    yUndoMgr?.stopCapturing();
-    selectPage(id);
-    pageName = "";
-  }
-  // Keep local editing on the visible page. Remote changes and undo still address the whole Y.Text.
-  const withinPage = EditorState.transactionFilter.of(tr => {
-    const choice = tr.effects.find(e => e.is(choosePage));
-    const id = choice?.value ?? tr.startState.field(pageId);
-    const page = pageOf(tr.startState.doc, id);
-    if (page && tr.docChanged && !choice && !tr.annotation(ySyncAnnotation)) {
-      let outside = false;
-      tr.changes.iterChangedRanges((a, b) => { if (a < page.from || b > page.to) outside = true; });
-      if (outside) return [];
-    }
-    const next = pageOf(tr.newDoc, id);
-    if (!next || !tr.newSelection.ranges.some(r => r.from < next.from || r.to > next.to)) return tr;
-    const cap = n => Math.max(next.from, Math.min(next.to, n));
-    const ranges = tr.newSelection.ranges.map(r => EditorSelection.range(cap(r.anchor), cap(r.head)));
-    return [tr, { selection: EditorSelection.create(ranges, tr.newSelection.mainIndex), sequential: true }];
-  });
   const BLOCKS = new WeakMap();
   /** `blocks()` of a document, kept per document (a document is immutable). */
-  function blocksOf(doc) {
-    if (BLOCKS.has(doc)) return BLOCKS.get(doc);
-    const pages = isNote ? pagesOf(doc) : [];
-    const parsed = pages.length ? pages.flatMap(p => blocks(doc.sliceString(p.from, p.to)).map(b => ({
-      ...b, from: b.from + p.from, to: b.to + p.from,
-    }))) : blocks(doc.toString());
-    if (pages.length && parsed.some(b => b.src)) {
-      const spans = new Map(tagSpans(doc.toString()).map(s => [s.from, s]));
-      for (const b of parsed) if (b.src && spans.has(b.from)) b.src.n = spans.get(b.from).n;
-    }
-    BLOCKS.set(doc, parsed);
-    return parsed;
-  }
+  const blocksOf = (d) => { let b = BLOCKS.get(d); if (!b) { b = blocks(d.toString()); BLOCKS.set(d, b); } return b; };
 
   /** NOTES-5: under the block that holds a mark's range, the component it places — its card moved, never made
    *  again (note-margin's `placedCard`), so the component is mounted once whichever way the block is drawn;
@@ -949,13 +857,9 @@
     const hands = state.field(handed);
     const out = [];
     const shown = [];
-    const page = isNote && pageOf(state.doc, state.field(pageId));
-    if (page?.from > 0) out.push(Decoration.replace({ block: true, inclusive: false }).range(0, page.from));
-    if (page && page.to < state.doc.length) out.push(Decoration.replace({ block: true, inclusive: false }).range(page.to, state.doc.length));
     for (let k = 0; k < all.length; k++) {
       const blk = all[k];
-      if (page && (blk.from < page.from || blk.from > page.to)) continue;
-      const end = Math.min(page ? page.to : state.doc.length, k + 1 < all.length ? all[k + 1].from - 1 : state.doc.length);
+      const end = k + 1 < all.length ? all[k + 1].from - 1 : state.doc.length;
       // NOTES-5: the marks the block holds — drawn in its drawing, or (the caret's) its dot and lines of state.
       const marks = isNote ? marksIn(state, blk.from, end) : [];
       const here = focus && ranges.some((r) => r.from <= end && r.to >= blk.from);
@@ -1080,7 +984,7 @@
 
   const drawn = StateField.define({
     create: surface,
-    update(deco, tr) { return tr.docChanged || tr.selection || tr.effects.some((e) => e.is(focusFx) || e.is(handAdd) || e.is(handClear) || e.is(repaint) || e.is(choosePage) || e.is(setNoteMarks)) ? surface(tr.state) : deco; },
+    update(deco, tr) { return tr.docChanged || tr.selection || tr.effects.some((e) => e.is(focusFx) || e.is(handAdd) || e.is(handClear) || e.is(repaint) || e.is(setNoteMarks)) ? surface(tr.state) : deco; },
     provide: (f) => EditorView.decorations.from(f),
   });
   const look = EditorView.theme({
@@ -1373,7 +1277,7 @@
         extensions: [
           isNote ? yCollab(ytext, aware, { undoManager: (yUndoMgr = new Y.UndoManager(ytext)) }) : history(),
           isNote ? keymap.of(yUndoManagerKeymap) : [],
-          isNote ? [pageId, withinPage, threadMarks] : [],
+          isNote ? threadMarks : [],
           isNote ? noteMarks : [],
           keymap.of([
             // EDITOR-13: no modified key here — save, bold, italic, a link and ask are the engine's (`commands`).
@@ -1389,16 +1293,9 @@
           drawn,
           media.extension,
           look,
-          placeholder(isNote ? "Start writing…" : "Write here — # a heading, - a list, **bold**; it saves as you type"),
+          placeholder("Write here — # a heading, - a list, **bold**; it saves as you type"),
           EditorView.updateListener.of((u) => {
-            if (isNote && (u.docChanged || u.transactions.some(tr => tr.effects.some(e => e.is(choosePage))))) {
-              pageList = pagesOf(u.state.doc);
-              selectedId = pageOf(u.state.doc, u.state.field(pageId))?.id ?? "first";
-            }
             if (u.selectionSet || u.focusChanged || u.geometryChanged || u.docChanged) place?.changed();
-            if (isNote && u.view.hasFocus && (u.selectionSet || u.docChanged) && !u.transactions.some(tr => tr.annotation(Outside))) {
-              u.view.dom.dispatchEvent(new Event("menger:note-caret", { bubbles:true }));
-            }
             if (u.selectionSet) hasSelection = !u.state.selection.main.empty;
             if (u.focusChanged && u.view.hasFocus !== u.state.field(focused)) queueMicrotask(() => view?.dispatch({ effects: focusFx.of(view.hasFocus) }));
             if (u.focusChanged && u.view.hasFocus) undoHere.used(); // EDITOR-26: the editor an undo off the text is for
@@ -1423,28 +1320,12 @@
     // block never reaches, and a click in the editor's end would put at the passage's last line).
     const v = view;
     v.dom.addEventListener("mousedown", (ev) => { const u = underPlaced(v, ev); if (!u) return; ev.preventDefault(); ev.stopPropagation(); lineUnder(v, u); }, true);
-    // The owner: "fix the issue when clicking an interactive element on a note before any text that scrolls me to the
-    // top of the note". A press on a drawn thing that is used where it is (an image that zooms, a card, a placed
-    // component's surface) and takes no focus of its own would put the browser's focus in the editor, whose caret,
-    // never placed, is the note's start: that unit was shown as its source and scrolled into sight (`hold`), at once
-    // or when the zoom closed and gave the focus back. Unless a block's own press entered it (`enter`, which
-    // prevents the default), the focus stays where it was; a control that takes the focus still does.
-    v.contentDOM.addEventListener("mousedown", (ev) => {
-      if (ev.button !== 0 || ev.defaultPrevented || v.hasFocus) return;
-      const t = ev.target, w = t instanceof Element ? t.closest("[contenteditable=false]") : null;
-      if (!w || !v.contentDOM.contains(w) || w.contains(t.closest(TAKES_FOCUS))) return;
-      ev.preventDefault();
-    });
     drawWhole(view);
     place = editorPlace(v, isNote ? "note" : "ticket", doc_id, scrollerOf, (ranges, main) => {
       const selection = EditorSelection.create(ranges.map(([anchor, head]) => EditorSelection.range(anchor, head)), main);
       v.dispatch({ selection, scrollIntoView: false });
     });
-    if (isNote) {
-      pageList = pagesOf(v.state.doc);
-      if (pageList.length) selectPage(pageList[0].id);
-      moved();
-    }
+    if (isNote) moved();
   }
   /** Whether the surface can be drawn: the document read — and, for a note, its CRDT synced. */
   const ready = () => t && (!isNote || synced);
@@ -1525,21 +1406,7 @@
   {:else if !t}
     <p class="empty" data-empty data-not-found>No {isNote ? "note" : "ticket"} {doc_id} here{(isNote ? meta.message : ticket.message) ? ` — ${isNote ? meta.message : ticket.message}` : ""}.</p>
   {:else}
-    {#if isNote && synced}<div class="canvas-tools">
-      {#if pageList.length}
-        <nav class="pages" aria-label="Note pages">
-          {#each pageList as page}<button type="button" class="pick" aria-current={page.id === selectedId ? "page" : undefined} onclick={() => selectPage(page.id)}>{page.title}</button>{/each}
-        </nav>
-      {/if}
-      <button type="button" class="pick" onclick={() => { pageForm = "Add page"; pageName = ""; }}>Add page</button>
-      {#if pageList.length}<button type="button" class="pick" onclick={() => { pageForm = "Rename page"; pageName = pageOf(view.state.doc, selectedId).title; }}>Rename page</button>{/if}
-      <button class="pick" type="button" onclick={() => foldMenu.openCanvas()}>Open canvas</button></div>
-      {#if pageForm}<form class="page-form" onsubmit={ev => { ev.preventDefault(); savePageName(); }}>
-        <label>Page name <input required maxlength="100" bind:value={pageName} onkeydown={ev => { if (ev.key === "Escape") pageForm = ""; }}/></label>
-        <button class="pick" disabled={!pageName.trim()}>{pageForm}</button>
-        <button type="button" class="pick" onclick={() => pageForm = ""}>Cancel</button>
-      </form>{/if}
-    {/if}
+    {#if isNote && synced}<div class="canvas-tools"><button class="pick" type="button" onclick={() => foldMenu.openCanvas()}>Open canvas</button></div>{/if}
     {#if bare}<TicketView edit={bodyMount}/>{:else}<TicketView status={t.status} edit={bodyMount} titleEdit={titleMount}/>{/if}
   {/if}
   {#if isNote && t && synced}<Margin id={doc_id} {ydoc} view={() => view} tick={marginTick}/>{/if}
@@ -1570,14 +1437,10 @@
       {:else}<a class="revs" href={ticketHref({ id: doc_id })} data-action="revisions">revisions</a>{/if}
     </p>
   {/if}
-  {#if isNote && !replaying}<div data-slot="keyboard-inset" data-component="note-keyboard"></div>{/if}
 </section>
 
 <style>
-  .canvas-tools, .pages, .page-form { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
-  .canvas-tools, .page-form { justify-content: flex-end; margin-bottom: 8px; }
-  .pages { margin-right: auto; }
-  .pages [aria-current="page"] { color: var(--accent); border-bottom-color: currentColor; font-weight: var(--weight-strong); }
+  .canvas-tools { display: flex; justify-content: flex-end; }
   .editor-body :global(.blk-in img:not(a img, button img, label img, [role=radio] img, [data-no-zoom] img)) { cursor: zoom-in; } /* EDITOR-31 */
   .editor-body { position: relative; display: block; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
   .state { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0 0; padding-top: 8px; font-size: 11px; color: var(--muted); border-top: var(--border) solid var(--line); }
@@ -1634,52 +1497,6 @@
   .editor-body :global(.eb-h) { font-family: var(--font-display); font-weight: var(--weight-strong); line-height: 1.3; }
   .editor-body :global(.eb-h1) { font-size: 20px; }
   .editor-body :global(.eb-h2) { font-size: 16px; }
-  /* A note reads as one manuscript while the caret moves between a drawn block and its source. */
-  .editor-body[data-kind=note] {
-    --manuscript-h1: clamp(26px, 4.8cqi, 34px);
-    --manuscript-h2: clamp(22px, 3.8cqi, 28px);
-  }
-  .editor-body[data-kind=note] :global(.ticket-view > .head) {
-    padding-bottom: clamp(14px, 3cqi, 24px);
-    margin-bottom: clamp(16px, 3cqi, 24px);
-    border-bottom: var(--border) solid var(--line);
-  }
-  .editor-body[data-kind=note] :global(.cm-content) {
-    min-height: 8em;
-    font: normal clamp(17px, 2.6cqi, 19px)/1.64 var(--editorial);
-  }
-  .editor-body[data-kind=note] :global(.eb-h),
-  .editor-body[data-kind=note] :global(.blk-in > :is(h1, h2, h3, h4)) {
-    font-family: var(--editorial);
-    font-weight: var(--weight-medium);
-    letter-spacing: -.025em;
-    line-height: 1.22;
-  }
-  .editor-body[data-kind=note] :global(.blk-in > h1),
-  .editor-body[data-kind=note] :global(.eb-h1) { font-size: var(--manuscript-h1); }
-  .editor-body[data-kind=note] :global(.blk-in > h2),
-  .editor-body[data-kind=note] :global(.eb-h2) { font-size: var(--manuscript-h2); }
-  .editor-body[data-kind=note] :global(.blk-in > :is(h3, h4)),
-  .editor-body[data-kind=note] :global(.eb-h:not(.eb-h1, .eb-h2)) {
-    font-size: 1.08em; font-weight: var(--weight-strong);
-  }
-  .editor-body[data-kind=note] :global(.cm-placeholder) { font-style: italic; }
-  .editor-body[data-kind=note] .here {
-    gap: 4px 12px; margin-bottom: 14px; font: 12px/1.4 var(--sans);
-  }
-  .editor-body[data-kind=note] .state {
-    gap: 6px; padding-block: 12px; font: 12px/1.4 var(--sans);
-  }
-  .editor-body[data-kind=note] .pick {
-    min-height: 32px; padding: 4px 12px; border-radius: var(--radius-pill);
-  }
-  .editor-body[data-kind=note] .pick[aria-pressed=true], .editor-body[data-kind=note] .pick:global([data-sheet~=checked]) {
-    color: var(--bg); background: var(--ink); border-color: var(--ink);
-  }
-  @container note-col (max-width: 450px) {
-    .editor-body[data-kind=note] .state .pick { min-height: 36px; }
-    .editor-body[data-kind=note] .state kbd { display: none; }
-  }
   .editor-body :global(.eb-em) { font-style: italic; }
   .editor-body :global(.eb-strong) { font-weight: var(--weight-strong); }
   .editor-body :global(.eb-strike) { text-decoration: line-through; color: var(--muted); }
@@ -1714,7 +1531,6 @@
   .editor-body :global(.nm-u.nm-linked) { color: var(--accent); text-decoration-color: var(--accent); cursor: pointer; }
   .editor-body :global(.nm-u[data-preview-mark]:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
   .editor-body :global(.nm-placed[data-mark-preview]:popover-open) {
-    /* SURFACE-26: the card's place is note-margin's to set, on the card; unset, it is where the browser puts it. */
     --preview-left: auto; --preview-top: auto; --preview-height: none;
     position: fixed; inset: auto; left: var(--preview-left); top: var(--preview-top);
     margin: 0; width: min(28rem, calc(100vw - 16px)); max-height: var(--preview-height);

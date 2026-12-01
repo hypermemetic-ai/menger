@@ -1,12 +1,41 @@
-<!-- The page indicator is a thin rule above the content while its section loads.
-     It appears after 200 ms, clears on ready, and never intercepts input.
-     A numbered size draws the original UI-20 descent lens for the component sheet.
-     Both modes honour ready, sticky until topics, ondone and tile.done. -->
+<!-- UI-20: menger's loading tile — option A, "the descent", with its hand-off
+     "lens opens" at calm pace (the owner, 2026-11-17: "build the first
+     option"); real Svelte (svelte/1), ported from the ticket's mockup, not
+     redesigned. A round lens of the site's glass over the sponge's face,
+     drawn in lines of light, falling inward without end: about (1/4, 1/4)
+     the carpet is the same picture nine times nearer, so the zoom never
+     resets. The rim bends what passes under it toward the middle, each of
+     seven wavelengths a little further, so its edges split.
+
+     What it covers: its offset parent — a page places it in a section of its
+     own (`data-slot="tile"`, ui/slots.json), positioned over the part that
+     waits; the page under it mounts and loads as it would without it.
+     `ready`: false while that part loads (a mark's `"true"` / `"false"`);
+     or `until`, sticky bus topics (space-separated), ready once each has been
+     said and none said `{ ready: false }`. It waits 200 ms before it draws
+     anything, so a warm load never sees it; ready by then, it never draws.
+     On ready the zoom comes to rest (its speed falling evenly to nothing over
+     0.8 s), the rim's colour calms, then the page opens out from the lens as
+     a widening circle while the drawing fades: the page starts at 1.0 s and
+     is whole at 1.9 s. Done, it says so — `ondone()`, `tile.done` on the bus
+     and `[data-state=done]` — and it is shown again if `ready` turns false.
+     It never holds a page for good: shown 15 s with the part still not
+     ready, it hands off all the same and stays away until that part has
+     been ready once, so a read that never answers leaves the page's own
+     waiting state in view, not the tile.
+     Reduced motion: one still frame, and a plain 0.2 s cross-fade. No WebGL
+     (or another tile holding the page's one context): the same window drawn
+     once in lines, still. It draws nothing while the tab is hidden or the
+     lens out of view, and afterwards frees its program, shaders, buffer and
+     context, and removes its canvas. Colours are the theme's (`--tile-*`,
+     `--bg`, `--accent`), read when it starts. -->
 <script module>
   export const uses = [];
 
   /** The page's one WebGL context for tiles, shared by every bundle's copy of this module. */
   const LOCK = Symbol.for("menger.tile.webgl");
+  /** A page-sized lens: half the shorter side of what it covers, 120 to 440 px. */
+  const PAGE = [0.5, 440];
   /** The longest a tile stays over a part that never says it is ready, in ms. */
   const LONGEST = 15000;
   /** The calm hand-off, "lens opens", in seconds: the page starts to show, the drawing is gone. */
@@ -200,6 +229,7 @@
   let mode = $state(null); // "webgl" | "flat", once shown
   let reduced = $state(false);
   let px = $state(0);
+  let box = $state({ h: 0, top: 0, vh: 0 });
   let opening = $state(null); // the mask's circle, while the page opens out from the lens
   let cover = $state(null), host = $state(null);
   let lens = null, wait = 0, timers = [], raf = 0;
@@ -241,8 +271,14 @@
     reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     phase = "shown";
     later(() => { if (phase === "shown" && !isReady) { lifted = true; leave(); } }, LONGEST);
-    if (fixed == null) return;
-    px = fixed;
+    await settled();
+    if (phase !== "shown" || !cover) return;
+    // what it covers, from its top to the window's foot; the lens in the middle of what is in view
+    const r = cover.getBoundingClientRect();
+    const h = Math.max(r.height, fixed ? 0 : innerHeight - r.top);
+    const top = Math.max(0, -r.top), vh = Math.max(0, Math.min(h, innerHeight - r.top) - top);
+    box = { h, top, vh: fixed ? r.height : vh };
+    px = fixed ?? Math.round(Math.max(120, Math.min(PAGE[1], Math.min(r.width, vh) * PAGE[0])));
     await settled();
     if (phase !== "shown" || !host) return;
     const colours = { bg: rgb(host, "--bg"), glass: rgb(host, "--tile-glass"), light: rgb(host, "--tile-light"), accent: rgb(host, "--accent") };
@@ -253,7 +289,6 @@
 
   // The hand-off: reduced motion a plain cross-fade; else at rest, calmed, and the page opened from the lens.
   function leave() {
-    if (fixed == null) { finish(); return; }
     phase = "leaving";
     if (reduced) { later(finish, 220); return; }
     if (lens) lens.ready({ page: openPage, done: () => (lens = null) });
@@ -290,19 +325,15 @@
   onDestroy(clear);
 
   const mask = $derived(opening ? `radial-gradient(circle at ${opening.x.toFixed(1)}px ${opening.y.toFixed(1)}px, transparent ${opening.r.toFixed(1)}px, #000 ${(opening.r + 1).toFixed(1)}px)` : null);
-
+  const coverStyle = $derived([box.h && !fixed ? `height:${box.h}px` : "", mask ? `-webkit-mask-image:${mask};mask-image:${mask}` : ""].filter(Boolean).join(";") || null);
 </script>
 
-<div class="mt" data-tile data-state={phase} data-mode={mode} data-size={fixed ?? "page"} aria-hidden={fixed ? "true" : undefined}
+<div class="mt" data-tile data-state={phase} data-mode={mode} data-size={fixed ?? "page"} aria-hidden="true"
      style:width={fixed ? `${Math.round(fixed * 1.5)}px` : null} style:height={fixed ? `${Math.round(fixed * 1.5)}px` : null}>
-  {#if fixed == null}
-    {#if phase === "shown"}
-      <div class="mt-progress" role="progressbar" aria-label="Loading page"></div>
-    {/if}
-  {:else if phase === "shown" || phase === "leaving"}
+  {#if phase === "shown" || phase === "leaving"}
     <div class="mt-cover" class:leaving={phase === "leaving"} class:fading={phase === "leaving" && reduced} bind:this={cover}
-         style:mask-image={mask}>
-      <div class="mt-stage">
+         style={coverStyle}>
+      <div class="mt-stage" style:top={fixed ? null : `${box.top}px`} style:height={fixed ? null : `${box.vh}px`}>
         <div class="mt-stack">
           <div class="mt-host" bind:this={host} style:width={`${px}px`} style:height={`${px}px`}>
             {#if mode === "flat"}
@@ -311,6 +342,7 @@
               </div>
             {/if}
           </div>
+          {#if !fixed}<div class="mt-word">menger</div>{/if}
         </div>
       </div>
     </div>
@@ -327,8 +359,8 @@
   .mt-stage { position: absolute; left: 0; right: 0; top: 0; height: 100%; display: grid; place-items: center; }
   .mt-stack { display: flex; flex-direction: column; align-items: center; gap: 22px; }
   .mt-host { position: relative; animation: mt-in .3s linear both; }
-  .mt-progress { position: absolute; inset: 0 auto auto 0; width: min(56px, 20%); height: 2px; background: var(--accent); animation: mt-pulse 1s ease-in-out infinite alternate; }
-  @keyframes mt-pulse { from { opacity: .4; } to { opacity: .85; } }
+  .mt-word { font-family: var(--font-text); font-size: 12px; font-weight: var(--weight-medium); letter-spacing: .06em; color: var(--muted); animation: mt-in .6s linear .35s both; }
+  .leaving .mt-word { animation: mt-out .2s linear both; }
 
   /* No WebGL: the same window in lines, in a lens of CSS; still. The light falls off toward the rim. */
   .flat { position: absolute; inset: 0; overflow: hidden; border-radius: 50%; background: var(--tile-glass);
@@ -340,7 +372,8 @@
   .flat.going { opacity: 0; transform: translateY(-8px); transition: opacity .4s ease .3s, transform .4s ease .3s; }
 
   @keyframes mt-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes mt-out { from { opacity: 1; } to { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) {
-    .mt-host, .mt-progress { animation: none; }
+    .mt-host, .mt-word { animation: none; }
   }
 </style>

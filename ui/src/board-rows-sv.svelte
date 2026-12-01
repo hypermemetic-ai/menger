@@ -224,7 +224,7 @@
 <style>
   .board { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--bg); }
   .board-head { display: flex; gap: 6px; align-items: baseline; padding: 7px 14px; color: var(--muted); background: var(--panel); border-bottom: var(--border) solid var(--line); }
-  .board-count { color: var(--ink); font: 24px/1 var(--editorial); font-variant-numeric: tabular-nums; }
+  .board-count { color: var(--ink); font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
   .board-status { margin-left: auto; font-size: 11px; color: var(--warn); }
   .board-status::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; vertical-align: 1px; border-radius: 50%; background: var(--warn); }
   .board-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; }
@@ -247,9 +247,9 @@
   .board[data-order=changed] .board-row { grid-template-columns: 10px 104px minmax(0, 1fr) auto auto 40px; }
   .row-when { font-size: 11px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
   .row-id { color: var(--accent); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
-  .row-title { font: 14px var(--sans); overflow: hidden; text-overflow: ellipsis; }
+  .row-title { overflow: hidden; text-overflow: ellipsis; }
   .row-kind { color: var(--muted); font-size: 11px; }
-  .row-status { display: inline-block; padding: 0 7px; font-size: 11px; line-height: 18px; border-radius: var(--radius-pill); background: var(--st-draft-bg); color: var(--st-draft-fg); }
+  .row-status { display: inline-block; padding: 0 7px; font-size: 11px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .board-row[data-status=Draft] .row-status { background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .board-row[data-status=Pending] .row-status { background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .board-row[data-status=Ready] .row-status { background: var(--st-ready-bg); color: var(--st-ready-fg); }

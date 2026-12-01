@@ -57,7 +57,7 @@
   let addRole = $state("viewer");
   let newKind = $state("principal");
   let newName = $state("");
-  const roles = ["viewer", "editor", "admin", "deployer", "chatter", "agent_user"];
+  const roles = ["viewer", "editor", "admin", "deployer", "chatter"];
   const members = $derived.by(() => {
     const groups = new Map();
     for (const row of rows) {

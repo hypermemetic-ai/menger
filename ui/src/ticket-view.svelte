@@ -319,7 +319,6 @@
   // field — the tag's own name when it holds no words at all; inline among words, a caption beside them.
   // COMPS-16: the body this draws sits in — `{ kind: ticket | note, id, editor }`, from the context ticket-body
   // and editor-body give (none elsewhere: a preview, a revision); handed to a drawn tag with its own source.
-  const tagBus = getContext("menger:tag-bus");
   const bodyOf = getContext("menger:body-of") ?? null;
   function enhance(node, given) {
     let placed = [];
@@ -330,7 +329,7 @@
     const clear = () => { for (const dispose of comparisons) dispose(); comparisons = []; pills?.destroy(); pills = null; tags?.destroy(); tags = null; for (const p of placed) { unmount(p.app); p.at.remove(); } placed = []; };
     // The piece (`{ text, src? }`): drawn again only when its text or its tag's place moves.
     const place = (q) => {
-      const k = `${q.of?.kind ?? ""}/${q.of?.id ?? ""}\u0000${q.src?.n ?? ""}\u0000${pieceSource(q)}\u0000${q.text}`;
+      const k = `${q.src?.n ?? ""}\u0000${pieceSource(q)}\u0000${q.text}`;
       if (k === key) return;
       // COMPS-23: the tag's own save — what is drawn wrote this text, and stays as it is.
       if (key !== null && q.src && isOwn(q.text)) { key = k; return; }
@@ -376,12 +375,12 @@
       }
       // COMPS-4: each ```component fence's save, said under its card; each tag drawn by its component.
       // COMPS-8: the card is closed; its line names the component and opens its source.
-      placed.push(...defLines(node, text, (at, d, card) => mount(DefLine, { target: at, props: { ...d, card, ticket: q.of?.kind === "ticket" ? q.of.id : null } })));
+      placed.push(...defLines(node, text, (at, d, card) => mount(DefLine, { target: at, props: { name: d.name, source: d.source, html: d.html, v1: d.v1, card } })));
       const owner = bodyOf?.();
       for (const el of node.querySelectorAll('m-el[data-tag="design-compare"]')) {
         comparisons.push(drawComparison(el, owner?.kind === "ticket" ? owner.id : null));
       }
-      tags = drawTags(node, { src, of: q.of, bus: tagBus });
+      tags = drawTags(node, { src, of: bodyOf?.() ?? null });
       // EDITOR-22: each `<m-details summary>` a line that opens; before the pills, so its sentence's ids are.
       for (const d of foldDetails(node)) placed.push({ at: d.at, app: mount(MDetails, { target: d.at, props: d.props }) });
       // EDITOR-20: last, so a code card, a diagram and a drawn tag are already what they are (none holds a pill).
@@ -411,7 +410,7 @@
   const defs = $derived(block ? given ?? "" : edit ? "" : refDefs(body));
 </script>
 
-{#snippet drawn(p)}{#if p.page}{@const Tag = TAGS[pageTag(p)]}<div class="blk-in"><Tag source={p.text} pieces={p.raw ? rawPieces(p.text) : null}/></div>{:else}<div class="blk-in" use:enhance={{ ...p, of: bodyOf?.() }}>{@html markdown(mediaLinks(pieceSource(p)) + defs)}</div>{/if}{/snippet}
+{#snippet drawn(p)}{#if p.page}{@const Tag = TAGS[pageTag(p)]}<div class="blk-in"><Tag source={p.text} pieces={p.raw ? rawPieces(p.text) : null}/></div>{:else}<div class="blk-in" use:enhance={p}>{@html markdown(mediaLinks(pieceSource(p)) + defs)}</div>{/if}{/snippet}
 
 <TagTable/>{#if block}{@render drawn(piece ?? { text: body })}{:else}
 <article class="ticket-view" data-surface="ticket-view" data-editing={edit ? "" : undefined}>
@@ -435,7 +434,7 @@
   .ticket-view { color: var(--ink); font-size: 14px; }
   .head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
   .title { margin: 0; min-width: 0; flex: 1; font-family: var(--font-display); font-size: 14px; font-weight: var(--weight-strong); overflow-wrap: anywhere; }
-  [data-editing] .title { font: normal clamp(27px, 3vw, 42px)/1.15 var(--editorial); letter-spacing: -.035em; }
+  [data-editing] .title { font-size: 20px; line-height: 1.3; }
   .title[contenteditable] { padding: 2px 4px; margin-left: -5px; border: var(--border) solid transparent; border-radius: var(--radius); outline: none; }
   .title[contenteditable]:hover, .title[contenteditable]:global([data-sheet~=hover]) { border-color: var(--line); }
   .title[contenteditable]:focus, .title[contenteditable]:global([data-sheet~=focus]) { border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }

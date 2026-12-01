@@ -1,6 +1,5 @@
 {
-  "#/": "page-workspace",
-  "#/notes": "page-editor",
+  "#/": "page-editor",
   "#/board": "board-frame",
   "#/f/:filter": "board-frame",
   "#/ticket/:id": "page-ticket",
@@ -60,7 +59,6 @@
   "#/code/:owner/:name": "page-code",
   "#/code/:owner/:name/:ref": "page-code",
   "#/code/:owner/:name/:ref/:view": "page-code",
-  "#/components/:id": "page-components",
   "#/components": "page-components",
   "#/studio": "page-studio",
   "#/studio/:screen": "page-studio",

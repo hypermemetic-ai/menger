@@ -17,7 +17,7 @@
 <script>
   import { onDestroy } from "svelte";
   import { known, listen, registry, want } from "./tag-components.svelte";
-  let { name, source, scope = "", ticket = null, html = false, v1 = false, card = null } = $props();
+  let { name, source, html = false, v1 = false, card = null } = $props();
 
   let open = $state(opened.has(name));
   $effect(() => { card?.classList.toggle("def-open", open); });
@@ -26,12 +26,10 @@
   let tick = $state(0);
   onDestroy(listen(() => tick++));
   // SHELL.176-7: the table asks for the names on screen alone — this definition's.
-  if (!scope) want([name]);
+  want([name]);
 
   const said = $derived.by(() => {
     tick;
-    if (scope && !ticket) return { state: "unsaved", text: "Ticket scope requires a ticket body" };
-    if (scope) return { state: "scoped", text: scope === "local-only" ? "Local to this ticket" : "Shared with tickets matching " + scope.slice("needed-by=".length) };
     const r = registry.results.get(name);
     if (r && r.source === source) {
       if (r.state === "saving") return { state: "saving", text: "saving to plexus-ui…" };
@@ -50,7 +48,6 @@
 <div class="def" data-surface="component-def" data-name={name} data-state={said.state} data-html={html ? "" : undefined} data-v1={v1 ? "" : undefined} data-open={open ? "" : undefined}>
   <span class="tag">&lt;{name}&gt; · component{v1 ? " · v1's element, framed" : html ? " · html, framed" : ""}</span>
   {#if said.text}<span class="line" data-field="line" data-refused={said.state === "refused" ? "" : undefined}>{said.text}</span>{/if}
-  {#if scope && ticket}<a href={"#/components/" + encodeURIComponent(ticket)}>Components for this ticket</a>{/if}
   {#if card}<button type="button" class="src" data-field="source" aria-expanded={open} onclick={toggle}>{open ? "hide source" : "source"}</button>{/if}
 </div>
 

@@ -35,7 +35,6 @@
      (`data-reason` for a refusal), `input[data-goto]`, and the siblings'. `sheet`: "loading" draws the
      skeleton and asks nothing; "sample" draws a repository of its own, with no call. -->
 <script module>
-  export const suite = "ide";
   import { FOLLOW, SESSION } from "./code-ide-follow.svelte";
   export const uses = ["code.open", "code.refs", "code.fetch", "code.tree", "code.read", "auth.requires", "auth.whoami",
     "ui.versions", "ui.watch", "ui.here", "ui.follow"];
@@ -864,7 +863,7 @@
 
 <style>
   .ide { position: relative; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); box-sizing: border-box; height: max(320px, 70vh); min-width: 0; margin: 6px 0; overflow: hidden; color: var(--ink); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-xl); font-family: var(--font-text); font-size: 12.5px; line-height: 1.5; }
-  .ide.on-page { height: 100vh; height: calc(100dvh - var(--menger-dock-height, 0px)); margin: 0; border: 0; border-radius: 0; }
+  .ide.on-page { height: 100vh; height: 100dvh; margin: 0; border: 0; border-radius: 0; }
   .ide.full { position: fixed; inset: 0; z-index: 900; height: auto; margin: 0; border-radius: 0; }
   .head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; min-width: 0; padding: 5px 8px; border-bottom: var(--border) solid var(--line); }
   .ide a { font: inherit; }

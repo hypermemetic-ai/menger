@@ -5,7 +5,6 @@
      muted (`gone`). Marks: `[data-surface=code-ide-tabs]`, `[data-tab=<path>][aria-selected]`,
      `[data-close=<path>]`. -->
 <script module>
-  export const suite = "ide";
   export const uses = [];
 </script>
 

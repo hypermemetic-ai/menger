@@ -10,7 +10,6 @@
      longer one, to the service's 1,000; the head says how many there are.
      `sample` draws given rows, for the sheet: every urgency and a snooze. -->
 <script module>
-  export const suite = "questions";
   export const uses = ["tickets.queued", "tickets.watch", "tickets.snooze", "tickets.unqueue", "tickets.request_changes"];
   export const BANDS = ["blocking", "now", "today", "whenever"];
   const STEP = 200, MOST = 1000;

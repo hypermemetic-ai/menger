@@ -15,7 +15,6 @@
      `[data-file=<path>]` (`aria-current` when shown, `data-open` with a tab), `[data-match=<path>]`,
      `[data-field=crumb]`, `[data-empty]`. -->
 <script module>
-  export const suite = "ide";
   export const uses = [];
 </script>
 

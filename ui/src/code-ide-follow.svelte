@@ -9,7 +9,6 @@
      is asked; turned off or given another name, `ui.follow` says so at once, before the watch is let go.
      Marks: `[data-field=follow]` (`.on`), `input[data-action=follow]`, `input[data-field=follow-who]`. -->
 <script module>
-  export const suite = "ide";
   export const uses = ["ui.versions", "ui.watch", "ui.follow"];
 
   /** Whom a session may follow: an agent's name or a principal, as the ui service's `AgentName` takes it. */

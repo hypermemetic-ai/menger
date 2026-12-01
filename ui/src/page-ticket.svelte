@@ -54,6 +54,7 @@
   import { bus, live } from "plexus-ui/host";
   import TicketHead from "plexus-ui:ticket-head";
   import TicketBody from "plexus-ui:ticket-body";
+  import TicketQuestions from "plexus-ui:ticket-questions";
   import TicketEdit from "plexus-ui:ticket-edit";
   import TicketRelations from "plexus-ui:ticket-relations";
   import TicketActions from "plexus-ui:ticket-actions";
@@ -174,7 +175,7 @@
         <div class="cell head"><TicketHead {id}/></div>
         <div class="cell main">
           <TicketBody {id}/>
-          <div data-slot="ticket-questions" data-id={id}></div>
+          <TicketQuestions {id}/>
           <div class={knocked === 0 ? "hole" : knocked % 2 === 1 ? "hole heard" : "hole heard-again"} data-mark="ticket-edit" data-id={id}><TicketEdit {id}/></div>
           <TicketRelations {id}/>
         </div>
