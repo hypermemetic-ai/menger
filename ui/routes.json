@@ -46,6 +46,7 @@
   "#/actions/:id": "page-actions",
   "#/permissions": "page-orgs",
   "#/orgs": "page-orgs",
+  "#/users": "page-users",
   "#/releases": "page-releases",
   "#/filters": "page-filters",
   "#/filters/:filter": "page-filters",

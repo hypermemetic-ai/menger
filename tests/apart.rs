@@ -2270,7 +2270,7 @@ fn the_tokens_are_whole() {
 /// alone for its browser cases. V2-25: `page-epics` (`#/epics`) and
 /// `page-me` (`#/me`) went with the `epics` activation and the owner's call
 /// on `session`'s page.
-const PAGES: [(&str, &[&str], &[&str]); 17] = [
+const PAGES: [(&str, &[&str], &[&str]); 18] = [
     ("page-editor", &["#/", "#/edit/:id", "#/note/:note", "#/doc/:doc"], &["editor-screen"]),
     ("page-ticket", &["#/ticket/:id", "#/sv/ticket/:id"], &["ticket-head", "ticket-body", "ticket-edit", "ticket-relations", "ticket-actions", "ticket-commits", "ticket-history", "ticket-revisions"]),
     ("page-new", &["#/new", "#/new/:parent"], &["ticket-create"]),
@@ -2279,6 +2279,7 @@ const PAGES: [(&str, &[&str], &[&str]); 17] = [
     ("page-waves", &["#/waves", "#/waves/in/:epics", "#/waves/:id", "#/waves/to/:to"], &["work-waves"]),
     ("page-filters", &["#/filters", "#/filters/:filter"], &["filters-saved"]),
     ("page-orgs", &["#/orgs"], &["orgs-list"]),
+    ("page-users", &["#/users"], &["users-list"]),
     ("page-releases", &["#/releases"], &["ui-versions"]),
     ("page-sheet", &["#/sheet", "#/sheet/:id"], &["sheet-page"]),
     ("page-gantt", &["#/gantt", "#/gantt/:filter"], &["gantt-chart"]),
@@ -2291,7 +2292,7 @@ const PAGES: [(&str, &[&str], &[&str]); 17] = [
 ];
 
 /// The app's pages: [`PAGES`]' first nine, each with the top.
-const APP_PAGES: usize = 11;
+const APP_PAGES: usize = 12;
 
 /// The components a svelte/1 source places by their bound marks
 /// (FRAME-29: `import X from "plexus-ui:<name>"`), by name.
