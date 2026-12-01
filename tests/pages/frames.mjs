@@ -384,7 +384,7 @@ export default async (ctx) => {
       const row = await pf.locator("[data-field=side]").evaluate((e) => e.getBoundingClientRect().width);
       assert(panes[0].dev === "phone" && panes[1].dev === "screen", `a phone beside a screen: ${JSON.stringify(panes)}`);
       assert(panes[0].w + panes[1].w <= row + 1 && Math.abs(panes[0].k - panes[1].k) < 0.02, `both in the row, at one scale: ${JSON.stringify(panes)} in ${row}`);
-      assert(Math.abs(panes[0].h / panes[0].w - (844 + 24) / (390 + 24)) < 0.03, `the phone keeps its shape: ${JSON.stringify(panes[0])}`);
+      assert(Math.abs(panes[0].h / panes[0].w - (844 + 2 * 15.67) / (390 + 2 * (15.83 + 4))) < 0.03, `the phone keeps its shape, the iPhone 18 Pro's: ${JSON.stringify(panes[0])}`);
       await pf.locator("[data-action=side]").click();
       await eventually("one frame again", async () => (await pf.locator(`[data-field=side]`).count()) === 0 && (await pf.locator("iframe[data-buffer=shown]").count()) === 1, 8_000);
       // Full screen: the page alone at the screen's size; Escape returns.
@@ -459,6 +459,52 @@ export default async (ctx) => {
       assert((await fr.locator("#ran").textContent()) === "whole, run", "its script ran");
       // COMPS-17: it names widths, so it is a device — a phone's screen at its first, the 1,400px page scrolling inside.
       assert(Math.abs(f[0].h - 844) <= 2, `a phone's screen at 390, the page scrolling inside: ${f[0].h}`);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // COMPS-27: a phone's width is drawn in a real phone — the newest iPhone, unless the mockup names another or the bar chooses one.
+  await test("a_phone_mockup_is_drawn_in_a_real_phone", async () => {
+    const body = '<m-mockup widths="390" label="in a phone"><!doctype html><title>p</title><p id="p">a page</p></m-mockup>\n\n'
+      + '<m-mockup widths="412" device="Pixel 10" color="indigo" label="in a pixel"><!doctype html><title>q</title><p>another</p></m-mockup>';
+    const id = made("phones", body, root);
+    const { context, page } = await openPage(`#/ticket/${id}`);
+    try {
+      const S = "[data-surface=ticket-page]";
+      await drawn(page, S, 2);
+      const first = page.locator(`${S} ${PF}[data-mockup]`).nth(0), second = page.locator(`${S} ${PF}[data-mockup]`).nth(1);
+      /** A phone as drawn: its art's class, its body, screen and frame in the page's own pixels, whether its island shows. */
+      const shape = (pf) => pf.locator("[data-surface=phone-frame]").evaluate((e) => {
+        const f = e.shadowRoot?.querySelector(".mockframe");
+        if (!f) return null;
+        const k = f.getBoundingClientRect().width / f.offsetWidth, size = (x) => { const b = x.getBoundingClientRect(); return [b.width / k, b.height / k]; };
+        const island = f.querySelector(":scope > .dynamic-island");
+        return { id: e.dataset.phone, art: e.dataset.art, cls: f.className, body: size(f), screen: size(f.querySelector(".screen")), frame: size(e.querySelector("iframe")), island: !island.hidden && island.getBoundingClientRect().width > 0 };
+      });
+      const near = (a, b) => Math.abs(a - b) < 1;
+      // With no phone named: the newest iPhone, the page its screen.
+      await eventually("the phone's art is drawn", async () => (await shape(first))?.art === "");
+      const a = await shape(first);
+      assert((await first.getAttribute("data-device")) === "phone" && (await first.getAttribute("data-phone")) === "iphone-18-pro" && a.id === "iphone-18-pro" && a.cls === "mockframe iphone18pro silver", `the newest iPhone by default: ${JSON.stringify(a)}`);
+      assert(near(a.screen[0], 390) && near(a.screen[1], 844) && near(a.frame[0], 390) && near(a.frame[1], 844) && near(a.body[0], 390 + 2 * 15.83) && near(a.body[1], 844 + 2 * 15.67) && a.island, `the page is its screen, its bezel around it: ${JSON.stringify(a)}`);
+      assert((await (await inner(page, S, 0)).evaluate(() => window.innerWidth)) === 390, "the page sees the screen's width");
+      // Named by the mockup: another maker's, in the colour it names.
+      const b = await shape(second);
+      assert((await second.getAttribute("data-phone")) === "pixel-10" && b.cls === "mockframe pixel10 indigo" && !b.island && near(b.screen[0], 412) && near(b.body[0], 412 + 2 * 21.5), `the phone the mockup names: ${JSON.stringify(b)}`);
+      // Chosen in the bar: the page stays as it was, in another phone.
+      await (await inner(page, S, 0)).evaluate(() => { window.__kept = true; });
+      await first.hover();
+      assert(JSON.stringify(await first.locator("[data-field=phone] option").evaluateAll((o) => o.map((e) => e.value))) === '["iphone-18-pro","iphone-17","pixel-10","galaxy-s25"]', "the bar offers every phone, the newest iPhone first");
+      await first.locator("[data-field=phone]").selectOption("galaxy-s25");
+      await eventually("the Galaxy", async () => (await first.getAttribute("data-phone")) === "galaxy-s25" && (await shape(first)).cls === "mockframe galaxy-s25 silver-shadow");
+      assert((await (await inner(page, S, 0)).evaluate(() => window.__kept)) === true, "the page was not loaded again");
+      // Full screen has no phone around it; back, it is in its phone again.
+      await first.hover();
+      await first.locator("[data-action=full]").click();
+      await eventually("no phone at full screen", async () => (await first.getAttribute("data-phone")) === null && (await first.locator("[data-surface=phone-frame]").getAttribute("data-art")) === null);
+      await first.locator("[data-action=close-full]").click();
+      await eventually("in its phone again", async () => (await first.getAttribute("data-phone")) === "galaxy-s25" && (await shape(first))?.art === "");
     } finally {
       await context.close();
     }
