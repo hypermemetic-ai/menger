@@ -188,6 +188,7 @@ impl Store {
     pub async fn create_org(&self, by: impl Into<Authority>, name: &str, admin: Option<(Principal, GrantedBy)>) -> Result<(Org, Option<Grant>), StoreError> {
         by.into().admin_on(&crate::members::Scope::Everywhere, "a new organization needs admin on *")?;
         let org = OrgId::new(name.trim()).map_err(StoreError::Invalid)?;
+        written(&org)?;
         let serial = self.serial().await;
         let row = {
             let cache = self.tickets.read().expect("store lock poisoned");
@@ -253,22 +254,40 @@ impl Store {
     /// (`group_changed`). Renaming to an alias it had takes the name back.
     ///
     /// ACCESS-11: by `by` — the system, or admin on the organization (as
-    /// it is called now) or on `*`.
+    /// it is called now) or on `*`. ACCESS-72: or, for a person's own
+    /// organization, its owner ([`crate::access::user::OwnerOf`]). `to`
+    /// is a name a release before ACCESS-72 opens ([`written`]).
     pub async fn rename_org(&self, by: impl Into<Authority>, from: &str, to: &str) -> Result<Org, StoreError> {
         let by = by.into();
+        let veiled = by.is_owner();
+        self.rename_as(from, to, veiled, move |r, row, old| match by.owns(old) && r.owners.contains_key(&row) {
+            true => Ok(()),
+            false => org_admin(&by, old),
+        })
+        .await
+    }
+
+    /// [`Store::rename_org`] once `may` has said yes of the organization's
+    /// row and its name now, under the write's serial.
+    /// `veiled`: a refusal for a taken name names no other organization.
+    pub(super) async fn rename_as(&self, from: &str, to: &str, veiled: bool, may: impl FnOnce(&Registry, i64, &OrgId) -> Result<(), StoreError>) -> Result<Org, StoreError> {
         let to = OrgId::new(to.trim()).map_err(StoreError::Invalid)?;
+        written(&to)?;
         let serial = self.serial().await;
         let (row, old, moved) = {
             let cache = self.tickets.read().expect("store lock poisoned");
             let r = &cache.shortcodes;
             let (row, old) = org_in(r, from)?;
-            org_admin(&by, old)?;
+            may(r, row, old)?;
             let old = old.clone();
             if old == to {
                 return Ok(org_card(&cache, row, &old));
             }
             let own_alias = r.aliases.get(to.as_str()) == Some(&row);
             if let Some(why) = r.taken_name(&to).filter(|_| !own_alias) {
+                // ACCESS-72: an owner who administers nothing is not told
+                // whose name it is or was.
+                let why = if veiled { format!("`{to}` is taken: an organization's name is unique, and a name one had still names it — pick another (nothing was changed)") } else { why };
                 return Err(StoreError::Invalid(why));
             }
             let moved: Vec<(Grant, Scope)> = cache
@@ -615,6 +634,20 @@ pub(super) fn settle(conn: &mut rusqlite::Connection, cache: &Cache, mut rows: V
         }
     );
     Ok(members::Members::of_rows(rows))
+}
+
+/// ACCESS-72, the release that reads: the one rule an organization's name
+/// is written by — the rule every release before ACCESS-72 opens a file by
+/// ([`OrgId::is_plain`]), so the release before this one can always be gone
+/// back to. An email is read wherever it is found (a later release's file),
+/// never written as a name here.
+fn written(name: &OrgId) -> Result<(), StoreError> {
+    match name.is_plain() {
+        true => Ok(()),
+        false => Err(StoreError::Invalid(format!(
+            "`{name}` is not a name this release writes: it reads an organization named by an email, but does not name one so yet — lower-case letters, digits and `-`, 63 at most, as `acme` (nothing was changed)"
+        ))),
+    }
 }
 
 /// ACCESS-11: whether `by` administers the organization `org` (as it is

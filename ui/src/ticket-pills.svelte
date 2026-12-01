@@ -37,10 +37,10 @@
   /** How long the ids bodies name are gathered before they are read (the bus's debounce). */
   export const DEBOUNCE = 30;
 
-  // An id: an optional org (`hypermemetic:`), any shortcodes of its address (`PLEXUS/`), the shortcode (a
+  // An id: an optional org (`hypermemetic:`; ACCESS-72: or an email, `ada@example.com:`), any shortcodes of its address (`PLEXUS/`), the shortcode (a
   // namesake's `PERF.115` too), a number, and a subtask's `.N`s. Not after a letter, a digit or anything a
   // URL, a path or an address joins words with; not before them either (a sentence's `.` is the end).
-  const ID = /(?<![\p{L}\p{N}_/.:@#=&?%+~$\\-])((?:[a-z][a-z0-9-]*:)?(?:[A-Z][A-Z0-9]*\/)*[A-Z][A-Z0-9]*(?:\.[0-9]+)?-[0-9]+(?:\.[0-9]+)*)(?![\p{L}\p{N}_/@\\-]|\.[\p{L}\p{N}])/gu;
+  const ID = /(?<![\p{L}\p{N}_/.:@#=&?%+~$\\-])((?:[a-z0-9_](?:[a-z0-9._+@-]*[a-z0-9_])?:)?(?:[A-Z][A-Z0-9]*\/)*[A-Z][A-Z0-9]*(?:\.[0-9]+)?-[0-9]+(?:\.[0-9]+)*)(?![\p{L}\p{N}_/@\\-]|\.[\p{L}\p{N}])/gu;
   // A URL in the text, whose words are never ids.
   const URL_RUN = /\b(?:https?|ftp|mailto|file):\S+/gi;
   /** What a text node's ids are never looked for under. */
@@ -60,7 +60,7 @@
   }
 
   /** An id as it is asked and kept: the address's case kept, the org (`x:`) dropped. */
-  const askOf = (id) => String(id).replace(/^[a-z][a-z0-9-]*:/, "");
+  const askOf = (id) => String(id).replace(/^[a-z0-9_](?:[a-z0-9._+@-]*[a-z0-9_])?:/, "");
 
   // ── the table: what each id names, for this reader ──────────────────────
   // FRAME-25: the bus keeps the time and the face's `live` is the store. Each id a body names joins `asked`

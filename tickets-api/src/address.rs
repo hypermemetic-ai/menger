@@ -122,9 +122,16 @@ pub fn number_of(key: &str, seq: u32) -> String {
 }
 
 /// ORG-3: an organization's name — lower-case ASCII letters, digits and
-/// `-`, 1 to 63 of them, not starting or ending with `-`. Today's tracker is
-/// the one organization [`OrgId::HYPERMEMETIC`] (ORG-1's `org-name`); ORG-4
-/// makes more. Org names compare exactly: `Hypermemetic:` is no org.
+/// `-`, not starting or ending with `-`. Today's tracker is the one
+/// organization [`OrgId::HYPERMEMETIC`] (ORG-1's `org-name`); ORG-4 makes
+/// more. Org names compare exactly: `Hypermemetic:` is no org.
+///
+/// ACCESS-72: or an email, lower case — `.`, `_`, `+` and one `@` too, 1 to
+/// [`OrgId::MAX`] in all, beginning and ending with a letter, a digit or
+/// `_` — so a person's own organization can be named by theirs
+/// (`ada@example.com`). None of the four is a separator anywhere a name is
+/// read out of text: an address and a scope split at the first `:`, a path
+/// at `/`, a ceiling (`role@SCOPE`) at its first `@`, before the name.
 ///
 /// ACCESS-8: deserializing one checks it ([`OrgId::new`]).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, JsonSchema)]
@@ -156,19 +163,37 @@ impl OrgId {
     /// The organization today's tracker is (ORG-1, decided 2026-10-13).
     pub const HYPERMEMETIC: &'static str = "hypermemetic";
 
+    /// ACCESS-72: the longest an organization's name may be — an email's
+    /// own limit.
+    pub const MAX: usize = 254;
+
     /// `name` as an org name, or why it is not one.
     pub fn new(name: &str) -> Result<Self, String> {
-        let ok = !name.is_empty()
-            && name.len() <= 63
-            && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-            && !name.starts_with('-')
-            && !name.ends_with('-');
+        let end = |b: Option<&u8>| b.is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_');
+        let ok = name.len() <= Self::MAX
+            && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'.' | b'_' | b'+' | b'@'))
+            && name.bytes().filter(|b| *b == b'@').count() <= 1
+            && end(name.as_bytes().first())
+            && end(name.as_bytes().last());
         match ok {
             true => Ok(Self(name.to_string())),
             false => Err(format!(
-                "`{name}` is not an organization's name: lower-case letters, digits and `-`, as `hypermemetic`"
+                "`{name}` is not an organization's name: lower-case letters, digits and `-`, as `hypermemetic`, or an email in lower case, as `ada@example.com` (at most {} characters)",
+                Self::MAX
             )),
         }
+    }
+
+    /// ACCESS-72: whether the name is in the rule every release before
+    /// ACCESS-72 opens a database by — lower-case letters, digits and `-`,
+    /// 1 to 63, no `-` at either end. A name outside it (an email) is read
+    /// by this release; a release before it refuses the whole file.
+    pub fn is_plain(&self) -> bool {
+        let n = self.0.as_bytes();
+        n.len() <= 63
+            && n.iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+            && n.first() != Some(&b'-')
+            && n.last() != Some(&b'-')
     }
 
     /// The one organization there is until ORG-4.
@@ -897,8 +922,34 @@ mod tests {
     #[test]
     fn an_org_name_is_lower_case_letters_digits_and_dashes() {
         assert!(OrgId::new("acme-2").is_ok());
-        for bad in ["", "Acme", "-acme", "acme-", "ac me", "ac_me"] {
+        for bad in ["", "Acme", "-acme", "acme-", "ac me", "ac:me", "ac/me", "ac~me", "ac*me"] {
             assert!(OrgId::new(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    /// ACCESS-72: an email is an organization's name, and every reader of
+    /// a name out of text reads it whole: an address, its epic, a path.
+    #[test]
+    fn an_email_is_an_org_name_and_an_address_reads_it_whole() {
+        for good in ["ada@example.com", "ada.lovelace+menger@mail.example.co.uk", "a_b@example.com", "ada@example.com-2", "ac_me"] {
+            assert!(OrgId::new(good).is_ok(), "{good:?}");
+        }
+        let long = format!("{}@example.com", "a".repeat(OrgId::MAX - 11));
+        assert!(OrgId::new(&long[1..]).is_ok(), "{} is the most", OrgId::MAX);
+        for bad in ["Ada@example.com", "@example.com", "ada@", "a@b@example.com", ".ada@example.com", "ada@example.com.", "+ada@example.com", &long] {
+            assert!(OrgId::new(bad).is_err(), "{bad:?}");
+        }
+        let a = Address::parse("ada@example.com:MENGER/THEME-3.1").unwrap();
+        assert_eq!((a.org.as_ref().map(OrgId::as_str), a.hosts.len(), a.code.as_str(), a.at.clone()), (Some("ada@example.com"), 1, "THEME", At::Sub(3, vec![1])));
+        assert_eq!(a.to_string(), "ada@example.com:MENGER/THEME-3.1");
+        let e = Address::parse("ada+x@example.com:genesis:KILN-2").unwrap();
+        assert_eq!((e.org.unwrap().as_str(), e.era.unwrap().as_str(), e.at), ("ada+x@example.com", "genesis", At::Seq(2)));
+        let p = Address::parse("ada@example.com:PLEXUS/_MENGER/board").unwrap();
+        assert_eq!(p.at, At::Path("_MENGER/board".into()));
+        assert_eq!(folded("ada@example.com:menger-4"), "ada@example.com:MENGER-4");
+        // The rule a release before ACCESS-72 opens a file by.
+        for (name, plain) in [("acme-2", true), ("hypermemetic", true), ("ada@example.com", false), ("ac_me", false), ("a.b", false), (&"a".repeat(64), false)] {
+            assert_eq!(OrgId::new(name).unwrap().is_plain(), plain, "{name}");
         }
     }
 

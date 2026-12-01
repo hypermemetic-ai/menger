@@ -242,7 +242,7 @@ pub fn scope_of(text: &str) -> Result<String, String> {
     // ACCESS-21: a ticket's subtree — `under` and a ticket's address.
     if let Some(rest) = t.strip_prefix("under ").or_else(|| t.strip_prefix("UNDER ")) {
         return match Address::parse(rest.trim()) {
-            Ok(a) if a.names_ticket() && rest.len() <= 160 => Ok(format!("{UNDER}{a}")),
+            Ok(a) if a.names_ticket() && rest.len() <= crate::vocab::ADDRESS_MAX => Ok(format!("{UNDER}{a}")),
             _ => Err(refused()),
         };
     }
@@ -256,8 +256,9 @@ pub fn scope_of(text: &str) -> Result<String, String> {
         return Ok(t.to_string());
     }
     match Address::parse(t) {
-        // ACCESS-21: a ticket's address is the ticket alone.
-        Ok(a) if t.len() <= 160 => Ok(a.to_string()),
+        // ACCESS-21: a ticket's address is the ticket alone. ACCESS-72: as
+        // long as any address, an email's organization's included.
+        Ok(a) if t.len() <= crate::vocab::ADDRESS_MAX => Ok(a.to_string()),
         _ => Err(refused()),
     }
 }

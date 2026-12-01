@@ -101,7 +101,15 @@
   const door = live({ snapshot: "auth.whoami", params: {}, key: "principal", on: {} });
   const organizations = live({ snapshot: "orgs.list", params: {}, key: "name", on: {} });
   const principal = $derived(door.rows[0]?.principal);
-  const options = $derived(organizations.rows.filter(o => o.name));
+  // ACCESS-72: an organization renamed on this page (orgs-list says it) is drawn by its new name at once;
+  // the shared `orgs.list` read has no watch to hear it by.
+  let renamed = $state({});
+  b.on("organization.renamed", (e) => {
+    if (!e?.from || !e?.org?.name) return;
+    const listed = organizations.rows.find(o => o.name === e.from || renamed[o.name]?.name === e.from)?.name ?? e.from;
+    renamed = { ...renamed, [listed]: e.org };
+  });
+  const options = $derived(organizations.rows.filter(o => o.name).map(o => renamed[o.name] ?? o));
   const orgReady = $derived(organizations.status === "live" && !!principal);
   let picked = $state(null);
   const preference = $derived("menger.org." + principal);
