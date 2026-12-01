@@ -190,6 +190,10 @@ pub struct UiSetup {
     /// SV-6: rhx taken (`--ui-allow-rhx`); false, the default: every push
     /// and `ui.author` carrying an `rhx/1` component refused `rhx_disabled`.
     pub allow_rhx: bool,
+    /// PKG-7: the npm registry the service takes packages from
+    /// (`--ui-registry`); none: every `ui packages add` refused
+    /// `no_registry`.
+    pub registry: Option<String>,
 }
 
 impl UiSetup {
@@ -210,7 +214,7 @@ impl UiSetup {
         }
         let store = UiStore::open_channel(path, channel).map_err(|e| anyhow::anyhow!("{} (--ui-channel {channel}): {e}", path.display()))?;
         tracing::info!("ui:        {} (channel {channel})", path.display());
-        Ok(Self { store: Arc::new(store), signers, compiler: None, svelte: None, author: None, allow_rhx: false })
+        Ok(Self { store: Arc::new(store), signers, compiler: None, svelte: None, author: None, allow_rhx: false, registry: None })
     }
 
     /// UI-15: the channel the store is on.
@@ -239,6 +243,13 @@ impl UiSetup {
     /// STUDIO-3: `ui.author` signs with `key` (`--ui-author-key`).
     pub fn authoring(mut self, key: Option<plexus_ui_service::AuthorKey>) -> Self {
         self.author = key;
+        self
+    }
+
+    /// PKG-7: packages are fetched from `registry` (`--ui-registry`), an
+    /// https origin; they are made in the Svelte compiler module.
+    pub fn registry(mut self, registry: Option<String>) -> Self {
+        self.registry = registry;
         self
     }
 
@@ -764,7 +775,12 @@ where
         }
     }
     let notes_components = Arc::new(crate::notes_bundle::UiComponents(Arc::clone(&ui.store)));
-    let ui = UiActivation::new(ui.store, ui.signers).compiling(ui.compiler).svelte_authoring(ui.svelte).allowing_rhx(ui.allow_rhx).authoring(ui.author);
+    let ui = UiActivation::new(ui.store, ui.signers).compiling(ui.compiler).svelte_authoring(ui.svelte).allowing_rhx(ui.allow_rhx).authoring(ui.author).registry(ui.registry.as_deref());
+    // PKG-7: an address the ui service did not take (the binary refuses one
+    // at start; a library's caller hears it here) leaves every add refused.
+    if let Some(why) = ui.registry_refused() {
+        tracing::error!("ui packages: {why}");
+    }
     // FRAME-5: the gate's grants generation moves with the store's count, so
     // a watch held by the gate (`ui.watch`) hears `members.*` too.
     let generation = grants_generation(&store);

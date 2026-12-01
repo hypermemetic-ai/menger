@@ -15,7 +15,10 @@
 # ui-author.key beside the database, made at first start, 0600), which signs
 # what an editor authors in the studio (ui.author); NOTES-2: and the Svelte
 # compiler module as --ui-svelte-compiler when the release holds one
-# (dist/svelte-compiler.wasm), which that author's svelte/1 is compiled in.
+# (dist/svelte-compiler.wasm), which that author's svelte/1 is compiled in;
+# PKG-7: and, with that module, the npm registry the ui service takes
+# packages from (--ui-registry: MENGER_UI_REGISTRY, else npm's own; `none`
+# takes none), fetched only when someone who may push adds one.
 # A release before v2 (app/index.html) is started as it always was.
 #
 # DIST-29: `menger start --foreground` — the server is this process (tini's
@@ -34,7 +37,8 @@ if [ -f "$here/../dist/ui.tar" ]; then
   for k in $keys; do [ -n "$k" ] && set -- "$@" --ui-signer "$k"; done
   IFS=$old_ifs
   [ -f "$here/../dist/ui-compiler.wasm" ] && set -- "$@" --ui-compiler "$here/../dist/ui-compiler.wasm"
-  [ -f "$here/../dist/svelte-compiler.wasm" ] && set -- "$@" --ui-svelte-compiler "$here/../dist/svelte-compiler.wasm"
+  [ -f "$here/../dist/svelte-compiler.wasm" ] && set -- "$@" --ui-svelte-compiler "$here/../dist/svelte-compiler.wasm" \
+    --ui-registry "${MENGER_UI_REGISTRY:-https://registry.npmjs.org}"
   set -- "$@" --ui-author-key "${MENGER_UI_AUTHOR_KEY:-$(dirname "$db")/ui-author.key}"
 fi
 exec "$here/menger" "$@"

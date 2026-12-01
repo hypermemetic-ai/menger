@@ -492,7 +492,7 @@ beyond loopback), naming `cargo install menger --features login`.
 
 | group | flags |
 |---|---|
-| run | `--open`, `--foreground` (DIST-29: `menger start` in this terminal, not the background; `MENGER_FOREGROUND`), `-p/--port` (4455), `--shell-port` (4456), `--data-dir`, `--db-path`, `--ui-db-path` (`ui.db` beside the database — named after it beside one not named `tickets.db` or `local.db`, `menger-dev.ui.db`; so every file below, SCRATCH-NAMES), `--ui-signer`, `--ui-compiler`, `--ui-svelte-compiler` (NOTES-2: plexus-ui's Svelte compiler module, `dist/svelte-compiler.wasm` — what `ui.author` compiles `svelte/1` in; without it a `svelte/1` source is refused `no_compiler`; a push is never compiled in it; `MENGER_UI_SVELTE_COMPILER`), `--ui-allow-rhx` (SV-6: rhx/1 taken again — without it every `ui.push` and `ui.author` carrying an rhx component is refused `rhx_disabled`, naming it; `MENGER_UI_ALLOW_RHX`), `--ui-author-key`, `--media-db-path` (`media.db` beside the database), `--media-store` (`disk`), `--media-blob-dir` (`media/blobs` beside `media.db`; `<stem>.media.blobs` beside a `<stem>.media.db`), `--media-max-bytes`, `--notes-db-path` (`notes.db` beside the database; NOTES-3: a `docs.db` there and no `notes.db` is moved to it at start, a link left at the old name), `--quota-db-path` (`quota.db` beside the database), `--quota-plan` (the defaults a new quota file starts from; the built-in `free-1k`), `--code-db-path` (CODE-2: `code.db` beside the database; `MENGER_CODE_DB_PATH`), `--code-blob-dir` (`code/blobs` beside `code.db`; `<stem>.code.blobs` beside a `<stem>.code.db`; `MENGER_CODE_BLOB_DIR`), `--code-max-bytes` (what the code service keeps at most, 5 GiB; past it the commit read longest ago goes; `MENGER_CODE_MAX_BYTES`), `--logs-db-path` (LOGS-2: `logs.db` beside the database; `MENGER_LOGS_DB_PATH`), `--ui-channel` (UI-15: the live pointer this environment serves in its ui file; default from `--env`: `test`, `prod`, else `default`), `--bind`, `--app-dist` (other files under `/app/`, from a directory), `--env` (`test` titles the tab `menger.test` and allows the dev sign-in), `--no-shell`, `--no-mcp` (V2-43: no `/mcp`), `--child NAME=stdio:CMD` or `NAME=ws://…` (POLYGLOT-5: an activation in another process mounted under NAME behind the gate; repeatable; `--child-timeout`, `--child-max-calls`, `--child-env`, `--child-key`: plexus-core's `ChildArgs`; one that does not answer stops the start, exit 2; NAME a service of menger's own is refused) |
+| run | `--open`, `--foreground` (DIST-29: `menger start` in this terminal, not the background; `MENGER_FOREGROUND`), `-p/--port` (4455), `--shell-port` (4456), `--data-dir`, `--db-path`, `--ui-db-path` (`ui.db` beside the database — named after it beside one not named `tickets.db` or `local.db`, `menger-dev.ui.db`; so every file below, SCRATCH-NAMES), `--ui-signer`, `--ui-compiler`, `--ui-svelte-compiler` (NOTES-2: plexus-ui's Svelte compiler module, `dist/svelte-compiler.wasm` — what `ui.author` compiles `svelte/1` in; without it a `svelte/1` source is refused `no_compiler`; a push is never compiled in it; `MENGER_UI_SVELTE_COMPILER`), `--ui-registry` (PKG-7: the npm registry the ui service takes packages from, `https://registry.npmjs.org`; `MENGER_UI_REGISTRY`; none or `none`: every `ui packages add` refused `no_registry`), `--ui-allow-rhx` (SV-6: rhx/1 taken again — without it every `ui.push` and `ui.author` carrying an rhx component is refused `rhx_disabled`, naming it; `MENGER_UI_ALLOW_RHX`), `--ui-author-key`, `--media-db-path` (`media.db` beside the database), `--media-store` (`disk`), `--media-blob-dir` (`media/blobs` beside `media.db`; `<stem>.media.blobs` beside a `<stem>.media.db`), `--media-max-bytes`, `--notes-db-path` (`notes.db` beside the database; NOTES-3: a `docs.db` there and no `notes.db` is moved to it at start, a link left at the old name), `--quota-db-path` (`quota.db` beside the database), `--quota-plan` (the defaults a new quota file starts from; the built-in `free-1k`), `--code-db-path` (CODE-2: `code.db` beside the database; `MENGER_CODE_DB_PATH`), `--code-blob-dir` (`code/blobs` beside `code.db`; `<stem>.code.blobs` beside a `<stem>.code.db`; `MENGER_CODE_BLOB_DIR`), `--code-max-bytes` (what the code service keeps at most, 5 GiB; past it the commit read longest ago goes; `MENGER_CODE_MAX_BYTES`), `--logs-db-path` (LOGS-2: `logs.db` beside the database; `MENGER_LOGS_DB_PATH`), `--ui-channel` (UI-15: the live pointer this environment serves in its ui file; default from `--env`: `test`, `prod`, else `default`), `--bind`, `--app-dist` (other files under `/app/`, from a directory), `--env` (`test` titles the tab `menger.test` and allows the dev sign-in), `--no-shell`, `--no-mcp` (V2-43: no `/mcp`), `--child NAME=stdio:CMD` or `NAME=ws://…` (POLYGLOT-5: an activation in another process mounted under NAME behind the gate; repeatable; `--child-timeout`, `--child-max-calls`, `--child-env`, `--child-key`: plexus-core's `ChildArgs`; one that does not answer stops the start, exit 2; NAME a service of menger's own is refused) |
 | sign-in | `--auth-provider`, `--admin`, `--public-url`, `--login-button`, `--login-email`, `--login-password`, `--login-forgot`, `--identity`, `--workos-api-key-file`, `--allowed-origin`, `--frame-ancestor` (an origin that may frame the shell's pages; none by default), `--live-origin` (an origin the shell's pages may frame), `--allowed-host`, `--trusted-proxy`, `--return-origin`, `--session-hours` (12), `--session-idle-minutes` (120), `--mcp-authorization-server` (V2-43: `/mcp` a protected resource naming it) |
 | maintenance and testing | `--dev-login`, `--dev-password`, `--dev-idp-ws`, `--dev-user` (all `--env test` only), `--verify-derived`, `--seed-synthetic`, `--seed-value`, `--seed-shape` (`flat`, `nested`), `--seed-into-existing` |
 | limits | `--max-body-bytes` (8 MiB), `--max-message-bytes` (32 MiB; V2-54: one socket message — a UI bundle is pushed in one), `--max-calls-per-connection` (256), `--idle-timeout-secs` (900), `--max-connections` (1,024), `--max-connections-per-ip` (256), `--max-connections-per-principal` (4; V2-31: a person's), `--max-connections-per-agent` (64; V2-31: a `key:` principal's), `--max-writes-per-second` (20; V2-31), `--max-anonymous-connections` (128), `--max-anonymous-connections-per-ip` (32) |
@@ -512,6 +512,28 @@ every `svelte/1` source of the bundle it builds on, each within one fixed
 fuel, and menger's own bundle holds a component past it (`spec-outline`):
 authored over the live bundle a source is refused `compile_failed` ("ran
 out of fuel"), so what is authored goes into a named bundle of its own.
+
+`--ui-registry` (PKG-7) names the one npm registry the ui service takes
+packages from, so that a component written on the running service imports a
+library nobody pinned in a release: `ui packages add --name @@devicekit/frame
+--version 0.4.1` (over synapse a scope's `@` is written twice: `--flag @x`
+reads the file `x`) fetches that exact version and what it imports, holds each
+tarball to the sha512 the registry publishes for it, makes its ES modules
+in the module `svelte/1` is compiled in (which the flag needs: a start with
+the one and not the other is refused) and keeps them in the ui store; `ui packages
+list` names what is held, `ui packages remove` takes one out. A `svelte/1`
+source `ui.author` compiles then imports it by name (`import { DeviceFrame }
+from "@devicekit/frame"`), its version names the builds it was made with,
+and the page loads each module once from menger's own origin
+(`/app/p/<build>/…`), never from the registry. Nothing is fetched from any
+other origin and no redirect is followed; an address that is not https
+(http is taken for this machine alone) stops the start, naming the flag.
+A package that is CommonJS is refused `unsupported_package`. A release's
+`run-menger` passes npm's own registry unless `MENGER_UI_REGISTRY` names
+another, or `none`. The rules are plexus-ui's (`../plexus-ui/CONTRACT.md`,
+"Packages"; plexus-ui 0.4.5). A component in menger's own pushed bundle
+(`ui/src`) does not import one yet: the tool's build resolves a bare import
+in the framework's `node_modules` alone.
 
 `--ui-author-key` names the file of the key the ui service signs an
 editor's authored version with (made at first start, 0600; one open to its
@@ -913,6 +935,9 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `slots list` | `[--layout]` | every section's assignment and the default it overrides |
 | `slots set` | `--layout --slot --component [--version]` | fill a section |
 | `slots clear` | `--layout --slot` | back to the default |
+| `packages add` | `--name --version` | PKG-7: fetch one exact version of an npm package and what it imports from `--ui-registry`, check each, make its modules and keep them — all or none; says `package_linked` as each is made, then `package_added` for each |
+| `packages list` | | every package version held: its integrity, licence, the subpaths it is linked with, its build, who added it, and the held packages that import it |
+| `packages remove` | `--name --version` | take a held version out; refused `package_in_use`, naming them, while another held package imports it — a version made with it keeps running |
 
 ### `media` (V2-24, EDITOR-10)
 
@@ -1994,10 +2019,10 @@ scope; every read answers under the caller's filter **and** its scopes.
 
 | role | may |
 |---|---|
-| `viewer` | read under the scope: `tickets`' reads and its children's (`tickets.may` among them), `orgs.list`, `ui.versions`, `ui.watch`, `ui.slots.list`, `ui.history`, `media.get` |
+| `viewer` | read under the scope: `tickets`' reads and its children's (`tickets.may` among them), `orgs.list`, `ui.versions`, `ui.watch`, `ui.slots.list`, `ui.history`, `ui.packages.list`, `media.get` |
 | `editor` | also create and change tickets: `tickets`' writes, `commits`, saved filters, `revisions restore`, `subtasks create`, `media.put` |
 | `admin` | every grant: `tickets.delete`, `undelete`, `freeze`, `unfreeze`, `members.*`, `orgs.create`, `auth.role_set`, `auth.grant`, `ui.rollback`, `ui.preview`, `ui.slots.set`, `ui.slots.clear`, and the undo of a push or a rollback (FRAME-52), … |
-| `deployer` | `ui.push` alone — a CI's key (V2-7: the pipeline key) |
+| `deployer` | `ui.push`, and `ui.packages.add` and `ui.packages.remove` (PKG-7) — a CI's key (V2-7: the pipeline key) |
 | `member` | `auth.whoami`, `auth.logout`, `auth.requires` |
 
 Any signed-in caller holds `session.*` and `members.mine` beside its

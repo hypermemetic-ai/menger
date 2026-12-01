@@ -290,6 +290,7 @@ pub async fn spawn_menger(port: u16, db: &Path, extra: &[String]) -> Spawned {
         cmd.env_remove(var);
     }
     cmd.env_remove("MENGER_UI_SVELTE_COMPILER"); // NOTES-2
+    cmd.env_remove("MENGER_UI_REGISTRY"); // PKG-7
     cmd.env("PLEXUS_NO_REGISTRY", "1").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     let mut server = Spawned { child: cmd.spawn().expect("spawn menger"), port };
     for _ in 0..200 {
