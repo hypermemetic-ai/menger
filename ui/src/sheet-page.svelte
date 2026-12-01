@@ -61,6 +61,8 @@
   import PageUsers from "plexus-ui:page-users";
   import UsersList from "plexus-ui:users-list";
   import MemberWords from "plexus-ui:member-words";
+  // ACCESS-74: the grant editor both member pages open.
+  import GrantEditor from "plexus-ui:grant-editor";
   // ACCESS-67: asking an organization for a role, and an admin deciding on it.
   import AccessRequests from "plexus-ui:access-requests";
   import AccessAsk from "plexus-ui:access-ask";
@@ -240,6 +242,8 @@
     U("u-team", "Team release-crew", "under SHEET-1", "editor"),
     U("u-all", "Everyone signed in", "hypermemetic:DOCS", "viewer"),
   ], waiting: [{ type: "waiting", principal: "oidc:workos/user_sheet", name: "Cleo Example", provider: "workos", since: AT }] };
+  const GRANTING = { orgs: ["hypermemetic", "acme"], groups: [{ shortcode: "DOCS", address: "hypermemetic:DOCS" }, { shortcode: "KILN", address: "hypermemetic:KILN" }],
+    member: "u-ben", grant: { member: "u-ben", scope: "hypermemetic:DOCS", role: "viewer" } };
   const R = (id, name, role, note, at, more = {}) => ({ id, member: "m-" + id, name, org: "hypermemetic", role, note, state: "open", asked_at: at, ...more });
   const ASKED = [R(41, "Ada Example", "agent_user", "to attach my laptop", AT), R(38, "Ben Example", "agent_user", null, AT - 86400, { holds: "editor" })];
   const ASKED_MINE = [R(41, null, "agent_user", "to attach my laptop", AT), R(29, null, "editor", "to fix the release notes", AT - 86400, { state: "declined", decided_at: AT - 3600, decided_by_name: "Cleo Example", decision_note: "Ask on DOCS instead." }),
@@ -386,7 +390,12 @@
     ["the admin pages", [
       ["orgs-list", OrgsList, F, ["hover"], { loading: { sheet: "loading" } }],
       // ACCESS-71: made-up members, as the directory answers them (an entry a grant), and one waiting.
-      ["users-list", UsersList, () => ({ sample: JSON.stringify(USERS) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: "[]" } }, false, { hover: [".u-row"], focus: [".u-find"], disabled: [".u-side button"] }],
+      // ACCESS-74: and a removal asked in a row, Add access open in one, a waiting person being given a role.
+      ["users-list", UsersList, () => ({ sample: JSON.stringify(USERS) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: "[]" },
+        confirm: { sheet: "confirm" }, adding: { sheet: "adding" }, granting: { sheet: "granting" } }, false, { hover: [".u-row"], focus: [".u-find"], disabled: [".u-side button"] }],
+      // ACCESS-74: a role on a member's shortcode being changed, made-up organizations; a new grant for them.
+      ["grant-editor", GrantEditor, () => ({ sample: JSON.stringify(GRANTING) }), ["focus", "disabled"], { loading: { sheet: "loading", sample: null },
+        adding: { sample: JSON.stringify({ ...GRANTING, grant: null }) } }, false, { focus: ["button"], disabled: ["button"] }],
       // ACCESS-67: made-up requests — two to decide (the second already holds editor there), and one person's own in every state.
       ["access-requests", AccessRequests, () => ({ sample: JSON.stringify(ASKED) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: "[]" } }, false, { hover: ["[data-action=approve]"], focus: ["[data-action=decline]"], disabled: ["[data-action=approve]"] }],
       ["access-ask", AccessAsk, () => ({ sample: JSON.stringify({ orgs: ["hypermemetic"], mine: ASKED_MINE }) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: JSON.stringify({ orgs: ["hypermemetic"], mine: [] }) } }, false, { hover: ["[data-action=withdraw]"], focus: ["[data-field=ask-note]"], disabled: ["[data-action=ask]"] }],
@@ -455,6 +464,8 @@
     const out = [{ state: "plain", props, hold: null }];
     for (const s of held) out.push({ state: s, props: given[s] ? { ...props, ...fill(given[s], t) } : props, hold: s });
     for (const s of ["loading", "empty", "refused"]) if (given[s]) out.push({ state: s, props: { ...props, ...fill(given[s], t) }, hold: null });
+    // ACCESS-74: a member page's open states — a removal asked, an editor open — drawn by the props they give.
+    for (const s of ["confirm", "adding", "granting"]) if (given[s]) out.push({ state: s, props: { ...props, ...fill(given[s], t) }, hold: null });
     return out;
   }
 
