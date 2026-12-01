@@ -288,7 +288,7 @@
   .iz-level { min-width: 4ch; padding: 0 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .iz-btn { display: inline-flex; gap: 6px; align-items: center; padding: 3px 10px; font-size: 12px; color: var(--ink); text-decoration: none; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: border-color var(--motion-fast) var(--ease); }
   .iz-btn:hover:not(:disabled), .iz-btn:global([data-sheet~=hover]) { border-color: var(--muted); }
-  .iz-btn:disabled { color: var(--disabled); cursor: default; }
+  .iz-btn:disabled, .iz-btn:global([data-sheet~=disabled]) { color: var(--disabled); cursor: default; }
   .iz-btn:focus-visible, .iz-btn:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .iz-btn kbd { font: 10px/15px var(--font-text); color: var(--muted); }
   .iz-fig { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; margin: 0; padding: 0 24px 24px; }
@@ -298,6 +298,8 @@
   .iz-stage:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .iz-stage .iz-pic { position: absolute; left: 0; top: 0; max-width: none; max-height: none; transform-origin: 0 0; border-radius: 0; box-shadow: none; cursor: crosshair; }
   .iz-stage .iz-pic.iz-px { image-rendering: pixelated; }
+  /* What the region paints with where color-mix is not read; the stage's own style sets the mixes over these. */
+  .iz-stage { --iz-tint: var(--sel); --iz-veil: var(--tile-veil); }
   .iz-region { position: absolute; box-sizing: border-box; border: 1px solid var(--accent); background: var(--iz-tint); box-shadow: 0 0 0 100vmax var(--iz-veil); pointer-events: none; }
   .iz-fig figcaption { max-width: 70ch; padding: 2px 10px; font-size: 13px; color: var(--ink); text-align: center; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .iz-sheet .iz-box { position: relative; display: flex; flex-direction: column-reverse; padding: 12px; background: var(--bg); }
