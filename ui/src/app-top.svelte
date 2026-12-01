@@ -26,6 +26,7 @@
      bar's `note` and `jump` buttons emit what the keys emit (`note.open`,
      `palette.open`), and show the chord keys-global lists first. -->
 <script module>
+  export const suite = "core";
   export const uses = ["tickets.health", "tickets.watch", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history", "orgs.list"];
 
   // STUDIO-30: the pages a person can open with no argument, from the merged

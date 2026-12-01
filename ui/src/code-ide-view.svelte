@@ -18,6 +18,7 @@
      `.cm-line` and `.cm-gutterElement`, `.cm-marked` on a marked line. The view is the element's
      `codeView` (tests read the document through it). -->
 <script module>
+  export const suite = "ide";
   import { langOf } from "./code-card.svelte";
   export const uses = [];
 

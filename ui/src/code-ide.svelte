@@ -35,6 +35,7 @@
      (`data-reason` for a refusal), `input[data-goto]`, and the siblings'. `sheet`: "loading" draws the
      skeleton and asks nothing; "sample" draws a repository of its own, with no call. -->
 <script module>
+  export const suite = "ide";
   import { FOLLOW, SESSION } from "./code-ide-follow.svelte";
   export const uses = ["code.open", "code.refs", "code.fetch", "code.tree", "code.read", "auth.requires", "auth.whoami",
     "ui.versions", "ui.watch", "ui.here", "ui.follow"];
