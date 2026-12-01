@@ -67,8 +67,9 @@
   const utf8 = new TextDecoder("utf-8", { fatal: true });
   const textOf = (bytes) => { try { return utf8.decode(bytes); } catch { return null; } };
 
-  // What the page holds, shared by every view on it: a project a hash.
-  const PROJECTS = new Map();
+  // What the page holds, shared by every view on it: a project a hash. On the page itself, since each
+  // component that imports this module is bundled with its own copy of it (code-ide and flow-trace both).
+  const PROJECTS = (globalThis[Symbol.for("menger.code-kept")] ??= new Map());
   /** The project a kept file is, read once a page. */
   export function project(b, hash) {
     let p = PROJECTS.get(hash);

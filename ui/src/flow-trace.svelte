@@ -70,6 +70,7 @@
 </script>
 
 <script>
+  import { untrack } from "svelte";
   import { bus } from "plexus-ui/host";
   import View from "./code-ide-view.svelte";
 
@@ -95,20 +96,26 @@
   const twins = $derived(new Set(step?.same ? steps.filter((s) => s.same === step.same && s.n !== step.n).map((s) => s.n) : []));
   const shared = $derived(new Set(steps.filter((s) => s.same && steps.some((o) => o.same === s.same && o.lane !== s.lane)).map((s) => s.n)));
 
-  // The chosen step's file, read from the kept project (once a page, code-kept's).
-  let file = $state.raw(null);   // { path, text } | { path, said }
+  // The chosen step's file, read from the kept project (once a page, code-kept's). The view stays mounted from
+  // the first file on: what it shows changes, and a step with no code, or no file, hides it — a view
+  // destroyed because its own props moved reads them stale (Svelte's derived_inert).
+  let shown = $state.raw(null);   // { key, path, text, mark }: what the view shows
+  let said = $state("");          // why the chosen step's file is not shown, when it is not
   let jump = $state.raw(null);
   $effect(() => {
     const code = step?.code, hash = kept;
-    if (!code) { file = null; return; }
-    if (!hash) { file = { path: code.path, said: "no kept project is named (files)" }; return; }
+    if (!code) return;
+    if (!hash) { said = "no kept project is named (files)"; return; }
     let live = true;
+    if (untrack(() => shown?.path) !== code.path) said = "reading the kept project…";
     project(b, hash).then((p) => {
       if (!live) return;
-      if (p.error) { file = { path: code.path, said: p.error.message || "the kept project could not be read" }; return; }
+      if (p.error) { said = p.error.message || "the kept project could not be read"; return; }
       const a = p.read(code.path);
-      file = a.type === "file" ? { path: code.path, text: a.text } : { path: code.path, said: a.type === "binary" ? "a binary file: not drawn" : `not in the kept project` };
-      if (a.type === "file" && code.mark) jump = { mark: code.mark, n: (jump?.n ?? 0) + 1 };
+      if (a.type !== "file") { said = a.type === "binary" ? "a binary file: not drawn" : "not in the kept project"; return; }
+      said = "";
+      shown = { key: `${hash}:${code.path}`, path: code.path, text: a.text, mark: code.mark };
+      if (code.mark) jump = { mark: code.mark, n: (jump?.n ?? 0) + 1 };
     });
     return () => { live = false; };
   });
@@ -140,18 +147,13 @@
       {#if s.same && shared.has(s.n)}<p class="both">Both ways reach this hop: the same code runs from here.</p>{/if}
       {#if s.carried}<pre data-field="carried">{s.carried}</pre>{/if}
     </div>
-    {#if s.code}
-      <div class="code">
-        <p class="path" data-field="path">{s.code.path}{#if s.code.mark}<span>{s.code.mark[0] === s.code.mark[1] ? `line ${s.code.mark[0]}` : `lines ${s.code.mark[0]}–${s.code.mark[1]}`}</span>{/if}</p>
-        <div class="lines" style={`height: ${height || "300px"}`}>
-          {#if file?.path === s.code.path && file.text != null}
-            <View text={file.text} key={`${kept}:${file.path}`} path={file.path} mark={s.code.mark} keep={[`${kept}:${file.path}`]} {jump} />
-          {:else}
-            <p class="none" data-field="none">{file?.path === s.code.path ? file.said : "reading the kept project…"}</p>
-          {/if}
-        </div>
+    <div class="code" hidden={!s.code}>
+      {#if s.code}<p class="path" data-field="path">{s.code.path}{#if s.code.mark}<span>{s.code.mark[0] === s.code.mark[1] ? `line ${s.code.mark[0]}` : `lines ${s.code.mark[0]}–${s.code.mark[1]}`}</span>{/if}</p>{/if}
+      <div class="lines" style={`height: ${height || "300px"}`}>
+        {#if said}<p class="none" data-field="none">{said}</p>{/if}
+        {#if shown}<div class="held" hidden={!!said}><View text={shown.text} key={shown.key} path={shown.path} mark={shown.mark} keep={[shown.key]} {jump} /></div>{/if}
       </div>
-    {/if}
+    </div>
   </div>
 {/snippet}
 
@@ -228,6 +230,8 @@
   .path { display: flex; gap: 10px; align-items: baseline; margin: 0; padding: 6px 12px; font-size: 12px; background: var(--bg); border-bottom: var(--border) solid var(--line); }
   .path span { color: var(--muted); }
   .lines { min-height: 0; }
+  .held { height: 100%; }
+  .code[hidden], .held[hidden] { display: none; }
   .none { margin: 0; padding: 12px 14px; color: var(--muted); }
   @media (max-width: 720px) {
     .lanes, .detail { grid-template-columns: 1fr; }
