@@ -33,11 +33,20 @@
      `data-commit`, `data-pinned`, `data-drawer`, `data-full`), `[data-field=ref|commit|path|status]`,
      `[data-action=files|refresh|pin|github|full|copy-tag|copy-link|copy-permalink]`, `[data-notice=<kind>]`
      (`data-reason` for a refusal), `input[data-goto]`, and the siblings'. `sheet`: "loading" draws the
-     skeleton and asks nothing; "sample" draws a repository of its own, with no call. -->
+     skeleton and asks nothing; "sample" draws a repository of its own, with no call.
+
+     LAYERS-35: **a project kept as one file** (`files`, a `media:<hash>` the media service answered a `put`
+     with; `name`, what to call it). The owner, 2026-12-01: "we need a way of saving files like scripts and
+     projects and then loading them into our ide component". A kept tar is its tree, any other kept file a
+     project of one file (code-kept reads it, once a page, with `media.get`); the view is the same, pinned at
+     the file's hash, which never moves. GitHub is asked nothing, so what is GitHub's is not drawn — the ref,
+     refresh, pin, "on GitHub", the links to `#/code/…` — and the head links the kept file itself. "copy this
+     view as a tag" writes `files` and `name`. `[data-kept=true]` marks it. -->
 <script module>
   export const suite = "ide";
   import { FOLLOW, SESSION } from "./code-ide-follow.svelte";
-  export const uses = ["code.open", "code.refs", "code.fetch", "code.tree", "code.read", "auth.requires", "auth.whoami",
+  import { keptHash, project } from "./code-kept.svelte";
+  export const uses = ["code.open", "code.refs", "code.fetch", "code.tree", "code.read", "media.get", "auth.requires", "auth.whoami",
     "ui.versions", "ui.watch", "ui.here", "ui.follow"];
 
   const HEX = /^[0-9a-f]{7,40}$/i;
@@ -85,8 +94,9 @@
   /** `{ repo, ref, commit, dirs, tabs }` as a tag that reopens it. */
   const attr = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   export function tagOf(v) {
-    const parts = [`repo="${attr(v.repo)}"`];
-    if (v.commit) parts.push(`commit="${attr(v.commit)}"`);
+    const parts = v.files ? [`files="media:${attr(v.files)}"`, `name="${attr(v.repo)}"`] : [`repo="${attr(v.repo)}"`];
+    if (v.files) { /* a kept file is its own commit */ }
+    else if (v.commit) parts.push(`commit="${attr(v.commit)}"`);
     else if (v.ref) parts.push(`ref="${attr(v.ref)}"`);
     if (v.dirs.length) parts.push(`dir="${attr(v.dirs.join(", "))}"`);
     if (v.tabs.length) parts.push(`open="${attr(v.tabs.map((t) => t.path + markText(t.mark)).join(", "))}"`);
@@ -280,6 +290,7 @@
       bad_archive: "GitHub's archive of this commit could not be read. Try again, or open it on GitHub.",
       bad_path: "This commit holds a path that leaves its tree, so nothing of it is kept. Open it on GitHub.",
       forbidden: "You may not read code here. Ask for a viewer's grant.",
+      not_kept_file: "No kept file has this hash, or it was put for a ticket you cannot read. Put the project again (media put), and name what it answers.",
     }[reason] ?? "Try again; if it stays, the service's words above say why.";
     return { reason, message, todo };
   }
@@ -294,16 +305,26 @@
   import Follow from "./code-ide-follow.svelte";
   import View from "./code-ide-view.svelte";
 
-  let { repo = "", ref = "", commit = "", dir = "", open = "", height = "", view = "", page = "", sheet = null } = $props();
+  let { repo = "", ref = "", commit = "", dir = "", open = "", height = "", view = "", page = "", sheet = null, files = "", name: label = "" } = $props();
   const b = bus();
   const sample = $derived(sheet === "sample");
   const onPage = $derived(page === true || page === "true");
+  // LAYERS-35: a kept project answers what the code service would, from the one file the media service keeps.
+  const keptFile = $derived(sample ? null : keptHash(files));
+  const keptName = (p) => String(label ?? "").trim() || p?.name || `kept ${short(keptFile)}`;
+  const KEPT = {
+    open: () => project(b, keptFile).then((p) => said(p.error ?? { type: "opened", repo: keptName(p), commit: keptFile, ref: "", tip: false, committed_unix: 0, kept: true, files: p.entries.length, bytes: p.bytes })),
+    refs: () => said({ type: "refs", repo: keptName(), default_branch: "", branches: [], tags: [] }),
+    fetch: () => said({ type: "fetched", repo: keptName(), commit: keptFile, files: 0, bytes: 0, new_bytes: 0 }),
+    tree: () => project(b, keptFile).then((p) => said(p.error ?? { type: "tree", repo: keptName(p), commit: keptFile, path: "", truncated: false, entries: p.entries })),
+    read: (q) => project(b, keptFile).then((p) => said(p.error ?? p.read(q.file))),
+  };
   const call = {
-    open: (p) => (sample ? SAMPLE.open(p) : b.call("code.open", p)),
-    refs: (p) => (sample ? SAMPLE.refs(p) : b.call("code.refs", p)),
-    fetch: (p) => (sample ? SAMPLE.fetch(p) : b.call("code.fetch", p)),
-    tree: (p) => (sample ? SAMPLE.tree(p) : b.call("code.tree", p)),
-    read: (p) => (sample ? SAMPLE.read(p) : b.call("code.read", p)),
+    open: (p) => (sample ? SAMPLE.open(p) : keptFile ? KEPT.open(p) : b.call("code.open", p)),
+    refs: (p) => (sample ? SAMPLE.refs(p) : keptFile ? KEPT.refs(p) : b.call("code.refs", p)),
+    fetch: (p) => (sample ? SAMPLE.fetch(p) : keptFile ? KEPT.fetch(p) : b.call("code.fetch", p)),
+    tree: (p) => (sample ? SAMPLE.tree(p) : keptFile ? KEPT.tree(p) : b.call("code.tree", p)),
+    read: (p) => (sample ? SAMPLE.read(p) : keptFile ? KEPT.read(p) : b.call("code.read", p)),
   };
 
   let name = $state("");          // the repository, owner/name
@@ -371,13 +392,13 @@
   // ── what the tag says, then the commit, then the tree ──────────────────
   let named = [];                 // the directories the tag (or a show) named, the first scrolled to
   /** What the tag says — or, from a show of another repository (CODE-6), what its address says. */
-  async function start(from = { repo, ref, commit, dir, open, view }) {
+  async function start(from = { repo: keptFile ? keptName() : repo, ref, commit: keptFile ?? commit, dir, open, view }) {
     const n = ++seq;
     phase = "loading"; refusal = null; tree = null; at = null; refs = null; got = {}; status = ""; crumb = ""; query = ""; busy = false; otherRef = false;
     if (sheet === "loading") return;
     const p = parseRepo(sample ? from.repo || S_REPO : from.repo);
     const v = parseView(from.view);
-    name = p.repo.toLowerCase(); // GitHub reads a name without regard to case; the service answers it lower-cased
+    name = keptFile ? p.repo : p.repo.toLowerCase(); // GitHub reads a name without regard to case; the service answers it lower-cased
     named = dirsOf(from.dir || v.dir);
     let ds = named, os = opensOf(from.open || v.open);
     let refname = String(from.ref ?? "").trim() || null, pin = String(from.commit ?? "").trim() || null;
@@ -471,6 +492,7 @@
     crumb = lacks.length ? `${lacks.join(", ")} ${lacks.length > 1 ? "are" : "is"} not in the tree at ${short(at.commit)}` : why === "start" && named.length ? `starts in ${named[0]}/` : "";
     const files = `${tree.files.length} file${tree.files.length === 1 ? "" : "s"}`;
     if (why === "refresh") status = before?.commit === at.commit ? `asked GitHub: ${at.ref} is still at ${short(at.commit)} (its answer is kept a minute). Nothing fetched.` : `${at.ref} moved from ${short(before?.commit)} to ${short(at.commit)}; the tabs stay, and a file the tree lacks says so.`;
+    else if (keptFile) status = `${files}, kept as one file (${size(at.bytes)}): ${short(at.commit)} never moves, and GitHub is asked nothing.`;
     else if (pinned) status = `pinned at ${short(at.commit)}: this view never moves. ${files}, kept by the service.`;
     else status = `${at.ref} resolved to its tip, ${short(at.commit)}. ${files}, kept by the service; opening a file asks GitHub nothing.`;
   }
@@ -478,7 +500,7 @@
   // The props: a new tag or address starts again — but not the address this view wrote itself.
   let wrote = null;
   $effect(() => {
-    const k = JSON.stringify([repo, ref, commit, dir, open, view, sheet, page]);
+    const k = JSON.stringify([repo, ref, commit, dir, open, view, sheet, page, files, label]);
     untrack(() => {
       if (wrote && onPage && wrote.key === JSON.stringify([repo, String(ref ?? ""), String(view ?? "")])) return;
       if (wrote?.props === k) return;
@@ -584,6 +606,7 @@
     const shownDirs = dirs.filter((d) => (!tree || isDir(tree.kinds.get(d))) && visible(d));
     return {
       repo: name,
+      files: keptFile,
       ref: pinned ? null : (at?.ref ?? (String(ref ?? "").trim() || null)),
       commit: pinned ? (at?.commit ?? (String(commit ?? "").trim() || null)) : null,
       dirs: shownDirs.filter((d) => !shownDirs.some((o) => o !== d && o.startsWith(`${d}/`))),
@@ -763,8 +786,8 @@
     const a = shownAnswer;
     if (!a) return { kind: "reading", text: `reading ${shown}…` };
     if (a.type === "file") return null;
-    if (a.type === "binary") return { kind: "binary", text: `${shown} is a binary file, ${size(a.bytes)}: it is not drawn here.`, link: ghHref };
-    if (a.type === "too_large") return { kind: "too-large", text: `${shown} is ${size(a.bytes)}, past the ${size(a.max)} drawn here.`, link: ghHref };
+    if (a.type === "binary") return { kind: "binary", text: `${shown} is a binary file, ${size(a.bytes)}: it is not drawn here.`, link: keptFile ? null : ghHref };
+    if (a.type === "too_large") return { kind: "too-large", text: `${shown} is ${size(a.bytes)}, past the ${size(a.max)} drawn here.`, link: keptFile ? null : ghHref };
     if (a.type === "link") return { kind: "link", text: `${shown} is a link to ${a.target} (never followed).` };
     if (a.type === "not_kept") return { kind: "unfetched", text: `${short(at?.commit)} is not kept any more; open the view again to fetch it.` };
     if (a.type === "not_found") return { kind: "gone", text: `${shown} is not in the tree at ${short(at?.commit)}.` };
@@ -787,21 +810,26 @@
 
 <div class="ide" class:full class:on-page={onPage} data-surface="code-ide" data-state={sheet === "loading" ? "loading" : phase} data-repo={name}
   data-commit={at?.commit ?? ""} data-pinned={pinned ? "true" : "false"} data-drawer={drawer ? "open" : "closed"} data-full={full ? "true" : "false"}
+  data-kept={keptFile ? "true" : undefined}
   style={heightOf && !onPage && !full ? `height: max(320px, ${heightOf})` : undefined} bind:this={root}>
   <div class="head">
     <button type="button" class="ctl treebtn" data-action="files" aria-label="files" aria-expanded={drawer ? "true" : "false"} onclick={() => (drawer = !drawer)}>☰</button>
+    {#if keptFile}
+      <a class="repo" href={`/media/${keptFile}`} target="_blank" rel="noopener noreferrer" data-field="repo" title="the kept file itself">{name || "…"}</a>
+    {:else}
     <a class="repo" href={`https://github.com/${name}`} target="_blank" rel="noopener noreferrer" data-field="repo">{name || "…"}</a>
     <div class="ref"><SearchSelect label="branch, tag or commit" field="ref" value={refValue} options={refOptions}
       onopen={() => askRefs()} onpick={pick} disabled={!at || !!sample}/></div>
+    {/if}
     {#if otherRef}<input class="hash" data-field="commit-input" placeholder="a commit's hash, Enter" aria-label="a commit's hash" size="14" spellcheck="false" onkeydown={otherKey} onblur={() => (otherRef = false)} />{/if}
-    {#if at}<span class="pill" class:tip={!pinned && at.tip} class:pin={pinned || !at.tip} data-field="commit" title={at.commit}>{short(at.commit)}{#if at.committed_unix}{` · ${when(at.committed_unix)}`}{/if}{#if pinned}{" · pinned"}{/if}</span>{/if}
+    {#if at}<span class="pill" class:tip={!pinned && at.tip} class:pin={pinned || !at.tip} data-field="commit" title={at.commit}>{short(at.commit)}{#if at.committed_unix}{` · ${when(at.committed_unix)}`}{/if}{#if keptFile}{" · kept"}{:else if pinned}{" · pinned"}{/if}</span>{/if}
     {#if at && !pinned && at.tip && phase === "ready"}
       <button type="button" class="ctl" data-action="refresh" title="ask GitHub for the branch's tip again" disabled={busy} onclick={refresh}>{busy ? "asking…" : "refresh"}</button>
       <button type="button" class="ctl" data-action="pin" title="pin this commit: the view never moves" onclick={pin}>pin</button>
     {/if}
     {#if sheet == null || sample}<Follow {sheet} disabled={sample} onheard={heard} onopen={() => sayHere(true)} onchange={followed} />{/if}
     <span class="grow"></span>
-    <a class="gh" data-action="github" href={ghHref} target="_blank" rel="noopener noreferrer">on GitHub ↗</a>
+    {#if !keptFile}<a class="gh" data-action="github" href={ghHref} target="_blank" rel="noopener noreferrer">on GitHub ↗</a>{/if}
     {#if !onPage}<button type="button" class="ctl" data-action="full" aria-pressed={full ? "true" : "false"} title={full ? "put it back in its place (Escape)" : "fill the window with this view"} onclick={() => (full = !full)}>{full ? "back" : "fill"}</button>{/if}
   </div>
   <div class="notes">
@@ -855,8 +883,10 @@
     {#if phase === "ready"}
       <span class="copies">
         <button type="button" class="ctl" data-action="copy-tag" onclick={() => copy("tag")}>copy this view as a tag</button>
+        {#if !keptFile}
         <button type="button" class="ctl" data-action="copy-link" onclick={() => copy("link")}>copy link</button>
         <button type="button" class="ctl" data-action="copy-permalink" title="a link at this commit: it never moves" onclick={() => copy("permalink")}>copy permanent link</button>
+        {/if}
       </span>
     {/if}
   </div>
