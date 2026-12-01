@@ -24,11 +24,13 @@
 //! `members.teams.<method>` on the wire — and `grant` / `revoke` take a
 //! `team` in place of a `principal`. ACCESS-66: `access`, its other child —
 //! a principal asks an organization for a role.
+//! ACCESS-73: `note`, any signed-in caller's — someone who holds nothing
+//! leaves the admins a note, read on `requests`.
 
 use crate::members::{DirectoryEvent, DirectorySubject, MembersEvent, Role};
 use crate::vocab::MemberId;
 // ACCESS-8: every parameter a type (MACRO-12's `typed_params` holds it).
-use crate::vocab::{PairingCode, Principal, ScopeRef, TeamName};
+use crate::vocab::{PairingCode, Principal, RequestNote, ScopeRef, TeamName};
 #[cfg(feature = "server")]
 use crate::access::{Access, MengerRequest, VerifiedUser};
 #[cfg(feature = "server")]
@@ -196,6 +198,19 @@ impl MembersActivation {
     #[plexus_macros::method(group = "admin", everywhere)]
     pub async fn requests(&self, #[from_auth(self.access.verify)] _user: VerifiedUser) -> impl Stream<Item = MembersEvent> + Send + 'static {
         requests_stream(self.access.clone())
+    }
+
+    /// Leave the admins a note while you hold nothing yet: what you are asking for, at most 1 KiB; sent again, it replaces the one before.
+    ///
+    /// ACCESS-73: any signed-in caller's (`SIGNED_IN_GRANTS`); refused in
+    /// band to one who holds a grant of their own (they ask with `access
+    /// request`). Kept through a restart, read by an admin of `*` on
+    /// `requests` and by its writer on `mine`, gone at their first grant.
+    #[plexus_macros::method(group = "write")]
+    pub async fn note(&self, #[from_auth(self.access.verify)] user: VerifiedUser,
+        /// What you are asking for, in your own words (at most 1 KiB).
+        note: RequestNote) -> impl Stream<Item = MembersEvent> + Send + 'static {
+        futures::stream::once(note_stream(self.access.clone(), user, note.given()))
     }
 
     /// The machines waiting whose pairing code is this one (TETHER-12: a code typed on #/pair).

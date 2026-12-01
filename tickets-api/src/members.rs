@@ -242,7 +242,7 @@ pub fn scope_of(text: &str) -> Result<String, String> {
     // ACCESS-21: a ticket's subtree — `under` and a ticket's address.
     if let Some(rest) = t.strip_prefix("under ").or_else(|| t.strip_prefix("UNDER ")) {
         return match Address::parse(rest.trim()) {
-            Ok(a) if a.names_ticket() && rest.len() <= 160 => Ok(format!("{UNDER}{a}")),
+            Ok(a) if a.names_ticket() && rest.len() <= crate::vocab::ADDRESS_MAX => Ok(format!("{UNDER}{a}")),
             _ => Err(refused()),
         };
     }
@@ -256,8 +256,9 @@ pub fn scope_of(text: &str) -> Result<String, String> {
         return Ok(t.to_string());
     }
     match Address::parse(t) {
-        // ACCESS-21: a ticket's address is the ticket alone.
-        Ok(a) if t.len() <= 160 => Ok(a.to_string()),
+        // ACCESS-21: a ticket's address is the ticket alone. ACCESS-72: as
+        // long as any address, an email's organization's included.
+        Ok(a) if t.len() <= crate::vocab::ADDRESS_MAX => Ok(a.to_string()),
         _ => Err(refused()),
     }
 }
@@ -444,7 +445,16 @@ pub enum MembersEvent {
         provider: Option<String>,
         /// When they first signed in without access, unix seconds.
         since: i64,
+        /// ACCESS-73: the note they left for the admins (`members.note`), when they left one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        /// ACCESS-73: when they wrote it, unix seconds.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        noted_at: Option<i64>,
     },
+    /// ACCESS-73: the note the caller left for the admins — `note`'s answer,
+    /// and `mine`'s after `me` while they have one.
+    Note { note: String, at: i64 },
     /// `mine`: who the caller is — before their teams and grants.
     Me { principal: Option<String>, name: Option<String>, admin_everywhere: bool },
     /// ACCESS-22: a team as it stands — `teams.list`, `teams.show`'s first,

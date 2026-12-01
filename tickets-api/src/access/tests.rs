@@ -126,6 +126,38 @@ async fn no_grant_waits() {
     assert_eq!(a.waiting()[0].principal, ALICE);
 }
 
+/// ACCESS-73: someone waiting leaves the admins a note; the waiting list
+/// carries it; their first grant takes it away, and then a note is refused.
+#[tokio::test]
+async fn a_waiting_note_rides_the_list_and_goes_with_the_first_grant() {
+    let a = login(vec![]);
+    let s = store().await;
+    a.attach(s.clone());
+    let c = a.verify_call(Some(&ctx(json!({ "name": "alice", "provider": "plexus-idp" }))), &GateReach::everywhere()).unwrap();
+    assert!(a.leave_note(&c, None).await.unwrap_err().contains("blank"), "a blank note is refused in words");
+    let said = "I'm on the kiln team, I need the KILN tickets";
+    let n = a.leave_note(&c, Some(said.into())).await.unwrap();
+    assert_eq!((n.note.as_str(), n.name.as_deref(), n.provider.as_deref()), (said, Some("alice"), Some("plexus-idp")));
+    assert_eq!(a.note_of(ALICE).map(|n| n.note).as_deref(), Some(said));
+    let listed = a.waiting_noted();
+    assert_eq!(listed.len(), 1, "one waiting");
+    assert_eq!((listed[0].0.principal.as_str(), listed[0].1.as_ref().map(|n| n.note.as_str())), (ALICE, Some(said)));
+    assert_eq!(listed[0].1.as_ref().unwrap().since, listed[0].0.since, "kept with her place on the list");
+    // Her first grant, as `members.grant` says it: off the list, and the note goes.
+    s.grant(SYS, grant(ALICE, "IDENTITY", Role::Viewer)).await.unwrap();
+    a.granted(ALICE);
+    for _ in 0..200 {
+        if a.note_of(ALICE).is_none() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(a.note_of(ALICE), None, "her note went with her first grant");
+    assert!(a.waiting_noted().is_empty(), "nobody waits");
+    let c = a.verify_call(Some(&ctx(json!({}))), &GateReach::everywhere()).unwrap();
+    assert!(a.leave_note(&c, Some("more".into())).await.unwrap_err().contains("hold a role"), "a holder asks with members.access");
+}
+
 #[tokio::test]
 async fn reads_are_anded_with_where_the_grant_is_held() {
     let a = login(vec![]);

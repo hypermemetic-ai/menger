@@ -63,6 +63,8 @@ pub mod following;
 pub use following::{Closed, Followed, Following};
 /// ACCESS-13: the frame's per-call request.
 pub mod request;
+/// ACCESS-73: the note someone who holds nothing leaves for the admins.
+mod notes;
 pub use request::MengerRequest;
 pub use crate::store::System;
 pub use reach::{GrantsReach, Held, Reach, ReachKey};
@@ -321,6 +323,10 @@ impl Book {
 
     fn granted(&self, principal: &str) {
         self.waiting.lock().unwrap().remove(principal);
+        // ACCESS-73: and the note they left for the admins goes.
+        if let Some(store) = self.store() {
+            store.forget_waiting_note(principal);
+        }
     }
 
     /// Puts `principal` on the waiting list, unless it is there (IDENTITY-37:

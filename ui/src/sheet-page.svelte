@@ -67,6 +67,7 @@
   import AccessRequests from "plexus-ui:access-requests";
   import AccessAsk from "plexus-ui:access-ask";
   import PageList from "plexus-ui:page-list";
+  import WaitingNote from "plexus-ui:waiting-note";
   // V2-31: the quota pages.
   import PageQuota from "plexus-ui:page-quota";
   import PageUsage from "plexus-ui:page-usage";
@@ -252,7 +253,7 @@
     U("u-key", "deploy-bot", "*", "deployer", { has_key: true }),
     U("u-team", "Team release-crew", "under SHEET-1", "editor"),
     U("u-all", "Everyone signed in", "hypermemetic:DOCS", "viewer"),
-  ], waiting: [{ type: "waiting", principal: "oidc:workos/user_sheet", name: "Cleo Example", provider: "workos", since: AT }] };
+  ], waiting: [{ type: "waiting", principal: "oidc:workos/user_sheet", name: "Cleo Example", provider: "workos", since: AT, note: "I'm on the kiln team, I need the KILN tickets", noted_at: AT }] };
   const GRANTING = { orgs: ["hypermemetic", "acme"], groups: [{ shortcode: "DOCS", address: "hypermemetic:DOCS" }, { shortcode: "KILN", address: "hypermemetic:KILN" }],
     member: "u-ben", grant: { member: "u-ben", scope: "hypermemetic:DOCS", role: "viewer" } };
   const R = (id, name, role, note, at, more = {}) => ({ id, member: "m-" + id, name, org: "hypermemetic", role, note, state: "open", asked_at: at, ...more });
@@ -414,6 +415,8 @@
       ["access-requests", AccessRequests, () => ({ sample: JSON.stringify(ASKED) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: "[]" } }, false, { hover: ["[data-action=approve]"], focus: ["[data-action=decline]"], disabled: ["[data-action=approve]"] }],
       ["access-ask", AccessAsk, () => ({ sample: JSON.stringify({ orgs: ["hypermemetic"], mine: ASKED_MINE }) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: JSON.stringify({ orgs: ["hypermemetic"], mine: [] }) } }, false, { hover: ["[data-action=withdraw]"], focus: ["[data-field=ask-note]"], disabled: ["[data-action=ask]"] }],
       ["member-words", MemberWords, () => ({ identity: JSON.stringify({ provider: "workos", method: "githuboauth" }) }), [], {}],
+      // ACCESS-73: someone who holds nothing, with the note they left; empty: none left yet.
+      ["waiting-note", WaitingNote, () => ({ sample: JSON.stringify({ note: "I'm on the kiln team, I need the KILN tickets", at: AT }) }), ["hover", "focus", "disabled"], { empty: { sample: "{}" } }, false, { hover: ["button"], focus: ["textarea"], disabled: ["button"] }],
       // APP-119: the app's pages, the top bar's menu and the palette's `>` read from it.
       ["page-list", PageList, F, ["hover", "focus"], {}],
       ["quota-usage", QuotaUsage, F, [], { loading: { sheet: "loading" } }],
