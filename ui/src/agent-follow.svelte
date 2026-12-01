@@ -28,9 +28,12 @@
 
 <script>
   import { untrack } from "svelte";
+  import { wearSaved } from "./theme-picker.svelte";
   import { bus } from "plexus-ui/host";
 
   let { sheet = null } = $props();
+  // The theme this browser keeps, worn on every page: this is the one component each of them places.
+  if (!sheet) wearSaved();
   const b = bus();
   let active = $state(false);
   let expanded = $state(false);

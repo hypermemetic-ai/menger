@@ -48,6 +48,7 @@
   import { organizationChoices } from "./orgs-list.svelte";
   import StudioOpen from "plexus-ui:studio-open";
   import SearchSelect from "./search-select.svelte";
+  import ThemePicker from "./theme-picker.svelte";
   import { tick } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import KeysGlobal from "plexus-ui:keys-global";
@@ -224,6 +225,7 @@
   </div>
   <button class="top-jump" type="button" data-action="note.open" title={"write a note (" + capsOf("note.open").join("+") + ")"} onclick={() => b.emit("note.open", {})}>note {#each capsOf("note.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
   <button class="top-jump" type="button" data-action="palette.open" onclick={() => b.emit("palette.open", {})}>jump {#each capsOf("palette.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
+  <ThemePicker/>
   <StudioOpen/>
   <NoteQuick/>
   <KeysGlobal/>

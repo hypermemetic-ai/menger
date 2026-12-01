@@ -138,6 +138,7 @@
   import TicketHead from "plexus-ui:ticket-head";
   import TicketHistory from "plexus-ui:ticket-history";
   import SearchSelect from "plexus-ui:search-select";
+  import ThemePicker from "plexus-ui:theme-picker";
   import TicketPicker from "plexus-ui:ticket-picker";
   import TicketRelations from "plexus-ui:ticket-relations";
   import TicketRevisions from "plexus-ui:ticket-revisions";
@@ -378,6 +379,7 @@
       ["page-quota", PageQuota, F, [], {}, true],
       ["page-components", PageComponents, () => ({ sheet: "loading" }), [], {}, true],
       ["agent-follow", AgentFollow, () => ({ sheet: "sample" }), [], {}],
+      ["theme-picker", ThemePicker, () => ({ sheet: "sample" }), ["hover", "focus"], {}],
       ["studio-open", StudioOpen, F, [], {}],
       ["page-studio", PageStudio, () => ({ sheet: "loading" }), [], {}, true],
       ["page-releases", PageReleases, F, [], {}, true],
