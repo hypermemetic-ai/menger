@@ -40,6 +40,10 @@
     "top": "app-top",
     "palette": "jump-palette-sv"
   },
+  "page-gantt": {
+    "top": "app-top",
+    "palette": "jump-palette-sv"
+  },
   "page-waves": {
     "top": "app-top",
     "palette": "jump-palette-sv"
