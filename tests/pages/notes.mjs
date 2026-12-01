@@ -237,7 +237,7 @@ export default async (ctx) => {
     const id = noteOf("Far down", "placeholder\n");
     const [stored] = sy("media", "put", "--note", id, "--mime", "image/png", "--data", file("far-down.b64", png(400, 240, [170, 90, 60]).toString("base64")));
     assert(stored?.type === "stored", `media put: ${JSON.stringify(stored)}`);
-    sy("notes", "save", "--id", id, "--body", file("far-down-body.md", `${para(30)}\n\n![far down](media:${stored.hash})\n\n${para(30)}\n`));
+    sy("notes", "save", "--id", id, "--body", file("far-down-body.md", `${para(60)}\n\n![far down](media:${stored.hash})\n\n${para(30)}\n`));
     const { context, page, ed } = await openNote(id);
     try {
       const img = ed.locator('img[alt="far down"]').first();
