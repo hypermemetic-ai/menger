@@ -27,6 +27,8 @@
   "#/queue": "page-queue",
   "#/ready": "page-ready",
   "#/ready/:filter": "page-ready",
+  "#/gantt": "page-gantt",
+  "#/gantt/:filter": "page-gantt",
   "#/waves": "page-waves",
   "#/waves/in/:epics": "page-waves",
   "#/waves/:id": "page-waves",

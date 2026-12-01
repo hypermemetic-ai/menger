@@ -67,6 +67,9 @@
   // V2-70: consumption over time.
   import QuotaHistory from "plexus-ui:quota-history";
   import PageReady from "plexus-ui:page-ready";
+  // APP-118: the Gantt chart and its page.
+  import GanttChart from "plexus-ui:gantt-chart";
+  import PageGantt from "plexus-ui:page-gantt";
   import PageComponents from "plexus-ui:page-components";
   import AgentFollow from "plexus-ui:agent-follow";
   import StudioOpen from "plexus-ui:studio-open";
@@ -356,6 +359,7 @@
     ["the order of work", [
       ["work-ready", WorkReady, F, ["hover", "focus"], { loading: { sheet: "loading" }, ...fil }],
       ["work-ready-row", WorkReadyRow, ID, ["hover", "focus"], {}],
+      ["gantt-chart", GanttChart, (t) => ({ filter: "status Ready" }), ["hover", "focus", "checked"], { loading: { sheet: "loading" }, ...fil }, false, { hover: [".g-seg", ".g-label"], focus: [".g-seg", ".g-label"], checked: ["[aria-pressed=false]"] }],
       ["work-waves", WorkWaves, ID, ["hover", "focus", "checked"], { loading: { id: t0(), sheet: "loading" } }, true],
     ]],
     ["the admin pages", [
@@ -378,6 +382,7 @@
       ["page-new", PageNew, (t) => ({ parent: t }), [], {}, true],
       ["page-search", PageSearch, (t) => ({ q: t }), [], { empty: { q: "zzqqxxjj" } }, true],
       ["page-ready", PageReady, F, [], fil, true],
+      ["page-gantt", PageGantt, (t) => ({ filter: "status Ready" }), [], fil, true],
       ["page-waves", PageWaves, ID, [], {}, true],
       ["page-filters", PageFilters, F, [], {}, true],
       ["page-orgs", PageOrgs, F, [], {}, true],
