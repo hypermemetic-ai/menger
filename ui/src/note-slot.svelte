@@ -27,7 +27,12 @@
      no padding, the card the whole column; any other value is the slot as it
      was, so a component that offers the details back patches the prop. Live by `notes.slot` and
      `notes.watch` (`slot_changed`, `building_changed`, `props_changed`, each
-     carrying the slot whole). -->
+     carrying the slot whole). KAYOKEN-16 (the owner, 2026-12-01, of a component that restyled the slot around
+     it: "I thought components and slots were rendered in frame with permission boundaries!", "close the gap"):
+     the component is never mounted in this page. Each fill is drawn by plexus-ui's `bus.frame` — a sandboxed
+     iframe of an opaque origin that connects nowhere, the height of its card (`fill`), its calls made by this
+     page as the viewer and held to the component's own `uses` — handed the same two props, which reach it in
+     place when the slot's props are patched; a fill has arrived once its frame says it is drawn. -->
 <script module>
   export const uses = ["notes.slot", "notes.watch"];
   /** The steps a build shows, in order; `drawn` is the fill. */
@@ -72,13 +77,23 @@
   });
   const layers = $derived([drawn, coming].filter(Boolean));
   const arrived = (key) => { if (coming?.key === key) { drawn = coming; coming = null; } };
-  /** The engine fills a mark by putting the component's element in it: then `arrived(key)`. */
-  function filled(node, key) {
-    const seen = () => { if (node.firstElementChild) { o.disconnect(); arrived(key); } };
-    const o = new MutationObserver(seen);
-    o.observe(node, { childList: true });
-    seen();
-    return { destroy: () => o.disconnect() };
+  /** KAYOKEN-16: a fill drawn in a frame, never in this page; `arrived(key)` once it says it is drawn, its
+   *  props handed over in place after that. A frame that could not draw says why where it would have been. */
+  function framed(node, l) {
+    const given = (l) => ({ note, props: l.props });
+    let f = null;
+    try {
+      f = b.frame(node, { component: { version: l.version, name: l.component }, props: given(l), theme: true, text: true, fill: true, fullscreen: true, title: l.component,
+        onstate: (state, message) => {
+          node.dataset.frame = state;
+          if (state === "drawn") arrived(l.key);
+          else if (state === "failed") node.dataset.failed = message ?? "";
+        } });
+    } catch (e) {
+      node.dataset.frame = "failed";
+      node.dataset.failed = String(e?.message ?? e);
+    }
+    return { update: (l) => f?.update({ props: given(l) }), destroy: () => f?.destroy() };
   }
   const order = $derived(fills.map((f) => f.n).sort((x, y) => x - y));
   const step = (by) => { const at = order.indexOf(shown?.n); const to = order[at + by]; if (to != null) pick(to); };
@@ -137,7 +152,7 @@
     <div class="card" data-field="component-card">
       <div class="stack" data-field="fill-stack">
         {#each layers as l (l.key)}
-          <div class="fill" class:coming={l.key === coming?.key} data-slot="fill" data-component={l.component} data-version={l.version} data-note={note} data-props={props} use:filled={l.key}></div>
+          <div class="fill" class:coming={l.key === coming?.key} data-field="fill" data-fill-component={l.component} data-fill-version={l.version} use:framed={{ ...l, props }}></div>
         {/each}
       </div>
       {#if building?.failed}
@@ -205,7 +220,8 @@
   .stack { position: relative; flex: 1; display: flex; min-height: 320px; min-width: 0; overflow: auto; } /* NOTES-11: a component taller than the card scrolls in it */
   .fill { flex: 1; min-height: 320px; min-width: 0; display: flex; }
   .fill.coming { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
-  .fill > :global(*) { flex: 1; min-width: 0; }
+  .fill > :global(iframe) { flex: 1; min-width: 0; }
+  .fill[data-frame=failed]::after { content: attr(data-failed); padding: 10px 12px; font-family: var(--mono); font-size: 11px; color: var(--err-fg); white-space: pre-wrap; overflow-wrap: anywhere; }
   .refusal { padding: 10px 12px; font-family: var(--mono); font-size: 11px; border-top: var(--border) solid var(--err-fg); }
   .why, .refusal-line { margin: 0 0 4px; color: var(--err-fg); white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 11px; }
   .stays { margin: 0; color: var(--muted); }
