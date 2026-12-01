@@ -61,6 +61,9 @@
   import PageUsers from "plexus-ui:page-users";
   import UsersList from "plexus-ui:users-list";
   import MemberWords from "plexus-ui:member-words";
+  // ACCESS-67: asking an organization for a role, and an admin deciding on it.
+  import AccessRequests from "plexus-ui:access-requests";
+  import AccessAsk from "plexus-ui:access-ask";
   // V2-31: the quota pages.
   import PageQuota from "plexus-ui:page-quota";
   import PageUsage from "plexus-ui:page-usage";
@@ -236,6 +239,10 @@
     U("u-team", "Team release-crew", "under SHEET-1", "editor"),
     U("u-all", "Everyone signed in", "hypermemetic:DOCS", "viewer"),
   ], waiting: [{ type: "waiting", principal: "oidc:workos/user_sheet", name: "Cleo Example", provider: "workos", since: AT }] };
+  const R = (id, name, role, note, at, more = {}) => ({ id, member: "m-" + id, name, org: "hypermemetic", role, note, state: "open", asked_at: at, ...more });
+  const ASKED = [R(41, "Ada Example", "agent_user", "to attach my laptop", AT), R(38, "Ben Example", "agent_user", null, AT - 86400, { holds: "editor" })];
+  const ASKED_MINE = [R(41, null, "agent_user", "to attach my laptop", AT), R(29, null, "editor", "to fix the release notes", AT - 86400, { state: "declined", decided_at: AT - 3600, decided_by_name: "Cleo Example", decision_note: "Ask on DOCS instead." }),
+    R(17, null, "viewer", null, AT - 864000, { state: "granted", decided_at: AT - 860000, granted_scope: "hypermemetic:DOCS" }), R(12, null, "deployer", null, AT - 900000, { state: "withdrawn", decided_at: AT - 899000 })];
   const SHEET = [
     ["the board", [
       ["board-rows-sv", BoardRowsSv, F, ["hover", "focus", "selected", "checked"], fil],
@@ -379,6 +386,9 @@
       ["orgs-list", OrgsList, F, ["hover"], { loading: { sheet: "loading" } }],
       // ACCESS-71: made-up members, as the directory answers them (an entry a grant), and one waiting.
       ["users-list", UsersList, () => ({ sample: JSON.stringify(USERS) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: "[]" } }, false, { hover: [".u-row"], focus: [".u-find"], disabled: [".u-side button"] }],
+      // ACCESS-67: made-up requests — two to decide (the second already holds editor there), and one person's own in every state.
+      ["access-requests", AccessRequests, () => ({ sample: JSON.stringify(ASKED) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: "[]" } }, false, { hover: ["[data-action=approve]"], focus: ["[data-action=decline]"], disabled: ["[data-action=approve]"] }],
+      ["access-ask", AccessAsk, () => ({ sample: JSON.stringify({ orgs: ["hypermemetic"], mine: ASKED_MINE }) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: JSON.stringify({ orgs: ["hypermemetic"], mine: [] }) } }, false, { hover: ["[data-action=withdraw]"], focus: ["[data-field=ask-note]"], disabled: ["[data-action=ask]"] }],
       ["member-words", MemberWords, () => ({ identity: JSON.stringify({ provider: "workos", method: "githuboauth" }) }), [], {}],
       ["quota-usage", QuotaUsage, F, [], { loading: { sheet: "loading" } }],
       ["quota-total", QuotaTotal, F, ["hover", "focus"], { loading: { sheet: "loading" } }],

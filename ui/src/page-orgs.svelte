@@ -9,11 +9,17 @@
   import { memberLabel, signIn } from "./member-words.svelte";
   import SearchSelect from "./search-select.svelte";
   import TicketPicker from "./ticket-picker.svelte";
+  import AccessRequests from "./access-requests.svelte";
+  import AccessAsk from "./access-ask.svelte";
   import { bus, live } from "plexus-ui/host";
   const b = bus();
 
   let rows = $state([]);
   let loaded = $state(false);
+  // ACCESS-67: whether the viewer administers anything — the directory answers an admin alone; a
+  // refusal by the gate means a person who sees no grants, only how to ask for a role.
+  let admin = $state(null);
+  let reloads = $state(0);
   let busy = $state(false);
   let error = $state("");
   let notice = $state("");
@@ -126,7 +132,15 @@
 
   async function readGrants() {
     revealed = {};
-    const events = checked(await b.call("members.directory", {}));
+    const result = await b.call("members.directory", {});
+    if (!result.ok && !result.events?.length && /^needs members\.directory\b/.test(result.message ?? "")) {
+      admin = false;
+      rows = [];
+      loaded = true;
+      return;
+    }
+    const events = checked(result);
+    admin = true;
     rows = events.filter(e => e.type === "entry");
     loaded = true;
   }
@@ -266,7 +280,7 @@
 {#if permissions}
 <main class="page-orgs" data-surface="permissions" bind:this={panel}>
   <nav><a href="#/orgs">Organizations</a><a href="#/users">Users</a></nav>
-  <header><h1>Permissions</h1><button disabled={busy} onclick={refresh}>Refresh</button></header>
+  <header><h1>Permissions</h1><button disabled={busy} onclick={() => { reloads++; refresh(); }}>Refresh</button></header>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
   {#snippet grantForm(member)}
@@ -302,7 +316,10 @@
       <button type="button" disabled={busy} onclick={closeForm}>Cancel</button>
     </form>
   {/snippet}
-  {#if loaded}
+  {#if loaded && admin === false}
+    {#key reloads}<AccessAsk/>{/key}
+  {:else if loaded}
+    {#key reloads}<AccessRequests names={Object.fromEntries(members.map(m => [m.member, label(m)]))} ondecided={() => readGrants().catch(e => { error = e.message; })}/>{/key}
     {#each members as member (member.member)}
       <section class="member" data-member={member.member} aria-label={label(member)} data-marked={marked === member.member ? "" : null} aria-current={marked === member.member ? "true" : null}>
         <header>
@@ -364,6 +381,7 @@
     {:else}<p>No grants to display.</p>{/each}
     {#if formMember === "new"}{@render grantForm(null)}
     {:else}<button disabled={busy} onclick={() => startAdding("new")}>Grant access to someone new</button>{/if}
+    {#key reloads}<AccessAsk/>{/key}
   {:else if busy}<p role="status">Loading grants…</p>{/if}
 
 </main>
