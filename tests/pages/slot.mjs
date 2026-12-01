@@ -11,7 +11,12 @@
 // page's mounted component in place and a reload; a build said shows its
 // steps with the component still usable, a failure its refusal under it; at
 // 390 px the note and the slot are two tabs and nothing scrolls sideways; a
-// ticket on the surface has no slot. NOTES-17: the divider between the note
+// ticket on the surface has no slot. KAYOKEN-16: the component is drawn in a
+// sandboxed frame — it finds nothing of the page, connects nowhere, and a
+// call its `uses` does not name is refused by the page, outside its reach;
+// the frame is the height of its card and follows the window; a component it
+// places by a mark pinned to another version is drawn inside it and works.
+// NOTES-17: the divider between the note
 // and its slot (`[data-field=divider]`, `.page[data-dragging]`) leaves the
 // page as it was until moved, is dragged by real pointer moves, the slot's
 // component laid out at the new width; the share is kept in the browser
@@ -21,8 +26,10 @@
 // `node tests/pages_browser.mjs --group slot`.
 //
 // Marks: `[data-field=slot][data-state=empty|filled|building|failed]`,
-// `[data-slot=fill][data-component][data-version]` (the pinned mark; `.coming`
-// while it is mounted under the one drawn, NOTES-10), `[data-field=fill-stack]`,
+// `[data-field=fill][data-fill-component][data-fill-version][data-frame]`
+// (KAYOKEN-16: the fill's frame — the component is in its iframe, never in the
+// page; `.coming` while it is drawn under the one shown, NOTES-10),
+// `[data-field=fill-stack]`,
 // `[data-field=steps] [data-step=…][data-state=reached|failed|next]`,
 // `[data-field=refusal]`, `[data-field=fills] [data-fill=N]`,
 // `[data-field=which]`; editor-screen's `.page[data-two][data-tab]`,
@@ -33,6 +40,61 @@ import { spawnSync } from "node:child_process";
 
 /** graph-nodes: nodes on a ring; click one then another to connect them, a line to take it away.
  *  Its lines are the slot's props (`notes.props`), so every page and a reload draw them. */
+/** KAYOKEN-16: what a slot's component reaches, tried from inside it and said as `data-out`. */
+export const PROBE = `<script module>
+  export const uses = ["notes.get"];
+</script>
+
+<script>
+  import { bus } from "plexus-ui/host";
+  let { note = "" } = $props();
+  const b = bus();
+  let out = $state(null);
+  const tried = (f) => { try { return f() == null ? "null" : "reached"; } catch { return "threw"; } };
+  async function run() {
+    const r = {};
+    r.slot = tried(() => document.querySelector(".note-slot"));
+    r.parent = tried(() => window.parent.document.body);
+    r.storage = tried(() => (localStorage.setItem("probe", "1"), 1));
+    r.cookie = tried(() => (document.cookie = "probe=1", 1));
+    try { await fetch("/app/"); r.fetch = "reached"; } catch { r.fetch = "refused"; }
+    const got = await b.call("notes.get", { id: note });
+    r.held = got?.events?.some((e) => e.type === "note") ? "answered" : "refused";
+    // A call its uses does not name, asked of the page past the frame's own engine.
+    r.forged = await new Promise((done) => {
+      const channel = location.hash.slice(1), id = "x" + Math.random().toString(36).slice(2);
+      const on = (e) => {
+        const d = e.data;
+        if (e.source !== window.parent || d?.type !== "plexus:item" || d.id !== id) return;
+        removeEventListener("message", on);
+        done(d.item.type + ":" + (d.item.message ?? ""));
+      };
+      addEventListener("message", on);
+      window.parent.postMessage({ type: "plexus:stream", channel, id, method: "notes.delete", params: { id: note } }, "*");
+      setTimeout(() => done("silent"), 3000);
+    });
+    out = r;
+  }
+  run();
+</script>
+
+<pre data-probe data-out={out ? JSON.stringify(out) : undefined}>{out ? JSON.stringify(out, null, 1) : "probing"}</pre>
+`;
+
+/** KAYOKEN-16: a component that places graph-nodes of version `inner` by a pinned mark, handing it its own props. */
+export const WRAP = (inner) => `<script module>
+  export const uses = [];
+</script>
+
+<script>
+  let { note = "", props = "{}" } = $props();
+</script>
+
+<div data-wrap>
+  <div data-slot="inner" data-component="graph-nodes" data-version="${inner}" data-note={note} data-props={props}></div>
+</div>
+`;
+
 export const GRAPH = (look) => `<script module>
   export const uses = ["notes.props"];
 </script>
@@ -105,9 +167,11 @@ export default async (ctx) => {
     return r[0].slot;
   };
   const slotOf = (page) => page.locator("[data-field=slot]");
-  const mark = (page) => page.locator("[data-slot=fill][data-component=graph-nodes]:not(.coming)");
-  const graph = (page) => page.locator("[data-slot=fill]:not(.coming) [data-graph]");
-  const lines = async (page) => Number(((await page.locator("[data-slot=fill] [data-field=count]").textContent({ timeout: 1000 }).catch(() => "")) ?? "").match(/(\d+) lines/)?.[1] ?? -1);
+  const mark = (page) => page.locator("[data-field=fill][data-fill-component=graph-nodes]:not(.coming)");
+  /** KAYOKEN-16: the component is in the fill's frame. */
+  const inside = (page) => page.frameLocator("[data-field=fill]:not(.coming) iframe");
+  const graph = (page) => inside(page).locator("[data-graph]");
+  const lines = async (page) => Number(((await inside(page).locator("[data-field=count]").textContent({ timeout: 1000 }).catch(() => "")) ?? "").match(/(\d+) lines/)?.[1] ?? -1);
   const editorUp = async (page) => eventually("the note's editor", async () => (await page.locator("[data-surface=editor-body] .cm-content").count()) === 1, 15_000);
 
   await test("a_text_only_note_hides_its_slot_at_both_widths", async () => {
@@ -168,7 +232,7 @@ export default async (ctx) => {
     await page.keyboard.type("and on");
     await eventually("the typing went on where it was", async () => (sy("notes", "get", "--id", id).find((e) => e.type === "note")?.note.body ?? "").includes("typing here and on"), 5_000);
     await sameDocument(page, origin, "the fill");
-    assert((await mark(page).getAttribute("data-version")) === v1, "pinned to its version");
+    assert((await mark(page).getAttribute("data-fill-version")) === v1, "pinned to its version");
     assert(/v1 of 1/.test(await page.locator("[data-field=which]").textContent()), "which fill, said above it");
     await context.close();
   });
@@ -179,16 +243,16 @@ export default async (ctx) => {
     fill(id, v2, "the lines between them");
     const a = await openPage(`#/note/${id}`);
     const b = await openPage(`#/note/${id}`);
-    for (const p of [a.page, b.page]) await eventually("v2 drawn", async () => (await mark(p).getAttribute("data-version").catch(() => null)) === v2, 10_000);
+    for (const p of [a.page, b.page]) await eventually("v2 drawn", async () => (await mark(p).getAttribute("data-fill-version").catch(() => null)) === v2, 10_000);
     await a.page.locator("[data-field=fills] [data-fill='1']").click();
-    await eventually("v1 drawn on the first page", async () => (await mark(a.page).getAttribute("data-version")) === v1 && (await a.page.locator("[data-graph][data-look=v1]").count()) === 1, 5_000);
+    await eventually("v1 drawn on the first page", async () => (await mark(a.page).getAttribute("data-fill-version")) === v1 && (await inside(a.page).locator("[data-graph][data-look=v1]").count()) === 1, 5_000);
     await sleep(500);
-    assert((await mark(b.page).getAttribute("data-version")) === v2, "the other page still draws the newest");
+    assert((await mark(b.page).getAttribute("data-fill-version")) === v2, "the other page still draws the newest");
     const kept = sy("notes", "slot", "--id", id).find((e) => e.type === "slot").slot;
     assert(kept.fill.n === 2 && kept.fill.version === v2, `notes.slot is unchanged: ${JSON.stringify(kept.fill)}`);
     // › steps back to the newest.
     await a.page.locator("[data-action=later]").click();
-    await eventually("› to v2", async () => (await mark(a.page).getAttribute("data-version")) === v2, 5_000);
+    await eventually("› to v2", async () => (await mark(a.page).getAttribute("data-fill-version")) === v2, 5_000);
     await a.context.close();
     await b.context.close();
   });
@@ -198,26 +262,26 @@ export default async (ctx) => {
     const id = note("Fills in a row", "One after another.");
     fill(id, v1, "nodes on a ring");
     const { page, context } = await openPage(`#/note/${id}`);
-    await eventually("v1 drawn", async () => (await page.locator("[data-graph][data-look=v1]").count()) === 1, 10_000);
+    await eventually("v1 drawn", async () => (await inside(page).locator("[data-graph][data-look=v1]").count()) === 1, 10_000);
     const width = await page.locator("[data-field=fill-stack]").evaluate((e) => e.getBoundingClientRect().width);
     // Every change under the stack, and whether a component was drawn in the mark shown at that moment.
     await page.evaluate(() => {
       const stack = document.querySelector("[data-field=fill-stack]");
-      const look = () => window.__seen.push([...stack.querySelectorAll("[data-slot=fill]:not(.coming)")].filter((m) => m.querySelector("[data-graph]")).length);
+      const look = () => window.__seen.push([...stack.querySelectorAll("[data-field=fill]:not(.coming)")].filter((m) => m.dataset.frame === "drawn" && m.querySelector("iframe")).length);
       window.__seen = [];
       new MutationObserver(look).observe(stack, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
     });
     const versions = [v2, v1, v2, v1, v2];
     for (const [i, v] of versions.entries()) {
       fill(id, v, `fill ${i + 2}`);
-      await eventually(`fill ${i + 2} drawn`, async () => (await mark(page).getAttribute("data-version").catch(() => null)) === v && (await page.locator("[data-slot=fill].coming").count()) === 0, 5_000);
+      await eventually(`fill ${i + 2} drawn`, async () => (await mark(page).getAttribute("data-fill-version").catch(() => null)) === v && (await page.locator("[data-field=fill].coming").count()) === 0, 5_000);
     }
     const held = await page.locator("[data-field=fill-stack]").evaluate((e) => ({
       marks: e.children.length,
-      inMark: [...e.querySelectorAll("[data-slot=fill]")].map((m) => m.children.length),
-      width: Math.round(e.querySelector("[data-slot=fill] > *").getBoundingClientRect().width),
-      look: e.querySelector("[data-graph]")?.dataset.look,
+      inMark: [...e.querySelectorAll("[data-field=fill]")].map((m) => m.children.length),
+      width: Math.round(e.querySelector("[data-field=fill] > *").getBoundingClientRect().width),
     }));
+    held.look = await graph(page).getAttribute("data-look");
     assert(held.marks === 1 && held.inMark.length === 1 && held.inMark[0] === 1, `one mark, one component in it: ${JSON.stringify(held)}`);
     assert(held.width >= width - 1 && held.look === "v2", `the newest, at the slot's whole width (${width}): ${JSON.stringify(held)}`);
     const seen = await page.evaluate(() => window.__seen);
@@ -225,7 +289,7 @@ export default async (ctx) => {
     assert(/v6 of 6/.test(await page.locator("[data-field=which]").textContent()), "the sixth fill, said above it");
     // A fill picked on this page is swapped the same way.
     await page.locator("[data-field=fills] [data-fill='1']").click();
-    await eventually("v1 picked and drawn alone", async () => (await mark(page).getAttribute("data-version")) === v1 && (await page.locator("[data-field=fill-stack] > *").count()) === 1 && (await page.locator("[data-field=fill-stack] [data-slot=fill] > *").count()) === 1, 5_000);
+    await eventually("v1 picked and drawn alone", async () => (await mark(page).getAttribute("data-fill-version")) === v1 && (await page.locator("[data-field=fill-stack] > *").count()) === 1 && (await page.locator("[data-field=fill-stack] [data-field=fill] > *").count()) === 1, 5_000);
     await context.close();
   });
 
@@ -237,8 +301,8 @@ export default async (ctx) => {
     for (const p of [a.page, b.page]) await eventually("the graph", async () => (await graph(p).count()) === 1, 10_000);
     const self = await graph(b.page).getAttribute("data-self");
     assert((await lines(b.page)) === 0, "no lines yet");
-    await a.page.locator("[data-slot=fill] [data-node=tickets]").click();
-    await a.page.locator("[data-slot=fill] [data-node=ui]").click();
+    await inside(a.page).locator("[data-node=tickets]").click();
+    await inside(a.page).locator("[data-node=ui]").click();
     await eventually("the line on the second page", async () => (await lines(b.page)) === 1, 5_000);
     assert((await graph(b.page).getAttribute("data-self")) === self && (await graph(b.page).count()) === 1, "the same component, not mounted again");
     await b.page.reload();
@@ -256,8 +320,8 @@ export default async (ctx) => {
     await eventually("the steps, written reached", async () => (await page.locator("[data-field=steps] [data-step=written]").getAttribute("data-state").catch(() => null)) === "reached", 5_000);
     assert((await page.locator("[data-field=steps] [data-step=compiled]").getAttribute("data-state")) === "next", "compiled is still to come");
     // The component that was there still works.
-    await page.locator("[data-slot=fill] [data-node=notes]").click();
-    await page.locator("[data-slot=fill] [data-node=quota]").click();
+    await inside(page).locator("[data-node=notes]").click();
+    await inside(page).locator("[data-node=quota]").click();
     await eventually("still usable while building", async () => (await lines(page)) === 1, 5_000);
     const why = "graph-nodes.svelte:9:54 · `drag` is not defined";
     sy("notes", "building", "--id", id, "--component", "graph-nodes", "--step", "written", "--failed", "true", "--say", why);
@@ -265,7 +329,7 @@ export default async (ctx) => {
     assert((await page.locator("[data-field=steps] [data-step=compiled]").getAttribute("data-state")) === "failed", "the step that failed");
     assert((await graph(page).count()) === 1, "the component stays drawn");
     fill(id, v1, "back to the ring");
-    await eventually("a fill ends the build", async () => (await page.locator("[data-field=steps]").count()) === 0 && (await mark(page).getAttribute("data-version")) === v1, 5_000);
+    await eventually("a fill ends the build", async () => (await page.locator("[data-field=steps]").count()) === 0 && (await mark(page).getAttribute("data-fill-version")) === v1, 5_000);
     await context.close();
   });
 
@@ -287,7 +351,7 @@ export default async (ctx) => {
     assert(one.colScroll <= one.colH + 1, `one fill: the slot is the column's height, nothing past it: ${JSON.stringify(one)}`);
     assert(one.card > 320, `the card takes the free height: ${one.card}`);
     for (let i = 2; i <= 15; i++) fill(id, i % 2 ? v1 : v2, `fill ${i}`);
-    await eventually("fifteen fills listed, the fifteenth drawn", async () => (await page.locator("[data-field=fills] [data-fill]").count()) === 15 && /v15 of 15/.test(await page.locator("[data-field=which]").textContent()) && (await page.locator("[data-slot=fill].coming").count()) === 0, 10_000);
+    await eventually("fifteen fills listed, the fifteenth drawn", async () => (await page.locator("[data-field=fills] [data-fill]").count()) === 15 && /v15 of 15/.test(await page.locator("[data-field=which]").textContent()) && (await page.locator("[data-field=fill].coming").count()) === 0, 10_000);
     await sleep(300);
     const many = await measure();
     assert(Math.abs(many.card - one.card) < 1, `the card as tall as after the first fill: ${one.card} → ${many.card}`);
@@ -301,8 +365,66 @@ export default async (ctx) => {
     assert(scrolled.shown.includes("1") && scrolled.shown.length === 4, `scrolled, v1 in sight: ${scrolled.shown}`);
     assert(Math.abs(scrolled.head - many.head) < 1 && Math.abs(scrolled.card - one.card) < 1, `the head and the card where they were: ${JSON.stringify(scrolled)}`);
     await page.locator("[data-field=fills] [data-fill='1']").click();
-    await eventually("v1 picked from the scrolled list", async () => (await mark(page).getAttribute("data-version")) === v1 && /v1 of 15/.test(await page.locator("[data-field=which]").textContent()), 5_000);
+    await eventually("v1 picked from the scrolled list", async () => (await mark(page).getAttribute("data-fill-version")) === v1 && /v1 of 15/.test(await page.locator("[data-field=which]").textContent()), 5_000);
     await card.waitFor();
+    await context.close();
+  });
+
+  // KAYOKEN-16 (the owner, 2026-12-01: "I thought components and slots were rendered in frame with permission
+  // boundaries!", "close the gap"): what a slot's component reaches, asked from inside it.
+  const fillWith = (id, component, version) => {
+    const r = sy("notes", "fill", "--id", id, "--component", component, "--version", version);
+    assert(r[0]?.type === "filled", `notes fill ${component}: ${JSON.stringify(r)}`);
+  };
+  await test("a_slots_component_is_framed_and_reaches_nothing_of_the_page", async () => {
+    const id = note("Reach", "The words of the note, which the component is not handed.");
+    fillWith(id, "reach-probe", author("reach-probe", PROBE));
+    const { page, context } = await openPage(`#/note/${id}`);
+    const probe = inside(page).locator("[data-probe][data-out]");
+    await eventually("the probe has run", async () => (await probe.count()) === 1, 15_000);
+    const out = JSON.parse(await probe.getAttribute("data-out"));
+    assert(out.slot === "null" && out.parent === "threw" && out.storage === "threw" && out.cookie === "threw", `nothing of the page: ${JSON.stringify(out)}`);
+    assert(out.fetch === "refused", `it connects nowhere, the page's own origin included: ${JSON.stringify(out)}`);
+    assert(out.held === "answered", `a method its uses names is made for it: ${JSON.stringify(out)}`);
+    assert(/^refused:/.test(out.forged) && /notes\.delete/.test(out.forged), `a method its uses does not name is refused by the page: ${JSON.stringify(out)}`);
+    assert(sy("notes", "get", "--id", id).some((e) => e.type === "note"), "and nothing was sent: the note is there");
+    // From the page's side: an iframe with no same-origin, and nothing of the component in the page's document.
+    const frame = await page.locator("[data-field=fill]:not(.coming) iframe").evaluate((f) => ({ sandbox: f.getAttribute("sandbox"), src: f.getAttribute("src").replace(/#.*/, ""), doc: f.contentDocument === null, inPage: document.querySelectorAll("[data-probe]").length }));
+    assert(!/allow-same-origin/.test(frame.sandbox) && /allow-scripts/.test(frame.sandbox) && frame.src === "/frame" && frame.doc && frame.inPage === 0, `a sandboxed frame of another origin: ${JSON.stringify(frame)}`);
+    await context.close();
+  });
+
+  await test("the_frame_is_the_height_of_its_card_and_follows_the_window", async () => {
+    const id = note("Tall", "A note beside a component.");
+    fill(id, v1, "nodes on a ring");
+    const { page, context } = await openPage(`#/note/${id}`);
+    await eventually("the graph", async () => (await graph(page).count()) === 1, 10_000);
+    const sizes = () => page.evaluate(() => { const h = (s) => Math.round(document.querySelector(s).getBoundingClientRect().height); return { frame: h("[data-field=fill]:not(.coming) iframe"), stack: h("[data-field=fill-stack]"), col: h("[data-col=slot]"), inner: document.querySelector("[data-field=fill-stack]").scrollHeight - document.querySelector("[data-field=fill-stack]").clientHeight }; });
+    const a = await sizes();
+    assert(Math.abs(a.frame - a.stack) <= 1 && a.frame >= 320 && a.inner <= 1, `the frame is its card's height, nothing scrolling in it: ${JSON.stringify(a)}`);
+    // The whole column, and the window made shorter.
+    sy("notes", "props", "--id", id, "--patch", JSON.stringify({ "menger.slotLayout": "full" }));
+    await eventually("the frame is the column", async () => { const x = await sizes(); return Math.abs(x.frame - x.col) <= 1; }, 5_000);
+    const self = await graph(page).getAttribute("data-self");
+    await page.setViewportSize({ width: 1440, height: 620 });
+    await eventually("the column's new height", async () => { const x = await sizes(); return Math.abs(x.frame - x.col) <= 1 && x.col < a.col; }, 5_000);
+    assert((await graph(page).getAttribute("data-self")) === self, "the same component through both");
+    const filled = await graph(page).evaluate((g) => ({ g: Math.round(g.getBoundingClientRect().height), win: window.innerHeight }));
+    assert(filled.win > 300, `the frame's own window is the column's height: ${JSON.stringify(filled)}`);
+    await context.close();
+  });
+
+  await test("a_component_placed_inside_a_framed_component_is_drawn_and_works", async () => {
+    const id = note("Nested", "A component that places another.");
+    fillWith(id, "graph-wrap", author("graph-wrap", WRAP(v1)));
+    const { page, context } = await openPage(`#/note/${id}`);
+    const inner = inside(page).locator("[data-wrap] [data-graph][data-look=v1]");
+    await eventually("the component it places is drawn in the same frame", async () => (await inner.count()) === 1, 15_000);
+    assert((await page.locator("[data-field=fill] iframe").count()) === 1, "one frame");
+    // The placed component's own uses (notes.props), which the wrapper's do not name.
+    await inside(page).locator("[data-node=tickets]").click();
+    await inside(page).locator("[data-node=ui]").click();
+    await eventually("its call is made, and the props come back through the wrapper", async () => (await lines(page)) === 1, 5_000);
     await context.close();
   });
 
@@ -311,7 +433,7 @@ export default async (ctx) => {
   const divider = (page) => page.locator("[data-field=divider]");
   const boxes = (page) => page.evaluate(() => {
     const r = (s) => { const e = document.querySelector(s); if (!e || !e.offsetParent) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; };
-    return { page: r(".page[data-two]"), note: r("[data-col=note]"), slot: r("[data-col=slot]"), divider: r("[data-field=divider]"), comp: r("[data-slot=fill]:not(.coming) [data-graph]") };
+    return { page: r(".page[data-two]"), note: r("[data-col=note]"), slot: r("[data-col=slot]"), divider: r("[data-field=divider]"), comp: r("[data-field=fill]:not(.coming) iframe") };
   });
   const near = (a, b, by = 1) => Math.abs(a - b) <= by;
   /** A note with the graph in its slot, open at 1440 × 900, the divider drawn. */
@@ -344,7 +466,7 @@ export default async (ctx) => {
       const kept = [p.getAttribute("style"), d.style.display];
       p.removeAttribute("style"); p.style.position = "static"; d.style.display = "none";
       const r = (s) => { const x = document.querySelector(s).getBoundingClientRect(); return [x.x, x.y, x.width, x.height]; };
-      const was = { note: r("[data-col=note]"), slot: r("[data-col=slot]"), comp: r("[data-slot=fill]:not(.coming) [data-graph]") };
+      const was = { note: r("[data-col=note]"), slot: r("[data-col=slot]"), comp: r("[data-field=fill]:not(.coming) iframe") };
       p.setAttribute("style", kept[0]); d.style.display = kept[1];
       return was;
     });
@@ -385,8 +507,8 @@ export default async (ctx) => {
     assert(b3.note.w === b2.note.w && !(await page.locator(".page[data-dragging]").count()), "no drag left behind");
     const propsNow = JSON.stringify(sy("notes", "slot", "--id", id).find((e) => e.type === "slot").slot.props ?? null);
     assert(propsNow === props, `nothing written to the slot: ${props} → ${propsNow}`);
-    await page.locator("[data-slot=fill] [data-node=tickets]").click();
-    await page.locator("[data-slot=fill] [data-node=media]").click();
+    await inside(page).locator("[data-node=tickets]").click();
+    await inside(page).locator("[data-node=media]").click();
     await eventually("the component still works", async () => (await lines(page)) === 1, 5_000);
     // The keys: a press 16 px, with shift 64, home and end the stops, enter the default.
     await divider(page).focus();

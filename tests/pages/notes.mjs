@@ -343,7 +343,8 @@ export default async (ctx) => {
     const other = markOn(id, BODY_TEXT.indexOf("hollow"), BODY_TEXT.indexOf("hollow") + 6, "--label", "built node-legend v1");
     const { context, page, ed } = await openNote(id);
     try {
-      const ear = page.locator("[data-slot=fill] [data-ear]");
+      // KAYOKEN-16: the slot's component is in its frame, where the page's `note.mark.clicked` is said too.
+      const ear = page.frameLocator("[data-field=fill]:not(.coming) iframe").locator("[data-ear]");
       await eventually("the listener in the slot", async () => (await ear.count()) === 1, 10_000);
       const u = ed.locator(`.nm-u[data-mark="${m}"]`).first();
       await eventually("underlined", async () => (await u.count()) === 1, 5_000);
