@@ -77,6 +77,8 @@ const NOTES_WORDS: &[&str] = &["notes", "note's"];
 const PATHS: &[&str] = &[
     "auth", "members", "members.teams", "members.access", "orgs", "session", "tickets", "tickets.commits", "tickets.filters",
     "tickets.inputs", "tickets.nav", "tickets.revisions", "tickets.subtasks", "tickets.work", "ui", "ui.routes", "ui.slots", "media", "notes",
+    // PKG-7: the npm packages the ui service holds.
+    "ui.packages",
     // V2-31: the quota service.
     "quota",
     // CODE-2: the code service.
