@@ -440,6 +440,45 @@ that carries it. Three things follow from pushing where no release went:
   (test) and `ui promote` (test's live version onto prod) are still there
   for the case where both run one release.
 
+### Organizations named by an email (ACCESS-72)
+
+ACCESS-72 ships as two commits. The first reads an organization named by an
+email (`ada@example.com`) and writes none: `orgs create` and `orgs rename`
+refuse one, so every release before it can still open whatever it wrote.
+The second names a person's own organization by their email at their next
+verified call whose sign-in carries one, seconds after a restart.
+
+- **From the first such rename on, no release before the first commit can
+  open the database.** Those releases read every `orgs.name` by the old rule
+  (lower-case letters, digits and `-`, 63 at most) when they open, and a
+  name outside it fails the whole open. They read `org_aliases` as plain
+  text, so an email left there as an old name does not stop them.
+- **Going back to a release that carries the first commit** needs nothing:
+  it opens the file and reads the email names. It names no organization by
+  email, and it renames an organization only when a person asks.
+- **Going back further** takes one of two things. Either restore the file
+  from before the second commit first ran, through infra's `seed.yml` as
+  for any restore, losing what was written since. Or, on a release with the
+  first commit, rename each organization named by an email back to a plain
+  name (`orgs rename --name ada@example.com --to ada`, an admin's; the
+  owner's own too), then check that nothing still names one by email before
+  deploying the older release:
+
+  ```sh
+  sqlite3 /data/tickets.db "SELECT name FROM orgs WHERE name GLOB '*[^a-z0-9-]*'"      # none
+  sqlite3 /data/tickets.db "SELECT principal, scope FROM members WHERE scope LIKE '%@%'"  # none
+  ```
+
+  A rename rewrites the organization's grants with it. Any grant left with
+  an email in its scope would be read by an older release as a grant from
+  before ORG-4, and rewritten for good as a shortcode in the first
+  organization. The email stays as an alias, which the older release reads
+  as text. Elsewhere on the older release: a note made in such an
+  organization keeps its name as text and is reached through that alias; an
+  approved request whose granted scope names an email is skipped, with a
+  warning, and not deleted; a session whose ceiling names one holds nothing
+  there until its owner signs in again.
+
 ### The smoke
 
 `smoke test|prod`, and `remote` after infra: from outside, as a person or

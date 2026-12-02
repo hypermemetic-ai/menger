@@ -188,7 +188,6 @@ impl Store {
     pub async fn create_org(&self, by: impl Into<Authority>, name: &str, admin: Option<(Principal, GrantedBy)>) -> Result<(Org, Option<Grant>), StoreError> {
         by.into().admin_on(&crate::members::Scope::Everywhere, "a new organization needs admin on *")?;
         let org = OrgId::new(name.trim()).map_err(StoreError::Invalid)?;
-        written(&org)?;
         let serial = self.serial().await;
         let row = {
             let cache = self.tickets.read().expect("store lock poisoned");
@@ -255,8 +254,9 @@ impl Store {
     ///
     /// ACCESS-11: by `by` — the system, or admin on the organization (as
     /// it is called now) or on `*`. ACCESS-72: or, for a person's own
-    /// organization, its owner ([`crate::access::user::OwnerOf`]). `to`
-    /// is a name a release before ACCESS-72 opens ([`written`]).
+    /// organization, its owner ([`crate::access::user::OwnerOf`]). Any
+    /// rename clears the mark that its name is the one the service made
+    /// ([`super::personal`]), so the service never names it again.
     pub async fn rename_org(&self, by: impl Into<Authority>, from: &str, to: &str) -> Result<Org, StoreError> {
         let by = by.into();
         let veiled = by.is_owner();
@@ -268,11 +268,11 @@ impl Store {
     }
 
     /// [`Store::rename_org`] once `may` has said yes of the organization's
-    /// row and its name now, under the write's serial.
+    /// row and its name now, under the write's serial — ACCESS-72: the
+    /// sign-in's naming asks it there whether the name is still the made one.
     /// `veiled`: a refusal for a taken name names no other organization.
     pub(super) async fn rename_as(&self, from: &str, to: &str, veiled: bool, may: impl FnOnce(&Registry, i64, &OrgId) -> Result<(), StoreError>) -> Result<Org, StoreError> {
         let to = OrgId::new(to.trim()).map_err(StoreError::Invalid)?;
-        written(&to)?;
         let serial = self.serial().await;
         let (row, old, moved) = {
             let cache = self.tickets.read().expect("store lock poisoned");
@@ -306,6 +306,7 @@ impl Store {
                 tx.execute("UPDATE orgs SET name = ?2 WHERE id = ?1", params![row, new.as_str()])?;
                 tx.execute("DELETE FROM org_aliases WHERE name = ?1", [new.as_str()])?;
                 tx.execute("INSERT OR REPLACE INTO org_aliases (name, org) VALUES (?1, ?2)", params![stored.as_str(), row])?;
+                personal::renamed(tx, row)?;
                 for (g, scope) in &tx_moved {
                     members::delete(tx, &g.principal, &g.scope)?;
                     members::store(tx, &Grant { scope: scope.clone(), ..g.clone() })?;
@@ -317,6 +318,7 @@ impl Store {
                 r.orgs.insert(row, to.clone());
                 r.aliases.remove(to.as_str());
                 r.aliases.insert(old.as_str().to_string(), row);
+                r.made.remove(&row);
                 let ids: Vec<ShortcodeId> = r.entries.values().filter(|e| e.org == row).map(|e| e.sc.id.clone()).collect();
                 for id in &ids {
                     if let Some(e) = r.entries.get_mut(id) {
@@ -634,20 +636,6 @@ pub(super) fn settle(conn: &mut rusqlite::Connection, cache: &Cache, mut rows: V
         }
     );
     Ok(members::Members::of_rows(rows))
-}
-
-/// ACCESS-72, the release that reads: the one rule an organization's name
-/// is written by — the rule every release before ACCESS-72 opens a file by
-/// ([`OrgId::is_plain`]), so the release before this one can always be gone
-/// back to. An email is read wherever it is found (a later release's file),
-/// never written as a name here.
-fn written(name: &OrgId) -> Result<(), StoreError> {
-    match name.is_plain() {
-        true => Ok(()),
-        false => Err(StoreError::Invalid(format!(
-            "`{name}` is not a name this release writes: it reads an organization named by an email, but does not name one so yet — lower-case letters, digits and `-`, 63 at most, as `acme` (nothing was changed)"
-        ))),
-    }
 }
 
 /// ACCESS-11: whether `by` administers the organization `org` (as it is

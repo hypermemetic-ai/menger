@@ -917,7 +917,7 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `members access request` · `mine` · `withdraw` | `--org --role [--note]` · `[--state] [--after] [--limit]` · `--id` | ask an organization you hold a role in for a role (ACCESS-66; never admin, one open request a role, 16 at most), follow your requests, take one back — any signed-in caller's |
 | `members access list` · `approve` · `decline` | `[--org] [--state] [--after] [--limit]` · `--id [--scope] [--replace true]` · `--id [--note]` | the requests to the organizations you administer (open unless `--state`), named by the directory's member id, never a principal (ACCESS-65); grant one on its organization or a scope inside it — `held { request, role, scope }` when that would replace another role held there, unless `--replace true`; decline one |
 | `members teams list` · `show` · `create` · `rename` · `delete` · `add` · `remove` | `[--org]` · `--team` · `--name [--org]` · `--team --to` · `--team` · `--team --principal` · `--team --principal` | teams (ACCESS-22): made, renamed and deleted by an admin of the team's organization; who is in one, by such an admin or, when it holds a grant, by an admin of every scope it holds (KEEL-48) |
-| `orgs list` · `create` · `rename` · `delete` | — · `--name [--admin]` · `--name --to` · `--name` | organizations (ORG-4); each person's own, its `owner` (V2-41), who renames it (ACCESS-72) |
+| `orgs list` · `create` · `rename` · `delete` | — · `--name [--admin]` · `--name --to` · `--name` | organizations (ORG-4); each person's own, its `owner` (V2-41), named by their email and renamed by them (ACCESS-72) |
 | `session whoami` · `providers` · `login` · `logout` | — · — · `[--ttl-secs] [--scope]` · — | the connection's identity; an agent's session |
 | `auth providers` · `login` · `signup` · `whoami` · `logout` · `requires` | — · `--flow` · `[--via]` · — · — · `--method` | the door (AUTH-7) |
 | `auth roles` · `role_set` · `grant` · `revoke` · `waiting` | — · `--role --grants` · `--principal --role --scope` · `--principal --scope [--role]` · — | roles and grants (admin) |
@@ -1919,18 +1919,28 @@ alias), `delete` (only empty). A name is lower-case letters, digits and `-`
 (`acme`). ACCESS-72: an email in lower case is read as one too — `.`, `_`,
 `+` and one `@`, 254 at most (`ada@example.com`); an address, a scope, a
 ceiling and a filter read it whole (`ada@example.com:NOTES-1`, `under
-ada@example.com:`, `editor@ada@example.com:`). This release writes no such
-name: `create` and `rename` refuse one, in words, so every release before
-it can still open the file (`OrgId::is_plain`, `store/orgs.rs`'s `written`).
+ada@example.com:`, `editor@ada@example.com:`), and `create` and `rename`
+take one. A release before ACCESS-72 cannot open a file that holds one
+(`OrgId::is_plain` is the rule it opens by; `deploy/README.md`,
+"Organizations named by an email", says what going back takes).
 
 **A person's own organization** (V2-41; owner, 2026-11-04: "users can join
 other orgs but they always have their personal org, and they are always
 editor inside it"). The write that accepts a person — their first grant, by
 name (`members grant`, `auth grant`, `orgs create --admin`), through a team,
 or being added to a team that holds one — also makes theirs, in the same
-transaction: `u-` and the first 10 hex of the SHA-256 of their principal
-(`u-3f9a02c1d4`; longer if taken), their `editor` on it signed
-`personal-org`, and `orgs list` naming them its `owner`. A person is an
+transaction: their email (ACCESS-72; owner, 2026-12-01: "we want a users
+organization to be their email, users should be allowed to rename their
+org"), when a sign-in has said it, else `u-` and the first 10 hex of the
+SHA-256 of their principal (`u-3f9a02c1d4`; longer if taken), their `editor`
+on it signed `personal-org`, and `orgs list` naming them its `owner`. A name
+`u-…` is marked as the one the service made (`personal_orgs.made`; a row
+from before the mark is read by its name): their next verified call whose
+sign-in carries an email (ACCESS-69) renames it to the email, lower case,
+once — `-2`, `-3`, … after it when another organization has or had that
+name — the old name an alias that still resolves. Any rename clears the
+mark, so a name the owner or an admin gave is never replaced; a sign-in with
+no email leaves it as it is. A person is an
 `idp`, `oidc` or `nostr` principal; an agent's `key` gets none. In it they
 stay editor: a grant to them there below editor is refused, a revoke of
 their editor refused, of their admin puts editor back; it is renamed like
