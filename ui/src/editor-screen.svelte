@@ -13,6 +13,7 @@
      opened here is not kept among the recent, and one a browser kept before
      is not listed. `+ new` makes a note
      (`notes.create`) and opens it at `#/note/<id>`.
+     At `#/` that note's address, `#/note/<id>`, takes the place of `#/`.
      `#/note/:note` opens a note on the surface (`#/doc/:doc`, its link before
      NOTES-3, the same), `#/edit/:id` a ticket, as before. Switching keeps
      autosave: the editor is keyed by what it edits, and the one left sends
@@ -87,6 +88,12 @@
   const current = $derived(cur?.id ?? null);
   const isNote = $derived(cur?.kind === "note");
   $effect(() => { if (route?.kind === "note") { const v = "note:" + route.id; remember(v); last = v; } });
+  // The note `#/` opened has an address: `#/note/<id>` takes the place of `#/` (no new history entry).
+  // location.replace, not replaceState: the router and the top hear the hashchange.
+  $effect(() => {
+    if (sheet || note || id || uid || !isNote || !/^(#\/?)?$/.test(location.hash)) return;
+    location.replace("#/note/" + encodeURIComponent(current));
+  });
 
   // A ticket on the surface: its kind for the bar (the editor holds the same get and watch).
   const ticket = live({ snapshot: "tickets.get", params: () => ({ id: current }), changes: "tickets.watch", key: "id", when: () => current != null && !isNote,
