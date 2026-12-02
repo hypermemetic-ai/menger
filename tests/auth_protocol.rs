@@ -485,9 +485,11 @@ async fn the_roles_are_what_identity_21_asked_method_by_method() {
     // `chatter` went with chats; DEPLOY-11's `deployer` went with deployments
     // and came back for one method, V2-7's `ui.push` — a deploy pushes the
     // bundle as a deployer, never as an admin. UI-15: and `ui.promote` — a
-    // release to prod is a pointer move the pipeline key makes.
+    // release to prod is a pointer move the pipeline key makes. PKG-7: and
+    // the two writes of `ui.packages` — a package's code is added by who
+    // may push code, never by an editor.
     assert_eq!(declared.keys().cloned().collect::<BTreeSet<_>>(), names(&["deployer", "editor", "member", "viewer"]));
-    assert_eq!(declared["deployer"].iter().cloned().collect::<BTreeSet<_>>(), names(&["ui.promote", "ui.push"]), "a deployer holds the push and the promote, nothing else");
+    assert_eq!(declared["deployer"].iter().cloned().collect::<BTreeSet<_>>(), names(&["ui.packages.add", "ui.packages.remove", "ui.promote", "ui.push"]), "a deployer holds the push, the promote and the two package writes, nothing else");
 }
 
 // ── Over the wire, login on ──────────────────────────────────────────────
