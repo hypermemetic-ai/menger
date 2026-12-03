@@ -42,8 +42,8 @@ start(version);
 :root { --font-text: "Archivo", system-ui, sans-serif; --sans: "Archivo", system-ui, sans-serif; --font-display: "Archivo", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace; --title-stretch: 112%; --title-weight: 620; --title-track: -.035em; --data-stretch: 84%; }
 /* Motion: what a thing does decides its time. Nothing over .36s; nothing loops but a wait. */
 :root { --m-touch: 80ms; --m-small: 160ms; --m-panel: 240ms; --m-page: 360ms; --e-enter: cubic-bezier(.16,1,.3,1); --e-move: cubic-bezier(.3,0,.1,1); --e-leave: cubic-bezier(.5,0,.9,.4); }
-/* Code has a face of its own; its symbols stay as typed. */
-code, pre, samp, pre code { font-family: var(--mono); font-variant-ligatures: none; font-feature-settings: "calt" 0; }
+/* Code has a face of its own; its symbols join. */
+code, pre, samp, pre code { font-family: var(--mono); font-variant-ligatures: contextual common-ligatures; letter-spacing: 0; }
 button, a { transition: transform var(--m-touch) var(--e-move); }
 button:active { transform: translateY(1px); }
 ::view-transition-group(*) { animation-duration: var(--m-page); animation-timing-function: var(--e-move); }
