@@ -57,7 +57,7 @@ async fn start_full(disk: Option<Arc<FakeDisk>>, limits: menger::calls::CallLimi
                 Some(disk) => quota.guarding(disk as Arc<dyn DiskUsage>),
                 None => quota,
             };
-            menger::build_rpc_services(&db_path, None, Default::default(), Vec::new(), access, backend, None, menger::store::BODY_MAX_DEFAULT, ui, media, menger::NotesSetup::beside(&db_path).unwrap(), quota, menger::CodeSetup::beside(&db_path).unwrap(), menger::LogsSetup::beside(&db_path).unwrap(), Vec::new(), |store, access| {
+            menger::build_rpc_services(&db_path, None, Default::default(), Vec::new(), access, backend, None, menger::store::BODY_MAX_DEFAULT, ui, media, menger::NotesSetup::beside(&db_path).unwrap(), quota, menger::CodeSetup::beside(&db_path).unwrap(), menger::LogsSetup::beside(&db_path).unwrap(), menger::SharesSetup::beside(&db_path).unwrap(), Vec::new(), |store, access| {
                 menger::TicketsActivation::with_access(store, access)
             })
             .await

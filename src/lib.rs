@@ -61,6 +61,9 @@ pub mod shell;
 pub mod discovery;
 // EDITOR-10: `GET /media/<hash>` — by kind, by range, or redirected to a signed address.
 pub mod media_route;
+/// NOTES-22: the public pages, and the picture of a public note's slot.
+pub mod public;
+pub mod preview;
 // V2-31: the media service's allowance, answered by the quota service.
 pub mod quota_allowance;
 
@@ -109,4 +112,5 @@ pub use builder::{
     default_quota_db_path, default_ui_channel, default_ui_db_path, sessions_file, NotesSetup, MediaSetup, QuotaSetup, UiSetup, SESSIONS_FILE, SIGNED_IN_GRANTS,
     default_code_blob_dir, default_code_db_path, CodeSetup,
     default_logs_db_path, LogsSetup,
+    default_shares_db_path, SharesSetup,
 };

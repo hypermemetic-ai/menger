@@ -180,6 +180,19 @@ struct Args {
     #[arg(global = true, long, env = "MENGER_LOGS_DB_PATH", value_name = "PATH", help_heading = RUN, hide_short_help = true)]
     logs_db_path: Option<PathBuf>,
 
+    // NOTES-22: the shares service's own file, and the browser that draws previews.
+    /// The shares service's file (default: shares.db beside the database file)
+    #[arg(global = true, long, env = "MENGER_SHARES_DB_PATH", value_name = "PATH", help_heading = RUN, hide_short_help = true)]
+    shares_db_path: Option<PathBuf>,
+
+    /// A Chromium that draws the picture of a public note's slot (none: previews are words)
+    #[arg(global = true, long, env = "MENGER_PREVIEW_BROWSER", value_name = "PATH", help_heading = RUN, hide_short_help = true)]
+    preview_browser: Option<PathBuf>,
+
+    /// Start that browser without its own sandbox (a container that allows it none)
+    #[arg(global = true, long, env = "MENGER_PREVIEW_NO_SANDBOX", action = clap::ArgAction::SetTrue, value_parser = clap::builder::FalseyValueParser::new(), help_heading = RUN, hide_short_help = true)]
+    preview_no_sandbox: bool,
+
     /// A public key (64 hex digits, Ed25519) a `ui.push` may be signed by
     ///
     /// Repeatable; in the env var, separated by `;`. With none, every push is
@@ -1063,6 +1076,13 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
         anyhow::bail!("--logs-db-path {} is another service's file: the logs service keeps a file of its own", logs_db_path.display());
     }
     let logs = menger::LogsSetup::open(&logs_db_path)?;
+    // NOTES-22: the shares service's file: never another service's.
+    let shares_db_path = args.shares_db_path.clone().unwrap_or_else(|| menger::default_shares_db_path(&db_path));
+    if [&db_path, &ui_db_path, &media_db_path, &notes_db_path, &quota_db_path, &code_db_path, &logs_db_path].contains(&&shares_db_path) {
+        anyhow::bail!("--shares-db-path {} is another service's file: the shares service keeps a file of its own", shares_db_path.display());
+    }
+    let shares = menger::SharesSetup::open(&shares_db_path)?;
+    let shares_serve = shares.clone();
     // POLYGLOT-5: each `--child` started (or dialed) and its schema asked
     // before anything is served; one that does not answer stops the start,
     // named, exit 2.
@@ -1073,7 +1093,7 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
             std::process::exit(2);
         }
     };
-    let service = build_rpc_services(&db_path, seed, args.seed_shape, offers, access, wired.backend.clone(), metadata, args.max_body_bytes, ui, media, notes, quota, code, logs, children, |store, access| {
+    let service = build_rpc_services(&db_path, seed, args.seed_shape, offers, access, wired.backend.clone(), metadata, args.max_body_bytes, ui, media, notes, quota, code, logs, shares, children, |store, access| {
         menger::TicketsActivation::with_access(store, access)
     })
     .await?;
@@ -1146,7 +1166,23 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
     }
     // ACCESS-24: no REST bridge — it cannot carry an identity.
     if !args.no_shell {
+        // NOTES-22: the public pages, and the picture of a public note's slot.
+        let media_serve = menger::media_route::MediaServe { service: service.clone(), store: media_serve.store.clone(), allowance: media_serve.allowance.clone() };
+        let mut public = menger::public::router(menger::public::PublicServe {
+            shares: shares_serve.store.clone(),
+            seam: shares_serve.seam.clone(),
+            media: media_serve.clone(),
+            who: shell::Who { login: wired.login.clone(), open: open.clone() },
+            origin: wiring_public_url(&args.public_url, shell_port),
+            login: wired.login.is_some(),
+        });
+        if let Some(browser) = args.preview_browser.clone() {
+            let previews = menger::preview::Previews::new(browser, args.preview_no_sandbox, shell_port, shares_serve.store.clone(), shares_serve.seam.clone());
+            public = public.merge(previews.router());
+            tokio::spawn(previews.run());
+        }
         let cfg = shell::ShellConfig {
+            public: Some(public),
             port: shell_port,
             ws_port,
             // DIST-3: --app-dist given → that directory; else the
@@ -1169,7 +1205,7 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
             // STUDIO-2: /studio/ for a session holding ui.author on * (the gate's answer).
             studio: Some(shell::Studio { may: std::sync::Arc::new(move |ctx| studio_may.as_ref().is_some_and(|may| may(ctx))), compiler: studio_module, svelte_compiler: studio_svelte }),
             // V2-24: /media/<hash> — the media service asked as the session.
-            media: Some(menger::media_route::MediaServe { service: service.clone(), store: media_serve.store.clone(), allowance: media_serve.allowance.clone() }),
+            media: Some(media_serve),
             framing: shell::Framing {
                 ancestors: args.frame_ancestor.iter().map(|o| shell::check_origin(o)).collect::<Result<_, _>>().map_err(|e| anyhow::anyhow!("--frame-ancestor: {e}"))?,
                 live: args.live_origin.as_deref().map(shell::check_origin).transpose().map_err(|e| anyhow::anyhow!("--live-origin: {e}"))?,
@@ -1179,7 +1215,7 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
             // or a token an --auth-provider admits) names the caller to the
             // gate, as the WebSocket's upgrade does; no credential is the
             // anonymous view (the door). Every service registered is there:
-            // tickets, members, orgs, ui, media, notes, quota, code, logs, auth, session.
+            // tickets, members, orgs, ui, media, notes, quota, code, logs, shares, auth, session.
             // With --mcp-authorization-server, /mcp is an OAuth 2.1
             // protected resource and says so on a 401.
             mcp: (!args.no_mcp).then(|| {

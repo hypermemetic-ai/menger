@@ -94,6 +94,8 @@ pub struct ShellConfig {
     /// with a 401 of its own; the session check never sends it to the login
     /// page.
     pub mcp: Option<Router>,
+    /// NOTES-22: what anyone may read ([`crate::public`]) — outside the session check.
+    pub public: Option<Router>,
 }
 
 /// DIST-26: who a request to the shell is — its session's caller (with
@@ -228,6 +230,12 @@ pub const PLACEHOLDER: &str = concat!(
 /// origin, and public: the sign-in page registers it.
 pub const ROOT_FILES: [&str; 6] =
     ["apple-touch-icon.png", "icon-192.png", "icon-512.png", "icon-512-maskable.png", "manifest.webmanifest", "sw.js"];
+
+/// NOTES-23: the tab icon, menger's mark black on light and white on dark; the
+/// `.ico`, for what takes no SVG, black on white.
+const FAVICON_SVG: &str = include_str!("icons/favicon.svg");
+const FAVICON_ICO: &[u8] = include_bytes!("icons/favicon.ico");
+const ICON_KEPT: &str = "public, max-age=86400";
 
 /// APP-92: where the app's service worker is served ([`ROOT_FILES`]).
 pub const SERVICE_WORKER: &str = "/sw.js";
@@ -466,6 +474,15 @@ async fn router(cfg: ShellConfig, at: std::net::SocketAddr, hosts: &plexus_webap
     if let Some(mcp) = cfg.mcp {
         app = app.merge(mcp);
     }
+    // NOTES-22: the public pages, and NOTES-23 the tab icon: signed in or out.
+    if let Some(public) = cfg.public {
+        app = app.merge(public);
+    }
+    app = app.merge(
+        Router::new()
+            .route("/favicon.svg", get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml"), (header::CACHE_CONTROL, ICON_KEPT)], FAVICON_SVG) }))
+            .route("/favicon.ico", get(|| async { ([(header::CONTENT_TYPE, "image/x-icon"), (header::CACHE_CONTROL, ICON_KEPT)], FAVICON_ICO) })),
+    );
     // DESIGN-40: a framed body's document has an opaque origin, so the
     // house faces it loads from `/app/fonts/` are cross-origin fetches —
     // answered with CORS (`*`: public files, no data).

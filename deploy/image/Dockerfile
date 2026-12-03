@@ -28,12 +28,15 @@
 # 2.36 can't load it. The base must be at least as new as the glibc it links.
 FROM debian:trixie-slim
 # ca-certificates: login providers' keys are fetched over https.
+# chromium-headless-shell: draws the picture of a public note's slot (NOTES-22), one at a time, with no
+# sign-in, no environment and no way out but this server. A container gives its own sandbox no user
+# namespace, hence MENGER_PREVIEW_NO_SANDBOX: what it draws is what an editor of `*` authored.
 # tini: PID 1 that hands SIGTERM to menger, which ends at once and cleanly on
 # it (DIST-29), so `docker stop` stops it at once. menger runs as
 # `menger start --foreground` (run-menger; MENGER_FOREGROUND below says the
 # same): the server is tini's child itself, never a detached one.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates tini \
+ && apt-get install -y --no-install-recommends ca-certificates tini chromium-headless-shell fonts-dejavu-core \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 --user-group --home-dir /data --shell /usr/sbin/nologin menger \
  && mkdir -p /data && chown menger:menger /data && chmod 0700 /data
@@ -52,6 +55,8 @@ ENV MENGER_BIND=0.0.0.0 \
     MENGER_DB_PATH=/data/tickets.db \
     PLEXUS_NO_REGISTRY=1 \
     MENGER_FOREGROUND=1 \
+    MENGER_PREVIEW_BROWSER=/usr/bin/chromium-headless-shell \
+    MENGER_PREVIEW_NO_SANDBOX=1 \
     RUST_LOG=info
 EXPOSE 8080 8081
 ARG MENGER_RELEASE=unknown

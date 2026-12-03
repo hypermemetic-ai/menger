@@ -18,6 +18,8 @@ use menger_code::{CodeActivation, CodeService, CodeStore, CODE_DB_FILE};
 // LOGS-2: the logs service — a typed table per log made from a JSON Schema,
 // its file its own; a log's reach its ticket's, asked of `tickets` through the seam.
 use menger_logs::{LogsActivation, LogsService, LogsStore, LOGS_DB_FILE};
+// NOTES-22: the shares service — what one note or ticket anyone may read.
+use menger_shares::{SharesActivation, SharesStore, SHARES_DB_FILE};
 use menger_tickets_api::store::{OpenPurge, SeedShape, SeedSpec, Store, StoreError, System, PURGE_EVERY};
 use plexus_rpc::auth_core::grants::GrantsGeneration;
 use plexus_rpc::core::plexus::{Activation, AuthBackend, AuthSetup, ChildRouter, DynamicHub, Provider as AuthProvider, ProviderKind as AuthKind};
@@ -137,6 +139,11 @@ pub fn default_code_db_path(db_path: &Path) -> PathBuf {
 /// `<stem>.logs.db`).
 pub fn default_logs_db_path(db_path: &Path) -> PathBuf {
     sibling_db_path(db_path, LOGS_DB_FILE)
+}
+
+/// NOTES-22: the shares service's file when `--shares-db-path` names none.
+pub fn default_shares_db_path(db_path: &Path) -> PathBuf {
+    sibling_db_path(db_path, SHARES_DB_FILE)
 }
 
 /// CODE-2: where the code service keeps its files' bytes when
@@ -485,6 +492,28 @@ impl LogsSetup {
     }
 }
 
+/// NOTES-22: what the `shares` activation and the public pages are over.
+#[derive(Clone)]
+pub struct SharesSetup {
+    pub store: Arc<SharesStore>,
+    /// Attached to the running service by the builder.
+    pub seam: menger_shares::Seam,
+}
+
+impl SharesSetup {
+    /// The store at `path` (`--shares-db-path`), made if missing.
+    pub fn open(path: &Path) -> anyhow::Result<Self> {
+        let store = SharesStore::open(path).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+        tracing::info!("shares:    {} ({} public)", path.display(), store.count());
+        Ok(Self { store: Arc::new(store), seam: menger_shares::Seam::default() })
+    }
+
+    /// The store beside the tickets file ([`default_shares_db_path`]).
+    pub fn beside(db_path: &Path) -> anyhow::Result<Self> {
+        Self::open(&default_shares_db_path(db_path))
+    }
+}
+
 /// ACT-5: the purge of deleted tickets' bodies past their 30 days — at start,
 /// then every [`PURGE_EVERY`], for the life of the process. A failure is
 /// logged and tried again at the next turn: a body kept a day longer harms
@@ -636,7 +665,8 @@ where
     let quota = QuotaSetup::beside(db_path)?;
     let code = CodeSetup::beside(db_path)?;
     let logs = LogsSetup::beside(db_path)?;
-    build_rpc_services(db_path, seed, shape, offers, access, backend, resource_metadata, body_max, ui, media, notes, quota, code, logs, Vec::new(), tickets).await
+    let shares = SharesSetup::beside(db_path)?;
+    build_rpc_services(db_path, seed, shape, offers, access, backend, resource_metadata, body_max, ui, media, notes, quota, code, logs, shares, Vec::new(), tickets).await
 }
 
 /// V2-24: [`build_rpc_ui_over`] with the media service over `media` (main's
@@ -670,6 +700,7 @@ pub async fn build_rpc_services<T, F>(
     quota: QuotaSetup,
     code: CodeSetup,
     logs: LogsSetup,
+    shares: SharesSetup,
     children: Vec<plexus_rpc::core::plexus::RemoteChild>,
     tickets: F,
 ) -> anyhow::Result<Arc<DynamicHub>>
@@ -824,6 +855,7 @@ where
         .register(quota)
         .register(code)
         .register(logs)
+        .register(SharesActivation::new(shares.store, shares.seam.clone()))
         // ORG-4: `orgs` beside `members` — the organizations, and their making.
         .register(OrgsActivation::with_access(Arc::clone(&store), access.clone()))
         .register(MembersActivation::new(store, access.clone()))
@@ -863,6 +895,8 @@ where
     // LOGS-2: the logs service asks `tickets.get` and `tickets.may` through
     // it, as the caller it serves (a log's reach is its ticket's).
     logs_seam.attach(&service);
+    // NOTES-22: the shares service asks who may as its caller, and reads what is public as the server.
+    shares.seam.attach(&service, access.system_caller());
     // V2-31: the quota service asks `members` and the stores through this
     // service as the server's own caller; the tickets service's writes
     // reserve through the meter, asking `quota.*` the same way.
@@ -1002,9 +1036,9 @@ mod tests {
     /// the plain names, as before.
     #[test]
     fn a_scratch_database_names_its_siblings_after_its_stem() {
-        let names = |t: &Path| [default_ui_db_path(t), default_media_db_path(t), default_notes_db_path(t), default_quota_db_path(t), default_code_db_path(t), default_logs_db_path(t)];
+        let names = |t: &Path| [default_ui_db_path(t), default_media_db_path(t), default_notes_db_path(t), default_quota_db_path(t), default_code_db_path(t), default_logs_db_path(t), default_shares_db_path(t)];
         let mine = Path::new("/tmp/menger-X.db");
-        assert_eq!(names(mine).map(|p| p.display().to_string()), ["/tmp/menger-X.ui.db", "/tmp/menger-X.media.db", "/tmp/menger-X.notes.db", "/tmp/menger-X.quota.db", "/tmp/menger-X.code.db", "/tmp/menger-X.logs.db"]);
+        assert_eq!(names(mine).map(|p| p.display().to_string()), ["/tmp/menger-X.ui.db", "/tmp/menger-X.media.db", "/tmp/menger-X.notes.db", "/tmp/menger-X.quota.db", "/tmp/menger-X.code.db", "/tmp/menger-X.logs.db", "/tmp/menger-X.shares.db"]);
         assert_eq!(default_media_blob_dir(&default_media_db_path(mine)), Path::new("/tmp/menger-X.media.blobs"));
         assert_eq!(default_code_blob_dir(&default_code_db_path(mine)), Path::new("/tmp/menger-X.code.blobs"), "CODE-2: and its code's");
         assert_eq!(sessions_file(mine), Path::new("/tmp/menger-X.sessions.jsonl"), "as its sessions are");
@@ -1021,7 +1055,7 @@ mod tests {
         for dir in ["/var/lib/menger", "/home/u/.local/share/menger"] {
             for name in DATA_DIR_DB_FILES {
                 let t = Path::new(dir).join(name);
-                assert_eq!(names(&t).map(|p| p.file_name().unwrap().to_str().unwrap().to_string()), ["ui.db", "media.db", "notes.db", "quota.db", "code.db", "logs.db"]);
+                assert_eq!(names(&t).map(|p| p.file_name().unwrap().to_str().unwrap().to_string()), ["ui.db", "media.db", "notes.db", "quota.db", "code.db", "logs.db", "shares.db"]);
                 assert_eq!(default_media_blob_dir(&default_media_db_path(&t)), Path::new(dir).join("media/blobs"));
                 assert_eq!(default_code_blob_dir(&default_code_db_path(&t)), Path::new(dir).join("code/blobs"));
             }

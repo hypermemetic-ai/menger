@@ -325,6 +325,7 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     // (`tickets.may` over the seam), so a stranger's put is `not_found`.
     ("media.get", Today::Viewer, None),
     ("media.put", Today::Editor, None),
+    ("media.attach", Today::Editor, None),
     // EDITOR-10: what a file is, your usage and a link's card are reads;
     // an upload in chunks and a remote file kept are an editor's.
     ("media.info", Today::Viewer, None),
@@ -392,6 +393,10 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     ("logs.define", Today::Admin, None),
     ("logs.extend", Today::Admin, None),
     ("logs.deprecate", Today::Admin, None),
+    // NOTES-22: shares — a viewer asks; an admin shares; then the thing itself decides.
+    ("shares.get", Today::Viewer, None),
+    ("shares.publish", Today::Admin, None),
+    ("shares.unpublish", Today::Admin, None),
     // V2-31: and the notes store's own count, which the recount reads.
     ("notes.usage", Today::Admin, None),
     // V2-30: questions on a range — a viewer reads them and an agent's
@@ -455,7 +460,7 @@ async fn the_roles_are_what_identity_21_asked_method_by_method() {
         .map(|(path, s)| (format!("tickets.{path}"), s));
     let top = service.list_plugin_schemas().into_iter().map(|s| (s.namespace.clone(), s));
     for (path, schema) in top.chain(children) {
-        if !["tickets", "members", "session", "media", "notes", "quota", "code", "logs"].contains(&schema.namespace.as_str()) && !path.starts_with("tickets.") {
+        if !["tickets", "members", "session", "media", "notes", "quota", "code", "logs", "shares"].contains(&schema.namespace.as_str()) && !path.starts_with("tickets.") {
             continue;
         }
         for m in &schema.methods {

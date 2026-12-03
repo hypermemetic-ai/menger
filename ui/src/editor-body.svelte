@@ -145,7 +145,7 @@
 
   /** A drawn file's own controls — a player, a viewer, a download, a card's source — used where they are:
    *  the caret stays out and the browser keeps the click (EDITOR-10, EDITOR-28). */
-  const FILE_OWN = "[data-media-live] :is(video, audio, iframe, a[download]), [data-media-live] a.mx-src";
+  const FILE_OWN = "[data-media-live] :is(video, audio, iframe, a[download]), [data-media-live] a.mx-src, [data-tar]";
   /** What takes the focus itself when pressed (a press on anything else in a drawn block leaves the focus be). */
   const TAKES_FOCUS = "a[href], button, input, select, textarea, summary, label, iframe, video, audio, object, embed, [tabindex], [contenteditable=true], [contenteditable=''], [contenteditable=plaintext-only]";
 
@@ -1152,6 +1152,18 @@
     ev.currentTarget.value = "";
   }
 
+  // NOTES-21: a file kept already, from menger's picker.
+  let picking = null;
+  function openPicker() {
+    picking = `editor-${doc_id}-${Date.now()}`;
+    b.emit("media.pick", { token: picking, owner: isNote ? { note: doc_id } : { ticket: doc_id } });
+  }
+  b.on("media.picked", (d) => {
+    if (!picking || d?.token !== picking) return;
+    picking = null;
+    if (d.file && view) { media.insert(view, d.file, view.state.selection.main.head); view.focus(); }
+  });
+
   // ── EDITOR-24: a tag's own state, saved through this editor ──────────────
   b.on("body.tag", async (d) => {
     if (!d || d.kind !== (isNote ? "note" : "ticket") || String(d.id) !== String(doc_id) || !view) return;
@@ -1445,8 +1457,9 @@
     <p class="state" data-field="write-state" data-state={state.kind} data-refused={state.kind === "refused" ? "" : undefined} data-hand={state.who ?? undefined}>
       {#if state.kind === "idle"}<span class="muted">saves as you type</span>{:else}{state.text}{/if}
       <button type="button" class="pick" data-action="ask-open" disabled={!hasSelection} onmousedown={(ev) => ev.preventDefault()} onclick={openAsk}>{isNote ? "ask" : "ask an agent"} <kbd>ctrl</kbd><kbd>enter</kbd></button>
-      <button type="button" class="pick image" data-action="image" onmousedown={(ev) => ev.preventDefault()} onclick={() => picker?.click()}>image</button>
-      <input class="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple aria-label="an image" bind:this={picker} onchange={picked}/>
+      <button type="button" class="pick image" data-action="image" onmousedown={(ev) => ev.preventDefault()} onclick={() => picker?.click()}>add file</button>
+      <button type="button" class="pick" data-action="media" onmousedown={(ev) => ev.preventDefault()} onclick={openPicker}>media</button>
+      <input class="file" type="file" multiple aria-label="a file" bind:this={picker} onchange={picked}/>
       {#if isNote}<button type="button" class="pick" data-action="history" aria-pressed={!!replaying} onmousedown={(ev) => ev.preventDefault()} onclick={openHistory}>history</button>
       {:else}<a class="revs" href={ticketHref({ id: doc_id })} data-action="revisions">revisions</a>{/if}
     </p>

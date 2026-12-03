@@ -60,6 +60,7 @@
   import Editor from "plexus-ui:editor-body";
   import Questions from "plexus-ui:ticket-questions";
   import NoteSlot from "plexus-ui:note-slot";
+  import ShareControl from "plexus-ui:share-control";
 
   let { id = null, note = null, uid = null, sheet = null } = $props();
   const b = bus();
@@ -270,6 +271,7 @@
       <span class="none" data-empty>nothing open yet</span>
     {/if}
     <span class="right">
+      {#if current && isNote && sheet == null}{#key current}<ShareControl note={current}/>{/key}{/if}
       <a class="board" href="#/board" data-action="board"><kbd>esc</kbd> board</a>
     </span>
     {#if refused}<p class="refused" data-refused role="alert">{refused}</p>{/if}

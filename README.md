@@ -1023,6 +1023,24 @@ synapse -P 4460 menger tickets amend --id KILN-4 --body @body.md                
 synapse -P 4460 -j menger media get --hash <hash> | jq -r 'select(.content.data) | .content.data' | base64 -d > back.png
 ```
 
+### `shares` (NOTES-22)
+
+One note or one ticket made public. Its file is `shares.db` (`--shares-db-path`).
+
+| method | flags | what it does |
+|---|---|---|
+| `get` | `--note` or `--ticket` | whether it is public, and whether you may change that: `share { kind, id, public, may, path }`. Viewer |
+| `publish` | `--note` or `--ticket` | anyone may read it, signed out, at `/n/<id>` or `/t/<uid>`. An admin of it |
+| `unpublish` | `--note` or `--ticket` | private again, its files with it. An admin of it |
+
+A visitor gets its title, words and files, with no script. A file is served under the public address
+(`/n/<id>/media/<hash>`) only while its parent is public, it is attached to that parent, and the words name it;
+each request asks again. With `--preview-browser`, a public note's link shows a picture of its slot
+(`src/preview.rs`). What others saved while it was public cannot be taken back.
+
+`media.attach { hash, note | ticket }` (NOTES-21) adds a kept file to a note or ticket; `media.list` also answers
+your own files.
+
 ### `notes` (V2-29, NOTES-3)
 
 The owner, 2026-11-02: *"I would like us to move the docs onto a new docs

@@ -45,7 +45,7 @@
     r.readAsDataURL(blob);
   });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const said = (r) => String(r?.message ?? r?.events?.find((e) => e.message)?.message ?? r?.events?.[0]?.type ?? "refused").replace(/^Invalid params: /, "").replace(/ \(nothing was kept\)$/, "");
+  export const said = (r) => String(r?.message ?? r?.events?.find((e) => e.message)?.message ?? r?.events?.[0]?.type ?? "refused").replace(/^Invalid params: /, "").replace(/ \(nothing was kept\)$/, "");
   const stored = (r) => r?.events?.find((e) => e.type === "stored") ?? null;
 
   /** pasted HTML → `{ md, images }`: the markdown, each image as `\u0000IMG<n>\u0000` with its src in `images`. */
@@ -90,6 +90,38 @@
     const upto = state.doc.lineAt(pos).number;
     for (let n = 1; n < upto; n++) if (/^ {0,3}(`{3,}|~{3,})/.test(state.doc.line(n).text)) open = !open;
     return open;
+  }
+
+  /** One file kept for `owner` (`{ note }`, `{ ticket }`, or `{}`: one's own): in one message, or in chunks with progress; its `stored`, or throws its refusal. */
+  export async function keepFile(bus, owner, file, progress = () => {}) {
+    if (file.size <= PUT_MAX) {
+      const data = await base64(file);
+      const r = await bus.call("media.put", { ...owner, name: file.name || undefined, data });
+      return stored(r) ?? Promise.reject(said(r));
+    }
+    const begun = await bus.call("media.begin", { ...owner, name: file.name || undefined, size: file.size });
+    let up = begun?.events?.find((e) => e.type === "upload");
+    if (!up) throw said(begun);
+    let at = up.received, tries = 0;
+    while (at < file.size) {
+      const end = Math.min(file.size, at + up.chunk);
+      const c = await bus.call("media.chunk", { upload: up.upload, offset: at, data: await base64(file.slice(at, end)) }).catch((e) => ({ message: String(e?.message ?? e) }));
+      const ok = c?.events?.find((e) => e.type === "chunked");
+      if (ok) {
+        at = ok.received;
+        tries = 0;
+        progress(Math.floor((at / file.size) * 100));
+        continue;
+      }
+      if (c?.events?.some((e) => e.type === "refused" && e.reason !== "out_of_order") || ++tries > 6) throw said(c);
+      // A dropped call: ask the upload what it has, and go on from there.
+      await sleep(500 * tries);
+      const again = await bus.call("media.begin", { upload: up.upload }).catch(() => null);
+      const u = again?.events?.find((e) => e.type === "upload");
+      if (u) at = u.received;
+    }
+    const f = await bus.call("media.finish", { upload: up.upload });
+    return stored(f) ?? Promise.reject(said(f));
   }
 
   /** The editor's ingest over its `bus`, the files kept for `owner` (`{ doc }` or `{ ticket }`, V2-29):
@@ -190,37 +222,7 @@
     };
     const refuse = (view, key, name, why) => view.dispatch({ effects: set.of({ key, name, said: why }) });
 
-    /** One file kept: in one message, or in chunks with progress; its `stored`, or throws its refusal. */
-    async function keep(file, progress) {
-      if (file.size <= PUT_MAX) {
-        const data = await base64(file);
-        const r = await bus.call("media.put", { ...owner, name: file.name || undefined, data });
-        return stored(r) ?? Promise.reject(said(r));
-      }
-      const begun = await bus.call("media.begin", { ...owner, name: file.name || undefined, size: file.size });
-      let up = begun?.events?.find((e) => e.type === "upload");
-      if (!up) throw said(begun);
-      let at = up.received, tries = 0;
-      while (at < file.size) {
-        const end = Math.min(file.size, at + up.chunk);
-        const c = await bus.call("media.chunk", { upload: up.upload, offset: at, data: await base64(file.slice(at, end)) }).catch((e) => ({ message: String(e?.message ?? e) }));
-        const ok = c?.events?.find((e) => e.type === "chunked");
-        if (ok) {
-          at = ok.received;
-          tries = 0;
-          progress(Math.floor((at / file.size) * 100));
-          continue;
-        }
-        if (c?.events?.some((e) => e.type === "refused" && e.reason !== "out_of_order") || ++tries > 6) throw said(c);
-        // A dropped call: ask the upload what it has, and go on from there.
-        await sleep(500 * tries);
-        const again = await bus.call("media.begin", { upload: up.upload }).catch(() => null);
-        const u = again?.events?.find((e) => e.type === "upload");
-        if (u) at = u.received;
-      }
-      const f = await bus.call("media.finish", { upload: up.upload });
-      return stored(f) ?? Promise.reject(said(f));
-    }
+    const keep = (file, progress) => keepFile(bus, owner, file, progress);
 
     /** What a kept file's line says. */
     const mdOf = (s, name) => s.kind === "image"
@@ -331,6 +333,11 @@
       return true;
     }
 
-    return { upload, extension: [field, EditorView.domEventHandlers({ paste: pasted, drop: dropped })], fade: () => fade.of(null) };
+    /** A file kept already (the picker's), as a paragraph of its own at `pos`. */
+    function insert(view, s, pos) {
+      land(view, start(view, s.name ?? "file", pos), mdOf(s), false);
+    }
+
+    return { upload, insert, extension: [field, EditorView.domEventHandlers({ paste: pasted, drop: dropped })], fade: () => fade.of(null) };
   }
 </script>

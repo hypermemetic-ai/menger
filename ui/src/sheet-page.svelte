@@ -148,6 +148,9 @@
   import NoteMargin from "plexus-ui:note-margin";
   import NoteSlot from "plexus-ui:note-slot";
   import MediaDraw from "plexus-ui:media-draw";
+  import MediaPicker from "plexus-ui:media-picker";
+  import TarExplorer from "plexus-ui:tar-explorer";
+  import ShareControl from "plexus-ui:share-control";
   import MediaIngest from "plexus-ui:media-ingest";
   import EditorScreen from "plexus-ui:editor-screen";
   import PageEditor from "plexus-ui:page-editor";
@@ -381,6 +384,10 @@
       // EDITOR-10: what a doc absorbed, drawn — a file that is none here stays its link; the ingest draws nothing of its own.
       ["media-draw", MediaDraw, () => ({ body: `[deck.pdf](media:${"0".repeat(64)})\n\nA doc absorbs anything from outside.` }), [], {}],
       ["media-ingest", MediaIngest, F, [], {}],
+      // NOTES-21, NOTES-22: the picker drawn open, an archive closed, a public note's control open.
+      ["media-picker", MediaPicker, (t) => ({ sheet: "open" }), ["hover", "focus", "disabled", "checked"], {}, false, { hover: ["[data-action=close]"], focus: ["[data-action=close]"], disabled: ["[data-action=upload]"], checked: ["[data-kind-chip=all]"] }],
+      ["tar-explorer", TarExplorer, (t) => ({ href: "" }), [], {}],
+      ["share-control", ShareControl, (t) => ({ sheet: "open" }), ["hover", "focus", "disabled"], {}, false, { hover: [".b"], focus: [".b"], disabled: [".b"] }],
       // EDITOR-8: the writing screen, small; selected held on a note of the list, disabled on *new*.
       ["editor-screen", EditorScreen, ID, ["hover", "focus", "selected", "disabled"], { loading: { sheet: "loading" }, empty: { id: NONE } }, true, { hover: [".note"], focus: [".id"], selected: [".note"], disabled: ["[data-action=new]"] }],
       ["ticket-actions", TicketActions, ID, ["hover", "focus", "disabled", "checked"], { loading: { sheet: "loading" } }],
