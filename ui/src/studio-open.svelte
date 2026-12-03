@@ -41,6 +41,7 @@
 </script>
 
 <script>
+  import { appControls } from "./app-frame.svelte";
   import { bus, live } from "plexus-ui/host";
   import KeysGlobal from "plexus-ui:keys-global";
   let { standalone = false, sheet = null } = $props();
@@ -53,7 +54,7 @@
   });
   let marker = $state(null);
   let hash = $state(location.hash || "#/");
-  const onApp = !/^\/(studio|frame)(\/|$)/.test(location.pathname) && window.parent === window;
+  const onApp = appControls();
   const studioRoute = $derived(marker?.closest("app-frame") ? "#/alone/" + hash.replace(/^#\/*/, "") : hash);
   const studio = $derived("#/studio/page/" + encodeURIComponent(studioRoute));
   $effect(() => {

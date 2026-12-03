@@ -1,0 +1,345 @@
+<!-- APP-122: one pointer path across the note and canvas. Simplify it once,
+     then project that same path and its capture-time clip into each touched
+     surface. The live viewport clips each copy again as its surface moves. -->
+<script module>
+  export const uses = ["notes.props"];
+  const UNIT = 256; // SVG user units, also the unit of the original stroke format.
+  const colors = {accent:"Blue", warn:"Red", live:"Green"};
+  const sides = ["note","canvas"];
+  const prefix = "menger.ink.";
+  const pointList = pts => pts.map(p => p.join(",")).join(" ");
+  function distance(p,a,b) {
+    const dx=b[0]-a[0], dy=b[1]-a[1];
+    const t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy || 1)));
+    return Math.hypot(p[0]-a[0]-dx*t,p[1]-a[1]-dy*t);
+  }
+  function simplify(pts) {
+    if (pts.length < 3) return pts;
+    const keep = new Set([0,pts.length-1]), spans=[[0,pts.length-1]];
+    while (spans.length) {
+      const [a,b]=spans.pop();
+      let far=1, split=0;
+      for (let i=a+1;i<b;i++) {
+        const d=distance(pts[i],pts[a],pts[b]);
+        if (d>far) { far=d; split=i; }
+      }
+      if (split) { keep.add(split); spans.push([a,split],[split,b]); }
+    }
+    return pts.filter((_,i)=>keep.has(i));
+  }
+  const inside = ([x,y],b) => x>=b.x && x<=b.x+b.w && y>=b.y && y<=b.y+b.h;
+  // Intersect a segment with both axis intervals. A fast sweep may have no sample inside.
+  function crosses(a,b,r) {
+    let lo=0, hi=1;
+    for (const [axis,min,max] of [[0,r.x,r.x+r.w],[1,r.y,r.y+r.h]]) {
+      const d=b[axis]-a[axis];
+      if (!d) { if (a[axis]<min || a[axis]>max) return false; continue; }
+      const p=(min-a[axis])/d,q=(max-a[axis])/d;
+      lo=Math.max(lo,Math.min(p,q)); hi=Math.min(hi,Math.max(p,q));
+    }
+    return lo<=hi;
+  }
+  function project(p,s) { return [Math.round((p[0]-s.ox)*UNIT/s.z),Math.round((p[1]-s.oy)*UNIT/s.z)]; }
+  // Retain contiguous runs of segments meeting the clip, including the
+  // endpoint outside each edge. Both sides therefore use the same tangent.
+  function portions(points,box) {
+    const runs=[];
+    let run=null;
+    for(let i=1;i<points.length;i++) {
+      if (!crosses(points[i-1],points[i],box)) { run=null; continue; }
+      if (!run) { run=[points[i-1]]; runs.push(run); }
+      run.push(points[i]);
+    }
+    if (runs.length>1) {
+      const first=runs[0][0], last=runs.at(-1).at(-1);
+      if(first[0]===last[0] && first[1]===last[1]) runs.at(-1).push(...runs.shift().slice(1));
+    }
+    return runs;
+  }
+  // Signed variable-length integers. Origins and clip edges use 1/64 of a
+  // capture pixel; successive pointer samples are whole screen-pixel deltas.
+  function pack(numbers) {
+    const bytes=[];
+    for(let n of numbers) {
+      n=n<0 ? -2*n-1 : 2*n;
+      while(n>=128) { bytes.push(n%128+128); n=Math.floor(n/128); }
+      bytes.push(n);
+    }
+    let binary="";
+    for(let i=0;i<bytes.length;i+=8192) binary+=String.fromCharCode(...bytes.slice(i,i+8192));
+    return btoa(binary);
+  }
+  function unpack(data) {
+    const out=[];
+    let n=0, mul=1;
+    for(const ch of atob(data)) {
+      const b=ch.charCodeAt(0);
+      n+=(b%128)*mul;
+      if (!Number.isSafeInteger(n) || mul>2**49) throw Error();
+      if (b<128) { out.push(n%2 ? -(n+1)/2 : n/2); n=0;mul=1; }
+      else mul*=128;
+    }
+    if (mul!==1) throw Error();
+    return out;
+  }
+  function capture(runs,s) {
+    const data=[s.x-s.ox,s.y-s.oy,s.w,s.h].map(v=>Math.round(v*64));
+    for (const points of runs) {
+      const [x,y]=points[0];
+      data.push(points.length,Math.round((x-s.ox)*64),Math.round((y-s.oy)*64));
+      for(let i=1;i<points.length;i++) data.push(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]);
+    }
+    return pack(data);
+  }
+  function decode(data,z,width) {
+    if (typeof data!=="string" || !Number.isFinite(z) || z<.125 || z>4) return [];
+    const numbers=unpack(data), scale=UNIT/z, parts=[];
+    const clip=numbers.slice(0,4).map(n=>n*scale/64);
+    let i=4;
+    while(i<numbers.length) {
+      const count=numbers[i++];
+      if (count<2 || count>(numbers.length-i)/2) return [];
+      let x=numbers[i++]/64, y=numbers[i++]/64;
+      const p=[[x*scale,y*scale]];
+      for(let j=1;j<count;j++) { x+=numbers[i++]; y+=numbers[i++]; p.push([x*scale,y*scale]); }
+      parts.push({p,clip,w:width*scale});
+    }
+    return parts;
+  }
+  function strokeOf(v) {
+    if (!Array.isArray(v)) {
+      if (!v || !Object.hasOwn(colors,v.color)) return null;
+      return {...v,note:valid(v.note)?[v.note]:[],canvas:valid(v.canvas)?[v.canvas]:[]};
+    }
+    const [pen,anchor,n,c,z=1]=v;
+    if (!Number.isInteger(pen) || pen<0 || pen>=6) return null;
+    const width=pen>=3 ? 7 : 3;
+    try { return {color:Object.keys(colors)[pen%3],anchor,note:decode(n,1,width),canvas:decode(c,z,width)}; }
+    catch { return null; }
+  }
+  function valid(part) {
+    return part && Array.isArray(part.p) && part.p.length>0 &&
+      part.p.every(p=>Array.isArray(p) && p.length===2 && p.every(Number.isSafeInteger)) &&
+      Array.isArray(part.clip) && part.clip.length===4 && part.clip.every(Number.isSafeInteger) && Number.isSafeInteger(part.w);
+  }
+</script>
+<script>
+  import {bus} from "plexus-ui/host";
+  let {note,props}=$props();
+  const b=bus();
+  const stored=$derived(JSON.parse(props));
+  let sending=$state.raw({}), history=$state([]);
+  const ink=$derived(Object.entries({...sending,...stored}).filter(([key])=>key.startsWith(prefix))
+    .map(([key,value])=>[key,strokeOf(value)]).filter(([,v])=>v));
+  const newest=$derived(history.findLast(key=>Object.hasOwn(stored,key) || Object.hasOwn(sending,key)));
+  const lastOwn=$derived(Object.hasOwn(stored,newest) ? newest : null);
+  $effect(()=>{
+    const left=Object.entries(sending).filter(([key])=>!Object.hasOwn(stored,key));
+    if (left.length!==Object.keys(sending).length) sending=Object.fromEntries(left);
+  });
+  let active=$state(false), eraser=$state(false), color=$state("warn"), width=$state(3);
+  let layer=$state(null), geometry=$state(null), pending=$state([]), error=$state("");
+  let pointer=null, captured, editor, column, desk, navigating=false;
+  let glyphLocations=new Map();
+  function toggle() { active=!active; eraser=false; pending=[]; pointer=null; }
+  b.keys({m:{to:toggle,label:"Toggle note marker"}});
+  function measure() {
+    if (!layer) return;
+    const page=layer.closest("[data-two]"), col=page?.querySelector('[data-col="note"]'),
+      canvas=page?.querySelector("[data-canvas-view]"), world=canvas?.querySelector("[data-canvas-world]");
+    if (!col || !world) return;
+    column=col; desk=canvas;
+    editor=col.querySelector(".cm-editor")?.parentElement?.inkText;
+    const origin=layer.getBoundingClientRect();
+    const bounds = el => {
+      const r=el.getBoundingClientRect();
+      return {x:r.x-origin.x,y:r.y-origin.y,w:r.width,h:r.height};
+    };
+    const n=bounds(col), c=bounds(canvas), w=bounds(world);
+    glyphLocations.clear();
+    geometry={note:{...n,ox:n.x-col.scrollLeft,oy:n.y-col.scrollTop,z:1},
+      canvas:{...c,ox:w.x,oy:w.y,z:new DOMMatrix(getComputedStyle(world).transform).a}};
+  }
+  function projection(side,stroke) {
+    const surface=geometry[side];
+    if (side!=="note" || !stroke.anchor) return surface;
+    if (!glyphLocations.has(stroke.anchor)) glyphLocations.set(stroke.anchor,editor?.at(stroke.anchor));
+    const point=glyphLocations.get(stroke.anchor);
+    if (!point) return null;
+    const r=layer.getBoundingClientRect();
+    return {...surface,ox:point.x-r.x,oy:point.y-r.y};
+  }
+  b.on("note.text.layout", e=>{ if(e.note===note) measure(); });
+  b.on("canvas.view",e=>{if(e.note===note) measure();});
+  $effect(()=>{
+    if (!layer) return;
+    // The engine mounts a bound component off-document, then attaches it.
+    // ResizeObserver first runs after layout, when the real column is reachable.
+    let col;
+    const observer=new ResizeObserver(()=>{
+      if (!col) {
+        col=layer?.closest("[data-two]")?.querySelector('[data-col="note"]');
+        if (col) { observer.observe(col); col.addEventListener("scroll",measure,{passive:true}); }
+      }
+      measure();
+    });
+    observer.observe(layer);
+    return ()=>{ observer.disconnect(); col?.removeEventListener("scroll",measure); };
+  });
+  const pos=e=>{
+    const r=layer.getBoundingClientRect();
+    return [e.clientX-r.left,e.clientY-r.top];
+  };
+  async function patch(key,value) {
+    error="";
+    let r;
+    try { r=await b.call("notes.props",{id:note,patch:{[key]:value}}); }
+    catch (e) { error=e.message || "Could not save drawing."; return false; }
+    const refusal=r.events.find(e=>["refused","error"].includes(e.type));
+    if (r.ok && !refusal) return true;
+    const message=refusal?.message ?? r.message ?? "Could not save drawing.";
+    error=/65536|64\s*ki?b|too.large|held to/i.test(message) ? "This note’s drawings are full." : message;
+  }
+  function erase(p) {
+    for (const [key,stroke] of [...ink].reverse()) for (const side of sides) {
+      const s=projection(side,stroke);
+      if (!s || !inside(p,s)) continue;
+      for (const part of stroke[side]) {
+      const q=project(p,s), [x,y,w,h]=part.clip;
+      if (!inside(q,{x,y,w,h})) continue;
+      if (part.p.some((v,i)=>distance(q,v,part.p[i-1]??v)<=part.w/2+5*UNIT/s.z)) {
+        patch(key,null); return;
+      }
+      }
+    }
+  }
+  function start(e) {
+    if (navigating || e.button!==0 || pointer!==null) return;
+    measure(); if(!geometry) return;
+    e.preventDefault();
+    if (eraser) { erase(pos(e)); return; }
+    captured=geometry; pointer=e.pointerId; pending=[pos(e)];
+    layer.setPointerCapture(pointer);
+  }
+  function move(e) {
+    if (pointer!==e.pointerId) return;
+    const batch=e.getCoalescedEvents?.() ?? [];
+    for (const event of batch.length ? batch : [e]) {
+      const p=pos(event), prev=pending.at(-1);
+      if (p[0]!==prev[0] || p[1]!==prev[1]) pending.push(p);
+    }
+  }
+  function end(e) {
+    if (pointer!==e.pointerId) return;
+    move(e);
+    const pts=simplify(pending.map(p=>p.map(Math.round)));
+    if (pts.length===1) pts.push(pts[0]);
+    const n=portions(pts,captured.note), c=portions(pts,captured.canvas);
+    let surface=captured.note, anchor=null;
+    if (n.length && editor) {
+      const points=n.flat().filter(p=>inside(p,surface));
+      const center=points.length ? points.reduce(([x,y],[a,b])=>[x+a/points.length,y+b/points.length],[0,0]) : n[0][0];
+      const r=layer.getBoundingClientRect(), glyph=editor.nearest(center[0]+r.x,center[1]+r.y);
+      if (glyph) { anchor=glyph.key; surface={...surface,ox:glyph.x-r.x,oy:glyph.y-r.y}; }
+    }
+    pending=[]; pointer=null;
+    if (!n.length && !c.length) return;
+    const key=prefix+crypto.randomUUID().replaceAll("-","").slice(0,20);
+    const value=[Object.keys(colors).indexOf(color)+(width===7 ? 3 : 0),anchor,n.length ? capture(n,surface) : null];
+    if(c.length) { value.push(capture(c,captured.canvas)); if(captured.canvas.z!==1) value.push(captured.canvas.z); }
+    history.push(key);
+    sending={...sending,[key]:value};
+    patch(key,value).then(ok=>{
+      if (ok) return;
+      const next={...sending}; delete next[key]; sending=next;
+      history=history.filter(id=>id!==key);
+    });
+  }
+  function cancel(e) { if(e.pointerId===pointer){pending=[];pointer=null;} }
+  // With one finger the pen draws. With two, abandon that preview and
+  // apply the same pan/pinch transform as the surface under the gesture.
+  function gestures(node) {
+    let previous, onDesk=false;
+    const pair=touches=>{
+      const [a,b]=touches;
+      return {x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2,d:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)};
+    };
+    function down(e) {
+      if (!active || e.touches.length!==2) return;
+      navigating=true; pending=[];pointer=null;previous=pair(e.touches);
+      onDesk=previous.x>=desk.getBoundingClientRect().left;
+      e.preventDefault();
+    }
+    function moveTouch(e) {
+      if(!navigating || e.touches.length!==2) return;
+      e.preventDefault();
+      const from=previous,to=pair(e.touches);
+      if(onDesk) desk.dispatchEvent(new CustomEvent("markerpinch",{detail:{from,to,factor:to.d/Math.max(1,from.d)}}));
+      else column.scrollBy(from.x-to.x,from.y-to.y);
+      previous=to;
+    }
+    function up(e) { if(!e.touches.length) navigating=false; }
+    function wheel(e) {
+      if(!active || !desk) return;
+      if(e.clientX>=desk.getBoundingClientRect().left) desk.dispatchEvent(new CustomEvent("markerwheel",{detail:e}));
+      else if(!e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        const unit=e.deltaMode===1?16:e.deltaMode===2?column.clientHeight:1;
+        column.scrollBy(e.deltaX*unit,e.deltaY*unit);
+      }
+    }
+    const listeners={touchstart:down,touchmove:moveTouch,touchend:up,touchcancel:up,wheel};
+    for(const [type,fn] of Object.entries(listeners)) node.addEventListener(type,fn,{capture:true,passive:false});
+    return {destroy(){for(const [type,fn] of Object.entries(listeners)) node.removeEventListener(type,fn,true);}};
+  }
+</script>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<svg class="ink" aria-label="Note drawings" data-ink-layer data-active={active} bind:this={layer} use:gestures
+  onpointerdown={start} onpointermove={move} onpointerup={end} onpointercancel={cancel} onlostpointercapture={cancel}>
+  {#if geometry}
+    {#each sides as side}
+      {@const s=geometry[side]}
+      <svg data-ink-surface={side} x={s.x} y={s.y} width={s.w} height={s.h} overflow="hidden">
+        {#each ink as [key,stroke] (key)}
+          {@const surface=projection(side,stroke)}
+          {#if surface && stroke[side].length}
+              {@const clip='ink-'+note+'-'+side+'-'+encodeURIComponent(key)}
+              {@const box=stroke[side][0].clip}
+            <g transform={'translate('+(surface.ox-s.x)+' '+(surface.oy-s.y)+') scale('+s.z/UNIT+')'}>
+              <defs><clipPath id={clip}><rect x={box[0]} y={box[1]} width={box[2]} height={box[3]}/></clipPath></defs>
+              {#each stroke[side] as part}
+                <polyline data-ink={key} points={pointList(part.p)} clip-path={'url(#'+clip+')'}
+                  stroke={'var(--'+stroke.color+')'} stroke-width={part.w}/>
+              {/each}
+            </g>
+          {/if}
+        {/each}
+      </svg>
+    {/each}
+  {/if}
+  {#if pending.length}<polyline data-preview points={pointList(pending)} stroke={'var(--'+color+')'} stroke-width={width}/>{/if}
+</svg>
+<div class="tools" role="group" aria-label="Draw on note and Live pages">
+  <button aria-pressed={active} title="Toggle marker (M)" onclick={toggle}>Marker <kbd>M</kbd></button>
+  {#if active}
+    {#each Object.entries(colors) as [token,label]}
+      <button class="swatch" style:--swatch={'var(--'+token+')'} aria-label={label} aria-pressed={color===token && !eraser} onclick={()=>{color=token;eraser=false;}}></button>
+    {/each}
+    <select aria-label="Marker width" bind:value={width}><option value={3}>Fine</option><option value={7}>Broad</option></select>
+    <button aria-pressed={eraser} onclick={()=>eraser=!eraser}>Erase</button>
+    <button disabled={!lastOwn} onclick={()=>patch(lastOwn,null)}>Undo</button>
+  {/if}
+  {#if error}<span role="alert">{error}</span>{/if}
+</div>
+<style>
+  .ink { z-index:2; position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  .ink[data-active=true] { pointer-events:all; touch-action:none; cursor:crosshair; }
+  polyline { fill:none; stroke-linecap:round; stroke-linejoin:round; }
+  .tools { box-sizing:border-box; min-height:44px; position:relative; z-index:3; display:flex; align-items:center; flex-wrap:wrap; gap:5px; padding:5px; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius); pointer-events:auto; }
+  button, select { font:13px var(--font-text); color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); padding:4px 7px; cursor:pointer; }
+  button[aria-pressed=true] { border-color:var(--ink); }
+  .swatch { width:24px; height:24px; background:var(--swatch); border:3px solid var(--card); border-radius:50%; }
+  .swatch[aria-pressed=true] { outline:1px solid var(--ink); border-color:var(--card); }
+  kbd { font:11px var(--mono); color:var(--muted); }
+  [role=alert] { color:var(--warn); }
+</style>

@@ -558,11 +558,15 @@
   const replyKey = (ev) => { const t = shown.find((x) => String(x.thread) === ev?.target?.data?.["reply-to"]); if (t) reply(t); };
   b.keys({ "ctrl+enter": { to: replyKey, label: "Post reply" }, "meta+enter": { to: replyKey, label: "Post reply" } });
   const when = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  function reveal(node, id) {
+    const requested = new URLSearchParams(location.hash.split("?")[1]).get("thread");
+    if (requested === id) requestAnimationFrame(() => { if (node.isConnected) node.focus(); });
+  }
 </script>
 
 <PillTable/><aside class="note-margin" data-field="margin" data-beside={placedBeside ? "" : undefined} aria-label="Comments on the note" bind:this={wrap}>
   {#each shown as t (t.thread)}
-    <article class="card" data-thread={t.thread} data-state={t.resolved ? "resolved" : t.gone ? "detached" : "open"}>
+    <article class="card" data-thread={t.thread} tabindex="-1" use:reveal={t.thread} data-state={t.resolved ? "resolved" : t.gone ? "detached" : "open"}>
       <p class="quote" title={t.quote}>{#if t.gone}<span class="tag" data-detached>detached</span>{/if}«{t.quote.length > 80 ? t.quote.slice(0, 80) + "…" : t.quote}»</p>
       <div class="q"><b>{t.by}</b>{#if t.to_whom} → <b data-field="to-whom">{t.to_whom}</b>{/if} <span class="muted">{when(t.at)}</span><div class="md" use:drawPills={t.question}>{@html markdown(mediaLinks(t.question))}</div></div>
       {#each t.replies ?? [] as r (r.n)}

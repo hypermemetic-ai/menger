@@ -593,6 +593,61 @@
     }
     return out;
   }
+  // A marker stroke holds a Yjs relative position, just like a margin mark.
+  // Drawn markdown is a replacement widget: CodeMirror knows its document
+  // range, while the DOM knows where its individual characters wrapped.
+  function glyphs(block, visit) {
+    const walker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
+    const base=view.posAtDOM(block), source=block.widget?.text;
+    const range=document.createRange();
+    let offset=0;
+    for(let node=walker.nextNode();node;node=walker.nextNode()) {
+      if (node.parentElement.closest("[hidden],button,.nm-states,.diagram")) continue;
+      for(let i=0;i<node.length;i++) {
+        if (source!=null) {
+          const found=source.indexOf(node.data[i],offset);
+          if(found<0) continue;
+          offset=found+1;
+        }
+        const index=source==null ? view.posAtDOM(node,i) : base+offset-1;
+        range.setStart(node,i); range.setEnd(node,i+1);
+        if (visit(index,range)) return;
+      }
+    }
+  }
+  function nearestGlyph(x,y) {
+    const blocks=[...view.contentDOM.querySelectorAll("[data-block],.cm-line")];
+    let best=Infinity, hit=null;
+    for (const block of blocks) {
+      const bounds=block.getBoundingClientRect();
+      if (Math.max(bounds.top-y,y-bounds.bottom,0)**2>best) continue;
+      glyphs(block,(index,range)=>{
+        const r=range.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        const dx=r.left+r.width/2-x, dy=r.top+r.height/2-y, d=dx*dx+dy*dy;
+        if (d<best) { best=d; hit={index,x:r.left,y:r.top}; }
+      });
+    }
+    if (!hit) return null;
+    const relative=Y.createRelativePositionFromTypeIndex(ytext,hit.index);
+    return {...hit,key:toB64(Y.encodeRelativePosition(relative))};
+  }
+  function glyphAt(key) {
+    let index;
+    try { index=Y.createAbsolutePositionFromRelativePosition(Y.decodeRelativePosition(fromB64(key)),ydoc)?.index; } catch { return null; }
+    if (index==null || !view) return null;
+    const block=view.domAtPos(index).node;
+    let el=(block.nodeType===1 ? block : block.parentElement)?.closest("[data-block],.cm-line");
+    // domAtPos at a replacement boundary can name the content DOM itself.
+    if (!el?.widget) el=[...view.contentDOM.querySelectorAll("[data-block]")].find(e=>{
+      const start=view.posAtDOM(e);
+      return index>=start && index<start+e.widget.text.length;
+    }) ?? el;
+    let rect;
+    if (el) glyphs(el,(i,r)=>{ if (i===index) { rect=r.getBoundingClientRect(); return true; } });
+    rect=rect?.height ? rect : view.coordsAtPos(index);
+    return rect ? {x:rect.left,y:rect.top} : null;
+  }
   /** The caret into the block drawn as `dom`, at the clicked character, that character held under the pointer. */
   function enter(v, dom, text, ev) {
     let base;
@@ -1064,7 +1119,7 @@
   let askTo = $state(""); // V2-30: a note's question to anyone (""), or to an agent ("agent")
   let marginTick = $state(0); // V2-30: bumped when the text or its layout moved, for the margin
   let marginFrame = null;
-  const moved = () => { if (!marginFrame) marginFrame = requestAnimationFrame(() => { marginFrame = null; marginTick++; }); };
+  const moved = () => { if (!marginFrame) marginFrame = requestAnimationFrame(() => { marginFrame = null; marginTick++; b.emit("note.text.layout",{note:doc_id}); }); };
   let instruction = $state("");
   let askRefused = $state("");
   let askBox = $state(null);
@@ -1329,6 +1384,7 @@
         ],
       }),
     });
+    if (isNote) host.inkText = { nearest:nearestGlyph, at:glyphAt };
     host.editorView = view; // the page tests read the document and the caret through it
     // NOTES-16: a click under a placed component, heard before CodeMirror (which a click on the component's
     // block never reaches, and a click in the editor's end would put at the passage's last line).

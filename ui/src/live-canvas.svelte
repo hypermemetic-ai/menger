@@ -1,0 +1,236 @@
+<!-- APP-122: a design canvas in the note's own page. Each visible frame loads the
+     signed-in app at its native viewport size. Only its position on the desk is scaled. -->
+<script module>
+  export const uses = ["notes.props", "members.mine"];
+  const sizes = [[390,844], [768,1024], [1280,800]];
+  const validRoute = route => typeof route === "string" && /^#\/[^\s#]*$/.test(route);
+  const clamp = z => Math.min(4, Math.max(.125, z));
+  const framePrefix = "menger.canvas.frame.";
+  function read(config) {
+    const props = JSON.parse(config);
+    const seed = props["menger.canvas"]?.frames;
+    const frames = new Map();
+    function take(f) {
+      if (!f || typeof f.id !== "string" || !f.id.length || !validRoute(f.route) ||
+          ![f.x,f.y,f.w,f.h].every(Number.isFinite)) return;
+      const size = value => Math.max(240,Math.min(2560,Math.round(value)));
+      frames.set(f.id,{id:f.id,route:f.route,x:f.x,y:f.y,w:size(f.w),h:size(f.h)});
+    }
+    for (const f of Array.isArray(seed) ? seed : []) if (!frames.has(f?.id)) take(f);
+    for (const [key,f] of Object.entries(props)) {
+      if (!key.startsWith(framePrefix)) continue;
+      const id = key.slice(framePrefix.length);
+      if (f === false) frames.delete(id);
+      else if (f?.id === id) take(f);
+    }
+    return [...frames.values()].slice(0,24);
+  }
+  function readerView(note) {
+    try {
+      const v = JSON.parse(localStorage.getItem("menger.livePages.view."+note));
+      if (v && [v.x,v.y,v.zoom].every(Number.isFinite)) return {...v,zoom:clamp(v.zoom)};
+    } catch { /* storage unavailable */ }
+    return {x:0,y:0,zoom:1};
+  }
+</script>
+<script>
+  import { tick, untrack } from "svelte";
+  import { bus, live } from "plexus-ui/host";
+  let { note, config } = $props();
+  const b = bus();
+  const me = live({snapshot:"members.mine",key:"principal"});
+  const capacity = $derived(me.rows.some(r=>r.admin_everywhere) ? 24 : 3);
+  const saved = $derived(read(config));
+  let view = $state(untrack(()=>readerView(note)));
+  let error = $state(""), route = $state(""), moving = $state(null);
+  const frames = $derived(saved.map(f=>moving?.id===f.id ? {...f,...moving} : f));
+  let viewport = $state(null), bounds = $state(null), reloads = $state(new Map());
+  let gesture = $state(null);
+  let loaded = $state.raw([]), paused = $state.raw(new Set()), dirty = new Set();
+  const lastSeen = new Map();
+  function changeView(v) {
+    view = v;
+    try { localStorage.setItem("menger.livePages.view."+note, JSON.stringify(v)); } catch {}
+  }
+  async function write(id,frame) {
+    const r = await b.call("notes.props",{id:note,patch:{[framePrefix+id]:frame}});
+    error = r.events.find(e=>e.type==="error" || e.type==="refused")?.message || (!r.ok && r.message) || "";
+    if (error || (moving?.id===id && saved.some(f=>f.id===id && f.x===moving.x && f.y===moving.y))) moving=null;
+  }
+  $effect(()=>{
+    if (!gesture && moving && saved.some(f=>f.id===moving.id && f.x===moving.x && f.y===moving.y)) moving=null;
+  });
+  $effect(() => {
+    void view; void bounds;
+    tick().then(() => b.emit("canvas.view", { note }));
+  });
+  function add(e) {
+    e.preventDefault();
+    const raw = route.trim(), hash = raw.startsWith("#") ? raw : "#" + (raw.startsWith("/") ? raw : "/" + raw);
+    if (!raw || !validRoute(hash)) { error = "Enter an app route, such as #/queue."; return; }
+    if (frames.length>=24) { error="Live pages hold up to 24 frames."; return; }
+    const offset = 24 + frames.length % 5 * 24, id=crypto.randomUUID();
+    write(id,{id, route:hash,x:(offset-view.x)/view.zoom,y:(58+offset-view.y)/view.zoom,w:390,h:844});
+    route = "";
+  }
+  function preset(f, value) {
+    const [w,h] = sizes[Number(value)];
+    write(f.id,{...f,w,h});
+  }
+  function zoomAt(v, from, to, factor) {
+    const zoom = clamp(v.zoom * factor), k = zoom/v.zoom;
+    return {x:to.x-(from.x-v.x)*k, y:to.y-(from.y-v.y)*k, zoom};
+  }
+  function local(e) {
+    const r = viewport.getBoundingClientRect();
+    return {x:e.clientX-r.left, y:e.clientY-r.top};
+  }
+  function wheel(e, p = local(e)) {
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? bounds.height : 1;
+    changeView(e.ctrlKey || e.metaKey ? zoomAt(view,p,p,2**(-e.deltaY*unit/240)) :
+      {...view,x:view.x-e.deltaX*unit,y:view.y-e.deltaY*unit});
+  }
+  const touches = new Map();
+  const center = ([a,b]) => ({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
+  const span = ([a,b]) => Math.hypot(a.x-b.x,a.y-b.y);
+  function start(e, f) {
+    if (e.button !== 0 || e.target.closest("button, a, select, input, form")) return;
+    if (!f && e.target.closest("article")) return;
+    e.preventDefault(); e.stopPropagation();
+
+    viewport.setPointerCapture(e.pointerId);
+    touches.set(e.pointerId, local(e));
+    if (touches.size === 2) gesture = {pair:[...touches.values()],view:{...view}};
+    else gesture = {p:local(e), view:{...view}, f};
+  }
+  function move(e) {
+    if (!gesture || !touches.has(e.pointerId)) return;
+    const p = local(e);
+    touches.set(e.pointerId,p);
+    if (gesture.pair) {
+      const pair = [...touches.values()];
+      if (pair.length === 2) changeView(zoomAt(gesture.view,center(gesture.pair),center(pair),span(pair)/Math.max(1,span(gesture.pair))));
+    } else {
+      const dx = p.x-gesture.p.x, dy = p.y-gesture.p.y, v = gesture.view, f = gesture.f;
+      if (f) moving={id:f.id,x:f.x+dx/v.zoom,y:f.y+dy/v.zoom};
+      else changeView({...v,x:v.x+dx,y:v.y+dy});
+    }
+  }
+  function end(e) {
+    if (!touches.delete(e.pointerId)) return;
+    if (touches.size) gesture = {p:[...touches.values()][0],view:{...view}};
+    else { if (gesture?.f && moving) write(moving.id,{...saved.find(f=>f.id===moving.id),...moving}); gesture = null; }
+  }
+  const visible = f => bounds && view.x+f.x*view.zoom < bounds.width && view.y+f.y*view.zoom < bounds.height &&
+    view.x+(f.x+f.w)*view.zoom > 0 && view.y+(f.y+f.h+44)*view.zoom > 0;
+  $effect(()=>{
+    const seen = frames.filter(visible).map(f=>f.id), existing = new Set(frames.map(f=>f.id));
+    const next = loaded.filter(id=>existing.has(id) && !paused.has(id));
+    for (const id of seen) lastSeen.set(id,performance.now());
+    for (const id of seen) {
+      if (next.includes(id) || paused.has(id)) continue;
+      if (next.length>=capacity) {
+        const candidates=next.filter(key=>!seen.includes(key) && !dirty.has(key));
+        if (!candidates.length) continue;
+        candidates.sort((a,b)=>lastSeen.get(a)-lastSeen.get(b));
+        next.splice(next.indexOf(candidates[0]),1);
+      }
+      next.push(id);
+    }
+    if (next.length!==loaded.length || next.some((id,i)=>id!==loaded[i])) loaded=next;
+  });
+  function allowDiscard(id) {
+    if (dirty.has(id) && !confirm("You typed in this page. Discard its local edits?")) return false;
+    dirty.delete(id); return true;
+  }
+  function removeFrame(id) {
+    const seed=JSON.parse(config)["menger.canvas"]?.frames;
+    if (allowDiscard(id)) write(id,Array.isArray(seed) && seed.some(f=>f?.id===id) ? false : null);
+  }
+  function pause(id) {
+    if (allowDiscard(id)) paused=new Set([...paused,id]);
+  }
+  // Marker gestures reach the same wheel and pinch transforms as the desk.
+  function markerWheel(e) { wheel(e.detail); }
+  function markerPinch(e) {
+    const {from,to,factor}=e.detail, r=viewport.getBoundingClientRect();
+    changeView(zoomAt(view,{x:from.x-r.x,y:from.y-r.y},{x:to.x-r.x,y:to.y-r.y},factor));
+  }
+  // The embedded page owns ordinary scrolling. A modified wheel is a canvas
+  // zoom even when the pointer is over that page; translate its viewport point.
+  function frameWheel(node) {
+    let doc;
+    const id=node.closest("article").dataset.frameId;
+    const edited=()=>dirty.add(id);
+    function detach() { doc?.removeEventListener("wheel",zoomFrame,true); doc?.removeEventListener("input",edited,true); }
+    function zoomFrame(e) {
+      if (!e.ctrlKey && !e.metaKey) return;
+      const frame = node.getBoundingClientRect(), canvas = viewport.getBoundingClientRect();
+      wheel(e, { x: frame.left - canvas.left + e.clientX * view.zoom,
+        y: frame.top - canvas.top + e.clientY * view.zoom });
+    }
+    function listen() {
+      detach();
+      doc = node.contentDocument;
+      doc?.addEventListener("input",edited,true);
+      doc?.addEventListener("wheel", zoomFrame, { passive: false, capture: true });
+    }
+    node.addEventListener("load", listen);
+    return { destroy() { node.removeEventListener("load", listen); detach(); } };
+  }
+  function wheels(node) {
+    node.addEventListener("wheel",wheel,{passive:false});
+    node.addEventListener("markerwheel",markerWheel);
+    node.addEventListener("markerpinch",markerPinch);
+    return {destroy() { node.removeEventListener("wheel",wheel); node.removeEventListener("markerwheel",markerWheel); node.removeEventListener("markerpinch",markerPinch); }};
+  }
+</script>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="canvas" data-canvas-view bind:this={viewport} bind:contentRect={bounds} use:wheels
+  onpointerdown={e=>start(e,null)} onpointermove={move} onpointerup={end} onpointercancel={end} onlostpointercapture={end}>
+  <div class="world" data-canvas-world style:transform={'translate('+view.x+'px,'+view.y+'px) scale('+view.zoom+')'}>
+    {#each frames as f (f.id)}
+      <article data-frame-id={f.id} style:left={f.x+'px'} style:top={f.y+'px'} style:width={f.w+'px'}>
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <header onpointerdown={e=>start(e,f)} data-frame-handle>
+          <strong>{f.route}</strong>
+          <select aria-label="Frame size" value={sizes.findIndex(([w,h])=>w===f.w && h===f.h)} onchange={e=>preset(f,e.currentTarget.value)}>
+            {#if !sizes.some(([w,h])=>w===f.w && h===f.h)}<option value="-1">{f.w}×{f.h}</option>{/if}
+            {#each sizes as size,i}<option value={i}>{size.join("×")}</option>{/each}
+          </select>
+          <button title="Reload page" aria-label="Reload page" onclick={()=>{if (allowDiscard(f.id)) reloads=new Map(reloads).set(f.id,(reloads.get(f.id)??0)+1);}}>↻</button>
+          {#if loaded.includes(f.id)}<button title="Unload page" aria-label="Unload page" onclick={()=>pause(f.id)}>−</button>{/if}
+          <a href={"/app/"+f.route} target="_blank" rel="noopener" aria-label="Open in tab" title="Open in tab">↗</a>
+          <button title="Remove frame" aria-label="Remove frame" onclick={()=>removeFrame(f.id)}>×</button>
+        </header>
+        <div class="glass" style:height={f.h+'px'}>
+          {#if loaded.includes(f.id)}{#key reloads.get(f.id) ?? 0}<iframe use:frameWheel title={f.route} src={"/app/"+f.route}></iframe>{/key}
+          {:else if paused.has(f.id)}<button onclick={()=>{const next=new Set(paused);next.delete(f.id);paused=next;}}>Load page</button>
+          {:else}<span data-frame-waiting>Waiting to load</span>{/if}
+        </div>
+      </article>
+    {/each}
+  </div>
+  <form onsubmit={add}>
+    <label><span>Live pages</span><input aria-label="App route" bind:value={route} placeholder="#/queue" /></label>
+    <button type="submit">Add page</button><output>{Math.round(view.zoom*100)}%</output>
+  </form>
+  {#if error}<p role="alert">{error}</p>{/if}
+</div>
+<style>
+  .canvas { position: relative; height: 100%; overflow: hidden; touch-action: none; background: var(--hover); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 16px 16px; color:var(--ink); }
+  .world { position:absolute; inset:0 auto auto 0; width:1px; height:1px; transform-origin:0 0; }
+  article { position:absolute; background:var(--bg); outline:1px solid var(--line); }
+  header, form, label { display:flex; align-items:center; gap:6px; }
+  header { padding:5px 8px; background:var(--card); cursor:grab; user-select:none; touch-action:none; font:13px var(--mono); }
+  strong { margin-right:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  iframe { display:block; width:100%; height:100%; border:0; }
+  form { position:absolute; top:10px; left:10px; max-width:calc(100% - 20px); padding:6px 9px; border:1px solid var(--line); border-radius:var(--radius); background:var(--card); }
+  form span { font-weight:var(--weight-strong); white-space:nowrap; } label { min-width:0; }
+  input { width:10em; min-width:0; }
+  button, a, select, input { color:var(--ink); font:inherit; background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); padding:3px 6px; }
+  button, a, select { cursor:pointer; text-decoration:none; white-space:nowrap; }
+  output { color:var(--muted); font:12px var(--mono); }
+  p { position:absolute; top:48px; left:10px; background:var(--card); color:var(--warn); }
+</style>
