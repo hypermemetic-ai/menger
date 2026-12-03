@@ -259,7 +259,7 @@
   b.keys({
     escape: { to: () => (drawer ? (drawer = false) : b.navigate("#/board")), label: "the board" },
     n: { to: create, label: "a new note" },
-    "/": { to: () => { drawer = true; searchBox?.focus(); }, label: "find a note" },
+    "/": { to: () => { drawer = true; requestAnimationFrame(() => searchBox?.focus()); /* once it can be seen */ }, label: "find a note" },
   });
 </script>
 
