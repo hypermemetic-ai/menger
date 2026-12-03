@@ -43,6 +43,14 @@ pub struct Read {
     pub body: String,
     /// When it was last written (unix seconds).
     pub at: i64,
+    /// A ticket's kind and status, in words.
+    pub kind: Option<String>,
+    pub status: Option<String>,
+}
+
+/// A word of the tickets service's vocabulary, as its wire spells it.
+fn said(v: &impl serde::Serialize) -> Option<String> {
+    serde_json::to_value(v).ok()?.as_str().map(str::to_string)
 }
 
 impl Seam {
@@ -95,7 +103,7 @@ impl Seam {
         let events = notes.get(id.parse()?).try_collect::<Vec<_>>().await.map_err(|e| format!("notes.get: {e}"))?;
         for e in events {
             match e {
-                NotesEvent::Note { note } => return Ok(Some(Read { id: note.id, title: note.title, body: note.body.unwrap_or_default(), at: note.at })),
+                NotesEvent::Note { note } => return Ok(Some(Read { id: note.id, title: note.title, body: note.body.unwrap_or_default(), at: note.at, kind: None, status: None })),
                 NotesEvent::NotFound { .. } => return Ok(None),
                 NotesEvent::Error { message } => return Err(format!("notes.get: {message}")),
                 _ => {}
@@ -127,7 +135,7 @@ impl Seam {
         let events = tickets.get(name, None).try_collect::<Vec<_>>().await.map_err(|e| format!("tickets.get: {e}"))?;
         for e in events {
             match e {
-                TicketsEvent::Ticket { ticket: t } => return Ok(Some(Read { id: t.id.to_string(), title: t.title.to_string(), body: t.body.to_string(), at: t.updated_unix })),
+                TicketsEvent::Ticket { ticket: t } => return Ok(Some(Read { id: t.id.to_string(), title: t.title.to_string(), body: t.body.to_string(), at: t.updated_unix, kind: said(&t.kind), status: said(&t.status) })),
                 TicketsEvent::NotFound { .. } | TicketsEvent::Deleted { .. } => return Ok(None),
                 TicketsEvent::Error { message } => return Err(format!("tickets.get: {message}")),
                 _ => {}
