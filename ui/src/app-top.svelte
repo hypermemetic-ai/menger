@@ -42,6 +42,7 @@
   import KeysGlobal from "plexus-ui:keys-global";
   import ImageZoom from "plexus-ui:image-zoom";
   import NoteQuick from "plexus-ui:note-quick";
+  import MediaPicker from "plexus-ui:media-picker";
   import TicketMenu from "plexus-ui:ticket-menu";
   import WaitingNote from "plexus-ui:waiting-note";
   import { capsOf } from "./keys-global.svelte";
@@ -200,6 +201,7 @@
   <ThemePicker/>
   <StudioOpen/>
   <NoteQuick/>
+  <MediaPicker/>
   <KeysGlobal/>
   <ImageZoom/>
   <TicketMenu/>

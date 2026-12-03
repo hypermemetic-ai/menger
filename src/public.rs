@@ -282,6 +282,8 @@ pub fn render(body: &str, base: &str, files: &HashMap<String, MediaInfo>) -> Str
     let mut open: Vec<bool> = Vec::new();
     let mut block: Option<String> = None;
     let mut hidden = false;
+    // An image's words, gathered whole and escaped as an attribute; images inside its words are words too.
+    let mut image: Option<(Option<String>, String, usize)> = None;
     for ev in Parser::new_ext(without_frontmatter(body), options) {
         match ev {
             Event::Start(Tag::HtmlBlock) => block = Some(String::new()),
@@ -304,17 +306,29 @@ pub fn render(body: &str, base: &str, files: &HashMap<String, MediaInfo>) -> Str
             Event::Start(Tag::CodeBlock(ref k)) if matches!(k, pulldown_cmark::CodeBlockKind::Fenced(l) if l.starts_with("mockup")) => hidden = true,
             Event::End(TagEnd::CodeBlock) if hidden => hidden = false,
             _ if hidden => {}
-            Event::Start(Tag::Image { dest_url, .. }) => match place(&dest_url) {
-                Media::Image(src) => {
-                    out.push(Event::InlineHtml(CowStr::from(format!("<img loading=\"lazy\" src=\"{}\" alt=\"", escaped(&src)))));
-                    open.push(true);
+            ev if image.is_some() => {
+                let (src, alt, deep) = image.as_mut().expect("an image is open");
+                match ev {
+                    Event::Text(t) | Event::Code(t) => alt.push_str(&t),
+                    Event::SoftBreak | Event::HardBreak => alt.push(' '),
+                    Event::Start(Tag::Image { .. }) => *deep += 1,
+                    Event::End(TagEnd::Image) if *deep > 0 => *deep -= 1,
+                    Event::End(TagEnd::Image) => {
+                        out.push(match src {
+                            Some(src) => Event::InlineHtml(CowStr::from(format!("<img loading=\"lazy\" src=\"{}\" alt=\"{}\">", escaped(src), escaped(alt)))),
+                            None => Event::Text(CowStr::from(alt.clone())),
+                        });
+                        image = None;
+                    }
+                    _ => {}
                 }
-                _ => open.push(false),
-            },
-            Event::End(TagEnd::Image) => {
-                if open.pop() == Some(true) {
-                    out.push(Event::InlineHtml("\">".into()));
-                }
+            }
+            Event::Start(Tag::Image { dest_url, .. }) => {
+                let src = match place(&dest_url) {
+                    Media::Image(src) => Some(src),
+                    _ => None,
+                };
+                image = Some((src, String::new(), 0));
             }
             Event::Start(Tag::Link { dest_url, link_type, .. }) => {
                 let dest = if link_type == LinkType::Email && !dest_url.starts_with("mailto:") { format!("mailto:{dest_url}") } else { dest_url.to_string() };
@@ -410,7 +424,7 @@ mod tests {
     use super::*;
 
     fn info(hash: &str, kind: &str) -> MediaInfo {
-        MediaInfo { hash: hash.into(), mime: "x/y".into(), bytes: 1, width: None, height: None, kind: kind.into(), name: None }
+        MediaInfo { hash: hash.into(), mime: "x/y".into(), bytes: 1, width: 0, height: 0, kind: kind.into(), name: None }
     }
 
     #[test]
@@ -432,6 +446,8 @@ mod tests {
         assert!(h.contains(&format!("src=\"/n/x/media/{mine}\" alt=\"a &quot;pic&quot;\"")), "{h}");
         assert!(h.contains(&format!("<video controls preload=\"metadata\" src=\"/n/x/media/{clip}\">")), "{h}");
         assert!(!h.contains(&other), "{h}");
+        let h = render(&format!("![x\" onerror=\"y() *a* ![<b>](z)](media:{mine})"), "/n/x", &files);
+        assert!(h.contains("alt=\"x&quot; onerror=&quot;y() a") && !h.contains("\" onerror"), "{h}");
         assert_eq!(named(&body).len(), 3);
         assert!(named("media:é media:12").is_empty());
     }

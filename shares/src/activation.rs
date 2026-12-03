@@ -108,7 +108,7 @@ impl SharesActivation {
     auth = "required",
     request = SharesRequest,
     typed_params,
-    roles(viewer = ["get"])
+    roles(viewer = ["get"], editor = [viewer])
 )]
 impl SharesActivation {
     /// Whether a note or ticket is public; yields share { kind, id, public, may, path }.
@@ -130,7 +130,7 @@ impl SharesActivation {
 
     /// Make one note or one ticket public: anyone with its address reads its title, words and files, signed out; yields share.
     ///
-    /// Its children, comments, history and marks stay private. A file is
+    /// Its children, threads, history and marks stay private. A file is
     /// served with it while it is public, attached to it and named in its
     /// words. What others save while it is public cannot be taken back.
     /// `refused { reason: forbidden }` unless you are an admin of it. Admin.

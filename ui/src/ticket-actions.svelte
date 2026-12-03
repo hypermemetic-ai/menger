@@ -45,6 +45,7 @@
 <script>
   import { bus, live } from "plexus-ui/host";
   import { ticketHref, permalink, copyText } from "./ticket-links.svelte";
+  import ShareControl from "plexus-ui:share-control";
   import RevisionLabel, { REV_PAGE, revisionRows, olderPage, revWhen, revWho } from "./revision-label.svelte";
 
   let { id, sheet = null } = $props();
@@ -372,6 +373,7 @@
         <h2 class="sec">Link</h2>
         <div class="ta-row">
           <button type="button" class="btn" data-action="copy-link" onclick={copyLink}>copy link</button>
+          {#if t?.uid}{#key t.uid}<ShareControl ticket={t.uid}/>{/key}{/if}
           <span class="hint link" data-field="link">{linkSaid || permalink(t)}</span>
         </div>
       </div>

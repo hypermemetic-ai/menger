@@ -15,9 +15,10 @@
      (`aria-pressed`), the grid `[data-media-grid][data-zoomable]`, a file `[data-hash][data-kind]` with
      `[data-field=name|size|kind]`, `img[data-thumb]`, `[data-action=download]`, its owners
      `[data-owner=ticket|note][data-id]`; `[data-action=more]`, `[data-empty]`, `[data-refused]`,
-     `[data-loading]`. `sheet` = "loading" draws the skeleton and asks nothing. -->
+     `[data-loading]`; NOTES-21: `[data-action=upload]` keeps any files as the reader's own (listed to them
+     alone, "only you"), `[data-sent]` says how each went, and an archive has its tar-explorer. `sheet` = "loading" draws the skeleton and asks nothing. -->
 <script module>
-  export const uses = ["media.list"];
+  export const uses = ["media.list", "media.put", "media.begin", "media.chunk", "media.finish"];
 
   export const KINDS = ["image", "video", "audio", "pdf", "file"];
   export const PAGE = 48;
@@ -27,6 +28,9 @@
   import { untrack } from "svelte";
   import { bus } from "plexus-ui/host";
   import { size } from "./media-draw.svelte";
+  import { keepFile } from "./media-ingest.svelte";
+  import { isTar } from "./tar-explorer.svelte";
+  import TarExplorer from "plexus-ui:tar-explorer";
   import { ticketHref } from "./ticket-links.svelte";
   let { sheet = null } = $props();
 
@@ -81,6 +85,23 @@
     next = null;
   }
 
+  // NOTES-21: files of any kind, kept as one's own.
+  let files = $state(null);
+  let sent = $state([]);
+  async function upload(ev) {
+    const chosen = [...(ev.currentTarget.files ?? [])];
+    ev.currentTarget.value = "";
+    const rowsNow = chosen.map((f) => ({ name: f.name, say: "waiting" }));
+    sent = rowsNow;
+    for (const [n, f] of chosen.entries()) {
+      const say = (text, bad = false) => { sent = sent.map((s, i) => (i === n ? { ...s, say: text, bad } : s)); };
+      say("uploading");
+      try { await keepFile(b, {}, f, (p) => say(`uploading · ${p}%`)); say("uploaded"); }
+      catch (why) { say(String(why?.message ?? why), true); }
+    }
+    load(false);
+  }
+
   // The end of the grid in view: the next page, once.
   let end = $state(null);
   $effect(() => {
@@ -97,9 +118,12 @@
   <div data-slot="top" data-here="media"></div>
   <header class="page-title">
     <h1>media</h1>
-    <span class="sub">every file kept for a ticket or a note you can read</span>
+    <span class="sub">your files, and every file kept for a ticket or a note you can read</span>
+    <button type="button" class="more up" data-action="upload" disabled={sent.some((s) => /^(waiting|uploading)/.test(s.say) && !s.bad)} onclick={() => files?.click()}>upload files</button>
+    <input class="pick" type="file" multiple aria-label="files to upload" bind:this={files} onchange={upload} />
   </header>
   <div class="media-page" data-surface="media-page" data-status={sheet === "loading" ? "pending" : status}>
+    {#if sent.length}<ul class="sent" role="status">{#each sent as s, i (i)}<li data-sent={s.name} data-refused={s.bad ? "" : undefined}>{s.name}: {s.say}</li>{/each}</ul>{/if}
     <div class="chips" role="group" aria-label="kind">
       {#each [null, ...KINDS] as k (k ?? "all")}
         <button type="button" class="chip" data-kind-chip={k ?? "all"} aria-pressed={kind === k ? "true" : "false"} onclick={() => pick(k)}>{k ?? "all"}</button>
@@ -129,7 +153,9 @@
                 <a class="dl" data-action="download" href={src(r.hash)} download={r.name ?? r.hash}>download</a>
               </span>
               <span class="meta"><time datetime={when(r.at)}>{when(r.at)}</time>{#if r.width && r.height} · {r.width}×{r.height}{/if}</span>
+              {#if isTar(r.name)}<TarExplorer href={src(r.hash)} />{/if}
               <span class="owners">
+                {#if !r.tickets.length && !r.notes.length}<span class="owner">only you</span>{/if}
                 {#each r.tickets as id (id)}<a class="owner" data-owner="ticket" data-id={id} href={ticketHref({ id })}>{id}</a>{/each}
                 {#each r.notes as id (id)}<a class="owner note" data-owner="note" data-id={id} href={`#/note/${id}`}>note {id}</a>{/each}
               </span>
@@ -150,6 +176,9 @@
 <style>
   .page-media { padding-bottom: 40px; min-height: 100vh; min-height: 100dvh; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
   .page-title { display: flex; align-items: baseline; gap: 12px; max-width: 1340px; margin: 0 auto; padding: 16px 24px 0; }
+  .page-title .up { margin-left: auto; white-space: nowrap; }
+  .pick { display: none; }
+  .sent { margin: 0 0 12px; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
   .page-title h1 { margin: 0; font-family: var(--font-display); font-size: 20px; font-weight: var(--weight-strong); color: var(--ink); }
   .sub { color: var(--muted); font-size: 12px; }
   .media-page { max-width: 1340px; margin: 0 auto; padding: 14px 24px 0; }

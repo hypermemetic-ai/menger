@@ -25,6 +25,7 @@
 <script module>
   export const uses = ["media.info", "media.unfurl"];
 
+  import { explorer, isTar } from "./tar-explorer.svelte";
   const HASH = /\/media\/([0-9a-f]{64})(?:[?#].*)?$/;
   const PLAYERS = ["https://www.youtube-nocookie.com/", "https://player.vimeo.com/", "https://platform.twitter.com/", "https://www.figma.com/"];
   const infos = new Map();
@@ -89,6 +90,8 @@
     }
     const ext = (/\.([a-z0-9]{1,6})$/i.exec(i.name || name)?.[1] ?? "file").toUpperCase();
     box.append(el("span", { class: "mx-ext", "aria-hidden": "true" }, ext), el("span", { class: "mx-meta" }, el("span", { class: "mx-name" }, name), el("span", { class: "mx-size" }, size(i.bytes))), el("a", { href, download: i.name || name, class: "mx-dl" }, "download"));
+    // NOTES-21: an archive is looked into where it is drawn.
+    if (isTar(i.name || name)) { box.style.flexWrap = "wrap"; box.append(explorer(href)); }
     return box;
   }
 

@@ -108,7 +108,8 @@ fn gone_in(path: &str, text: &str) -> Vec<&'static str> {
     let ui = path == "ui" || path.starts_with("ui.");
     // V2-31: and the quota service, whose sources name it (`media.bytes`).
     let media = path == "media" || path.starts_with("media.") || path == "quota";
-    let notes = path == "notes" || path.starts_with("notes.") || media;
+    // NOTES-22: shares names a note, as the notes service does.
+    let notes = path == "notes" || path == "shares" || path.starts_with("notes.") || media;
     // NOTES-4: and the notes service, whose slot holds a component of the ui service's.
     let slot = path == "notes" || path.starts_with("notes.");
     GONE_WORDS

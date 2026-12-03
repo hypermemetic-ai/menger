@@ -198,7 +198,8 @@ addEventListener("message", async (e) => {
   } else if (d.type === "plexus:call") post({ type: "plexus:answer", id: d.id, ok: false, events: [], message: "signed out", refused: true });
   else if (d.type === "plexus:stream") post({ type: "plexus:item", id: d.id, item: { type: "refused", message: "signed out" } });
   else if (d.type === "plexus:failed") say("failed");
-  else if (d.type === "plexus:size" && sent && d.height > 0) setTimeout(() => say("drawn"), 1500);
+  // A component that covers its frame says no height: it has longer, then is taken as it is.
+  else if (d.type === "plexus:size" && sent) setTimeout(() => say("drawn"), d.height > 0 ? 1500 : 5000);
 });
 f.src = "/frame#" + channel;
 document.body.append(f);
