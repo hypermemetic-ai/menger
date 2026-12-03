@@ -155,7 +155,7 @@
       .sort((a, b) => a.time - b.time || a.key.localeCompare(b.key));
   });
   const length = $derived(rows.length + open.length);
-  const selected = $derived(at < length ? at : -1);
+  const selected = $derived(length ? Math.min(at, length - 1) : -1);
   const here = $derived(rows[selected]);
   const href = $derived(here ? ticketHref(here.ticket ?? here, base) : open[selected - rows.length]?.href);
   let clock = $state(Date.now());
@@ -190,7 +190,7 @@
     });
   });
   function select(offset) {
-    at = Math.max(0, Math.min(at + offset, length - 1));
+    at = Math.max(0, Math.min(Math.max(selected, 0) + offset, length - 1));
     tick().then(() => listBox?.querySelector("[data-selected=true]")?.scrollIntoView({block: "nearest"}));
   }
   b.keys({

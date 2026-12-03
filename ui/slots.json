@@ -73,5 +73,9 @@
   },
   "page-studio": {
     "palette": "jump-palette-sv"
+  },
+  "editor-screen": {
+    "live-canvas": "live-canvas",
+    "note-marker": "note-marker"
   }
 }

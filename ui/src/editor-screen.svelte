@@ -23,7 +23,10 @@
      opens nothing, and a ticket opened at `#/edit/:id` is not remembered). Keys: `escape` (outside
      the text) and the bar's *board* go to `#/board`; `n` is *new*; `/` the
      search. NOTES-4: a note's page is the note on the left and its slot
-     on the right (APP-122: a canvas note places its live pages and marker here, in the reader’s origin).
+     on the right (APP-122: a canvas note places its live pages and marker here, in the reader’s origin;
+     each is a section of this layout, `live-canvas` and `note-marker` in slots.json, not a bound mark, so
+     an admin may set it to follow a bundle the component is being authored into: `ui slots set --layout
+     editor-screen --slot live-canvas --component live-canvas --follow NAME`, and `ui slots clear` after).
      The ordinary slot is note-slot, placed by its bound mark, each scrolling on its
      own; under 760 px the two are tabs, the note first; the list of notes is
      a drawer at every width on a note. A ticket is drawn as before, with no
@@ -60,8 +63,6 @@
   import { ticketHref, settle, activeOrg } from "./ticket-links.svelte";
   import Editor from "plexus-ui:editor-body";
   import Questions from "plexus-ui:ticket-questions";
-  import LiveCanvas from "plexus-ui:live-canvas";
-  import NoteMarker from "plexus-ui:note-marker";
   import NoteSlot from "plexus-ui:note-slot";
   import ShareControl from "plexus-ui:share-control";
 
@@ -342,12 +343,12 @@
           {#key current}
             {#if canvas && nested}<p class="canvas-message">Pages are not drawn inside a page.</p>
             {:else if canvas && narrow}<p class="canvas-message">Live pages need a wider window.</p>
-            {:else if canvas}<LiveCanvas note={current} config={JSON.stringify(Object.fromEntries(Object.entries(slotProps).filter(([key]) => key === "menger.canvas" || key.startsWith("menger.canvas.frame."))))}/>
+            {:else if canvas}<div data-slot="live-canvas" data-note={current} data-config={JSON.stringify(Object.fromEntries(Object.entries(slotProps).filter(([key]) => key === "menger.canvas" || key.startsWith("menger.canvas.frame."))))}></div>
             {:else}<NoteSlot note={current}/>{/if}
           {/key}
         </div>
         {#if canvas && !nested && !narrow}
-          {#key current}<NoteMarker note={current} props={JSON.stringify(slotProps)}/>{/key}
+          {#key current}<div data-slot="note-marker" data-note={current} data-props={JSON.stringify(slotProps)}></div>{/key}
         {/if}
         {#if sideBySide && pageW > 0}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -454,7 +455,9 @@
   .page > :global([data-slot=note-marker]) { grid-area:1 / 1 / 2 / -1; pointer-events:none; }
   .page:has(> :global([data-slot=note-marker])) > .col { grid-row:2; }
   .page:has(:global([data-ink-layer][data-active=true])) .divider { pointer-events:none; }
-  .note-col:has(:global([data-action=share][aria-expanded=true])), .note-col:has(:global(.ask)), .note-col:has(:global([data-fold-menu])) { position:relative; z-index:4; }
+  /* Above the ink only: a note with no marker keeps its column under the drawer and its scrim. */
+  .page:has(> :global([data-slot=note-marker])) .note-col:has(:global([data-action=share][aria-expanded=true])),
+  .page:has(> :global([data-slot=note-marker])) .note-col:has(:global(.ask)) { position:relative; z-index:4; }
   .canvas-message { margin: 24px; color: var(--muted); }
   .slot-col { background: var(--bg); padding: 22px 20px 22px 8px; }
   /* NOTES-11: the slot's mark a column the column's height at least, so the slot's card can take the height left. */

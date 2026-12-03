@@ -27,6 +27,11 @@ export default async function(ctx) {
   const keys=id=>Object.keys(props(id)).filter(k=>k.startsWith("menger.ink."));
   const viewport="[data-canvas-view]", layer="[data-ink-layer]", col='[data-col="note"]';
   const frame=(p,id="phone")=>p.frameLocator('[data-frame-id="'+id+'"] iframe');
+  // A page takes no input until it is clicked: the click that takes it lands on its cover.
+  const take=async(p,id="phone")=>{
+    await p.locator('[data-frame-id="'+id+'"] [data-frame-cover]').click({position:{x:40,y:300}});
+    await p.locator('[data-frame-id="'+id+'"][data-active]').waitFor();
+  };
   const bounds=(p,s)=>p.locator(s).boundingBox();
   const near=(a,b,what,tol=.5)=>assert(Math.abs(a-b)<=tol,what+": "+a+" vs "+b);
   async function opened(id,as) {
@@ -66,6 +71,44 @@ export default async function(ctx) {
   const epic="CANVAS";
   const ticket=sy("tickets","create","--epic",epic,"--kind","scope","--title","Review phone navigation").find(e=>e.ticket).ticket.id;
   sy("tickets","queue","--id",ticket,"--urgency","now","--reason","Check the bottom menu");
+
+  await test("a_page_takes_no_input_until_it_is_clicked",async()=>{
+    const id=make([cell()]);
+    await visit(id,async p=>{
+      const f=frame(p), row=f.locator('[data-id="'+ticket+'"]');
+      await row.waitFor();
+      const art='[data-frame-id="phone"]', cover=art+" [data-frame-cover]";
+      await p.locator(cover).waitFor();
+      const at=async()=>await bounds(p,art), scrolled=()=>f.locator("body").evaluate(el=>el.ownerDocument.defaultView.scrollY+(el.ownerDocument.scrollingElement?.scrollTop??0));
+      const page0=await scrolled(), a0=await at(), c=await bounds(p,cover);
+      // The wheel over a page that is not in use moves the desk, not the page.
+      await p.mouse.move(c.x+c.width/2,c.y+200); await p.mouse.wheel(0,120);
+      await eventually("the wheel over a covered page pans the desk",async()=>Math.abs((await at()).y-(a0.y-120))<1);
+      assert(await scrolled()===page0,"the covered page did not scroll");
+      assert(await p.locator(art+"[data-active]").count()===0,"the wheel took no page");
+      // A drag over it moves the desk too, and is not the click that takes it.
+      const a1=await at(), c1=await bounds(p,cover);
+      await drag(p,c1.x+c1.width/2,c1.y+200,60,0);
+      await eventually("a drag over a covered page pans the desk",async()=>Math.abs((await at()).x-(a1.x+60))<1);
+      assert(await p.locator(art+"[data-active]").count()===0 && await p.locator(cover).count()===1,"a drag took no page");
+      const hash=()=>p.locator(art+" iframe").evaluate(e=>e.contentWindow.location.hash);
+      assert(await hash()==="#/queue","nothing in the page was pressed");
+      // A click takes it: no cover, the focus inside, and a press in it reaches the page.
+      await take(p);
+      assert(await p.locator(cover).count()===0,"the page in use has no cover");
+      await eventually("the focus is in the page in use",()=>p.evaluate(()=>document.activeElement?.tagName==="IFRAME"));
+      await row.locator("a").first().click();
+      await eventually("a press in the page in use reaches the page",async()=>await hash()!=="#/queue");
+      // A press on the desk releases it, and the keys are the note's page's again.
+      const v=await bounds(p,viewport);
+      await p.mouse.click(v.x+v.width-12,v.y+v.height-12);
+      await p.locator(cover).waitFor();
+      assert(await p.locator(art+"[data-active]").count()===0,"a press on the desk releases the page");
+      await eventually("the focus left the page",()=>p.evaluate(()=>document.activeElement?.tagName!=="IFRAME"));
+      await p.keyboard.press("m");
+      await eventually("M reaches the marker after the release",async()=>await p.locator(layer).getAttribute("data-active")==="true");
+    });
+  });
   await test("phone_queue_and_marker_off_make_a_real_write",async()=>{
     const id=make([cell()]);
     await visit(id,async p=>{
@@ -77,6 +120,7 @@ export default async function(ctx) {
       near(native.bar,844,"bottom navigation");
       await marker(p).click(); await p.keyboard.press("m");
       assert(await p.locator(layer).getAttribute("data-active")==="false","marker off");
+      await take(p);
       await row.locator('[data-action="tickets.snooze"]').click();
       await eventually("real server snooze",()=>sy("tickets","queued","--id",ticket).some(r=>r.entry?.snoozed_until_unix> Date.now()/1000));
     });
@@ -87,6 +131,7 @@ export default async function(ctx) {
     await visit(id,async p=>{
       const f=frame(p),row=f.locator('[data-id="'+ticket+'"]');
       await row.waitFor();
+      await take(p);
       await row.click({button:"right"});
       await f.locator("[data-ticket-menu]").waitFor();
       await p.keyboard.press("Escape");

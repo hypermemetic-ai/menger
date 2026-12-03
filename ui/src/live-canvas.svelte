@@ -1,5 +1,10 @@
 <!-- APP-122: a design canvas in the note's own page. Each visible frame loads the
-     signed-in app at its native viewport size. Only its position on the desk is scaled. -->
+     signed-in app at its native viewport size. Only its position on the desk is scaled.
+     A page takes no input until it is clicked (owner, 2026-12-03: "the canvas should require a
+     click to interact with the pages", "so moving around the canvas isn't captured"): a cover lies
+     over each loaded page, so the wheel and a drag over it move the desk; a click on it makes that
+     page the one in use (no cover, the focus inside it), and a press anywhere outside it
+     releases it. -->
 <script module>
   export const uses = ["notes.props", "members.mine"];
   const sizes = [[390,844], [768,1024], [1280,800]];
@@ -46,6 +51,21 @@
   const frames = $derived(saved.map(f=>moving?.id===f.id ? {...f,...moving} : f));
   let viewport = $state(null), bounds = $state(null), reloads = $state(new Map());
   let gesture = $state(null);
+  let active = $state(null);
+  const articleOf = id => [...(viewport?.querySelectorAll("article") ?? [])].find(a => a.dataset.frameId === id);
+  function use(id) {
+    if (active === id) return;
+    active = id;
+    if (id == null) { if (viewport?.contains(document.activeElement)) viewport.focus({preventScroll:true}); }
+    else tick().then(() => articleOf(id)?.querySelector("iframe")?.focus({preventScroll:true}));
+  }
+  $effect(() => { if (active != null && !loaded.includes(active)) active = null; });
+  $effect(() => {
+    // A press anywhere outside the page in use releases it: the desk, the note, another page.
+    const down = e => { if (active != null && e.target.closest?.("article")?.dataset.frameId !== active) use(null); };
+    document.addEventListener("pointerdown", down, true);
+    return () => document.removeEventListener("pointerdown", down, true);
+  });
   let loaded = $state.raw([]), paused = $state.raw(new Set()), dirty = new Set();
   const lastSeen = new Map();
   function changeView(v) {
@@ -96,13 +116,14 @@
   const span = ([a,b]) => Math.hypot(a.x-b.x,a.y-b.y);
   function start(e, f) {
     if (e.button !== 0 || e.target.closest("button, a, select, input, form")) return;
-    if (!f && e.target.closest("article")) return;
+    const cover = f ? null : e.target.closest("[data-frame-cover]")?.closest("article")?.dataset.frameId ?? null;
+    if (!f && !cover && e.target.closest("article")) return;
     e.preventDefault(); e.stopPropagation();
 
     viewport.setPointerCapture(e.pointerId);
     touches.set(e.pointerId, local(e));
     if (touches.size === 2) gesture = {pair:[...touches.values()],view:{...view}};
-    else gesture = {p:local(e), view:{...view}, f};
+    else gesture = {p:local(e), view:{...view}, f, cover, still:true};
   }
   function move(e) {
     if (!gesture || !touches.has(e.pointerId)) return;
@@ -113,6 +134,7 @@
       if (pair.length === 2) changeView(zoomAt(gesture.view,center(gesture.pair),center(pair),span(pair)/Math.max(1,span(gesture.pair))));
     } else {
       const dx = p.x-gesture.p.x, dy = p.y-gesture.p.y, v = gesture.view, f = gesture.f;
+      if (Math.hypot(dx,dy) > 4) gesture.still = false;
       if (f) moving={id:f.id,x:f.x+dx/v.zoom,y:f.y+dy/v.zoom};
       else changeView({...v,x:v.x+dx,y:v.y+dy});
     }
@@ -120,7 +142,11 @@
   function end(e) {
     if (!touches.delete(e.pointerId)) return;
     if (touches.size) gesture = {p:[...touches.values()][0],view:{...view}};
-    else { if (gesture?.f && moving) write(moving.id,{...saved.find(f=>f.id===moving.id),...moving}); gesture = null; }
+    else {
+      if (gesture?.f && moving) write(moving.id,{...saved.find(f=>f.id===moving.id),...moving});
+      else if (gesture?.cover && gesture.still && e.type === "pointerup") use(gesture.cover);
+      gesture = null;
+    }
   }
   const visible = f => bounds && view.x+f.x*view.zoom < bounds.width && view.y+f.y*view.zoom < bounds.height &&
     view.x+(f.x+f.w)*view.zoom > 0 && view.y+(f.y+f.h+44)*view.zoom > 0;
@@ -187,11 +213,11 @@
   }
 </script>
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="canvas" data-canvas-view bind:this={viewport} bind:contentRect={bounds} use:wheels
+<div class="canvas" data-canvas-view tabindex="-1" bind:this={viewport} bind:contentRect={bounds} use:wheels
   onpointerdown={e=>start(e,null)} onpointermove={move} onpointerup={end} onpointercancel={end} onlostpointercapture={end}>
   <div class="world" data-canvas-world style:transform={'translate('+view.x+'px,'+view.y+'px) scale('+view.zoom+')'}>
     {#each frames as f (f.id)}
-      <article data-frame-id={f.id} style:left={f.x+'px'} style:top={f.y+'px'} style:width={f.w+'px'}>
+      <article data-frame-id={f.id} data-active={active===f.id ? "" : undefined} style:left={f.x+'px'} style:top={f.y+'px'} style:width={f.w+'px'}>
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <header onpointerdown={e=>start(e,f)} data-frame-handle>
           <strong>{f.route}</strong>
@@ -206,6 +232,7 @@
         </header>
         <div class="glass" style:height={f.h+'px'}>
           {#if loaded.includes(f.id)}{#key reloads.get(f.id) ?? 0}<iframe use:frameWheel title={f.route} src={"/app/"+f.route}></iframe>{/key}
+            {#if active!==f.id}<div class="cover" data-frame-cover title="Click to use this page"><span>Click to use</span></div>{/if}
           {:else if paused.has(f.id)}<button onclick={()=>{const next=new Set(paused);next.delete(f.id);paused=next;}}>Load page</button>
           {:else}<span data-frame-waiting>Waiting to load</span>{/if}
         </div>
@@ -226,6 +253,12 @@
   header { padding:5px 8px; background:var(--card); cursor:grab; user-select:none; touch-action:none; font:13px var(--mono); }
   strong { margin-right:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   iframe { display:block; width:100%; height:100%; border:0; }
+  .canvas:focus { outline:none; }
+  .glass { position:relative; }
+  article[data-active] { outline:2px solid var(--focus); }
+  .cover { position:absolute; inset:0; cursor:pointer; touch-action:none; }
+  .cover span { display:none; position:absolute; top:8px; right:8px; padding:3px 7px; font:13px var(--mono); color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:var(--radius-sm); }
+  .cover:hover span { display:block; }
   form { position:absolute; top:10px; left:10px; max-width:calc(100% - 20px); padding:6px 9px; border:1px solid var(--line); border-radius:var(--radius); background:var(--card); }
   form span { font-weight:var(--weight-strong); white-space:nowrap; } label { min-width:0; }
   input { width:10em; min-width:0; }
