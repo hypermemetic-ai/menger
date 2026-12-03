@@ -39,7 +39,8 @@
   import StudioOpen from "plexus-ui:studio-open";
   import SearchSelect from "./search-select.svelte";
   import NavTree from "plexus-ui:nav-tree-sv";
-  import MotionWatch from "./motion-watch.svelte";
+  import MotionWatch from "plexus-ui:motion-watch";
+  import ErrorCopy from "plexus-ui:error-copy";
   import FaultWatch from "./fault-watch.svelte";
   import ThemePicker from "./theme-picker.svelte";
   import { tick } from "svelte";
@@ -282,6 +283,7 @@
   </div>
   <FaultWatch/>
   <MotionWatch/>
+  <ErrorCopy/>
   <NoteQuick/>
   <MediaPicker/>
   <KeysGlobal/>

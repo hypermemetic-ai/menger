@@ -177,7 +177,7 @@
       <div class="page-mark" use:watchContent data-slot="page" data-component={drawn.page} {...drawn.attrs}
         onanimationend={(e) => { if (e.target.parentNode === e.currentTarget) settled(); }}></div>
       {#if !contentReady && !(drawn.page === "page-editor" && topHeight > 0)}
-        <p class="frame-status" role="status">{failed ? "Could not load this page." : "Loading page…"}</p>
+        <p class="frame-status" role={failed ? "alert" : "status"}>{failed ? "Could not load this page." : "Loading page…"}</p>
       {/if}
     </div>
   {/key}
