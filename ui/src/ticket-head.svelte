@@ -105,13 +105,13 @@
 
 <style>
   .ticket-head { padding-bottom: 12px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
-  .ticket-head .top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+  .ticket-head .top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
   .ticket-head .code { color: var(--accent); font-weight: var(--weight-medium); }
   .ticket-head .address { color: var(--muted); }
   .ticket-head .address::before { content: "·"; margin-right: 8px; }
-  .ticket-head .title { margin: 6px 0 10px; font-family: var(--font-display); font-size: 24px; line-height: 1.25; font-weight: var(--weight-strong); overflow-wrap: anywhere; }
-  .ticket-head .meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
-  .ticket-head .status { display: inline-block; padding: 0 7px; font-size: 11px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
+  .ticket-head .title { margin: 14px 0 22px; font-family: var(--font-display); font-size: clamp(28px, 3vw, 44px); line-height: 1.06; letter-spacing: -.04em; font-weight: 640; max-width: 30ch; text-wrap: balance; overflow-wrap: anywhere; }
+  .ticket-head .meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+  .ticket-head .status { display: inline-block; padding: 0 7px; font-size: 13px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .ticket-head .status[data-status=Pending] { background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .ticket-head .status[data-status=Ready] { background: var(--st-ready-bg); color: var(--st-ready-fg); }
   .ticket-head .status[data-status=Coding] { background: var(--st-coding-bg); color: var(--st-coding-fg); }
@@ -139,18 +139,18 @@
   .ticket-head .sev[data-severity=Medium] .bars i:nth-child(-n+2) { background: var(--sev-medium); }
   .ticket-head .sev[data-severity=High] .bars i { background: var(--sev-high); }
   .ticket-head .sev[data-severity=Critical] .bars i { background: var(--sev-critical); }
-  .ticket-head .badge { padding: 0 6px; font-size: 10px; line-height: 16px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border: var(--border) dashed var(--muted); border-radius: var(--radius-sm); }
+  .ticket-head .badge { padding: 0 6px; font-size: 13px; line-height: 16px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border: var(--border) dashed var(--muted); border-radius: var(--radius-sm); }
   .ticket-head .sib { display: flex; gap: 10px; margin-left: auto; }
   .ticket-head .sib a { color: var(--muted); text-decoration: none; border-radius: var(--radius-sm); transition: color var(--motion-fast) var(--ease); }
   .ticket-head .sib a:hover, .ticket-head .sib a:global([data-sheet~=hover]) { color: var(--accent); }
   .ticket-head .sib a:focus-visible, .ticket-head .sib a:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .ticket-head .copylink { padding: 0 7px; color: var(--muted); font: inherit; font-size: 11px; line-height: 16px; background: none; border: var(--border) solid var(--line); border-radius: var(--radius-sm); cursor: pointer; overflow-wrap: anywhere; transition: color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
+  .ticket-head .copylink { padding: 0 7px; color: var(--muted); font: inherit; font-size: 13px; line-height: 16px; background: none; border: var(--border) solid var(--line); border-radius: var(--radius-sm); cursor: pointer; overflow-wrap: anywhere; transition: color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
   .ticket-head .copylink:hover, .ticket-head .copylink:global([data-sheet~=hover]) { color: var(--accent); border-color: var(--muted); }
   .ticket-head .copylink:focus-visible, .ticket-head .copylink:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .ticket-head .labels { display: inline-flex; flex-wrap: wrap; gap: 5px; }
-  .ticket-head .label { display: inline-flex; align-items: center; padding: 0 8px; font-size: 11px; line-height: 18px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
-  .ticket-head .none { font-size: 11px; color: var(--disabled); }
-  .ticket-head .status-menu { display: flex; gap: 6px; align-items: center; margin-left: auto; font-size: 11px; }
+  .ticket-head .label { display: inline-flex; align-items: center; padding: 0 8px; font-size: 13px; line-height: 18px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
+  .ticket-head .none { font-size: 13px; color: var(--disabled); }
+  .ticket-head .status-menu { display: flex; gap: 6px; align-items: center; margin-left: auto; font-size: 13px; }
   @media (prefers-reduced-motion: reduce) {
     .ticket-head .sib a, .ticket-head .copylink { transition: none; }
   }

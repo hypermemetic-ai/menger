@@ -359,7 +359,7 @@
   .mt-stage { position: absolute; left: 0; right: 0; top: 0; height: 100%; display: grid; place-items: center; }
   .mt-stack { display: flex; flex-direction: column; align-items: center; gap: 22px; }
   .mt-host { position: relative; animation: mt-in .3s linear both; }
-  .mt-word { font-family: var(--font-text); font-size: 12px; font-weight: var(--weight-medium); letter-spacing: .06em; color: var(--muted); animation: mt-in .6s linear .35s both; }
+  .mt-word { font-family: var(--font-text); font-size: 13px; font-weight: var(--weight-medium); letter-spacing: .06em; color: var(--muted); animation: mt-in .6s linear .35s both; }
   .leaving .mt-word { animation: mt-out .2s linear both; }
 
   /* No WebGL: the same window in lines, in a lens of CSS; still. The light falls off toward the rim. */

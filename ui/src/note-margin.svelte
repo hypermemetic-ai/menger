@@ -587,7 +587,7 @@
 </aside>
 
 <style>
-  .note-margin { font-size: 12px; color: var(--ink); }
+  .note-margin { font-size: 13px; color: var(--ink); }
   .note-margin[data-beside] { position: absolute; top: 0; left: calc(100% + 16px); width: 220px; }
   .note-margin[data-beside] .card { position: absolute; margin: 0; left: 0; right: 0; }
   .card { margin-bottom: 8px; padding: 8px 10px; background: var(--card); border: var(--border) solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--radius); box-shadow: 0 2px 8px var(--shadow); }
@@ -602,7 +602,7 @@
   .md :global(a:not(.tpill)) { color: var(--accent); }
   /* EDITOR-20: a ticket id as a pill (ticket-pills): the chip's shape, its stage's colour (`data-stage`, the
      status tokens). */
-  .md :global(a.tpill[data-pill]) { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; padding: 0 7px; font-family: var(--font-text); font-size: 12px; line-height: 18px; white-space: nowrap; color: var(--chip-fg); text-decoration: none; background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
+  .md :global(a.tpill[data-pill]) { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; padding: 0 7px; font-family: var(--font-text); font-size: 13px; line-height: 18px; white-space: nowrap; color: var(--chip-fg); text-decoration: none; background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
   .md :global(a.tpill[data-pill]:hover), .md :global(a.tpill[data-pill][data-sheet~=hover]) { border-color: var(--line); }
   .md :global(a.tpill[data-pill]:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .md :global(a.tpill[data-pill] .tpill-title) { max-width: 36ch; overflow: hidden; text-overflow: ellipsis; font-family: var(--sans); }
@@ -617,7 +617,7 @@
   .md :global(a.tpill[data-stage=canceled]) { color: var(--st-canceled-fg); background: var(--st-canceled-bg); border-color: transparent; }
   .md :global(a.tpill[data-stage=epic]) { color: var(--st-epic-fg); background: var(--st-epic-bg); border-color: transparent; }
   .md :global(a.tpill[data-stage=doc]) { color: var(--st-doc-fg); background: var(--st-doc-bg); border-color: transparent; }
-  .muted { color: var(--muted); font-size: 11px; }
+  .muted { color: var(--muted); font-size: 13px; }
   .done { margin: 6px 0 0; }
   .say { box-sizing: border-box; width: 100%; margin-top: 6px; padding: 4px 6px; font: inherit; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius-sm); resize: vertical; }
   .say:focus-visible, .say:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -628,7 +628,7 @@
   .pick:disabled, .pick:global([data-sheet~=disabled]) { color: var(--disabled); cursor: not-allowed; }
   .link { padding: 0; font: inherit; color: var(--accent); background: none; border: 0; cursor: pointer; text-decoration: underline; }
   .link:focus-visible, .link:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .count { position: static; left: 0; padding: 2px 8px; font: inherit; font-size: 11px; color: var(--muted); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
+  .count { position: static; left: 0; padding: 2px 8px; font: inherit; font-size: 13px; color: var(--muted); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
   .count:focus-visible, .count:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .no { margin: 4px 0 0; color: var(--warn); }
   .note-margin[data-beside] .count { position: absolute; bottom: -28px; }

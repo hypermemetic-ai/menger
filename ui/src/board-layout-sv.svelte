@@ -25,11 +25,11 @@
 </header>
 
 <style>
-  .topbar { display: flex; align-items: flex-start; gap: 14px; min-height: 46px; padding: 8px max(14px, env(safe-area-inset-left)); background: var(--panel); border-bottom: var(--border) solid var(--line); }
+  .topbar { display: flex; align-items: flex-start; gap: 14px; min-height: 46px; padding: 16px 40px 8px 56px; background: var(--panel); border: 0; }
   .lines { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
-  .hint { margin-left: auto; padding-top: 7px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .hint { margin-left: auto; padding-top: 7px; font-size: 13px; color: var(--muted); white-space: nowrap; }
   @media (max-width: 720px) {
-    .topbar { gap: 8px; }
+    .topbar { gap: 8px; padding: 10px 14px; }
     .hint { display: none; }
   }
 </style>

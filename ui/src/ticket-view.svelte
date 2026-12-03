@@ -439,7 +439,7 @@
   .title[contenteditable]:hover, .title[contenteditable]:global([data-sheet~=hover]) { border-color: var(--line); }
   .title[contenteditable]:focus, .title[contenteditable]:global([data-sheet~=focus]) { border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
   .title[contenteditable]:empty::before { content: "Untitled"; color: var(--muted); }
-  .status { flex: none; padding: 0 7px; font-size: 11px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
+  .status { flex: none; padding: 0 7px; font-size: 13px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .status[data-status=Pending] { background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .status[data-status=Ready] { background: var(--st-ready-bg); color: var(--st-ready-fg); }
   .status[data-status=Coding] { background: var(--st-coding-bg); color: var(--st-coding-fg); }
@@ -478,7 +478,7 @@
   .md :global(pre:not(.plain, .painted)) { overflow-x: auto; margin: 6px 0; padding: 10px 12px; font-family: var(--font-text); font-size: 12.5px; line-height: 1.55; white-space: pre; background: var(--panel); border-radius: var(--radius); }
   .md :global(pre code) { padding: 0; font-size: inherit; background: none; }
   .md :global(.code-card code) { padding: 0; background: none; }
-  .md :global(pre:has(> code.language-mermaid))::before { content: "mermaid"; display: block; margin-bottom: 4px; font-size: 11px; color: var(--muted); }
+  .md :global(pre:has(> code.language-mermaid))::before { content: "mermaid"; display: block; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
   .md :global(table) { border-collapse: collapse; margin: 6px 0; }
   .md :global(th), .md :global(td) { padding: 4px 14px 4px 0; text-align: left; vertical-align: top; border-bottom: var(--border) solid var(--line); }
   .md :global(th) { font-weight: var(--weight-strong); }
@@ -492,14 +492,14 @@
   .md :global(:is(m-cases, m-results, m-diagram, m-mockup, m-compare)[label])::before,
   .md :global(:is(m-beat, m-walk)[kicker])::before,
   .md :global(m-field[label])::before,
-  .md :global(.any[data-caption])::before { display: block; margin: 0 0 2px; font-family: var(--font-text); font-size: 11px; color: var(--muted); }
+  .md :global(.any[data-caption])::before { display: block; margin: 0 0 2px; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
   .md :global(:is(m-cases, m-results, m-diagram, m-mockup, m-compare)[label])::before, .md :global(m-field[label])::before { content: attr(label); }
   .md :global(:is(m-beat, m-walk)[kicker])::before { content: attr(kicker); }
   .md :global(.any[data-caption])::before { content: attr(data-caption); }
   .md :global(:is(m-field, m-answer, m-question, m-recommendation, m-option, m-choice, m-step, m-stat, m-ticket, m-badge, m-cite, m-commit, m-chip)) { display: inline; }
   /* A summary: its standing a lead paragraph, its stats an inline row of figures. */
   .md :global(m-summary :is(m-field, m-answer):is([data-field=standing], [data-field=answer])) { display: block; font-size: 16px; line-height: 1.5; font-weight: var(--weight-medium); }
-  .md :global(m-stat) { display: inline-flex; flex-direction: column; margin: 4px 22px 4px 0; vertical-align: top; font-family: var(--font-text); font-size: 11px; color: var(--muted); }
+  .md :global(m-stat) { display: inline-flex; flex-direction: column; margin: 4px 22px 4px 0; vertical-align: top; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
   .md :global(m-stat)::before { content: attr(value); font-family: var(--font-display); font-size: 18px; font-weight: var(--weight-strong); line-height: 1.2; color: var(--ink); }
   .md :global(m-stat[tone=pass])::before { color: var(--live); }
   .md :global(m-stat[tone=warn])::before, .md :global(m-stat[tone=fail])::before { color: var(--warn); }
@@ -507,15 +507,15 @@
   .md :global(m-question) { display: block; font-weight: var(--weight-strong); }
   .md :global(:is(m-option, m-choice)) { display: list-item; margin: 2px 0 2px 20px; list-style: disc; }
   .md :global(m-option)::before { content: attr(name); }
-  .md :global(m-option[cost])::after { content: " — cost: " attr(cost) "; benefit: " attr(benefit); font-size: 12px; color: var(--muted); }
+  .md :global(m-option[cost])::after { content: " — cost: " attr(cost) "; benefit: " attr(benefit); font-size: 13px; color: var(--muted); }
   .md :global(:is(m-option, m-choice):is([recommended], [picked])) { font-weight: var(--weight-strong); }
   .md :global(:is(m-option, m-choice):is([recommended], [picked]))::after { font-weight: normal; }
   .md :global(:is(m-recommendation, m-answer)) { display: block; margin: 6px 0 0; }
-  .md :global(m-recommendation)::before { content: "recommended" " · " attr(by) "  "; font-family: var(--font-text); font-size: 11px; color: var(--muted); }
-  .md :global(m-answer[by])::before { content: "answered · " attr(by) "  "; font-family: var(--font-text); font-size: 11px; color: var(--muted); }
+  .md :global(m-recommendation)::before { content: "recommended" " · " attr(by) "  "; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
+  .md :global(m-answer[by])::before { content: "answered · " attr(by) "  "; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
   /* A step: a dated line. */
   .md :global(m-step) { display: block; margin: 2px 0; }
-  .md :global(m-step)::before { content: attr(date) " · " attr(status) " · " attr(by) "  "; font-family: var(--font-text); font-size: 11px; color: var(--muted); }
+  .md :global(m-step)::before { content: attr(date) " · " attr(status) " · " attr(by) "  "; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
   /* EDITOR-22: a fold (m-details): one line, what it opens to indented a little under its sentence; several in
      a row a list, a hairline between and no gap but the line's own. Closed, its inside is `hidden=until-found`
      (find-in-page reaches it); printed, it is open. */
@@ -529,7 +529,7 @@
   .md :global(m-ticket)::before { content: attr(ref); font-family: var(--font-text); font-size: 12.5px; color: var(--accent); }
   /* EDITOR-20: a ticket id as a pill (ticket-pills): the chip's shape, its stage's colour (`data-stage`, the
      status tokens). */
-  .md :global(a.tpill[data-pill]) { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; padding: 0 7px; font-family: var(--font-text); font-size: 12px; line-height: 18px; white-space: nowrap; color: var(--chip-fg); text-decoration: none; background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
+  .md :global(a.tpill[data-pill]) { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; padding: 0 7px; font-family: var(--font-text); font-size: 13px; line-height: 18px; white-space: nowrap; color: var(--chip-fg); text-decoration: none; background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
   .md :global(a.tpill[data-pill]:hover), .md :global(a.tpill[data-pill][data-sheet~=hover]) { border-color: var(--line); }
   .md :global(a.tpill[data-pill]:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .md :global(a.tpill[data-pill] .tpill-title) { max-width: 36ch; overflow: hidden; text-overflow: ellipsis; font-family: var(--sans); }
@@ -545,7 +545,7 @@
   .md :global(a.tpill[data-stage=epic]) { color: var(--st-epic-fg); background: var(--st-epic-bg); border-color: transparent; }
   .md :global(a.tpill[data-stage=doc]) { color: var(--st-doc-fg); background: var(--st-doc-bg); border-color: transparent; }
   .md :global(m-ticket[data-pilled])::before { content: none; }
-  .md :global(m-badge) { font-family: var(--font-text); font-size: 11px; color: var(--muted); }
+  .md :global(m-badge) { font-family: var(--font-text); font-size: 13px; color: var(--muted); }
   /* A mark with no look of its own (unknown, a custom tag, a known inline one standing alone): its words in
      the flow, captioned (above) by the attribute that reads as words. */
   .md :global(.any) { display: block; }
@@ -569,14 +569,14 @@
   .md :global(.mx-embed iframe) { aspect-ratio: 16 / 9; height: auto; }
   .md :global(.mx-embed[data-provider=x] iframe) { aspect-ratio: auto; height: 420px; max-width: 550px; }
   .md :global(.mx-embed[data-provider=figma] iframe) { aspect-ratio: 4 / 3; }
-  .md :global(.mx-cap) { display: flex; gap: 8px; align-items: baseline; margin-top: 4px; font-family: var(--font-text); font-size: 12px; color: var(--muted); }
+  .md :global(.mx-cap) { display: flex; gap: 8px; align-items: baseline; margin-top: 4px; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
   .md :global(.mx-cap .mx-name) { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .md :global(.mx[data-media=file]) { display: flex; align-items: center; gap: 10px; max-width: 520px; padding: 8px 10px; border: var(--border) solid var(--line); border-radius: var(--radius); }
-  .md :global(.mx-ext) { flex: none; font-family: var(--font-text); font-size: 11px; font-weight: var(--weight-strong); color: var(--muted); }
+  .md :global(.mx-ext) { flex: none; font-family: var(--font-text); font-size: 13px; font-weight: var(--weight-strong); color: var(--muted); }
   .md :global(.mx-meta) { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .md :global(.mx-meta .mx-name) { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .md :global(.mx-size) { font-family: var(--font-text); font-size: 12px; color: var(--muted); }
-  .md :global(.mx-dl) { flex: none; font-size: 12px; }
+  .md :global(.mx-size) { font-family: var(--font-text); font-size: 13px; color: var(--muted); }
+  .md :global(.mx-dl) { flex: none; font-size: 13px; }
   .md :global(.mx-again) { flex: none; margin-left: auto; padding: 1px 8px; font: inherit; color: var(--ink); background: none; border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
   .md :global(.mx-again:hover) { border-color: var(--muted); }
   .md :global(.mx-again[hidden]) { display: none; }
@@ -584,12 +584,12 @@
   .md :global(.mx-card:hover), .md :global(.mx-card[data-sheet~=hover]) { border-color: var(--muted); }
   .md :global(.mx-card img) { flex: none; width: 120px; height: auto; max-height: 100px; object-fit: cover; border-radius: 0 !important; }
   .md :global(.mx-text) { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 10px; }
-  .md :global(.mx-site) { font-family: var(--font-text); font-size: 11px; color: var(--muted); }
+  .md :global(.mx-site) { font-family: var(--font-text); font-size: 13px; color: var(--muted); }
   .md :global(.mx-title) { font-weight: var(--weight-strong); color: var(--ink); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-  .md :global(.mx-desc) { font-size: 12px; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-  .md :global(.mx-src) { display: inline-block; margin-top: 4px; font-size: 12px; }
+  .md :global(.mx-desc) { font-size: 13px; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .md :global(.mx-src) { display: inline-block; margin-top: 4px; font-size: 13px; }
   .md :global([data-media-pending]) { min-height: 1.5em; }
-  .empty { margin: 0; color: var(--muted); font-family: var(--font-text); font-size: 12px; }
+  .empty { margin: 0; color: var(--muted); font-family: var(--font-text); font-size: 13px; }
   /* EDITOR-12: on a phone (under 641 px) nothing is wider than the column — the owner: "make sure for the doc
      component that there is no scroll … horizontally". A table stacks, a row a group, each cell under its
      column's header (the `data-label` enhance gave it); a bare fence wraps; media and players fit. */
@@ -602,7 +602,7 @@
     .md :global(tr) { padding: 6px 0; border-bottom: var(--border) solid var(--line); }
     .md :global(td), .md :global(th) { padding: 1px 0; border-bottom: 0; }
     .md :global(td[data-label]) { display: grid; grid-template-columns: minmax(0, 38%) minmax(0, 1fr); gap: 10px; }
-    .md :global(td[data-label])::before { content: attr(data-label); font-family: var(--font-text); font-size: 11px; line-height: 1.9; color: var(--muted); overflow-wrap: anywhere; }
+    .md :global(td[data-label])::before { content: attr(data-label); font-family: var(--font-text); font-size: 13px; line-height: 1.9; color: var(--muted); overflow-wrap: anywhere; }
     .md :global(img), .md :global(video), .md :global(iframe), .md :global(svg) { max-width: 100%; }
     .md :global(.mx video), .md :global(.mx iframe), .md :global(.mx audio) { max-width: 100%; }
     .md :global(.mx-embed[data-provider=x] iframe) { height: auto; aspect-ratio: 550 / 420; }

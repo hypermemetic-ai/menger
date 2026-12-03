@@ -173,7 +173,7 @@
 
 <style>
   .ticket-questions { color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
-  .ticket-questions .sec { display: flex; gap: 7px; align-items: baseline; margin: 22px 0 6px; font-size: 11px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .ticket-questions .sec { display: flex; gap: 7px; align-items: baseline; margin: 22px 0 6px; font-size: 13px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
   .ticket-questions .n { color: var(--ink); font-variant-numeric: tabular-nums; text-transform: none; letter-spacing: 0; }
   .ticket-questions .tq-item { padding: 10px 0; border-top: var(--border) solid var(--line); }
   .ticket-questions .tq-item[data-state=open] .tq-q { font-weight: var(--weight-medium); }
@@ -190,10 +190,10 @@
   .ticket-questions .tq-reply { display: flex; gap: 6px; align-items: flex-start; }
   .ticket-questions .tq-reply textarea { flex: 1; min-width: 0; resize: vertical; }
   .ticket-questions .tq-why { display: block; width: 100%; margin-top: 6px; box-sizing: border-box; }
-  .ticket-questions .tq-rec, .ticket-questions .tq-said { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+  .ticket-questions .tq-rec, .ticket-questions .tq-said { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
   .ticket-questions .tq-said { color: var(--ink); }
   .ticket-questions .tq-whysaid, .ticket-questions .tq-who { color: var(--muted); }
-  .ticket-questions .tq-tools { display: flex; gap: 10px; margin-top: 6px; font-size: 11px; color: var(--muted); }
+  .ticket-questions .tq-tools { display: flex; gap: 10px; margin-top: 6px; font-size: 13px; color: var(--muted); }
   .ticket-questions .link { padding: 0; font: inherit; color: var(--accent); background: none; border: 0; cursor: pointer; }
   .ticket-questions .in { padding: 2px 6px; font: inherit; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
   .ticket-questions .in:focus-visible, .ticket-questions .in:global([data-sheet~=focus]) { outline: var(--border) solid var(--accent); outline-offset: 1px; }
@@ -201,9 +201,9 @@
   .ticket-questions .btn[data-idle=true] { opacity: .5; }
   .ticket-questions .add { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
   .ticket-questions .add input[name=question], .ticket-questions .add input[name=reason] { flex: 1; min-width: 140px; }
-  .ticket-questions .tq-names { display: inline-flex; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--muted); }
+  .ticket-questions .tq-names { display: inline-flex; flex-wrap: wrap; gap: 6px; font-size: 13px; color: var(--muted); }
   .ticket-questions .tq-queued { margin: 10px 0 0; }
-  .ticket-questions .tq-urgency { padding: 0 6px; font-size: 10px; line-height: 16px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); border: var(--border) solid var(--accent); border-radius: var(--radius-sm); }
+  .ticket-questions .tq-urgency { padding: 0 6px; font-size: 13px; line-height: 16px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); border: var(--border) solid var(--accent); border-radius: var(--radius-sm); }
   .ticket-questions .tq-queued[data-urgency=blocking] .tq-urgency, .ticket-questions .tq-queued[data-urgency=now] .tq-urgency { color: var(--warn); border-color: var(--warn); }
   .ticket-questions .refused { margin: 6px 0 0; color: var(--warn); }
   .ticket-questions .landed, .ticket-questions .empty { margin: 6px 0 0; color: var(--muted); }

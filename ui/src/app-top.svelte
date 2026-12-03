@@ -50,6 +50,11 @@
 
   let { here = "board", filter = null } = $props();
   const b = bus();
+  // The sidebar folds to its icons; kept in this browser, worn on the root so every page's width follows.
+  let thin = $state(false);
+  try { thin = localStorage.getItem("menger.side") === "thin"; } catch { /* kept for this page */ }
+  $effect(() => { document.documentElement.classList.toggle("thin", thin); });
+  function fold() { thin = !thin; try { localStorage.setItem("menger.side", thin ? "thin" : "wide"); } catch { /* this page only */ } }
   const born = live({ snapshot: "tickets.health", params: {}, changes: "tickets.watch", changes_params: { membership: true },
                       key: "id", on: { health: "upsert:.", entered: "upsert:." } });
   const gone = live({ snapshot: "tickets.health", params: {}, changes: "tickets.watch", changes_params: { membership: true },
@@ -166,15 +171,26 @@
   }
 </script>
 
-<header class="app-top" data-surface="app-top">
-  <a class="brand" href="#/">menger</a>
-  <a class="top-health" href="#/board" data-field="health" data-action="tickets.open" data-loading={loading ? "" : undefined} data-state={born.status === "live" ? "live" : "offline"} title={"open the tickets (" + born.status + ")"}><b data-health-count>{loading ? 0 : count}</b>tickets</a>
+<header class="app-top" data-surface="app-top" data-thin={thin ? "" : undefined} data-open={open ? "" : undefined}>
+  <div class="side-head">
+    <button class="side-fold" type="button" aria-expanded={!thin} aria-label={thin ? "Open sidebar" : "Fold sidebar"} onclick={fold}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path class="fold-bar" d="M9 5v14"/></svg></button>
+    <a class="brand" href="#/">menger</a>
+  </div>
   <div class="top-org"><SearchSelect label="Active organization" value={chosen} disabled={!orgReady} onpick={chooseOrg}
     options={organizationChoices(options, { value: "", label: "All organizations" }, principal)}/></div>
+  <div class="top-search" data-form="search" role="search">
+    <input type="search" name="q" placeholder="search titles and bodies" aria-label="search" spellcheck="false" autocomplete="off" onkeydown={searched}/>
+  </div>
+  <nav class="side-main" aria-label="Main">
+    <a class="side-link" href="#/board" aria-current={/^#\/(board|f|ticket|t)\b/.test(hash) ? "page" : undefined} title={thin ? "Tickets" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Tickets</span></a>
+    <a class="side-link" href="#/" aria-current={hash === "#/" || /^#\/(note|edit|doc)\b/.test(hash) ? "page" : undefined} title={thin ? "Notes" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg><span>Notes</span></a>
+    <a class="side-link" href="#/queue" aria-current={hash === "#/queue" || hash.startsWith("#/queue") ? "page" : undefined} title={thin ? "Queue" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Queue</span></a>
+    <a class="side-link" href="#/search" aria-current={hash === "#/search" || hash.startsWith("#/search") ? "page" : undefined} title={thin ? "Search" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5"/></svg><span>Search</span></a>
+    <a class="side-link" href="#/studio" aria-current={hash === "#/studio" || hash.startsWith("#/studio") ? "page" : undefined} title={thin ? "Studio" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z"/></svg><span>Studio</span></a>
   <nav class="top-pages" aria-label="pages" data-pages>
     <button class="top-pages-toggle" type="button" bind:this={toggle} data-action="pages.open" aria-haspopup="listbox" aria-expanded={open ? "true" : "false"}
-            title="every page" onclick={() => (open ? hide(true) : show())} onkeydown={toggled}>
-      <span class="top-pages-lbl">pages</span><b data-pages-here>{current}</b><span class="top-caret" aria-hidden="true">▾</span>
+            title="Every page" onclick={() => (open ? hide(true) : show())} onkeydown={toggled}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h2v2H4zM11 11h2v2h-2zM18 11h2v2h-2z"/></svg><span class="top-pages-lbl">More</span><b class="sr" data-pages-here>{current}</b>
     </button>
     {#if open}
       <div class="top-pages-menu" bind:this={menu} data-pages-menu>
@@ -193,13 +209,14 @@
       </div>
     {/if}
   </nav>
-  <div class="top-search" data-form="search" role="search">
-    <input type="search" name="q" placeholder="search titles and bodies" aria-label="search" spellcheck="false" autocomplete="off" onkeydown={searched}/>
-  </div>
+  </nav>
+  <div class="side-tools">
   <button class="top-jump" type="button" data-action="note.open" title={"write a note (" + capsOf("note.open").join("+") + ")"} onclick={() => b.emit("note.open", {})}>note {#each capsOf("note.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
   <button class="top-jump" type="button" data-action="palette.open" onclick={() => b.emit("palette.open", {})}>jump {#each capsOf("palette.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
-  <ThemePicker/>
   <StudioOpen/>
+  <ThemePicker/>
+  <a class="top-health" href="#/board" data-field="health" data-action="tickets.open" data-loading={loading ? "" : undefined} data-state={born.status === "live" ? "live" : "offline"} title={"open the tickets (" + born.status + ")"}><b data-health-count>{loading ? 0 : count}</b>tickets</a>
+  </div>
   <NoteQuick/>
   <MediaPicker/>
   <KeysGlobal/>
@@ -210,55 +227,69 @@
 <WaitingNote/>
 
 <style>
-  .app-top { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 max(14px, env(safe-area-inset-left)); background: var(--panel); border-bottom: var(--border) solid var(--line); white-space: nowrap; }
-  .brand { font-family: var(--font-display); font-weight: var(--weight-bold); color: var(--ink); text-decoration: none; padding: 2px 4px; border-radius: var(--radius); transition: color var(--motion-fast) var(--ease); }
-  .top-org { width: 13em; min-width: 5em; }
-  @media (max-width: 720px) { .app-top { flex-wrap: wrap; height: auto; min-height: 44px; padding-block: 4px; } }
-  .brand:hover, .brand:global([data-sheet~=hover]) { color: var(--accent); }
-  .top-health { display: inline-flex; gap: 5px; align-items: baseline; padding: 2px 4px; font-size: 12px; color: var(--muted); text-decoration: none; border-radius: var(--radius); transition: color var(--motion-fast) var(--ease); }
-  .top-health:hover, .top-health:global([data-sheet~=hover]) { color: var(--ink); }
-  .top-health b { color: var(--ink); font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
-  .top-health::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--live); align-self: center; }
+  .app-top { position: fixed; z-index: 20; inset: 0 auto 0 0; width: var(--side); box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border-right: var(--border) solid var(--line); white-space: nowrap; font-size: 16px; transition: width 260ms cubic-bezier(.2,.7,.1,1); }
+  .side-head { display: flex; align-items: center; flex: none; height: 62px; }
+  .side-fold { flex: none; width: 72px; height: 46px; display: grid; place-items: center; background: none; border: 0; }
+  .app-top svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
+  .fold-bar { transition: transform 260ms cubic-bezier(.2,.7,.1,1); transform-origin: 9px 12px; }
+  .app-top[data-thin] .fold-bar { transform: translateX(-2px); }
+  .brand { font: 640 23px/1 var(--font-display); letter-spacing: -.04em; color: var(--ink); margin-left: -10px; }
+  .top-org { margin: 0 20px 10px 22px; }
+  .top-search { margin: 0 20px 16px 22px; }
+  .top-search input { width: 100%; height: 38px; padding: 0 2px; background: none; border: 0; border-bottom: 2px solid var(--ink); }
+  .side-main { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
+  .side-link, .top-pages-toggle { position: relative; flex: none; display: flex; align-items: center; gap: 14px; height: 46px; padding: 0 0 0 25px; color: var(--muted); background: none; border: 0; text-align: left; transition: color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease); }
+  .side-link[aria-current=page] { color: var(--ink); font-weight: 640; }
+  .side-link[aria-current=page]::before { content: ""; position: absolute; left: 0; top: 13px; bottom: 13px; width: 3px; background: var(--ink); }
+  .side-link:hover, .top-pages-toggle:hover { color: var(--ink); background: var(--hover); }
+  .side-link span, .top-pages-lbl, .brand, .top-org, .top-search, .side-tools { transition: opacity 120ms linear; }
+  .top-pages { display: flex; flex-direction: column; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .side-tools { flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 10px 14px 16px; }
+  .top-jump, .side-tools :global(.top-edit), .side-tools :global(.tp-toggle), .top-health { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 11px; font-size: 14px; color: var(--muted); background: none; border: 0; text-align: left; }
+  .top-jump:hover, .side-tools :global(.top-edit:hover), .side-tools :global(.tp-toggle:hover) { color: var(--ink); background: var(--hover); }
+  .side-tools :global(.top-tip) { display: none !important; }
+  .side-tools :global(.tp-panel) { position: fixed; left: calc(var(--side) + 8px); right: auto; top: auto; bottom: 12px; }
+  .top-kbd { margin-left: 2px; padding: 0 4px; font: 12px/18px var(--font-text); color: var(--muted); border: var(--border) solid var(--line); }
+  .top-jump .top-kbd:first-of-type { margin-left: auto; }
+  .top-health b { color: var(--ink); font-weight: 640; font-variant-numeric: tabular-nums; }
+  .top-health::before { content: ""; width: 7px; height: 7px; background: var(--live); margin: 0 4px 0 2px; }
   .top-health[data-state=offline]::before { background: var(--warn); }
-  .top-health[data-loading] { color: transparent; background: var(--skeleton); border-color: transparent; border-radius: var(--radius-sm); }
-  .top-health[data-loading] b { color: transparent; }
-  .top-health[data-loading]::before { background: var(--skeleton); }
-  .top-pages { position: relative; display: flex; margin-left: 6px; min-width: 0; }
-  .top-pages-toggle { display: inline-flex; gap: 6px; align-items: baseline; padding: 4px 10px; color: var(--muted); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
-  .top-pages-toggle b { color: var(--ink); font-weight: var(--weight-bold); }
-  .top-pages-lbl { font-size: 12px; }
-  .top-caret { font-size: 10px; }
-  .top-pages-toggle:hover, .top-pages-toggle:global([data-sheet~=hover]) { color: var(--ink); border-color: var(--muted); }
-  .top-pages-toggle[aria-expanded=true] { border-color: var(--focus); }
-  .top-pages-menu { position: absolute; left: 0; top: calc(100% + 6px); z-index: 40; display: flex; flex-direction: column; gap: 4px; width: 300px; max-width: calc(100vw - 24px); padding: 6px; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 18px var(--shadow); }
+  .app-top > :global([data-slot=note-quick]), .app-top > :global([data-slot=keys-global]), .app-top > :global([data-slot=image-zoom]), .app-top > :global([data-slot=ticket-menu]) { display: contents; }
+  .side-link:focus-visible, .side-fold:focus-visible, .top-pages-toggle:focus-visible, .brand:focus-visible, .top-jump:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
+  .top-pages-menu { position: fixed; left: calc(var(--side) + 8px); top: 72px; z-index: 40; display: flex; flex-direction: column; gap: 4px; width: 320px; padding: 10px; background: var(--card); border: var(--border) solid var(--line); box-shadow: 0 10px 30px var(--shadow); }
   .top-pages-menu input { padding: 4px 8px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .top-pages-menu input:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
   .top-pages-list { display: flex; flex-direction: column; max-height: min(60vh, 420px); overflow-y: auto; }
   .top-pages-list a { display: flex; gap: 10px; justify-content: space-between; align-items: baseline; padding: 4px 8px; color: var(--ink); text-decoration: none; border-radius: var(--radius-sm); }
   .top-pages-list a[data-active] { background: var(--sel); }
   .top-pages-list a[aria-current=page] .top-page-name { font-weight: var(--weight-bold); }
-  .top-page-href { font-size: 11px; color: var(--muted); }
-  .top-pages-none { margin: 4px 8px; font-size: 12px; color: var(--muted); }
-  .top-pages-toggle:focus-visible, .brand:focus-visible, .top-health:focus-visible, .top-jump:focus-visible, .top-pages-toggle:global([data-sheet~=focus]), .brand:global([data-sheet~=focus]), .top-health:global([data-sheet~=focus]), .top-jump:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .top-search { margin-left: auto; display: flex; }
-  .top-search input { width: 260px; padding: 4px 10px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); transition: border-color var(--motion-fast) var(--ease); }
-  .top-search input:hover, .top-search input:global([data-sheet~=hover]) { border-color: var(--muted); }
-  .top-search input:focus-visible, .top-search input:global([data-sheet~=focus]) { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
-  .top-jump { display: inline-flex; gap: 6px; align-items: center; padding: 3px 8px; font-size: 12px; color: var(--muted); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
-  .app-top > :global([data-slot=note-quick]), .app-top > :global([data-slot=keys-global]), .app-top > :global([data-slot=image-zoom]), .app-top > :global([data-slot=ticket-menu]) { display: contents; }
-  .top-jump:hover, .top-jump:global([data-sheet~=hover]) { color: var(--ink); border-color: var(--muted); }
-  .top-kbd { display: inline-block; min-width: 18px; padding: 0 5px; font: 11px/17px var(--font-text); text-align: center; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-bottom-width: 2px; border-radius: var(--radius-sm); }
+  .top-page-href { font-size: 13px; color: var(--muted); }
+  .top-pages-none { margin: 4px 8px; font-size: 13px; color: var(--muted); }
+  @media (min-width: 721px) and (min-height: 521px) {
+    .app-top[data-thin] .side-link span, .app-top[data-thin] .top-pages-lbl, .app-top[data-thin] .brand { opacity: 0; }
+    .app-top[data-thin] .top-org, .app-top[data-thin] .top-search, .app-top[data-thin] .side-tools { opacity: 0; visibility: hidden; }
+  }
+  @media (max-width: 720px), (max-height: 520px) and (orientation: landscape) {
+    .side-head, .top-org, .top-search, .side-tools { display: none; }
+    .app-top[data-open] .side-tools { display: flex; position: fixed; z-index: 41; left: 0; right: 0; bottom: var(--foot); background: var(--card); border-top: var(--border) solid var(--line); }
+    .app-top[data-open] .top-org { display: block; position: fixed; z-index: 42; left: 0; right: 0; top: 0; margin: 0; padding: 12px 16px; background: var(--card); }
+    .top-kbd { display: none; }
+  }
   @media (max-width: 720px) {
-    .top-jump, .top-pages-lbl { display: none; }
-    .top-search input { width: 140px; }
+    .app-top { inset: auto 0 0 0; width: auto; height: var(--foot); border-right: 0; border-top: var(--border) solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
+    .side-main { flex-direction: row; overflow: hidden; }
+    .side-link, .top-pages { flex: 1 1 0; min-width: 0; }
+    .side-link, .top-pages-toggle { height: 60px; flex-direction: column; justify-content: center; gap: 3px; padding: 0; font-size: 13px; }
+    .side-link[aria-current=page]::before { inset: -1px 25% auto 25%; width: auto; height: 3px; }
+    .top-pages-menu { left: 0; right: 0; width: auto; top: 64px; bottom: calc(var(--foot) + 168px); }
+    .top-pages-list { max-height: none; }
+    .top-pages-list a { min-height: 44px; align-items: center; }
   }
-  /* EDITOR-12: on a phone the bar fits the width: the search gives way first. */
-  @media (max-width: 640px) {
-    .app-top { gap: 8px; min-width: 0; }
-    .top-search { flex: 0 1 140px; min-width: 0; }
-    .top-search input { width: 100%; min-width: 0; }
+  @media (max-height: 520px) and (orientation: landscape) {
+    .side-link, .top-pages-toggle { flex: 1 1 44px; height: auto; min-height: 44px; padding: 0; justify-content: center; }
+    .side-link span, .top-pages-lbl { position: absolute; clip-path: inset(50%); }
+    .top-pages-menu { top: 8px; bottom: 8px; }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .brand, .top-health, .top-pages-toggle, .top-search input, .top-jump { transition: none; }
-  }
+  @media (prefers-reduced-motion: reduce) { .app-top, .fold-bar, .side-link, .top-pages-toggle { transition: none; } }
 </style>

@@ -204,11 +204,11 @@
   .quota-history.inset { padding: 18px 0 0; }
   .page-head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; }
   .page-head h2 { margin: 0; font-family: var(--font-display); font-size: 15px; font-weight: var(--weight-strong); }
-  .sub { color: var(--muted); font-size: 12px; }
-  .state { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .sub { color: var(--muted); font-size: 13px; }
+  .state { margin-left: auto; font-size: 13px; color: var(--muted); }
   .controls { display: flex; align-items: center; gap: 4px; margin: 0 0 10px; }
   .gap { flex: 1; }
-  .seg { font: inherit; font-size: 12px; color: var(--muted); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); padding: 2px 10px; cursor: pointer; }
+  .seg { font: inherit; font-size: 13px; color: var(--muted); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); padding: 2px 10px; cursor: pointer; }
   .seg:hover, .seg:global([data-sheet~=hover]) { background: var(--hover); color: var(--ink); }
   .seg:focus-visible, .seg:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .seg[aria-pressed=true], .seg:global([data-sheet~=checked]) { color: var(--ink); background: var(--sel); border-color: var(--accent); }
@@ -218,7 +218,7 @@
   .chart { margin: 0; padding: 10px 0 4px; overflow: hidden; }
   figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 0 12px 4px; }
   .title { font-weight: var(--weight-medium); }
-  .legend { display: flex; gap: 12px; margin-left: auto; font-size: 12px; color: var(--ink); }
+  .legend { display: flex; gap: 12px; margin-left: auto; font-size: 13px; color: var(--ink); }
   .key { display: inline-flex; align-items: center; gap: 6px; }
   i.line { display: inline-block; width: 14px; height: 2px; border-radius: 1px; }
   i.s1 { background: var(--chart-1); }
@@ -227,7 +227,7 @@
   svg { display: block; }
   svg:focus-visible, svg:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
   .grid { stroke: var(--line); stroke-width: 1; }
-  .tick { fill: var(--muted); font-family: var(--font-text); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tick { fill: var(--muted); font-family: var(--font-text); font-size: 13px; font-variant-numeric: tabular-nums; }
   .series { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
   path.s1 { stroke: var(--chart-1); }
   path.s2 { stroke: var(--chart-2); }
@@ -237,15 +237,15 @@
   circle.s2 { fill: var(--chart-2); }
   circle.s3 { fill: var(--chart-3); }
   .cross { stroke: var(--muted); stroke-width: 1; }
-  .tip { position: absolute; top: 40px; pointer-events: none; min-width: 140px; padding: 6px 10px; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 14px var(--shadow); font-size: 12px; }
+  .tip { position: absolute; top: 40px; pointer-events: none; min-width: 140px; padding: 6px 10px; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 14px var(--shadow); font-size: 13px; }
   .tip-day { color: var(--muted); margin-bottom: 2px; }
   .tip-row { display: grid; grid-template-columns: 14px auto 1fr; align-items: center; gap: 6px; }
   .tip-row b { color: var(--ink); font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; }
   .tip-row span { color: var(--muted); }
-  .est { margin-left: 6px; padding: 0 5px; font-size: 10px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
-  .note { margin: 0; color: var(--muted); font-size: 12px; }
+  .est { margin-left: 6px; padding: 0 5px; font-size: 13px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
+  .note { margin: 0; color: var(--muted); font-size: 13px; }
   .table-wrap { max-height: 420px; overflow: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
   th, td { padding: 4px 10px; text-align: right; border-bottom: var(--border) solid var(--line); white-space: nowrap; }
   th:first-child { text-align: left; }
   thead th { position: sticky; top: 0; background: var(--panel); color: var(--muted); font-weight: var(--weight-medium); }

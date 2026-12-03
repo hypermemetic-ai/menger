@@ -66,26 +66,26 @@
 <style>
   .quota-usage { max-width: 980px; margin: 0 auto; padding: 18px 24px 40px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
   .page-head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; }
-  .sub { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-  .state { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .sub { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .state { margin-left: auto; font-size: 13px; color: var(--muted); }
   .stored { margin: 0 0 14px; color: var(--muted); }
   .stored b { color: var(--ink); font-variant-numeric: tabular-nums; }
-  .exempt { margin-left: 10px; padding: 0 8px; font-size: 11px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
+  .exempt { margin-left: 10px; padding: 0 8px; font-size: 13px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
   .panel { overflow: hidden; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); }
   .tr { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(120px, 2fr) minmax(170px, 1.3fr) 110px; gap: 0 14px; align-items: center; min-height: 40px; padding: 6px 12px; border-bottom: var(--border) solid var(--line); }
   .tr:last-child { border-bottom: 0; }
   .name { display: flex; flex-direction: column; font-weight: var(--weight-medium); }
-  .name code { font-size: 11px; font-weight: normal; color: var(--muted); font-family: var(--font-text); }
+  .name code { font-size: 13px; font-weight: normal; color: var(--muted); font-family: var(--font-text); }
   .bar { position: relative; height: 8px; background: var(--hover); border-radius: var(--radius-pill); overflow: hidden; }
   .bar[aria-hidden] { background: repeating-linear-gradient(90deg, var(--line) 0 6px, transparent 6px 10px); opacity: 0.6; }
   .bar i { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: var(--radius-pill); transition: width var(--motion-fast) var(--ease); }
   .bar[data-state=near] i { background: var(--warn); }
   .bar[data-state=over] i { background: var(--warn); }
-  .nums { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .nums { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
   .nums b { color: var(--ink); font-weight: var(--weight-medium); }
   .held { color: var(--accent); }
   .day, .held { margin-left: 0.3em; }
-  .from { color: var(--muted); font-size: 11px; text-align: right; }
+  .from { color: var(--muted); font-size: 13px; text-align: right; }
   [data-loading] { color: transparent; background: var(--skeleton); border-radius: var(--radius-sm); }
   .empty { margin: 8px 10px; color: var(--muted); }
   [data-refused] { color: var(--warn); }

@@ -341,7 +341,7 @@
 
 <style>
   .editor-screen { display: flex; flex-direction: column; flex: 1; min-height: 0; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
-  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; flex: none; min-height: 36px; padding: 4px 14px; font-size: 12px; color: var(--muted); background: var(--panel); border-bottom: var(--border) solid var(--line); }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; flex: none; min-height: 56px; padding: 6px 20px 6px 24px; font-size: 13px; color: var(--muted); background: var(--bg); }
   .id { color: var(--accent); text-decoration: none; }
   .id:hover, .id:global([data-sheet~=hover]) { text-decoration: underline; }
   .id:focus-visible, .id:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: var(--radius-sm); }
@@ -356,7 +356,7 @@
   .board { display: inline-flex; gap: 5px; align-items: center; color: var(--muted); text-decoration: none; }
   .board:hover, .board:global([data-sheet~=hover]) { color: var(--ink); }
   .board:focus-visible, .board:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: var(--radius-sm); }
-  .btn { display: inline-flex; gap: 5px; align-items: center; padding: 1px 10px; font-size: 12px; line-height: 20px; white-space: nowrap; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: background-color var(--motion-fast) var(--ease); }
+  .btn { display: inline-flex; gap: 5px; align-items: center; padding: 1px 10px; font-size: 13px; line-height: 20px; white-space: nowrap; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: background-color var(--motion-fast) var(--ease); }
   .btn:hover, .btn:global([data-sheet~=hover]) { background: var(--hover); border-color: var(--muted); }
   .btn:focus-visible, .btn:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .btn:disabled, .btn:global([data-sheet~=disabled]) { color: var(--disabled); background: var(--card); border-color: var(--line); cursor: not-allowed; }
@@ -367,10 +367,10 @@
   .main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 232px minmax(0, 1fr); }
   .list { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: auto; padding: 12px 10px 24px; background: var(--panel); border-right: var(--border) solid var(--line); }
   .new { justify-content: center; margin-bottom: 8px; }
-  .find { margin-bottom: 6px; padding: 4px 8px; font: inherit; font-size: 12px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); }
+  .find { margin-bottom: 6px; padding: 4px 8px; font: inherit; font-size: 13px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .find:focus-visible, .find:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 0; }
-  .head { margin: 10px 4px 2px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-  .note { display: block; width: 100%; padding: 4px 6px; overflow: hidden; font: inherit; font-size: 12px; line-height: 1.35; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
+  .head { margin: 10px 4px 2px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .note { display: block; width: 100%; padding: 4px 6px; overflow: hidden; font: inherit; font-size: 13px; line-height: 1.35; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
   .note:hover, .note:global([data-sheet~=hover]) { background: var(--hover); }
   .note:focus-visible, .note:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
   .note[data-current], .note:global([data-sheet~=selected]) { background: var(--row-sel); }
@@ -378,7 +378,7 @@
   .list > * { flex: none; }
   .note.hit { display: flex; flex-direction: column; gap: 3px; white-space: normal; }
   .hit .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hit .snip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+  .hit .snip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
   .hit mark { color: inherit; background: none; font-weight: 600; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 2px; }
   .hit .title mark { color: var(--accent); text-decoration: none; }
   .finding { text-transform: none; letter-spacing: 0; }
@@ -388,8 +388,8 @@
   .welcome { padding: 40px 20px; text-align: center; }
   .lead { margin: 0 0 6px; font: var(--weight-strong) 18px var(--font-display); }
   .muted { margin: 0 0 14px; color: var(--muted); }
-  .none { margin: 2px 6px; font-size: 12px; color: var(--muted); }
-  kbd { display: inline-block; min-width: 16px; padding: 0 4px; font-family: var(--font-text); font-size: 10px; line-height: 15px; text-align: center; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-bottom-width: 2px; border-radius: var(--radius-sm); }
+  .none { margin: 2px 6px; font-size: 13px; color: var(--muted); }
+  kbd { display: inline-block; min-width: 16px; padding: 0 4px; font-family: var(--font-text); font-size: 13px; line-height: 15px; text-align: center; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-bottom-width: 2px; border-radius: var(--radius-sm); }
   @media (max-width: 1023px) {
     .notes { display: inline-flex; }
     .main { grid-template-columns: minmax(0, 1fr); }
@@ -413,17 +413,17 @@
   .editor-screen[data-kind=note][data-drawer=open] .scrim { display: block; position: absolute; inset: 0; z-index: 3; padding: 0; background: transparent; border: 0; }
   .page[data-two] { display: grid; grid-template-columns: minmax(0, 42fr) minmax(0, 58fr); overflow: hidden; }
   .page[data-two] .col { min-width: 0; min-height: 0; overflow: auto; }
-  .note-col { container: note-col / size; /* NOTES-11: its height too, a third of which caps a note's picture (editor-body) */ background: var(--panel); border-right: var(--border) solid var(--line); }
-  .slot-col { background: var(--bg); }
+  .note-col { container: note-col / size; /* NOTES-11: its height too, a third of which caps a note's picture (editor-body) */ background: var(--bg); }
+  .slot-col { background: var(--bg); padding: 22px 20px 22px 8px; }
   /* NOTES-11: the slot's mark a column the column's height at least, so the slot's card can take the height left. */
   .slot-col > :global([data-slot=note-slot]) { display: flex; flex-direction: column; min-height: 100%; }
   .slot-col > :global([data-slot=note-slot] > note-slot) { display: flex; flex: 1; flex-direction: column; }
-  .page[data-two] .sheet { max-width: 720px; }
+  .page[data-two] .sheet { max-width: 760px; margin: 0; padding: 34px 40px 90px clamp(20px, 5vw, 92px); font-size: 17px; line-height: 1.6; }
   /* NOTES-17: the divider — 9 px to grab, centred on the note's hairline; the line stronger under the pointer and while dragged. */
   .page[data-two] { position: relative; }
   .page[data-dragging] { cursor: col-resize; user-select: none; -webkit-user-select: none; }
   .divider { position: absolute; top: 0; bottom: 0; z-index: 2; width: 9px; cursor: col-resize; touch-action: none; outline: 0; }
-  .divider::before { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--line); transition: background-color var(--motion-fast) var(--ease); }
+  .divider::before { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background-color var(--motion-fast) var(--ease); }
   .divider:hover::before, .divider:global([data-sheet~=hover])::before { background: var(--muted); }
   .divider[data-dragging]::before { background: var(--accent); }
   .divider:focus-visible::before, .divider:global([data-sheet~=focus])::before { left: 3px; width: 3px; background: var(--focus); }

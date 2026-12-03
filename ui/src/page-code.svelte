@@ -23,5 +23,5 @@
 <span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
 
 <style>
-  .page-code { min-height: 100vh; min-height: 100dvh; background: var(--bg); }
+  .page-code { min-height: 100vh; min-height: calc(100dvh - var(--foot, 0px)); background: var(--bg); }
 </style>

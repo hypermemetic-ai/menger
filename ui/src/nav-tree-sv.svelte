@@ -443,7 +443,7 @@
   .nav-filter a { justify-self:end; color:var(--accent); }
   .nav-groups { list-style: none; margin: 0; padding: 0 6px 0 18px; }
   .nav-pin { margin: 0 6px 8px 10px; padding-bottom: 6px; border-bottom: var(--border) dashed var(--line); }
-  .nav-pin-why { display: block; padding: 0 8px 0 40px; font-size: 11px; color: var(--warn); }
+  .nav-pin-why { display: block; padding: 0 8px 0 40px; font-size: 13px; color: var(--warn); }
   @media (max-width: 720px) {
     .nav-tree { --pitch: 40px; }
     .nav-toolbar button { min-height:40px; }

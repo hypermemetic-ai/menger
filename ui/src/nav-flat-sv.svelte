@@ -95,6 +95,6 @@
   .nav-row:focus-visible, .nav-row:global([data-sheet~=focus]) { outline: none; box-shadow: inset 0 0 0 2px var(--focus); }
   .row-id { flex: none; color: var(--accent); font-variant-numeric: tabular-nums; }
   .row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .empty, .refused { margin: 0; padding: 4px 10px; color: var(--muted); font-size: 11px; }
+  .empty, .refused { margin: 0; padding: 4px 10px; color: var(--muted); font-size: 13px; }
   .refused { color: var(--warn); overflow-wrap: anywhere; }
 </style>

@@ -45,7 +45,7 @@
       <div class="nav" data-slot="nav" data-filter={routed ?? RECENT}></div>
       <div data-slot="facets" data-filter={filter} data-after="board.drawn"></div>
       <div data-slot="saved" data-filter={filter} data-compact="true" data-after="board.drawn"></div>
-      <div data-slot="keys"></div>
+      <div data-slot="keys" hidden></div>
     </div>
     <div class="board-main">
       <div class="main" data-slot="main" data-filter={filter}></div>
@@ -59,13 +59,14 @@
 <span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
 
 <style>
-  .board-layout { display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: var(--bg); color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
+  .board-layout { display: flex; flex-direction: column; height: 100vh; height: calc(100dvh - var(--foot, 0px)); background: var(--bg); color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
   .board-body { position: relative; flex: 1; min-height: 0; display: flex; }
   /* UI-20: the loading tile over the board's body until the rows and the nav are drawn. */
   .tile { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
-  .board-side { width: 320px; flex: none; display: flex; flex-direction: column; border-right: var(--border) solid var(--line); overflow: auto; background: var(--panel); }
+  .board-side { order: 2; width: 330px; flex: none; display: flex; flex-direction: column; border: 0; padding: 22px 28px 40px 12px; overflow: auto; scrollbar-width: thin; background: var(--panel); }
   .nav { flex: 1 0 auto; }
-  .board-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .board-side > [data-slot=keys] { display: none; }
+  .board-main { padding-left: 42px; flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .main { flex: 1; min-height: 0; min-width: 0; display: flex; }
   .main > :global(*) { flex: 1; min-width: 0; display: flex; }
   .board-layout > [data-slot=top] > :global(*), .board-layout > [data-slot=bar] > :global(*) { display: block; }
@@ -76,5 +77,6 @@
     .board-side { flex: 1; width: auto; border-right: 0; }
     .board-side > :not(.nav) { display: none; }
     .board-main { display: none; }
+    .board-side { padding: 0 8px; }
   }
 </style>

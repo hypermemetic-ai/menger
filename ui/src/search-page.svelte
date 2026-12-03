@@ -170,7 +170,7 @@
 
 <style>
   .search-page { display: block; max-width: 1180px; margin: 0 auto; padding: 16px 20px 40px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
-  .search-page .btn { padding: 3px 10px; font: inherit; font-size: 12px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: border-color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease); }
+  .search-page .btn { padding: 3px 10px; font: inherit; font-size: 13px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: border-color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease); }
   .search-page .btn:hover:not(:disabled), .search-page .btn:global([data-sheet~=hover]):not(:disabled) { border-color: var(--muted); background: var(--hover); }
   .search-page .btn:focus-visible, .search-page .btn:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .search-page .btn:disabled, .search-page .btn:global([data-sheet~=disabled]) { color: var(--disabled); cursor: default; }
@@ -178,24 +178,24 @@
   .search-page .sp-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 0 0 4px; }
   .search-page .sp-head h1 { margin: 0; font-family: var(--font-display); font-size: 20px; font-weight: var(--weight-strong); }
   .search-page .sp-head h1 q { color: var(--accent); }
-  .search-page .sp-filter { display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--muted); }
+  .search-page .sp-filter { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
   .search-page .sp-filter code { padding: 0 6px; color: var(--ink); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
-  .search-page .sp-filter button { padding: 0 6px; font: inherit; font-size: 11px; color: var(--muted); background: none; border: 0; cursor: pointer; text-decoration: underline; }
+  .search-page .sp-filter button { padding: 0 6px; font: inherit; font-size: 13px; color: var(--muted); background: none; border: 0; cursor: pointer; text-decoration: underline; }
   .search-page .sp-filter button:hover, .search-page .sp-filter button:global([data-sheet~=hover]) { color: var(--ink); }
   .search-page .sp-filter button:focus-visible, .search-page .sp-filter button:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .search-page .sp-arch { display: inline-flex; gap: 5px; align-items: center; margin-left: auto; font-size: 12px; color: var(--muted); cursor: pointer; }
+  .search-page .sp-arch { display: inline-flex; gap: 5px; align-items: center; margin-left: auto; font-size: 13px; color: var(--muted); cursor: pointer; }
   .search-page .sp-arch input { margin: 0; accent-color: var(--accent); cursor: pointer; }
   .search-page .sp-arch input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .search-page .sp-arch:hover { color: var(--ink); }
   /* ARCHIVE-8: the archived mark, a column of its own before the status (search) or after the title (find). */
-  .search-page .arch { grid-column: 4; padding: 0 6px; font-size: 10px; line-height: 16px; color: var(--muted); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); white-space: nowrap; }
+  .search-page .arch { grid-column: 4; padding: 0 6px; font-size: 13px; line-height: 16px; color: var(--muted); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); white-space: nowrap; }
   .search-page .res[data-archived] .row-title { color: var(--muted); }
-  .search-page .sp-refused { margin: 8px 0 0; font-size: 12px; color: var(--warn); }
-  .search-page .sp-corrected { margin: 6px 0 0; font-size: 11px; color: var(--muted); }
+  .search-page .sp-refused { margin: 8px 0 0; font-size: 13px; color: var(--warn); }
+  .search-page .sp-corrected { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
   .search-page .sp-grid { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 12px; }
   @media (max-width: 860px) { .search-page .sp-grid { grid-template-columns: minmax(0, 1fr); } }
   .search-page .sp-sec { overflow: hidden; }
-  .search-page .sp-sec h2 { display: flex; gap: 8px; align-items: baseline; margin: 0; padding: 8px 12px; font-size: 11px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; border-bottom: var(--border) solid var(--line); }
+  .search-page .sp-sec h2 { display: flex; gap: 8px; align-items: baseline; margin: 0; padding: 8px 12px; font-size: 13px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; border-bottom: var(--border) solid var(--line); }
   .search-page .sp-sec h2 b { color: var(--ink); letter-spacing: 0; }
   .search-page .sp-sec h2 .m { margin-left: auto; text-transform: none; letter-spacing: 0; }
   .search-page .res { display: grid; grid-template-columns: 10px 92px minmax(0, 1fr) auto auto; gap: 4px 10px; align-items: center; padding: 7px 12px; color: var(--ink); text-decoration: none; border-bottom: var(--border) solid var(--line); transition: background-color var(--motion-fast) var(--ease); }
@@ -206,7 +206,7 @@
   .search-page .find .res { grid-template-columns: 10px 84px minmax(0, 1fr) auto; }
   .search-page .row-id { color: var(--accent); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
   .search-page .row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .search-page .row-status { grid-column: 5; display: inline-block; padding: 0 7px; font-size: 11px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
+  .search-page .row-status { grid-column: 5; display: inline-block; padding: 0 7px; font-size: 13px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .search-page [data-status=Pending] .row-status { background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .search-page [data-status=Ready] .row-status { background: var(--st-ready-bg); color: var(--st-ready-fg); }
   .search-page [data-status=Coding] .row-status { background: var(--st-coding-bg); color: var(--st-coding-fg); }
@@ -227,7 +227,7 @@
   .search-page .snip { grid-column: 3 / -1; color: var(--muted); font-family: var(--sans); line-height: 1.5; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .search-page mark { color: var(--ink); background: var(--sel); box-shadow: inset 0 -2px 0 var(--accent); border-radius: var(--radius-xs); padding: 0 1px; }
   .search-page mark:empty { display: none; }
-  .search-page .pager { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: var(--border) solid var(--line); font-size: 12px; color: var(--muted); }
+  .search-page .pager { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: var(--border) solid var(--line); font-size: 13px; color: var(--muted); }
   .search-page .pager b { color: var(--ink); font-variant-numeric: tabular-nums; }
   .search-page .pager .btn:first-of-type { margin-left: auto; }
   .search-page .sp-named { border-bottom: var(--border) solid var(--line); background: var(--card); }

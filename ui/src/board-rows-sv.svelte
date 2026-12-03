@@ -51,7 +51,7 @@
   const b = bus();
   const organization = activeOrg(b);
   const filter = $derived(inOrg(routed, organization.name));
-  const PITCH = 28;
+  const PITCH = 44;
   const PAGE = 200;
   const base = location.hash.startsWith("#/sv/") ? "#/sv/" : "#/";
   // EDITOR-4: the board itself is #/board (#/ is the editor); under #/sv/ the alias stays.
@@ -199,7 +199,7 @@
     {#if checked.length}<span class="board-checked"><b data-field="checked">{checked.length}</b> checked</span>{/if}
     {#if rows.status !== "live"}<span class="board-status" data-board-status={rows.status}>{rows.status}</span>{/if}
   </header>
-  <div class="board-scroll" data-row-height="28" onscroll={scrolled} bind:this={scroller}>
+  <div class="board-scroll" data-row-height="44" onscroll={scrolled} bind:this={scroller}>
     <div class="board-space" style={"height:" + PITCH * total + "px"}>
       <div class="board-window" style={"transform:translateY(" + PITCH * first + "px)"}>
       {#each shown as r (r.id)}
@@ -223,9 +223,9 @@
 
 <style>
   .board { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--bg); }
-  .board-head { display: flex; gap: 6px; align-items: baseline; padding: 7px 14px; color: var(--muted); background: var(--panel); border-bottom: var(--border) solid var(--line); }
-  .board-count { color: var(--ink); font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
-  .board-status { margin-left: auto; font-size: 11px; color: var(--warn); }
+  .board-head { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: baseline; padding: 18px 14px 22px; color: var(--muted); background: var(--panel); }
+  .board-count { font: 640 clamp(44px, 5.4vw, 76px)/1 var(--font-display); letter-spacing: -.055em; color: var(--ink); font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
+  .board-status { margin-left: auto; font-size: 13px; color: var(--warn); }
   .board-status::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; vertical-align: 1px; border-radius: 50%; background: var(--warn); }
   .board-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; }
   .board-scroll:focus-visible, .board-scroll:global([data-sheet~=focus]) { box-shadow: inset 0 0 0 2px var(--focus); }
@@ -234,22 +234,24 @@
   .board-checked { margin-left: 10px; color: var(--accent); }
   .board-checked b { font-weight: var(--weight-bold); }
   .board-line { position: relative; }
-  .row-check { position: absolute; z-index: 1; left: 14px; top: 8px; width: 12px; height: 12px; padding: 0; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-xs); cursor: pointer; transition: border-color var(--motion-fast) var(--ease); }
+  .row-check { position: absolute; z-index: 1; left: 14px; top: 15px; width: 14px; height: 14px; padding: 0; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-xs); cursor: pointer; transition: border-color var(--motion-fast) var(--ease); }
   .row-check:hover, .board-row:hover + .row-check, .row-check:global([data-sheet~=hover]), .board-row:global([data-sheet~=hover]) + .row-check { border-color: var(--muted); }
   .row-check:focus-visible, .row-check:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .board-row[data-checked] + .row-check, .board-row:global([data-sheet~=checked]) + .row-check { background: var(--accent); border-color: var(--accent); }
   .board-row[data-checked] + .row-check::after, .board-row:global([data-sheet~=checked]) + .row-check::after { content: ""; position: absolute; left: 3px; top: 0; width: 3px; height: 7px; border: solid var(--bg); border-width: 0 2px 2px 0; transform: rotate(45deg); }
-  .board-row { display: grid; grid-template-columns: 10px 104px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; height: var(--pitch); padding: 0 14px 0 38px; color: var(--ink); text-decoration: none; white-space: nowrap; border-bottom: var(--border) solid var(--line); transition: background-color var(--motion-fast) var(--ease); }
+  .board-row { display: grid; grid-template-columns: 10px 104px minmax(0, 1fr) auto 104px; gap: 10px; align-items: center; height: var(--pitch); padding: 0 14px 0 38px; color: var(--ink); text-decoration: none; white-space: nowrap; border-bottom: var(--border) solid var(--line); transition: background-color var(--motion-fast) var(--ease); }
   .board-row:hover, .board-row:global([data-sheet~=hover]) { background: var(--hover); }
   .board-row:focus-visible, .board-row:global([data-sheet~=focus]) { outline: none; box-shadow: inset 0 0 0 2px var(--focus); }
   .board-row[data-checked], .board-row:global([data-sheet~=checked]) { background: var(--sel); }
   .board-row[data-selected], .board-row:global([data-sheet~=selected]) { background: var(--row-sel); box-shadow: inset 3px 0 0 var(--accent); }
-  .board[data-order=changed] .board-row { grid-template-columns: 10px 104px minmax(0, 1fr) auto auto 40px; }
-  .row-when { font-size: 11px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+  .board[data-order=changed] .board-row { grid-template-columns: 10px 104px minmax(0, 1fr) auto 104px 44px; }
+  .row-when { font-size: 13px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
   .row-id { color: var(--accent); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
   .row-title { overflow: hidden; text-overflow: ellipsis; }
-  .row-kind { color: var(--muted); font-size: 11px; }
-  .row-status { display: inline-block; padding: 0 7px; font-size: 11px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
+  .row-kind { color: var(--muted); font-size: 13px; }
+  .row-title { font-weight: 500; }
+  .row-id { color: var(--muted); }
+  .row-status { display: inline-block; padding: 0; font-size: 13px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .board-row[data-status=Draft] .row-status { background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .board-row[data-status=Pending] .row-status { background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .board-row[data-status=Ready] .row-status { background: var(--st-ready-bg); color: var(--st-ready-fg); }

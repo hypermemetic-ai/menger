@@ -128,11 +128,11 @@
 </ul>
 
 <style>
-  .page-list { margin: 0; padding: 0; list-style: none; columns: 2; font-size: 12px; }
+  .page-list { margin: 0; padding: 0; list-style: none; columns: 2; font-size: 13px; }
   .page-list li { padding: 1px 0; }
   .pl-page { color: var(--ink); text-decoration: none; border-radius: var(--radius-sm); }
   .pl-page:hover, .pl-page:global([data-sheet~=hover]) { color: var(--accent); }
   .pl-page:focus-visible, .pl-page:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .pl-to { font-size: 11px; color: var(--muted); }
+  .pl-to { font-size: 13px; color: var(--muted); }
   .pl-none { color: var(--muted); }
 </style>

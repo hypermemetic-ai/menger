@@ -160,26 +160,26 @@
 <style>
   .work-waves { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
   .ww-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 24px; background: var(--panel); border-bottom: var(--border) solid var(--line); }
-  .sum { color: var(--muted); font-size: 12px; }
-  .ctl { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 11px; color: var(--muted); }
+  .sum { color: var(--muted); font-size: 13px; }
+  .ctl { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 13px; color: var(--muted); }
   .ctl > span { margin-right: 2px; }
   .routes { margin-left: auto; }
-  .tog { padding: 1px 9px; font-size: 11px; color: var(--muted); text-decoration: none; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
+  .tog { padding: 1px 9px; font-size: 13px; color: var(--muted); text-decoration: none; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
   .tog:hover, .tog:global([data-sheet~=hover]) { color: var(--ink); border-color: var(--muted); }
   .tog[aria-pressed=true], .tog:global([data-sheet~=checked]) { color: var(--accent); border-color: var(--accent); background: var(--sel); }
   .tog:focus-visible, .tog:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .ww-refused { margin: 0; padding: 6px 24px; font-size: 11px; color: var(--warn); }
-  .ww-cycle { margin: 0; padding: 4px 24px; font-size: 11px; color: var(--warn); }
+  .ww-refused { margin: 0; padding: 6px 24px; font-size: 13px; color: var(--warn); }
+  .ww-cycle { margin: 0; padding: 4px 24px; font-size: 13px; color: var(--warn); }
   .ww-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; }
   .ww-empty { margin: 0; padding: 40px 24px; color: var(--muted); }
   .lanes { position: relative; display: flex; gap: 56px; padding: 16px 24px 24px; min-width: max-content; }
   .lane { position: relative; z-index: 1; width: 226px; flex: none; }
-  .lane-head { box-sizing: border-box; display: flex; gap: 6px; align-items: baseline; height: 24px; margin: 0 0 10px; padding: 0 2px 6px; font-size: 11px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; border-bottom: var(--border) solid var(--line); }
+  .lane-head { box-sizing: border-box; display: flex; gap: 6px; align-items: baseline; height: 24px; margin: 0 0 10px; padding: 0 2px 6px; font-size: 13px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; border-bottom: var(--border) solid var(--line); }
   .lane-head b { color: var(--ink); font-weight: var(--weight-bold); letter-spacing: 0; }
   .lane[data-wave=missing] .lane-head { color: var(--warn); }
   .lane-chips { display: flex; flex-direction: column; gap: 8px; }
   .lane.skel i { display: block; height: 26px; margin: 0 0 8px; background: var(--skeleton); border-radius: var(--radius-pill); }
-  .chip { box-sizing: border-box; display: flex; gap: 6px; align-items: center; width: 100%; height: 26px; padding: 0 10px 0 8px; font-size: 12px; white-space: nowrap; color: var(--chip-fg); text-decoration: none; background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); cursor: pointer; transition: background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), opacity var(--motion-fast) var(--ease); }
+  .chip { box-sizing: border-box; display: flex; gap: 6px; align-items: center; width: 100%; height: 26px; padding: 0 10px 0 8px; font-size: 13px; white-space: nowrap; color: var(--chip-fg); text-decoration: none; background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); cursor: pointer; transition: background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), opacity var(--motion-fast) var(--ease); }
   .chip:hover, .chip:global([data-sheet~=hover]) { background: var(--hover); border-color: var(--line); }
   .chip:focus-visible, .chip:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .chip[data-on="1"] { border-color: var(--accent); background: var(--sel); }

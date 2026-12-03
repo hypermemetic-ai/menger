@@ -24,7 +24,7 @@
 <span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
 
 <style>
-  .page-ready { display: flex; flex-direction: column; height: 100vh; height: 100dvh; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
+  .page-ready { display: flex; flex-direction: column; height: 100vh; height: calc(100dvh - var(--foot, 0px)); color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
   .page-ready > [data-slot=top] { flex: none; }
   .page-title { flex: none; padding: 8px 14px 0; background: var(--panel); }
   .page-title h1 { margin: 0; font-family: var(--font-display); font-size: 16px; font-weight: var(--weight-strong); color: var(--ink); }

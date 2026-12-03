@@ -285,8 +285,8 @@
   dialog.image-zoom::backdrop { background: var(--bg); opacity: 0.94; }
   .iz-bar { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; padding: 10px 14px; }
   .iz-zoom { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-right: auto; }
-  .iz-level { min-width: 4ch; padding: 0 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .iz-btn { display: inline-flex; gap: 6px; align-items: center; padding: 3px 10px; font-size: 12px; color: var(--ink); text-decoration: none; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: border-color var(--motion-fast) var(--ease); }
+  .iz-level { min-width: 4ch; padding: 0 4px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .iz-btn { display: inline-flex; gap: 6px; align-items: center; padding: 3px 10px; font-size: 13px; color: var(--ink); text-decoration: none; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: border-color var(--motion-fast) var(--ease); }
   .iz-btn:hover:not(:disabled), .iz-btn:global([data-sheet~=hover]) { border-color: var(--muted); }
   .iz-btn:disabled, .iz-btn:global([data-sheet~=disabled]) { color: var(--disabled); cursor: default; }
   .iz-btn:focus-visible, .iz-btn:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -305,7 +305,7 @@
   .iz-sheet .iz-box { position: relative; display: flex; flex-direction: column-reverse; padding: 12px; background: var(--bg); }
   .iz-sheet .iz-fig { padding: 0; }
   .iz-sheet .iz-img { max-height: 320px; }
-  .iz-hint { align-self: center; font-size: 11px; color: var(--muted); }
+  .iz-hint { align-self: center; font-size: 13px; color: var(--muted); }
   @media (max-width: 640px) {
     .iz-fig { padding: 0 8px 8px; }
     .iz-bar { padding: 8px; gap: 6px; }

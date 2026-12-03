@@ -86,10 +86,10 @@
 {/if}
 
 <style>
-  ul.keys-global { list-style: none; margin: 0; padding: 10px 14px; display: grid; gap: 6px; font-size: 12px; color: var(--muted); background: var(--panel); }
+  ul.keys-global { list-style: none; margin: 0; padding: 10px 14px; display: grid; gap: 6px; font-size: 13px; color: var(--muted); background: var(--panel); }
   .kg-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .kg-chords { display: inline-flex; gap: 8px; flex-wrap: wrap; }
   .kg-chord { display: inline-flex; gap: 3px; }
   .kg-cap { display: inline-block; min-width: 16px; padding: 0 4px; font: 10px/15px var(--font-text); text-align: center; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-bottom-width: 2px; border-radius: var(--radius-sm); }
-  .kg-action { color: var(--ink); font-size: 11px; }
+  .kg-action { color: var(--ink); font-size: 13px; }
 </style>

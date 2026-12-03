@@ -46,9 +46,9 @@
 
 <style>
   .keys-help { padding: 10px 14px 12px; border-top: var(--border) solid var(--line); background: var(--panel); }
-  .keys-head { margin: 0 0 6px; font-size: 11px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .keys-head { margin: 0 0 6px; font-size: 13px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
   .keys-now { color: var(--accent); text-transform: none; letter-spacing: 0; }
-  .keys-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 11px; color: var(--muted); }
+  .keys-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 13px; color: var(--muted); }
   .keys-row { display: flex; gap: 3px; align-items: center; min-width: 0; white-space: nowrap; }
   .keys-cap { display: inline-block; min-width: 16px; padding: 0 4px; font: 10px/15px var(--font-text); text-align: center; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-bottom-width: 2px; border-radius: var(--radius-sm); }
   .keys-what { margin-left: 3px; overflow: hidden; text-overflow: ellipsis; }

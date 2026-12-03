@@ -125,7 +125,7 @@
   textarea { width: 100%; padding: 6px 9px; font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); resize: vertical; }
   textarea:focus-visible, textarea:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .wn-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .wn-count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .wn-count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
   .wn-count[data-over] { color: var(--warn); }
   button { padding: 4px 12px; font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-sm); cursor: pointer; }
   button:hover, button:global([data-sheet~=hover]) { background: var(--hover); }

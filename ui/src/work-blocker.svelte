@@ -40,7 +40,7 @@
 
 <style>
   .wb-one { display: inline-flex; max-width: 100%; }
-  .chip { display: inline-flex; gap: 6px; align-items: center; max-width: 100%; padding: 2px 10px 2px 8px; font-size: 12px; white-space: nowrap; color: var(--chip-fg); text-decoration: none; background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); transition: background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
+  .chip { display: inline-flex; gap: 6px; align-items: center; max-width: 100%; padding: 2px 10px 2px 8px; font-size: 13px; white-space: nowrap; color: var(--chip-fg); text-decoration: none; background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); transition: background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
   a.chip:hover, a.chip:global([data-sheet~=hover]) { background: var(--hover); border-color: var(--line); }
   .chip:focus-visible, .chip:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .chip-code { color: var(--accent); }

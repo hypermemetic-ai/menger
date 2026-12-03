@@ -292,7 +292,7 @@
   table { width: 100%; border-collapse: collapse; text-align: left; }
   td, th { padding: 6px; border-bottom: var(--border) solid var(--line); overflow-wrap: anywhere; }
   [role=alert] { color: var(--warn); }
-  .page-orgs { min-height: 100vh; min-height: 100dvh; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
+  .page-orgs { min-height: 100vh; min-height: calc(100dvh - var(--foot, 0px)); color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
   nav { display: flex; gap: 14px; margin-bottom: 16px; }
   .member[data-marked] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); scroll-margin-top: 16px; }
   a { color: var(--accent); }

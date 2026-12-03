@@ -369,31 +369,31 @@
   .jump-palette .row-id { flex: none; color: var(--accent); font-variant-numeric: tabular-nums; }
   .jump-palette .row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* ARCHIVE-9: the switch beside the field, and the archived mark as the search page draws it (ARCHIVE-8). */
-  .jump-palette .palette-arch { flex: none; display: inline-flex; gap: 5px; align-items: center; padding: 0 14px 0 6px; font-size: 12px; color: var(--muted); white-space: nowrap; cursor: pointer; }
+  .jump-palette .palette-arch { flex: none; display: inline-flex; gap: 5px; align-items: center; padding: 0 14px 0 6px; font-size: 13px; color: var(--muted); white-space: nowrap; cursor: pointer; }
   .jump-palette .palette-arch input { margin: 0; accent-color: var(--accent); cursor: pointer; }
   .jump-palette .palette-arch input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .jump-palette .palette-arch:hover { color: var(--ink); }
-  .jump-palette .arch { flex: none; margin-left: auto; padding: 0 6px; font-size: 10px; line-height: 16px; color: var(--muted); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); white-space: nowrap; }
+  .jump-palette .arch { flex: none; margin-left: auto; padding: 0 6px; font-size: 13px; line-height: 16px; color: var(--muted); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); white-space: nowrap; }
   .jump-palette .palette-hit[data-archived] .row-title { color: var(--muted); }
   /* SHELL.176-12: a note's row — what it is where a ticket has its id, its title, then the passage that matched. */
-  .jump-palette .row-kind { flex: none; padding: 0 6px; font-size: 10px; line-height: 16px; color: var(--muted); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
+  .jump-palette .row-kind { flex: none; padding: 0 6px; font-size: 13px; line-height: 16px; color: var(--muted); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
   .jump-palette .palette-hit.note .row-title { flex: 0 1 auto; }
-  .jump-palette .row-snip { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--muted); }
+  .jump-palette .row-snip { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--muted); }
   .jump-palette .row-snip mark { color: inherit; background: none; font-weight: var(--weight-bold); }
   .jump-palette .gt { color: var(--muted); }
   .jump-palette .cmd b { color: var(--accent); font-weight: var(--weight-bold); }
   .jump-palette .arg { color: var(--muted); }
-  .jump-palette .to { margin-left: auto; font-size: 11px; color: var(--muted); }
-  .jump-palette .palette-label { margin: 6px 14px 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .jump-palette .to { margin-left: auto; font-size: 13px; color: var(--muted); }
+  .jump-palette .palette-label { margin: 6px 14px 2px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
   .jump-palette .palette-empty { margin: 6px 14px; color: var(--muted); }
   /* SHELL.176-5: the empty box's groups — the parent named, the open sibling marked, how many more. */
   .jump-palette .palette-parent { color: var(--accent); text-transform: none; letter-spacing: 0; font-family: var(--mono); }
-  .jump-palette .palette-more { margin: 0 14px; font-size: 11px; color: var(--muted); }
+  .jump-palette .palette-more { margin: 0 14px; font-size: 13px; color: var(--muted); }
   .jump-palette .palette-hit[data-current] .row-title { font-weight: var(--weight-bold); }
-  .jump-palette .here { flex: none; margin-left: auto; padding: 0 6px; font-size: 10px; line-height: 16px; color: var(--accent); border: var(--border) solid var(--accent); border-radius: var(--radius-pill); }
-  .jump-palette .palette-need { margin: 4px 14px 8px; font-size: 11px; color: var(--warn); }
+  .jump-palette .here { flex: none; margin-left: auto; padding: 0 6px; font-size: 13px; line-height: 16px; color: var(--accent); border: var(--border) solid var(--accent); border-radius: var(--radius-pill); }
+  .jump-palette .palette-need { margin: 4px 14px 8px; font-size: 13px; color: var(--warn); }
   .jump-palette .palette-loading { display: flex; flex-direction: column; gap: 6px; padding: 6px 14px; }
   .jump-palette .palette-loading i { display: block; height: 12px; border-radius: var(--radius-sm); background: var(--skeleton); }
-  .jump-palette .palette-foot { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 6px 14px; font-size: 11px; color: var(--muted); border-top: var(--border) solid var(--line); }
+  .jump-palette .palette-foot { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 6px 14px; font-size: 13px; color: var(--muted); border-top: var(--border) solid var(--line); }
   .jump-palette kbd { display: inline-block; min-width: 18px; padding: 0 5px; font: 11px/17px var(--font-text); text-align: center; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-bottom-width: 2px; border-radius: var(--radius-sm); }
 </style>

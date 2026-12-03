@@ -197,26 +197,26 @@
 <span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
 
 <style>
-  .page-ticket { min-height: 100vh; min-height: 100dvh; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
+  .page-ticket { min-height: 100vh; min-height: calc(100dvh - var(--foot, 0px)); color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
   .page-ticket > [data-slot=top] { position: sticky; top: 0; z-index: 4; }
   .tp-frame { display: flex; align-items: flex-start; }
   .tp-frame > .ticket-page { position: relative; flex: 1; min-width: 0; }
   /* UI-20: the loading tile over the ticket until it is ready. */
   .tp-tile { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
-  .tp-nav { position: sticky; flex: none; width: 300px; box-sizing: border-box; overflow: auto; background: var(--panel); border-right: var(--border) solid var(--line); }
+  .tp-nav { position: sticky; flex: none; width: 300px; box-sizing: border-box; overflow: auto; background: var(--panel); border: 0; }
   /* EDITOR-25 (the owner: "I don't want scroll bar on the nav"): it scrolls by the wheel, the keys and touch, and draws no bar. */
   .tp-nav { scrollbar-width: none; }
   .tp-nav::-webkit-scrollbar { display: none; }
   .tp-nav[data-nav=closed] { width: auto; background: transparent; border-right: 0; }
-  .tp-nav-toggle { display: block; margin: 6px 6px 2px auto; padding: 1px 8px; font: inherit; font-size: 11px; color: var(--muted); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-pill); cursor: pointer; }
+  .tp-nav-toggle { display: block; margin: 6px 6px 2px auto; padding: 1px 8px; font: inherit; font-size: 13px; color: var(--muted); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-pill); cursor: pointer; }
   .tp-nav[data-nav=closed] .tp-nav-toggle { margin: 8px 0 0 8px; }
   .tp-nav-toggle:hover, .tp-nav-toggle:global([data-sheet~=hover]) { color: var(--ink); background: var(--hover); }
   .tp-nav-toggle:focus-visible, .tp-nav-toggle:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .crumbs { display: flex; align-items: center; padding: 8px max(28px, calc((100% - 1284px) / 2)) 0; font-size: 11px; color: var(--muted); }
-  .keys { display: flex; gap: 5px; align-items: center; margin-left: auto; }
+  .crumbs { display: flex; align-items: center; padding: 8px max(28px, calc((100% - 1284px) / 2)) 0; font-size: 13px; color: var(--muted); }
+  .keys { display: none; gap: 5px; align-items: center; margin-left: auto; }
   .sep { display: inline-block; width: 8px; }
-  kbd { display: inline-block; min-width: 16px; padding: 0 4px; font-family: var(--font-text); font-size: 10px; line-height: 15px; text-align: center; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-bottom-width: 2px; border-radius: var(--radius-sm); }
-  .tp { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 0 36px; align-items: start; max-width: 1340px; margin: 0 auto; padding: 16px 28px 48px; }
+  kbd { display: inline-block; min-width: 16px; padding: 0 4px; font-family: var(--font-text); font-size: 13px; line-height: 15px; text-align: center; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-bottom-width: 2px; border-radius: var(--radius-sm); }
+  .tp { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 0 72px; align-items: start; max-width: 1340px; margin: 0; padding: 12px 48px 80px 56px; }
   .tp[data-side=closed] { grid-template-columns: minmax(0, 1fr); }
   .tp-tools { display: flex; justify-content: flex-end; margin: 0; padding: 4px max(28px, calc((100% - 1284px) / 2)) 0; }
   .tp-tools .tp-nav-toggle { margin: 0; }
@@ -243,7 +243,7 @@
   .tp.one { display: block; }
   .gone { grid-column: 1 / -1; padding: 14px 16px; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); }
   .gone-line { margin: 0 0 10px; }
-  .badge { padding: 0 6px; font-size: 10px; line-height: 16px; text-transform: uppercase; letter-spacing: .06em; color: var(--warn); border: var(--border) dashed var(--warn); border-radius: var(--radius-sm); }
+  .badge { padding: 0 6px; font-size: 13px; line-height: 16px; text-transform: uppercase; letter-spacing: .06em; color: var(--warn); border: var(--border) dashed var(--warn); border-radius: var(--radius-sm); }
   @media (max-width: 960px) {
     .tp { grid-template-columns: minmax(0, 1fr); padding: 12px 16px 40px; }
     .crumbs { display: none; }

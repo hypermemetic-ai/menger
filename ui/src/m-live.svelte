@@ -76,14 +76,14 @@
 
 <style>
   .pf { display: block; margin: 8px 0; min-width: 0; max-width: 100%; }
-  .pf-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 6px; font-family: var(--font-text); font-size: 12px; color: var(--muted); }
+  .pf-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 6px; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
   .pf-label { color: var(--ink); font-weight: var(--weight-strong); overflow-wrap: anywhere; }
   .pf-about { flex-basis: 100%; overflow-wrap: anywhere; }
   .pf-widths { display: inline-flex; gap: 4px; }
-  .pf-widths button { padding: 0 7px; font: inherit; font-size: 11px; line-height: 18px; color: var(--muted); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
+  .pf-widths button { padding: 0 7px; font: inherit; font-size: 13px; line-height: 18px; color: var(--muted); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
   .pf-widths button[aria-pressed=true], .pf-widths button:global([data-sheet~=checked]) { color: var(--ink); border-color: var(--muted); background: var(--panel); }
   .pf-stage { width: 100%; min-width: 0; }
   .pf-box { position: relative; max-width: 100%; overflow: hidden; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--panel); }
   .pf-box iframe { display: block; max-width: none !important; border: 0; transform-origin: 0 0; }
-  .pf-note { margin: 0; font-family: var(--font-text); font-size: 12px; color: var(--muted); }
+  .pf-note { margin: 0; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
 </style>

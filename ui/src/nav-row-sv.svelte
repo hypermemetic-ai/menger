@@ -77,9 +77,9 @@
   .nav-row:hover, .nav-row:global([data-sheet~=hover]) { background: var(--hover); }
   .nav-row[data-nav-current] { background: var(--row-sel); box-shadow: inset 3px 0 0 var(--accent); }
   .nav-row[data-nav-current] .title { font-weight: var(--weight-bold); }
-  .toggle { display: flex; align-items: center; justify-content: center; width: 16px; height: 100%; padding: 0; font-size: 10px; color: var(--muted); background: none; border: 0; cursor: pointer; }
+  .toggle { display: flex; align-items: center; justify-content: center; width: 16px; height: 100%; padding: 0; font-size: 13px; color: var(--muted); background: none; border: 0; cursor: pointer; }
   .toggle:hover, .toggle:global([data-sheet~=hover]) { color: var(--ink); }
-  .glyph { text-align: center; font-size: 11px; line-height: 1; color: var(--muted); }
+  .glyph { text-align: center; font-size: 13px; line-height: 1; color: var(--muted); }
   .nav-row[data-kind=scope] .glyph { color: var(--kind-scope); }
   .nav-row[data-kind=build] .glyph { color: var(--kind-build); }
   .nav-row[data-kind=execution] .glyph { color: var(--kind-execution); }
@@ -92,12 +92,12 @@
   .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .link:hover .title, .link:global([data-sheet~=hover]) .title { color: var(--accent); }
   .frozen { flex: none; color: var(--muted); }
-  .held { font-size: 11px; color: var(--accent); font-variant-numeric: tabular-nums; }
-  .count { font-size: 11px; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .held { font-size: 13px; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .count { font-size: 13px; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .boxed { padding: 0 5px; line-height: 18px; border: var(--border) solid var(--line); border-radius: var(--radius-sm); background: var(--card); }
   .boxed .of { color: var(--muted); }
   .ringed { min-width: 18px; padding: 0 4px; line-height: 16px; text-align: center; border: var(--border) solid var(--line); border-radius: var(--radius-pill); }
-  .tag { width: 76px; overflow: hidden; text-overflow: ellipsis; text-align: center; white-space: nowrap; font-size: 11px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
+  .tag { width: 76px; overflow: hidden; text-overflow: ellipsis; text-align: center; white-space: nowrap; font-size: 13px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .tag[data-tag=Pending] { background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .tag[data-tag=Ready] { background: var(--st-ready-bg); color: var(--st-ready-fg); }
   .tag[data-tag=Coding] { background: var(--st-coding-bg); color: var(--st-coding-fg); }

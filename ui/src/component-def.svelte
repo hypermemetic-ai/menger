@@ -52,7 +52,7 @@
 </div>
 
 <style>
-  .def { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 2px 0 6px; font-family: var(--font-text); font-size: 11px; color: var(--muted); }
+  .def { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 2px 0 6px; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
   .tag { color: var(--ink); }
   .def[data-state=refused] .line { color: var(--warn); }
   .def[data-state=authored] .line { color: var(--live); }

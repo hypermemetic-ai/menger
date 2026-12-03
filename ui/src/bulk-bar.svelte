@@ -131,7 +131,7 @@
   }
 </script>
 
-<div class="bulk" data-surface="bulk-bar">
+<div class="bulk" data-surface="bulk-bar" data-none={selIds.length ? undefined : ""}>
   <div class="sel">
     {#if byFilter}
       <span class="n" data-bulk-count>{counted}</span><span class="l">match the filter</span>
@@ -201,6 +201,7 @@
 </div>
 
 <style>
+  .bulk[data-none] { display: none; }
   .bulk { display: flex; flex-direction: column; gap: 6px; padding: 8px 14px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); background: var(--panel); border-top: var(--border) solid var(--line); }
   .sel, .act, .dry, .answer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .n { font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
@@ -219,14 +220,14 @@
   .b.go:hover, .b.go:global([data-sheet~=hover]) { background: var(--row-sel); }
   .b.quiet { color: var(--muted); }
   .warn, .refused { color: var(--warn); }
-  .refused { font-size: 12px; }
+  .refused { font-size: 13px; }
   .landed { color: var(--live); }
-  .row { display: inline-flex; gap: 6px; align-items: center; padding: 1px 8px; font-size: 12px; color: var(--chip-fg); text-decoration: none; background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
+  .row { display: inline-flex; gap: 6px; align-items: center; padding: 1px 8px; font-size: 13px; color: var(--chip-fg); text-decoration: none; background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
   .row:hover, .row:global([data-sheet~=hover]) { background: var(--hover); }
   .row:focus-visible, .row:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .row-id { color: var(--accent); }
-  .row-status { font-size: 11px; color: var(--muted); }
-  .more { align-self: center; color: var(--muted); font-size: 12px; }
+  .row-status { font-size: 13px; color: var(--muted); }
+  .more { align-self: center; color: var(--muted); font-size: 13px; }
   .rows { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
   .skeleton { display: inline-block; width: 80px; height: 12px; background: var(--skeleton); border-radius: var(--radius-sm); animation: breathe var(--motion-pulse) var(--ease) infinite alternate; }
   @keyframes breathe { from { opacity: 1; } to { opacity: .45; } }

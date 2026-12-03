@@ -73,7 +73,7 @@
 {/if}
 
 <style>
-  .share { position: relative; display: inline-block; font-family: var(--font-text); font-size: 12px; color: var(--ink); }
+  .share { position: relative; display: inline-block; font-family: var(--font-text); font-size: 13px; color: var(--ink); }
   .b { font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); padding: 2px 9px; cursor: pointer; }
   .b:hover, .b:global([data-sheet~=hover]) { background: var(--hover); }
   .b:focus-visible, input:focus-visible, .b:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }

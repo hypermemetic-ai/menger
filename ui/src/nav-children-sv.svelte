@@ -152,7 +152,7 @@
   .nav-item::before { content: ""; position: absolute; left: -12px; top: 0; bottom: 0; border-left: var(--border) solid var(--tree-line); }
   .nav-item:last-child::before { bottom: auto; height: calc(var(--pitch) / 2); }
   .nav-item::after { content: ""; position: absolute; left: -12px; top: calc(var(--pitch) / 2); width: 10px; border-top: var(--border) solid var(--tree-line); }
-  .empty { padding: 4px 6px; color: var(--muted); font-size: 11px; }
-  .more-btn { margin: 2px 0; padding: 1px 9px; font-size: 11px; color: var(--muted); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
+  .empty { padding: 4px 6px; color: var(--muted); font-size: 13px; }
+  .more-btn { margin: 2px 0; padding: 1px 9px; font-size: 13px; color: var(--muted); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
   .more-btn:hover, .more-btn:global([data-sheet~=hover]) { color: var(--ink); }
 </style>

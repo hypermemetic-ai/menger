@@ -141,12 +141,12 @@
   .queue-page .q-head { flex: none; display: flex; gap: 10px; align-items: baseline; padding: 8px 14px; background: var(--panel); border-bottom: var(--border) solid var(--line); }
   .queue-page .q-title { margin: 0; font-family: var(--font-display); font-size: 16px; font-weight: var(--weight-strong); }
   .queue-page .q-count { font-variant-numeric: tabular-nums; color: var(--muted); }
-  .queue-page .q-sleep { color: var(--muted); font-size: 11px; }
-  .queue-page .q-keys { margin-left: auto; display: flex; gap: 5px; align-items: center; font-size: 11px; color: var(--muted); }
+  .queue-page .q-sleep { color: var(--muted); font-size: 13px; }
+  .queue-page .q-keys { margin-left: auto; display: flex; gap: 5px; align-items: center; font-size: 13px; color: var(--muted); }
   .queue-page kbd { display: inline-block; min-width: 16px; padding: 0 4px; font: 10px/15px var(--font-text); text-align: center; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-bottom-width: 2px; border-radius: var(--radius-sm); }
   .queue-page .q-refused { margin: 0; padding: 6px 14px; color: var(--warn); }
   .queue-page .q-rows { flex: 1; min-height: 0; overflow: auto; }
-  .queue-page .q-band { position: sticky; top: 0; z-index: 1; margin: 0; padding: 6px 14px 4px; font-size: 11px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; background: var(--bg); border-bottom: var(--border) solid var(--line); }
+  .queue-page .q-band { position: sticky; top: 0; z-index: 1; margin: 0; padding: 6px 14px 4px; font-size: 13px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; background: var(--bg); border-bottom: var(--border) solid var(--line); }
   .queue-page .q-band[data-band=blocking], .queue-page .q-band[data-band=now] { color: var(--warn); }
   .queue-page .q-changes { display: flex; gap: 6px; align-items: flex-start; padding: 6px 14px 6px 98px; border-bottom: var(--border) solid var(--line); background: var(--panel); }
   .queue-page .q-in { flex: 1; min-width: 0; padding: 2px 6px; font: inherit; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius-sm); resize: vertical; }
@@ -162,9 +162,9 @@
   .queue-page .q-id:focus-visible, .queue-page .q-id:global([data-sheet~=focus]) { outline: var(--border) solid var(--accent); outline-offset: 2px; }
   .queue-page .q-what { display: grid; min-width: 0; }
   .queue-page .q-name, .queue-page .q-why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .queue-page .q-why { color: var(--muted); font-size: 11px; }
-  .queue-page .q-asks, .queue-page .q-age { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .queue-page .q-act, .queue-page .q-more { padding: 0 6px; font: inherit; font-size: 11px; color: var(--ink); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-sm); cursor: pointer; }
+  .queue-page .q-why { color: var(--muted); font-size: 13px; }
+  .queue-page .q-asks, .queue-page .q-age { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .queue-page .q-act, .queue-page .q-more { padding: 0 6px; font: inherit; font-size: 13px; color: var(--ink); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-sm); cursor: pointer; }
   .queue-page .q-more { display: block; margin: 8px 14px; }
   .queue-page .q-empty { padding: 14px; color: var(--muted); }
   .queue-page .bone { display: block; height: 10px; margin: 12px 14px; background: var(--skeleton); border-radius: var(--radius-sm); }

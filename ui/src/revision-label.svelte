@@ -68,8 +68,8 @@
 <span class="revision-label"><span class="rev-t" data-field="rev-title">{r.title ?? ""}</span>{#if r.message}<span class="rev-m" data-field="rev-message">{r.message}</span>{/if}</span>
 
 <style>
-  .revision-label { display: flex; gap: 6px; align-items: baseline; min-width: 0; overflow: hidden; font-size: 12px; white-space: nowrap; }
+  .revision-label { display: flex; gap: 6px; align-items: baseline; min-width: 0; overflow: hidden; font-size: 13px; white-space: nowrap; }
   .rev-t { overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
-  .rev-m { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--muted); font-style: italic; }
+  .rev-m { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--muted); font-style: italic; }
   .rev-m::before { content: "· "; font-style: normal; }
 </style>

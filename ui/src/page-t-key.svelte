@@ -43,5 +43,5 @@
 </div>
 
 <style>
-  .wait { min-height: 100vh; min-height: 100dvh; background: var(--bg); }
+  .wait { min-height: 100vh; min-height: calc(100dvh - var(--foot, 0px)); background: var(--bg); }
 </style>

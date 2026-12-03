@@ -120,7 +120,7 @@
 {/if}
 
 <style>
-  .agent-follow { position: fixed; bottom: max(10px, env(safe-area-inset-bottom)); right: max(12px, env(safe-area-inset-right)); z-index: 18; display: grid; justify-items: end; gap: 5px; color: var(--ink); font: 13px/1.4 var(--font-text); }
+  .agent-follow { position: fixed; bottom: calc(var(--foot, 0px) + 10px); right: max(12px, env(safe-area-inset-right)); z-index: 18; display: grid; justify-items: end; gap: 5px; color: var(--ink); font: 13px/1.4 var(--font-text); }
   .agent-follow.sample { position: relative; inset: auto; }
   button, form { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
   button { padding: 4px 9px; cursor: pointer; }

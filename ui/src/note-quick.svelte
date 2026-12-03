@@ -113,9 +113,9 @@
   .note-quick .note-body { padding: 4px 14px 12px; min-height: 140px; max-height: 50vh; resize: vertical; font: inherit; font-size: 14px; line-height: 1.5; color: var(--ink); background: none; border: 0; border-bottom: var(--border) solid var(--line); outline: none; }
   .note-quick[data-sheet-open] .note-sheet { position: static; width: auto; transform: none; }
   .note-quick .note-title:focus-visible, .note-quick .note-body:focus-visible, .note-quick .note-title:global([data-sheet~=focus]), .note-quick .note-body:global([data-sheet~=focus]) { box-shadow: inset 2px 0 0 var(--focus); }
-  .note-quick .note-refused { margin: 6px 14px 0; font-size: 12px; color: var(--warn); }
-  .note-quick .note-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; font-size: 11px; color: var(--muted); }
-  .note-quick .note-keep { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px; font: inherit; font-size: 12px; color: var(--bg); background: var(--accent); border: 0; border-radius: var(--radius); cursor: pointer; }
+  .note-quick .note-refused { margin: 6px 14px 0; font-size: 13px; color: var(--warn); }
+  .note-quick .note-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; font-size: 13px; color: var(--muted); }
+  .note-quick .note-keep { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px; font: inherit; font-size: 13px; color: var(--bg); background: var(--accent); border: 0; border-radius: var(--radius); cursor: pointer; }
   .note-quick .note-keep:disabled, .note-quick .note-keep:global([data-sheet~=disabled]) { opacity: .5; cursor: default; }
   .note-quick .note-keep kbd { color: var(--ink); }
   .note-quick .note-kept { position: fixed; z-index: 12; right: 16px; bottom: 16px; margin: 0; padding: 8px 12px; font-size: 13px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 14px var(--shadow); }

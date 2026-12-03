@@ -398,8 +398,8 @@
   .gantt { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; height: 100%; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
   .g-head { flex: none; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 7px 14px; color: var(--muted); background: var(--panel); border-bottom: var(--border) solid var(--line); }
   .g-count b { color: var(--ink); font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
-  .g-off { color: var(--warn); font-size: 11px; }
-  .g-btn { font: inherit; font-size: 12px; color: var(--muted); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); padding: 2px 10px; cursor: pointer; transition: background-color var(--motion-fast) var(--ease); }
+  .g-off { color: var(--warn); font-size: 13px; }
+  .g-btn { font: inherit; font-size: 13px; color: var(--muted); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); padding: 2px 10px; cursor: pointer; transition: background-color var(--motion-fast) var(--ease); }
   .g-btn[data-action=today] { margin-left: auto; }
   .g-btn:hover, .g-btn:global([data-sheet~=hover]) { background: var(--hover); color: var(--ink); }
   .g-btn:focus-visible, .g-btn:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -411,13 +411,13 @@
   .g-refused { flex: none; margin: 0; padding: 8px 14px; color: var(--warn); border-bottom: var(--border) solid var(--line); background: var(--panel); }
   .g-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; }
   .g-axis { position: sticky; top: 0; z-index: 3; display: flex; height: 34px; background: var(--panel); border-bottom: var(--border) solid var(--line); }
-  .g-corner { position: sticky; left: 0; z-index: 4; flex: none; width: 340px; display: flex; align-items: center; padding: 0 14px; color: var(--muted); font-size: 11px; background: var(--panel); border-right: var(--border) solid var(--line); }
+  .g-corner { position: sticky; left: 0; z-index: 4; flex: none; width: 340px; display: flex; align-items: center; padding: 0 14px; color: var(--muted); font-size: 13px; background: var(--panel); border-right: var(--border) solid var(--line); }
   .g-narrow { display: none; }
   .g-ticks { position: relative; flex: none; }
-  .g-tick { position: absolute; top: 0; bottom: 0; padding: 3px 0 0 4px; font-size: 11px; color: var(--muted); white-space: nowrap; border-left: var(--border) solid var(--line); }
-  .g-tick small { display: block; font-size: 10px; }
+  .g-tick { position: absolute; top: 0; bottom: 0; padding: 3px 0 0 4px; font-size: 13px; color: var(--muted); white-space: nowrap; border-left: var(--border) solid var(--line); }
+  .g-tick small { display: block; font-size: 13px; }
   .g-tick[data-weekend] { color: var(--disabled); }
-  .g-today-tag { position: absolute; bottom: 2px; transform: translateX(-50%); padding: 0 4px; font-size: 10px; color: var(--bg); background: var(--accent); border-radius: var(--radius-sm); }
+  .g-today-tag { position: absolute; bottom: 2px; transform: translateX(-50%); padding: 0 4px; font-size: 13px; color: var(--bg); background: var(--accent); border-radius: var(--radius-sm); }
   .g-space { position: relative; }
   .g-line { position: absolute; top: 0; bottom: 0; border-left: var(--border) dashed var(--line); pointer-events: none; }
   .g-today { position: absolute; top: 0; bottom: 0; z-index: 1; border-left: 2px solid var(--accent); pointer-events: none; }
@@ -429,8 +429,8 @@
   .g-id { color: var(--accent); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
   .g-title { overflow: hidden; text-overflow: ellipsis; font-family: var(--font-display); }
   .g-track { position: relative; flex: none; }
-  .g-chip { display: inline-block; padding: 0 7px; font-size: 11px; line-height: 18px; border-radius: var(--radius-md); background: var(--chip-bg); color: var(--chip-fg); white-space: nowrap; }
-  .g-seg { position: absolute; top: 5px; height: 18px; margin: 0; padding: 0 5px; overflow: hidden; font: inherit; font-size: 11px; line-height: 18px; text-align: left; white-space: nowrap; border: 0; border-right: var(--border) solid var(--bg); border-radius: var(--radius-sm); cursor: default; background: var(--chip-bg); color: var(--chip-fg); }
+  .g-chip { display: inline-block; padding: 0 7px; font-size: 13px; line-height: 18px; border-radius: var(--radius-md); background: var(--chip-bg); color: var(--chip-fg); white-space: nowrap; }
+  .g-seg { position: absolute; top: 5px; height: 18px; margin: 0; padding: 0 5px; overflow: hidden; font: inherit; font-size: 13px; line-height: 18px; text-align: left; white-space: nowrap; border: 0; border-right: var(--border) solid var(--bg); border-radius: var(--radius-sm); cursor: default; background: var(--chip-bg); color: var(--chip-fg); }
   .g-seg:hover, .g-seg:global([data-sheet~=hover]) { box-shadow: inset 0 0 0 1px currentColor; }
   .g-seg:focus-visible, .g-seg:global([data-sheet~=focus]) { z-index: 1; outline: 2px solid var(--focus); outline-offset: 1px; }
   .g-seg[data-running] { box-shadow: inset -3px 0 0 currentColor; }
@@ -453,7 +453,7 @@
   @keyframes g-pulse { to { opacity: .5; } }
   .g-none { position: sticky; left: 0; margin: 0; padding: 14px; color: var(--muted); }
   .g-none code { color: var(--ink); }
-  .g-card { position: fixed; z-index: 10; width: 284px; padding: 10px 12px; font-size: 12px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-lg); box-shadow: 0 6px 20px var(--shadow); pointer-events: none; }
+  .g-card { position: fixed; z-index: 10; width: 284px; padding: 10px 12px; font-size: 13px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-lg); box-shadow: 0 6px 20px var(--shadow); pointer-events: none; }
   .g-card[data-above] { transform: translateY(-100%); }
   .g-card p { margin: 6px 0 0; }
   .g-card-head { display: flex; gap: 8px; align-items: center; }
