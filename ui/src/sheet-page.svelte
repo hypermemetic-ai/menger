@@ -460,6 +460,7 @@
       ["page-studio", PageStudio, () => ({ sheet: "loading" }), [], {}, true],
       ["page-releases", PageReleases, F, [], {}, true],
       ["shared-thing", SharedThing, (t) => ({ sheet: "loading" }), ["focus"], {}, false, { focus: [".in"] }],
+      ["page-shared", PageShared, () => ({ sheet: "loading" }), [], {}, true],
       ["page-media", PageMedia, F, [], { loading: { sheet: "loading" } }, true],
       ["page-code", PageCode, () => ({ owner: "hypermemetic-ai", name: "kiln", sheet: "sample" }), [], { loading: { sheet: "loading" } }, true],
       ["page-bulk", PageBulk, (t) => ({ ids: t }), [], {}, true],

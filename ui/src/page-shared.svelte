@@ -6,9 +6,10 @@
 
 <script>
   import SharedThing from "plexus-ui:shared-thing";
+  let { sheet = null } = $props();
 </script>
 
-<section class="page page-shared"><SharedThing/></section>
+<section class="page page-shared"><SharedThing {sheet}/></section>
 
 <style>
   .page-shared { height: 100vh; height: 100dvh; }
