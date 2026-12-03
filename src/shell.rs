@@ -242,7 +242,7 @@ pub const ROOT_FILES: [&str; 6] =
 /// `.ico`, for what takes no SVG, black on white.
 const FAVICON_SVG: &str = include_str!("icons/favicon.svg");
 const FAVICON_ICO: &[u8] = include_bytes!("icons/favicon.ico");
-/// The test environment's own: the mark in iridescent colours, its top left running (`--env test`).
+/// The test environment's own (`--env test`): the mark, its top left melted into iridescent drips.
 const FAVICON_TEST_SVG: &str = include_str!("icons/favicon-test.svg");
 const FAVICON_TEST_ICO: &[u8] = include_bytes!("icons/favicon-test.ico");
 const ICON_KEPT: &str = "public, max-age=86400";
