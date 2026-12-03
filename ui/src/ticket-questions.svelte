@@ -101,13 +101,17 @@
     q: { to: () => focus("[data-form='tickets.queue'] input[name=reason]"), label: "queue this ticket" },
     "ctrl+enter": { to: replyKey, label: "send the reply" },
   });
+  function reveal(node, id) {
+    const requested = new URLSearchParams(location.hash.split("?")[1]).get("input");
+    if (requested === id) requestAnimationFrame(() => { if (node.isConnected) node.focus(); });
+  }
 </script>
 
 <section class="ticket-questions" data-surface="ticket-questions" bind:this={root} data-asking={open.length}>
   <h2 class="sec">Questions <span class="n">{list.length}</span></h2>
   {#if sheet === "loading" || (!drawn && inputs.status === "pending")}<div data-loading aria-busy="true"><i class="bone"></i></div>{/if}
   {#each list as i (i.id)}
-    <article class="tq-item" data-input={i.id} data-kind={i.kind} data-state={i.state}>
+    <article class="tq-item" data-input={i.id} tabindex="-1" use:reveal={i.id} data-kind={i.kind} data-state={i.state}>
       <p class="tq-q" data-field="question">{i.question ?? i.id}</p>
       {#if i.state === "open" || i.state === "answered"}
         {#if i.kind === "choice"}

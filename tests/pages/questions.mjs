@@ -1,3 +1,4 @@
+import { devPrincipal } from "../../scripts/throwaway-login.mjs";
 import { chooseOption } from "../../scripts/ui-throwaway.mjs";
 // V2-20: questions and the queue — a question answered in place on the
 // ticket page (decision, multi, text), asked, queued; the queue at #/queue in
@@ -29,6 +30,15 @@ export default async (ctx) => {
   };
   const root = created(sy("tickets", "create", "--epic", EPIC, "--kind", "scope", "--title", "the questions"), "root");
   const make = (title, ...flags) => created(sy("tickets", "create", "--epic", EPIC, "--parent", root, "--title", title, ...flags), title);
+
+  // Give keyboard and exact-count checks a complete, known queue even when
+  // other groups have left questions open elsewhere on this server.
+  function isolatedQueue(code) {
+    const reader=code.toLowerCase()+"-reader";
+    const parent=created(sy("tickets","create","--epic",code,"--kind","scope","--title",code),"scope");
+    sy("members","grant","--principal",devPrincipal(reader),"--scope",code,"--role","editor");
+    return {reader,make:(title,...flags)=>created(sy("tickets","create","--epic",code,"--parent",parent,"--title",title,...flags),title)};
+  }
 
   await test("a_question_is_answered_in_place_each_kind", async () => {
     const id = make("every kind", "--body", `@${body}`);
@@ -98,11 +108,12 @@ export default async (ctx) => {
   });
 
   await test("the_queue_is_in_its_order_live_and_by_its_keys", async () => {
+    const {reader,make}=isolatedQueue("QORDER");
     const [low, top, mid] = [make("a whenever"), make("a blocker", "--body", `@${body}`), make("a now")];
     const q = (id, urgency, ...more) => sy("tickets", "queue", "--id", id, "--urgency", urgency, "--reason", `why ${id}`, ...more);
     q(low, "whenever");
     q(top, "blocking", "--input", "cone");
-    const { context, page } = await openPage("#/queue", { signedIn: true });
+    const { context, page } = await openPage("#/queue", { signedIn: true, as: reader });
     try {
       const s = page.locator("[data-surface=queue-page]");
       await s.locator(`[data-id="${top}"]`).waitFor();
@@ -133,9 +144,11 @@ export default async (ctx) => {
   });
 
   await test("the_queues_keys_move_snooze_finish_and_open", async () => {
+    const {reader,make}=isolatedQueue("QKEYS");
+
     const [a, b] = [make("key one"), make("key two")];
     for (const id of [a, b]) sy("tickets", "queue", "--id", id, "--urgency", "whenever", "--reason", "keys");
-    const { context, page } = await openPage("#/queue", { signedIn: true });
+    const { context, page } = await openPage("#/queue", { signedIn: true, as: reader });
     try {
       const s = page.locator("[data-surface=queue-page]");
       await s.locator(`[data-id="${b}"]`).waitFor();
@@ -161,9 +174,11 @@ export default async (ctx) => {
   });
 
   await test("the_queues_head_moves_and_a_deleted_ticket_goes", async () => {
+    const {reader,make}=isolatedQueue("QCOUNT");
+
     const [a, gone] = [make("the count's"), make("deleted while queued")];
     for (const id of [a, gone]) sy("tickets", "queue", "--id", id, "--urgency", "today", "--reason", "count");
-    const { context, page } = await openPage("#/queue", { signedIn: true });
+    const { context, page } = await openPage("#/queue", { signedIn: true, as: reader });
     try {
       const s = page.locator("[data-surface=queue-page]");
       await s.locator(`[data-id="${gone}"]`).waitFor();
@@ -188,9 +203,11 @@ export default async (ctx) => {
   });
 
   await test("changes_are_requested_from_the_queue", async () => {
+    const {reader,make}=isolatedQueue("QCHANGE");
+
     const id = make("handed back");
     sy("tickets", "queue", "--id", id, "--urgency", "whenever", "--reason", "look at it");
-    const { context, page } = await openPage("#/queue", { signedIn: true });
+    const { context, page } = await openPage("#/queue", { signedIn: true, as: reader });
     try {
       const s = page.locator("[data-surface=queue-page]");
       await s.locator(`[data-id="${id}"]`).waitFor();
