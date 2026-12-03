@@ -27,7 +27,7 @@
 # repository's commits fetched once and kept, its file of its own (`code.db`).
 # LOGS-2: `logs/` is the logs service — menger-logs, a typed table per log made
 # from a JSON Schema, tied to a ticket, its file of its own (`logs.db`).
-members = [".", "tickets-api", "media", "notes", "quota", "code", "logs", "shares"]
+members = [".", "tickets-api", "media", "notes", "quota", "code", "logs", "shares", "study"]
 # TETHER-7: `tether/` is a workspace of its own — substrate's sqlx and this
 # workspace's rusqlite link two libsqlite3-sys, which one resolve refuses.
 exclude = ["tether"]
@@ -138,6 +138,7 @@ menger-code = { path = "code", version = "0.12.0" }
 menger-logs = { path = "logs", version = "0.12.0" }
 # NOTES-22: the shares service; the public pages read markdown as the tickets do.
 menger-shares = { path = "shares", version = "0.12.0" }
+menger-study = { path = "study", version = "0.12.0" }
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 # UI-3, FRAME-5: the ui service — the framework's (plexus-ui's `service/`):
 # its activation registered beside `tickets`, its routes mounted on the

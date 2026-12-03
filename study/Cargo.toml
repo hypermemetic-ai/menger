@@ -1,0 +1,21 @@
+[package]
+name = "menger-study"
+version = "0.12.0"
+edition = "2021"
+license = "MIT"
+description = "Ordered course documents scoped to a menger organization"
+repository = "https://github.com/hypermemetic-ai/menger"
+
+[dependencies]
+menger-tickets-api = { path = "../tickets-api", version = "0.12.0" }
+menger-notes = { path = "../notes", version = "0.12.0" }
+plexus-rpc = { version = "0.11.0", default-features = false, features = ["child-ws"] }
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+schemars = { version = "1.1", features = ["derive"] }
+tokio = { version = "1", features = ["full"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[dev-dependencies]
+tempfile = "3"

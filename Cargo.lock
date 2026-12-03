@@ -2392,6 +2392,7 @@ dependencies = [
  "menger-notes",
  "menger-quota",
  "menger-shares",
+ "menger-study",
  "menger-tickets-api",
  "nostr",
  "plexus-auth-core",
@@ -2533,6 +2534,22 @@ dependencies = [
 
 [[package]]
 name = "menger-shares"
+version = "0.12.0"
+dependencies = [
+ "futures",
+ "menger-notes",
+ "menger-tickets-api",
+ "plexus-rpc",
+ "rusqlite",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "menger-study"
 version = "0.12.0"
 dependencies = [
  "futures",

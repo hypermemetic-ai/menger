@@ -20,6 +20,7 @@ use menger_code::{CodeActivation, CodeService, CodeStore, CODE_DB_FILE};
 use menger_logs::{LogsActivation, LogsService, LogsStore, LOGS_DB_FILE};
 // NOTES-22: the shares service — what one note or ticket anyone may read.
 use menger_shares::{SharesActivation, SharesStore, SHARES_DB_FILE};
+use menger_study::{StudyActivation, StudyStore, STUDY_DB_FILE};
 use menger_tickets_api::store::{OpenPurge, SeedShape, SeedSpec, Store, StoreError, System, PURGE_EVERY};
 use plexus_rpc::auth_core::grants::GrantsGeneration;
 use plexus_rpc::core::plexus::{Activation, AuthBackend, AuthSetup, ChildRouter, DynamicHub, Provider as AuthProvider, ProviderKind as AuthKind};
@@ -64,7 +65,7 @@ pub fn default_db_path() -> PathBuf {
 /// (prod's, test's and the image's) and `local.db` (the data directory's,
 /// DIST-14). Beside a tickets file of one of these names the other services'
 /// files keep their plain names (`ui.db`, `media.db`, `notes.db`, `quota.db`,
-/// `code.db`, `logs.db`).
+/// `code.db`, `logs.db`, `shares.db`, `study.db`).
 pub const DATA_DIR_DB_FILES: [&str; 2] = ["tickets.db", crate::first_run::DB_FILE];
 
 /// SCRATCH-NAMES: where a service's file `plain` (`media.db`) goes when its
@@ -144,6 +145,11 @@ pub fn default_logs_db_path(db_path: &Path) -> PathBuf {
 /// NOTES-22: the shares service's file when `--shares-db-path` names none.
 pub fn default_shares_db_path(db_path: &Path) -> PathBuf {
     sibling_db_path(db_path, SHARES_DB_FILE)
+}
+
+/// The study service's file beside the tickets database.
+pub fn default_study_db_path(db_path: &Path) -> PathBuf {
+    sibling_db_path(db_path, STUDY_DB_FILE)
 }
 
 /// CODE-2: where the code service keeps its files' bytes when
@@ -708,6 +714,44 @@ where
     T: Activation + ChildRouter + Clone + 'static,
     F: FnOnce(Arc<Store>, Access) -> T,
 {
+    let study = open_study(&default_study_db_path(db_path))?;
+    build_rpc_with_study(db_path, seed, shape, offers, access, backend, resource_metadata, body_max, ui, media, notes, quota, code, logs, shares, study, children, tickets).await
+}
+
+pub(crate) fn open_study(path: &Path) -> anyhow::Result<Arc<StudyStore>> {
+    if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    let store = StudyStore::open(path).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+    tracing::info!("study:     {}", path.display());
+    Ok(Arc::new(store))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn build_rpc_with_study<T, F>(
+    db_path: &Path,
+    seed: Option<SeedSpec>,
+    shape: SeedShape,
+    offers: Vec<ProviderOffer>,
+    access: Access,
+    backend: Arc<dyn AuthBackend>,
+    resource_metadata: Option<String>,
+    body_max: usize,
+    ui: UiSetup,
+    media: MediaSetup,
+    notes: NotesSetup,
+    quota: QuotaSetup,
+    code: CodeSetup,
+    logs: LogsSetup,
+    shares: SharesSetup,
+    study: Arc<StudyStore>,
+    children: Vec<plexus_rpc::core::plexus::RemoteChild>,
+    tickets: F,
+) -> anyhow::Result<Arc<DynamicHub>>
+where
+    T: Activation + ChildRouter + Clone + 'static,
+    F: FnOnce(Arc<Store>, Access) -> T,
+{
     let path = db_path.to_path_buf();
     let started = Instant::now();
     // MENGER-15: and its cap on a body (`--max-body-bytes`).
@@ -852,6 +896,7 @@ where
         .register(ui)
         .register(media)
         .register(notes)
+        .register(StudyActivation::new(study, notes_seam.clone()))
         .register(quota)
         .register(code)
         .register(logs)
@@ -1036,26 +1081,26 @@ mod tests {
     /// the plain names, as before.
     #[test]
     fn a_scratch_database_names_its_siblings_after_its_stem() {
-        let names = |t: &Path| [default_ui_db_path(t), default_media_db_path(t), default_notes_db_path(t), default_quota_db_path(t), default_code_db_path(t), default_logs_db_path(t), default_shares_db_path(t)];
+        let names = |t: &Path| [default_ui_db_path(t), default_media_db_path(t), default_notes_db_path(t), default_quota_db_path(t), default_code_db_path(t), default_logs_db_path(t), default_shares_db_path(t), default_study_db_path(t)];
         let mine = Path::new("/tmp/menger-X.db");
-        assert_eq!(names(mine).map(|p| p.display().to_string()), ["/tmp/menger-X.ui.db", "/tmp/menger-X.media.db", "/tmp/menger-X.notes.db", "/tmp/menger-X.quota.db", "/tmp/menger-X.code.db", "/tmp/menger-X.logs.db", "/tmp/menger-X.shares.db"]);
+        assert_eq!(names(mine).map(|p| p.display().to_string()), ["/tmp/menger-X.ui.db", "/tmp/menger-X.media.db", "/tmp/menger-X.notes.db", "/tmp/menger-X.quota.db", "/tmp/menger-X.code.db", "/tmp/menger-X.logs.db", "/tmp/menger-X.shares.db", "/tmp/menger-X.study.db"]);
         assert_eq!(default_media_blob_dir(&default_media_db_path(mine)), Path::new("/tmp/menger-X.media.blobs"));
         assert_eq!(default_code_blob_dir(&default_code_db_path(mine)), Path::new("/tmp/menger-X.code.blobs"), "CODE-2: and its code's");
         assert_eq!(sessions_file(mine), Path::new("/tmp/menger-X.sessions.jsonl"), "as its sessions are");
         let theirs = names(Path::new("/tmp/menger-Y.db"));
         assert!(names(mine).iter().all(|p| !theirs.contains(p)), "two servers in /tmp share no file");
-        for t in ["/tmp/x/ui.db", "/tmp/x/media.db", "/tmp/x/notes.db", "/tmp/x/quota.db", "/tmp/x/code.db", "/tmp/x/logs.db", "/tmp/x/t", "rel.db", "/tmp/x/menger-X.media.db"] {
+        for t in ["/tmp/x/ui.db", "/tmp/x/media.db", "/tmp/x/notes.db", "/tmp/x/quota.db", "/tmp/x/code.db", "/tmp/x/logs.db", "/tmp/x/study.db", "/tmp/x/t", "rel.db", "/tmp/x/menger-X.media.db"] {
             let t = Path::new(t);
             let all = names(t);
             assert!(all.iter().all(|p| p != t && p.parent() == t.parent()), "{}: beside it, never it", t.display());
-            assert!((1..6).all(|i| !all[..i].contains(&all[i])), "{}: never one another", t.display());
+            assert!((1..all.len()).all(|i| !all[..i].contains(&all[i])), "{}: never one another", t.display());
         }
         assert_eq!(default_media_db_path(Path::new("/tmp/x/t")), Path::new("/tmp/x/t.media.db"), "a file with no extension: its whole name");
         // The data directory's names keep the plain layout, and its blobs.
         for dir in ["/var/lib/menger", "/home/u/.local/share/menger"] {
             for name in DATA_DIR_DB_FILES {
                 let t = Path::new(dir).join(name);
-                assert_eq!(names(&t).map(|p| p.file_name().unwrap().to_str().unwrap().to_string()), ["ui.db", "media.db", "notes.db", "quota.db", "code.db", "logs.db", "shares.db"]);
+                assert_eq!(names(&t).map(|p| p.file_name().unwrap().to_str().unwrap().to_string()), ["ui.db", "media.db", "notes.db", "quota.db", "code.db", "logs.db", "shares.db", "study.db"]);
                 assert_eq!(default_media_blob_dir(&default_media_db_path(&t)), Path::new(dir).join("media/blobs"));
                 assert_eq!(default_code_blob_dir(&default_code_db_path(&t)), Path::new(dir).join("code/blobs"));
             }
