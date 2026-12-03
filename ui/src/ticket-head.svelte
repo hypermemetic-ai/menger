@@ -109,7 +109,7 @@
   .ticket-head .code { color: var(--accent); font-weight: var(--weight-medium); }
   .ticket-head .address { color: var(--muted); }
   .ticket-head .address::before { content: "·"; margin-right: 8px; }
-  .ticket-head .title { margin: 14px 0 22px; font-family: var(--font-display); font-size: clamp(28px, 3vw, 44px); line-height: 1.06; view-transition-name: subject; font-family: var(--font-display); font-stretch: var(--title-stretch); font-weight: var(--title-weight); letter-spacing: var(--title-track); max-width: 30ch; text-wrap: balance; overflow-wrap: anywhere; }
+  .ticket-head .title { margin: 14px 0 22px; font-family: var(--font-display); font-size: clamp(28px, 3vw, 44px); line-height: 1.06; font-family: var(--font-display); font-stretch: var(--title-stretch); font-weight: var(--title-weight); letter-spacing: var(--title-track); max-width: 30ch; text-wrap: balance; overflow-wrap: anywhere; }
   .ticket-head .meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
   .ticket-head .status { display: inline-block; padding: 0 7px; font-size: 13px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .ticket-head .status[data-status=Pending] { background: var(--st-pending-bg); color: var(--st-pending-fg); }

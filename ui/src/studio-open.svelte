@@ -13,6 +13,7 @@
       items.push({ name, version, props, framed });
     }
     for (const mark of body.querySelectorAll("[data-slot][data-layout]")) {
+      if (mark.dataset.layout === "app-frame" && mark.dataset.slot === "page") continue;
       const child = mark.firstElementChild;
       if (!child || child.hasAttribute("data-failed")) continue;
       const name = child.localName;
@@ -50,15 +51,16 @@
     const roles = needs.rows.find((r) => r.method === "ui.author")?.roles ?? [];
     return (door.rows[0]?.memberships ?? []).some((m) => m.scope === "*" && roles.includes(m.role));
   });
+  let marker = $state(null);
   let hash = $state(location.hash || "#/");
   const onApp = !/^\/(studio|frame)(\/|$)/.test(location.pathname) && window.parent === window;
-  const studio = $derived("#/studio/page/" + encodeURIComponent(hash));
+  const studioRoute = $derived(marker?.closest("app-frame") ? "#/alone/" + hash.replace(/^#\/*/, "") : hash);
+  const studio = $derived("#/studio/page/" + encodeURIComponent(studioRoute));
   $effect(() => {
     const moved = () => { hash = location.hash || "#/"; };
     addEventListener("hashchange", moved);
     return () => removeEventListener("hashchange", moved);
   });
-  let marker;
   let opening = $state(false);
   let openError = $state("");
   async function openComponents() {
@@ -71,8 +73,8 @@
       if (!assignments.ok) throw new Error(assignments.message);
       if ((location.hash || "#/") !== from) return;
       const selection = mountedComponents(document.body, assignments.events);
-      rememberSelection(from, selection);
-      b.navigate("#/studio/page/" + encodeURIComponent(from));
+      rememberSelection(studioRoute, selection);
+      b.navigate(studio);
     } catch (err) {
       openError = err.message || "Could not open the page components.";
     } finally {

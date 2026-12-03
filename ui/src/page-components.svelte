@@ -78,7 +78,6 @@
 </script>
 
 <section class="components-page">
-  <div data-slot="top" data-here="components"></div>
   <main>
     <h1>Components</h1>
     <label for="component-search">Search by name or definition location</label>

@@ -1,4 +1,4 @@
-<!-- SURFACE-2: the app's top — board-frame's `top` section. V2-25: the epic
+<!-- SURFACE-2: the app's top — app-frame's `top` section. V2-25: the epic
      switcher went with the `epics` activation (the board is the organization's
      whole set), and the `me` link with its page. SHELL.176-9: the health is
      a link to the board (owner, 2026-11-17: "we need the ticket count to open
@@ -11,13 +11,13 @@
      the bus; the board's `ctrl+k` says the same). STUDIO-11: for an editor —
      `ui.author`'s roles (`auth.requires`) held on `*` (`auth.whoami`'s
      memberships) — the pencil and `ctrl+e`: this page in the studio,
-     `#/studio/page/<the hash, encodeURIComponent'd>`; a viewer has neither.
+     `#/studio/page/<the plain page hash, encodeURIComponent'd>`; a viewer has neither.
      STUDIO-30: the fixed links went — one dropdown ("pages", showing the page
      you are on) of every route that needs no argument: the live version's
      manifest routes (its hash the newest move of `ui.history`, kept by
      `ui.watch`'s `live`) with `ui.routes.list`'s rows over them (kept by
      `route_changed`, so a route the studio sets appears without a push),
-     as the engine's router merges them. Aliases are left out (`#/rhx/…`,
+     as the engine's router merges them. Aliases are left out (`#/alone/…`, `#/rhx/…`,
      `#/sv/…`, and a pattern whose component a listed one already shows);
      the board's pages first, then the rest by name. Click, Enter or Space
      opens it; the arrows move, typing filters, Enter goes, Escape closes.
@@ -30,8 +30,6 @@
 <script module>
   export const suite = "core";
   export const uses = ["tickets.health", "tickets.watch", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history", "orgs.list", "logs.append", "tickets.nav.groups", "tickets.nav.counts", "tickets.nav.member", "tickets.filters.list", "tickets.list"];
-  /** The page change in progress: one for the page, whichever of its tops began it. */
-  const move = { now: null };
 </script>
 
 <script>
@@ -73,39 +71,6 @@
     tick().then(place);
     addEventListener("resize", place);
     return () => removeEventListener("resize", place);
-  });
-  // Going somewhere: the page leaves and the next arrives from the side it lies on; a ticket's title grows out of its row.
-  $effect(() => {
-    const still = matchMedia("(prefers-reduced-motion: reduce)");
-    const click = (e) => {
-      const a = e.composedPath().find((n) => n instanceof HTMLAnchorElement), to = a?.getAttribute("href");
-      if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !to?.startsWith("#/") || a.target || to === location.hash || !document.startViewTransition || CSS.supports("-moz-appearance", "none") /* Firefox blinks the page while one runs: motion-watch fades the new page in */ || still.matches) return;
-      e.preventDefault();
-      const title = a.querySelector(".row-title"), old = document.querySelector(".ticket-head .title");
-      if (old && title) old.style.viewTransitionName = "none";
-      if (title) title.style.viewTransitionName = "subject";
-      document.documentElement.dataset.vt = a.classList.contains("side-link") ? "back" : "on";
-      const want = title ? ".ticket-head .title" : null;
-      move.now = document.startViewTransition(async () => {
-        if (title) title.style.viewTransitionName = "";
-        location.hash = to;
-        // The next page is waited for, and only so long: past this it draws as it comes.
-        const until = performance.now() + 260;
-        do { await new Promise((r) => setTimeout(r, 20)); } while (performance.now() < until && want && !document.querySelector(want));
-      });
-      const mine = move.now;
-      mine.finished.finally(() => { if (move.now === mine) { move.now = null; delete document.documentElement.dataset.vt; } });
-    };
-    // While a page moves the browser gives a press to nothing: the move ends at once and what is under the press gets it.
-    const pressed = (e) => {
-      if (!move.now || e.target !== document.documentElement || e.button) return;
-      move.now.skipTransition();
-      const { clientX: x, clientY: y } = e;
-      move.now.finished.finally(() => requestAnimationFrame(() => document.elementFromPoint(x, y)?.closest("a, button, summary, [role=button], [role=tab], label")?.click()));
-    };
-    addEventListener("click", click);
-    addEventListener("pointerdown", pressed, true);
-    return () => { removeEventListener("click", click); removeEventListener("pointerdown", pressed, true); };
   });
   function fold() { thin = !thin; try { localStorage.setItem("menger.side", thin ? "thin" : "wide"); } catch { /* this page only */ } }
   const born = live({ snapshot: "tickets.health", params: {}, changes: "tickets.watch", changes_params: { membership: true },
@@ -160,7 +125,7 @@
   const onTickets = $derived(/^#\/(board|f|ticket|t)\b/.test(hash));
   const ticketHere = $derived(hash.match(/^#\/ticket\/([A-Za-z0-9.]+-\d+)/)?.[1] ?? hash.match(/^#\/t\/[^/]+\/([A-Z][A-Z0-9.]*-\d+)/)?.[1] ?? null);
   let tree = $state(false);
-  $effect(() => { void hash; tree = false; });
+  $effect(() => { void hash; tree = false; open = false; });
   $effect(() => { if (tree) return b.keys({ escape: { to: () => (tree = false), in_inputs: true, only: true, label: "close the tree" } }); });
   // The page you are on: the listed one the hash names, else the page's own word (`here`).
   const current = $derived(pages.find((p) => p.href === hash.split("?")[0])?.name ?? (pages.some((p) => p.name === here) ? here : null) ?? here);
@@ -296,7 +261,7 @@
 <WaitingNote/>
 
 <style>
-  .app-top { view-transition-name: side; position: fixed; z-index: 20; inset: 0 auto 0 0; width: var(--side); box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border-right: var(--border) solid var(--line); white-space: nowrap; font-size: 16px; transition: width var(--m-panel) cubic-bezier(.2,.7,.1,1); }
+  .app-top { position: fixed; z-index: 20; inset: 0 auto 0 0; width: var(--side); box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border-right: var(--border) solid var(--line); white-space: nowrap; font-size: 16px; transition: width var(--m-panel) cubic-bezier(.2,.7,.1,1); }
   .side-head { display: flex; align-items: center; flex: none; height: 62px; }
   .side-fold { flex: none; width: 72px; height: 46px; display: grid; place-items: center; background: none; border: 0; }
   .app-top svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }

@@ -2,8 +2,7 @@
      component the host fills into its bound mark (`plexus-ui:ticket-head`):
      the head, the body, its questions, the edit, the relations (which place
      the subtasks and the blockers), the actions, the commits, the history
-     and the revisions; the app's top in its `top` section (app-top by
-     ui/slots.json). What the page itself decides stays here: the skeleton
+     and the revisions. What the page itself decides stays here: the skeleton
      while `get` is out, "no such ticket", and a ticket deleted — `get`
      answering `deleted` (folded whole), or the ticket's newest revision
      saying `deleted` with no `undeleted` after it (ticket-revisions' spec,
@@ -88,7 +87,6 @@
     nav = !nav;
     try { localStorage.setItem(NAV, nav ? "open" : "closed"); } catch { /* a private window */ }
   }
-  let topH = $state(0);
   // The column right of the body: hidden by hand when this browser hid it; collapsed by the page when the
   // window is under 1360px wide, unless its button showed it since the window last crossed that width.
   const SIDE = "menger.ticket.side";
@@ -141,7 +139,6 @@
 </script>
 
 <section class="page page-ticket">
-  <div data-slot="top" data-here="ticket" bind:clientHeight={topH}></div>
   <div class="tp-frame">
   <article class="ticket-page" data-surface="ticket-page" data-ticket={id} data-edit-asked={knocked}>
     <div class="tp-tile" data-slot="tile" data-ready={ready ? "true" : "false"}></div>
@@ -193,8 +190,7 @@
 <span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
 
 <style>
-  .page-ticket { min-height: 100vh; min-height: calc(100dvh - var(--foot, 0px)); color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
-  .page-ticket > [data-slot=top] { position: sticky; top: 0; z-index: 4; }
+  .page-ticket { min-height: 100vh; min-height: var(--page-height, calc(100dvh - var(--foot, 0px))); color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
   .tp-frame { display: flex; align-items: flex-start; }
   .tp-frame > .ticket-page { position: relative; flex: 1; min-width: 0; }
   /* UI-20: the loading tile over the ticket until it is ready. */
