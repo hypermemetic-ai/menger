@@ -1539,7 +1539,7 @@
   /* EDITOR-25 (the owner: "long text in code blocks can overflow"): the caret's fence wraps at every width,
      its rows hung past each line's own indent (EDITOR-12's phone rule, code-card's): the surface's scroller is
      `overflow: visible`, so a line kept whole would run out of the body's column and widen the page. */
-  .editor-body :global(.eb-fence) { padding: 0 12px; padding-left: calc(12px + (var(--ind, 0) + 2) * 1ch); text-indent: calc((var(--ind, 0) + 2) * -1ch); font-family: var(--font-text); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; background: var(--panel); }
+  .editor-body :global(.eb-fence) { padding: 0 12px; padding-left: calc(12px + (var(--ind, 0) + 2) * 1ch); text-indent: calc((var(--ind, 0) + 2) * -1ch); font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; background: var(--panel); }
   .editor-body :global(.eb-fence .tok-keyword), .editor-body :global(.eb-fence .tok-atom), .editor-body :global(.eb-fence .tok-bool) { color: var(--code-keyword); }
   .editor-body :global(.eb-fence .tok-string), .editor-body :global(.eb-fence .tok-string2), .editor-body :global(.eb-fence .tok-literal) { color: var(--code-string); }
   .editor-body :global(.eb-fence .tok-number) { color: var(--code-number); }

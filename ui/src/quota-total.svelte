@@ -129,7 +129,7 @@
   .tr.top { grid-template-columns: 1fr auto; }
   .tr:last-child { border-bottom: 0; }
   .name { display: flex; flex-direction: column; font-weight: var(--weight-medium); }
-  .name code { font-size: 13px; font-weight: normal; color: var(--muted); font-family: var(--font-text); }
+  .name code { font-size: 13px; font-weight: normal; color: var(--muted); font-family: var(--mono); }
   .nums { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
   .nums b { color: var(--ink); font-weight: var(--weight-medium); }
   .held { margin-left: 0.3em; color: var(--accent); }

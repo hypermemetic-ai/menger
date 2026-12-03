@@ -421,7 +421,7 @@
     font-family: var(--font-text); font-size: var(--text-size); line-height: 1.45;
   }
   .kiln-live * { box-sizing: border-box; }
-  .kiln-live code { font-family: var(--font-text); }
+  .kiln-live code { font-family: var(--mono); }
 
   /* the head: the title and what is real, said once and quietly */
   .head { margin: 0 24px 16px; }

@@ -80,7 +80,7 @@
 <pre class="painted" data-surface="code-paint" data-state={runs ? "painted" : "painting"} data-lang={name || undefined}><code>{#if rows}{#each rows as row, i (i)}<span class="ln" style={`--ind: ${row.ind}`}>{#each row.runs as r, j (j)}{#if r.cls}<span class={r.cls}>{r.text}</span>{:else}{r.text}{/if}{/each}{i < rows.length - 1 ? "\n" : ""}</span>{/each}{:else}{code}{/if}</code></pre>
 
 <style>
-  .painted { margin: 0; padding: 0; overflow: visible; font-family: var(--font-text); font-size: 12.5px; line-height: 1.55; white-space: pre; color: var(--ink); background: none; }
+  .painted { margin: 0; padding: 0; overflow: visible; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; white-space: pre; color: var(--ink); background: none; }
   .painted code { font: inherit; padding: 0; background: none; }
   .painted :global(.tok-keyword), .painted :global(.tok-atom), .painted :global(.tok-bool) { color: var(--code-keyword); }
   .painted :global(.tok-string), .painted :global(.tok-string2), .painted :global(.tok-literal), .painted :global(.tok-url) { color: var(--code-string); }

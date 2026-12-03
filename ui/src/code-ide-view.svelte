@@ -239,7 +239,7 @@
   .civ { height: 100%; min-height: 0; min-width: 0; background: var(--panel); }
   .civ :global(.cm-editor) { height: 100%; color: var(--ink); background: var(--panel); font-size: 12.5px; }
   .civ :global(.cm-editor.cm-focused) { outline: none; }
-  .civ :global(.cm-scroller) { font-family: var(--font-text); line-height: 1.55; }
+  .civ :global(.cm-scroller) { font-family: var(--mono); line-height: 1.55; }
   .civ :global(.cm-content) { padding: 6px 0; }
   .civ :global(.cm-content:focus-visible), .civ :global(.cm-content[data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
   .civ :global(.cm-line) { padding: 0 12px 0 4px; }

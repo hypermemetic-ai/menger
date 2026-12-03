@@ -222,7 +222,7 @@
   .fs-check[data-refused] { color: var(--warn); }
   .fs-check[data-loading] { color: var(--disabled); }
   .fs-check .ok { color: var(--live); font-weight: var(--weight-medium); }
-  .fs-check code, .fs-text code { font-family: var(--font-text); color: var(--ink); }
+  .fs-check code, .fs-text code { font-family: var(--mono); color: var(--ink); }
   .fs-rows { list-style: none; margin: 0; padding: 0; }
   .fs-row { border-bottom: var(--border) solid var(--line); }
   .fs-row[data-selected], .fs-row:global([data-sheet~=selected]) { background: var(--row-sel); box-shadow: inset 2px 0 0 var(--accent); }

@@ -163,7 +163,7 @@
   .tab:focus-visible, .tab:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .preview { min-height: 120px; padding: 8px 10px; font-family: var(--sans); line-height: 1.55; overflow-wrap: anywhere; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .preview :global(a) { color: var(--accent); }
-  .preview :global(pre) { overflow: auto; padding: 8px 10px; font-family: var(--font-text); background: var(--bg); border-radius: var(--radius); }
+  .preview :global(pre) { overflow: auto; padding: 8px 10px; font-family: var(--mono); background: var(--bg); border-radius: var(--radius); }
   .empty, .hint { margin: 0; font-size: 13px; color: var(--muted); }
   .skeleton { display: block; height: 12px; background: var(--skeleton); border-radius: var(--radius-sm); animation: breathe var(--motion-pulse) var(--ease) infinite alternate; }
   .actions { display: flex; gap: 10px; align-items: center; margin-top: 6px; }

@@ -88,7 +88,8 @@
     const cs = getComputedStyle(document.documentElement);
     return `:root{color-scheme:${cs.colorScheme || "normal"};${[...cs].filter((n) => n.startsWith("--")).map((n) => `${n}:${cs.getPropertyValue(n).trim()}`).join(";")}}`;
   };
-  const themed = () => tokens() + faces();
+  const CODE = `code,pre,samp{font-family:var(--mono);font-variant-ligatures:none;font-feature-settings:"calt" 0}`;
+  const themed = () => tokens() + faces() + CODE;
   function framed(node, l) {
     const turned = new MutationObserver(() => f?.update({ theme: themed() }));
     turned.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });

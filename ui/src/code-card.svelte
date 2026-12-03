@@ -143,7 +143,7 @@
   .notes { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 4px 0 0; padding: 0 2px; font-family: var(--font-text); font-size: 13px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
   .path { color: var(--ink); }
   .scroll { overflow-x: auto; }
-  .plain { margin: 0; padding: 0; font-family: var(--font-text); font-size: 12.5px; line-height: 1.55; white-space: pre; color: var(--ink); background: none; border-radius: 0; }
+  .plain { margin: 0; padding: 0; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; white-space: pre; color: var(--ink); background: none; border-radius: 0; }
   .plain code { font: inherit; padding: 0; background: none; }
   /* Painted, the plain copy goes. */
   .paint:has(:global([data-state=painted])) + .plain { display: none; }

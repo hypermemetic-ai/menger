@@ -61,7 +61,7 @@
   .ticket-history .at { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .ticket-history .by { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
   .ticket-history .what { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--muted); }
-  .ticket-history code { font-family: var(--font-text); color: var(--accent); }
+  .ticket-history code { font-family: var(--mono); color: var(--accent); }
   .ticket-history .src { padding: 0 5px; font-size: 13px; line-height: 15px; color: var(--chip-fg); background: var(--chip-bg); border-radius: var(--radius-sm); }
   .ticket-history .why { flex-basis: 100%; color: var(--ink); font-family: var(--sans); }
   .ticket-history .st { display: inline-block; padding: 0 7px; font-size: 13px; line-height: 18px; white-space: nowrap; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }

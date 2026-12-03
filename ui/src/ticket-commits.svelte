@@ -64,7 +64,7 @@
   .ticket-commits .commits { list-style: none; margin: 0; padding: 0; border-top: var(--border) solid var(--line); }
   .ticket-commits .commit { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: var(--pitch); padding: 2px 4px 2px 6px; border-bottom: var(--border) solid var(--line); transition: background-color var(--motion-fast) var(--ease); }
   .ticket-commits .commit:hover, .ticket-commits .commit:global([data-sheet~=hover]) { background: var(--hover); }
-  .ticket-commits code { font-family: var(--font-text); font-size: 13px; color: var(--accent); }
+  .ticket-commits code { font-family: var(--mono); font-size: 13px; color: var(--accent); }
   .ticket-commits .repo { font-size: 13px; color: var(--muted); }
   .ticket-commits .x { padding: 0 5px; font: inherit; font-size: 13px; line-height: 16px; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
   .ticket-commits .x:hover, .ticket-commits .x:global([data-sheet~=hover]) { color: var(--warn); background: var(--hover); }

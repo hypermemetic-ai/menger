@@ -732,5 +732,5 @@
   .pf-dev[data-device=screen] .pf-frames { border-radius: 3px; }
   .pf-note { margin: 0; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
   .pf-src summary { cursor: pointer; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
-  .pf-src pre { max-height: 320px; overflow: auto; margin: 4px 0 0; padding: 8px 10px; font-family: var(--font-text); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); border-radius: var(--radius); }
+  .pf-src pre { max-height: 320px; overflow: auto; margin: 4px 0 0; padding: 8px 10px; font-family: var(--mono); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); border-radius: var(--radius); }
 </style>

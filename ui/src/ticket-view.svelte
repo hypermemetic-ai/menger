@@ -474,8 +474,8 @@
   .md :global(p) { margin: 6px 0; }
   .md :global(ul), .md :global(ol) { margin: 4px 0; padding-left: 20px; }
   .md :global(a) { color: var(--accent); text-decoration: underline; }
-  .md :global(code) { padding: 0 3px; font-family: var(--font-text); font-size: 12.5px; background: var(--panel); border-radius: var(--radius-sm); }
-  .md :global(pre:not(.plain, .painted)) { overflow-x: auto; margin: 6px 0; padding: 10px 12px; font-family: var(--font-text); font-size: 12.5px; line-height: 1.55; white-space: pre; background: var(--panel); border-radius: var(--radius); }
+  .md :global(code) { padding: 0 3px; font-family: var(--mono); font-size: 12.5px; background: var(--panel); border-radius: var(--radius-sm); }
+  .md :global(pre:not(.plain, .painted)) { overflow-x: auto; margin: 6px 0; padding: 10px 12px; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; white-space: pre; background: var(--panel); border-radius: var(--radius); }
   .md :global(pre code) { padding: 0; font-size: inherit; background: none; }
   .md :global(.code-card code) { padding: 0; background: none; }
   .md :global(pre:has(> code.language-mermaid))::before { content: "mermaid"; display: block; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
@@ -613,7 +613,7 @@
   .blk-in :global([data-surface="design-compare"]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr)); gap:10px; margin-block:10px; }
   .blk-in :global([data-surface="design-compare"] > section) { min-width:0; overflow:hidden; border:1px solid var(--line); border-radius:var(--radius); background:var(--bg); }
   .blk-in :global([data-surface="design-compare"] > section > header) { display:flex; align-items:center; justify-content:space-between; padding:6px 9px; font:13px var(--font-text); color:var(--ink); background:var(--panel); border-bottom:1px solid var(--line); }
-  .blk-in :global([data-surface="design-compare"] > section > header code) { color:var(--muted); font:11px var(--font-text); }
+  .blk-in :global([data-surface="design-compare"] > section > header code) { color:var(--muted); font:11px var(--mono); }
   .blk-in :global(.dc-canvas) { position:relative; isolation:isolate; height:clamp(240px,50vh,460px); min-width:0; overflow:auto; overscroll-behavior:contain; contain:layout paint; }
   .blk-in :global(.dc-canvas > [data-slot]) { min-width:0; min-height:100%; }
   .blk-in :global(.dc-canvas > [data-slot] > *) { display:block; }

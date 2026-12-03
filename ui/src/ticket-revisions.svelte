@@ -233,7 +233,7 @@
   .ticket-revisions .was-head { margin: 0 0 6px; }
   .ticket-revisions .md { font-family: var(--sans); line-height: 1.55; overflow-wrap: anywhere; }
   .ticket-revisions .md :global(a) { color: var(--accent); }
-  .ticket-revisions .md :global(code) { font-family: var(--font-text); }
+  .ticket-revisions .md :global(code) { font-family: var(--mono); }
   .ticket-revisions .st { display: inline-block; padding: 0 7px; font-size: 13px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .ticket-revisions .st[data-status=Pending] { background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .ticket-revisions .st[data-status=Ready] { background: var(--st-ready-bg); color: var(--st-ready-fg); }

@@ -252,8 +252,8 @@
   .md :global(p) { margin: 8px 0; }
   .md :global(ul) { margin: 6px 0; padding-left: 20px; }
   .md :global(a) { color: var(--accent); text-decoration: underline; }
-  .md :global(code) { padding: 0 3px; font-family: var(--font-text); font-size: 13px; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
-  .md :global(pre) { overflow: auto; padding: 8px 10px; font-family: var(--font-text); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); }
+  .md :global(code) { padding: 0 3px; font-family: var(--mono); font-size: 13px; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
+  .md :global(pre) { overflow: auto; padding: 8px 10px; font-family: var(--mono); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .md :global(pre code) { padding: 0; border: 0; background: none; }
   .md :global(> :first-child) { margin-top: 0; }
   .seg { display: inline-flex; flex-wrap: wrap; align-self: flex-start; overflow: hidden; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); }
