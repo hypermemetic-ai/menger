@@ -17,6 +17,9 @@
     const act = (e) => { if (e.type === "keydown" && e.target.closest?.(".cm-editor, [contenteditable], textarea")) return; acted = performance.now(); };
     const fit = (n) => n.nodeType === 1 && !n.closest(SKIP) && !n.matches("script, style, link, iframe, option, source");
     function arrive(list) {
+      // A whole page: what is in it comes in, its sidebar stands still.
+      const parts = (n) => (n.matches(".app-top") ? [] : n.querySelector(".app-top") ? [...n.children].flatMap(parts) : [n]);
+      list = list.flatMap(parts);
       const top = list.filter((n) => n.isConnected && !list.some((o) => o !== n && o.contains(n))).slice(0, 14);
       top.forEach((n, i) => {
         // A mark that only wraps (display: contents) has no box: its children are what appears.

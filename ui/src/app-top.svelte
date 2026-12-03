@@ -79,7 +79,7 @@
     const still = matchMedia("(prefers-reduced-motion: reduce)");
     const click = (e) => {
       const a = e.composedPath().find((n) => n instanceof HTMLAnchorElement), to = a?.getAttribute("href");
-      if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !to?.startsWith("#/") || a.target || to === location.hash || !document.startViewTransition || still.matches) return;
+      if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !to?.startsWith("#/") || a.target || to === location.hash || !document.startViewTransition || CSS.supports("-moz-appearance", "none") /* Firefox blinks the page while one runs: motion-watch fades the new page in */ || still.matches) return;
       e.preventDefault();
       const title = a.querySelector(".row-title"), old = document.querySelector(".ticket-head .title");
       if (old && title) old.style.viewTransitionName = "none";
