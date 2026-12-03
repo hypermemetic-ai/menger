@@ -2,7 +2,7 @@
      one after another, at the left where the page's title will stand. It covers its offset parent.
      `ready`: false while that part loads (a mark's "true" / "false"); or `until`, sticky bus topics, ready once each is
      said and none said `{ ready: false }`. Nothing is drawn for 200 ms, so a warm load never sees it. Ready, it is gone
-     in .16 s: a page is never held for its loader. After 3 s it says it is still loading; at 15 s it goes all the same and
+     in .32 s: a page is never held for its loader. After 3 s it says it is still loading; at 15 s it goes all the same and
      stays away until that part has been ready once. Done, it says so: `ondone()`, `tile.done`, `[data-state=done]`.
      Reduced motion: the square stands still. -->
 <script module>
@@ -44,7 +44,7 @@
     later(() => (slow = true), 3000);
     later(() => { if (phase === "shown" && !isReady) { lifted = true; leave(); } }, LONGEST);
   }
-  function leave() { phase = "leaving"; later(finish, 160); }
+  function leave() { phase = "leaving"; later(finish, 320); }
   function finish() {
     clear();
     phase = "done";
@@ -59,7 +59,7 @@
   {#if phase === "shown" || phase === "leaving"}
     <div class="cover" class:leaving={phase === "leaving"}>
       <div class="mark" style:width={fixed ? `${fixed}px` : null}>
-        {#each RING as [c, r], i (i)}<i style:grid-area={`${r + 1} / ${c + 1}`} style:animation-delay={`${i * 0.11}s`}></i>{/each}
+        {#each RING as [c, r], i (i)}<i style:grid-area={`${r + 1} / ${c + 1}`} style:animation-delay={`${i * 0.18}s`}></i>{/each}
       </div>
       {#if !fixed}<p class="word">{slow ? "Still loading" : "Loading"}</p>{/if}
     </div>
@@ -73,7 +73,7 @@
   .cover.leaving { opacity: 0; transition: opacity var(--m-small) var(--e-leave); }
   .mark { display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); gap: 8%; width: clamp(56px, 7vw, 92px); aspect-ratio: 1; }
   /* motion-ok: a wait, the one thing that may loop */
-  .mark i { background: var(--ink); animation: tile-fill 1.32s var(--e-move) infinite both; }
+  .mark i { background: var(--ink); animation: tile-fill 2.16s var(--e-move) infinite both; }
   .word { margin: 18px 0 0; font-family: var(--font-text); font-size: 15px; color: var(--muted); }
   @keyframes tile-in { from { opacity: 0; } }
   @keyframes tile-fill { 0%, 100% { opacity: .12; transform: scale(.86); } 22%, 55% { opacity: 1; transform: none; } }

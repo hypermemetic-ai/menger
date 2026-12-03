@@ -23,7 +23,7 @@
           if (r.width < 8 || r.height < 8 || r.bottom < 0 || r.top > innerHeight) continue;
           at.set(e, r);
           if (e.getAnimations().length) continue;
-          e.animate([{ opacity: 0, translate: r.height > innerHeight * .6 ? "0 0" : "0 8px" }, { opacity: 1, translate: "0 0" }], { duration: ms("--m-small", 160), delay: Math.min(i, 8) * 18, easing: "cubic-bezier(.16,1,.3,1)", fill: "backwards" });
+          e.animate([{ opacity: 0, translate: r.height > innerHeight * .6 ? "0 0" : "0 6px" }, { opacity: 1, translate: "0 0" }], { duration: ms("--m-panel", 480), delay: Math.min(i, 8) * 40, easing: "cubic-bezier(.22,.7,.2,1)", fill: "backwards" });
         }
       });
     }
@@ -37,7 +37,7 @@
       Object.assign(g.style, { position: "fixed", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px", margin: 0, inset: "auto", pointerEvents: "none", zIndex: 59 });
       g.style.left = r.left + "px"; g.style.top = r.top + "px";
       document.body.append(g);
-      g.animate([{ opacity: 1 }, { opacity: 0, translate: "0 4px" }], { duration: 110, easing: "cubic-bezier(.5,0,.9,.4)" }).finished.finally(() => g.remove());
+      g.animate([{ opacity: 1 }, { opacity: 0, translate: "0 3px" }], { duration: 260, easing: "cubic-bezier(.4,0,.7,.6)" }).finished.finally(() => g.remove());
     }
     const o = new MutationObserver((list) => {
       if (still.matches || performance.now() - acted > 600 || document.querySelector(":root[data-vt]")) return;

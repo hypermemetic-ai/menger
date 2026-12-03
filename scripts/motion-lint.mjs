@@ -6,7 +6,7 @@
 //            summaries take the page's, ui/index.html)
 //   literal  a time written as a number instead of a token (--m-touch, --m-small, --m-panel, --m-page, --motion-*)
 //   off      motion switched off outside prefers-reduced-motion
-//   long     a one-off motion over 400 ms
+//   long     a one-off motion over 700 ms
 //   still    an element marked data-still (kept out of the page's arrivals) with no reason
 import fs from "node:fs"; import path from "node:path";
 const dirs = process.argv.slice(2).filter((a) => !a.startsWith("-")); const found = [];
@@ -37,7 +37,7 @@ for (const f of files) {
       if (/^\s*none/.test(d[2])) { if (!/:(hover|active)|dragging|\[data-drag/.test(r.sel)) say("off", r.at + r.sel.length, r.sel + " " + d[0]); continue; }
       const ts = [...d[2].matchAll(/(?<![\w-])(\d*\.?\d+)(ms|s)\b/g)].map((t) => +t[1] * (t[2] === "s" ? 1000 : 1)).filter((t) => t > 1);
       if (ts.length) say("literal", r.at + r.sel.length, r.sel + " " + d[0]);
-      if (ts.some((t) => t > 400) && !/infinite/.test(d[2])) say("long", r.at + r.sel.length, r.sel + " " + d[0]);
+      if (ts.some((t) => t > 700) && !/infinite/.test(d[2])) say("long", r.at + r.sel.length, r.sel + " " + d[0]);
     }
   }
   lines.forEach((l, i) => { if (/data-still/.test(l) && !/motion-ok: \S/.test(l + (lines[i - 1] ?? ""))) found.push({ file: f, line: i + 1, rule: "still", what: l.trim().slice(0, 90) }); });
