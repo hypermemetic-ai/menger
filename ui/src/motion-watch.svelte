@@ -4,6 +4,8 @@
      (with a reason, scripts/motion-lint.mjs). Nothing runs for a reader who asks for less motion. -->
 <script module>
   export const uses = [];
+  /** What opens over a page moves however it was opened: the engine takes its own keys before anyone else hears them. */
+  const OVER = "[role=dialog], [role=menu], [role=listbox], [data-scrim], [data-engine-keys]";
   const SKIP = ".cm-editor, [contenteditable], .board-window, .board-space, canvas, svg, [data-still], [data-failure], [data-tile], .md, .ticket-view";
 </script>
 
@@ -21,15 +23,15 @@
         for (const e of getComputedStyle(n).display === "contents" ? n.children : [n]) {
           const r = e.getBoundingClientRect();
           if (r.width < 8 || r.height < 8 || r.bottom < 0 || r.top > innerHeight) continue;
-          at.set(e, r);
+          at.set(e, { r, over: getComputedStyle(e).position === "fixed" });
           if (e.getAnimations().length) continue;
           e.animate([{ opacity: 0, translate: r.height > innerHeight * .6 ? "0 0" : "0 6px" }, { opacity: 1, translate: "0 0" }], { duration: ms("--m-panel", 480), delay: Math.min(i, 8) * 40, easing: "cubic-bezier(.22,.7,.2,1)", fill: "backwards" });
         }
       });
     }
     function leave(n) {
-      const r = at.get(n);
-      if (!r || r.height > innerHeight * .8 || n.isConnected) return;
+      const { r, over } = at.get(n) ?? {};
+      if (!r || (!over && r.height > innerHeight * .8) || n.isConnected) return;
       const g = n.cloneNode(true);
       for (const e of [g, ...g.querySelectorAll("*")]) for (const a of [...e.attributes]) if (a.name === "id" || a.name.startsWith("data-") || a.name.startsWith("aria-") || a.name === "role") e.removeAttribute(a.name);
       g.querySelectorAll("iframe, canvas, video, audio").forEach((e) => e.remove());
@@ -40,12 +42,13 @@
       g.animate([{ opacity: 1 }, { opacity: 0, translate: "0 3px" }], { duration: 260, easing: "cubic-bezier(.4,0,.7,.6)" }).finished.finally(() => g.remove());
     }
     const o = new MutationObserver((list) => {
-      if (still.matches || performance.now() - acted > 600 || document.querySelector(":root[data-vt]")) return;
+      if (still.matches || document.querySelector(":root[data-vt]")) return;
+      const ours = performance.now() - acted <= 600;
       const added = [], gone = [];
       for (const m of list) {
-        if (m.type === "attributes") { if (m.target.open && fit(m.target)) added.push(...[...m.target.children].slice(1)); continue; }
+        if (m.type === "attributes") { if (ours && m.target.open && fit(m.target)) added.push(...[...m.target.children].slice(1)); continue; }
         if (m.target.closest?.(SKIP)) continue;
-        for (const n of m.addedNodes) if (fit(n)) added.push(n);
+        for (const n of m.addedNodes) if (fit(n) && (ours || n.matches(OVER))) added.push(n);
         for (const n of m.removedNodes) if (n.nodeType === 1 && at.has(n)) gone.push(n);
       }
       if (added.length) arrive(added);
