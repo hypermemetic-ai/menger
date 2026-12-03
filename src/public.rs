@@ -62,6 +62,11 @@ fn go(to: &str) -> Response {
     (StatusCode::SEE_OTHER, [(header::LOCATION, to), (header::CACHE_CONTROL, NO_STORE)]).into_response()
 }
 
+/// Into the app, as a path that names a ticket always went.
+fn into(app: &str) -> Response {
+    (StatusCode::FOUND, [(header::LOCATION, app), (header::CACHE_CONTROL, NO_STORE)]).into_response()
+}
+
 /// The thing as public now: its share and its words.
 async fn shared(s: &PublicServe, kind: Kind, id: &str) -> Option<(Share, Read)> {
     let share = s.shares.get(kind, id).ok().flatten()?;
@@ -87,12 +92,12 @@ async fn page(s: PublicServe, kind: Kind, id: String, app: String, query: HashMa
             Kind::Ticket => s.seam.ticket_may(who, &id, Role::Viewer).await,
         };
         if matches!(held, Ok(Answer::Held(_))) {
-            return go(&app);
+            return into(&app);
         }
     }
     let Some((_, read)) = shared(&s, kind, &id).await else {
         if who.is_some() || !s.login {
-            return go(&app);
+            return into(&app);
         }
         let path = uri.path_and_query().map_or("/", |p| p.as_str());
         return go(&format!("/login?next={}", url::form_urlencoded::byte_serialize(path.as_bytes()).collect::<String>()));
