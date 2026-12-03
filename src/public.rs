@@ -1,6 +1,11 @@
 //! NOTES-22: **what anyone may read, signed out** — a note at `/n/<id>` or a
-//! ticket at `/t/<uid>` while the shares service says it is public, drawn
-//! here as a page with no script.
+//! ticket at `/t/<uid>` while the shares service says it is public.
+//!
+//! - NOTES-24: the page is the live app's own (its route `#/shared`,
+//!   `page-shared`), with no sign-in in it. It reads the one thing from
+//!   `…/data`, which asks on every request whether it is public, and answers
+//!   no one's name. Nothing is opened on the socket for it. For a browser with
+//!   no script (and a live bundle with no such page) the words are drawn here.
 //!
 //! - A reader who is signed in and reads the thing goes to it in the app
 //!   (`?view=public` shows them this page instead). Anyone else, when it is
@@ -8,9 +13,9 @@
 //! - Its files are under its own address (`…/media/<hash>`), each request
 //!   asking all of it again: the thing is public, the file is attached to
 //!   it, its words name the file. A browser asks before it uses its copy.
-//! - A public note's slot is a picture ([`crate::preview`]), never the live
-//!   component: a visitor holds no grant to draw it with.
-//! - Markdown is drawn by [`render`]: no HTML of the writer's, no address but
+//! - A link's preview is a picture of the slot ([`crate::preview`]); on the page the
+//!   slot is live, and the page answers its calls for its own note alone.
+//! - With no script, markdown is drawn by [`render`]: no HTML of the writer's, no address but
 //!   http(s) and mailto, no image but the thing's own files.
 
 use crate::media_route::{self, MediaServe};
@@ -36,7 +41,17 @@ pub struct PublicServe {
     pub origin: String,
     /// Whether there is a sign-in page to go to.
     pub login: bool,
+    /// The app's page: where its live version is kept, its stamps and its policy.
+    pub ui: Arc<plexus_ui_service::UiStore>,
+    pub stamps: Vec<(String, String)>,
+    pub csp: String,
+    pub ws_port: u16,
 }
+
+/// The component of the live bundle that draws a shared thing.
+const PAGE: &str = "page-shared";
+/// Its route is the page's whole address: the visitor's hash, if any, is not one.
+const START: &str = "<script>if(location.hash!==\"#/shared\")history.replaceState(null,\"\",\"#/shared\")</script>";
 
 /// Nothing runs, nothing loads from elsewhere, nothing frames it.
 const CSP: &str = "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -46,6 +61,8 @@ pub fn router(serve: PublicServe) -> axum::Router {
     use axum::routing::get;
     axum::Router::new()
         .route("/n/{id}", get(note))
+        .route("/n/{id}/data", get(note_data))
+        .route("/t/{uid}/data", get(ticket_data))
         .route("/n/{id}/picture.png", get(picture))
         .route("/n/{id}/media/{hash}", get(note_media))
         .route("/t/{uid}", get(ticket))
@@ -111,11 +128,19 @@ async fn page(s: PublicServe, kind: Kind, id: String, app: String, query: HashMa
         Kind::Note => current_picture(&s, &id).await.map(|p| format!("{base}/picture.png?v={}", p.key)),
         Kind::Ticket => None,
     };
-    let html = document(&s.origin, &base, &read, &files, picture.as_deref());
+    let plain = document(&s.origin, &base, &read, &files, picture.as_deref());
+    let (html, csp) = match app_page(&s, &head(&s.origin, &base, &read, picture.as_deref()), &words_of(&base, &read, &files), &read.title).await {
+        Some(html) => {
+            let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
+            let csp = plexus_webapp::page_policy(&s.csp, &plexus_webapp::script_hashes(&html), host, s.ws_port);
+            (html, csp)
+        }
+        None => (plain, CSP.to_string()),
+    };
     (
         [
             (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-            (header::CONTENT_SECURITY_POLICY, CSP),
+            (header::CONTENT_SECURITY_POLICY, csp.as_str()),
             (header::CACHE_CONTROL, NO_STORE),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             (header::REFERRER_POLICY, "no-referrer"),
@@ -124,6 +149,92 @@ async fn page(s: PublicServe, kind: Kind, id: String, app: String, query: HashMa
         html,
     )
         .into_response()
+}
+
+/// NOTES-24: the live app's page for the thing: its own `index.html`, the
+/// link's preview in its head, no sign-in named, its route the shared page's.
+/// `None`: no live bundle, or one with no such page.
+async fn app_page(s: &PublicServe, head: &str, words: &str, title: &str) -> Option<String> {
+    let ui = s.ui.clone();
+    let (hash, html, files, packages) = tokio::task::spawn_blocking(move || {
+        let (hash, _, manifest) = ui.live_version().ok()??;
+        let manifest: serde_json::Value = serde_json::from_str(&manifest).ok()?;
+        manifest["components"].get(PAGE)?;
+        let html = ui.file(&hash, "index.html").ok()??;
+        let (files, packages) = (ui.files_of(&hash).ok()?, ui.version_packages(&hash).ok()?);
+        Some((hash, html, files, packages))
+    })
+    .await
+    .ok()??;
+    let mut stamps: Vec<(String, String)> = s.stamps.iter().filter(|(k, _)| k != "{{TITLE}}").cloned().collect();
+    stamps.push(("{{UI_VERSION}}".into(), hash.clone()));
+    // The writer's words go in after everything stamped: nothing of theirs is a placeholder.
+    let html = plexus_webapp::stamp(&String::from_utf8_lossy(&html), &stamps);
+    let html = plexus_ui_service::routes::with_content_urls(&html, &hash, &files, &packages);
+    let html = without_login(&html).replace("<title>{{TITLE}}</title>", "");
+    let at = html.find("<head>")? + "<head>".len();
+    let end = html.rfind("</body>")?;
+    Some(format!("{}{START}<title>{}</title>{head}{}<noscript>{words}</noscript>{}", &html[..at], escaped(title), &html[at..end], &html[end..]))
+}
+
+/// The page with no sign-in named: one refused call must not send a visitor there.
+fn without_login(html: &str) -> String {
+    let mut out = html.to_string();
+    while let Some(i) = out.find("<meta name=\"plexus-login\"") {
+        let Some(n) = out[i..].find('>') else { break };
+        out.replace_range(i..=i + n, "");
+    }
+    out
+}
+
+/// NOTES-24: what the page draws, and nothing else of the thing.
+async fn data(s: PublicServe, kind: Kind, id: String, headers: HeaderMap) -> Response {
+    let id = id.to_ascii_lowercase();
+    let Some((_, read)) = shared(&s, kind, &id).await else { return gone() };
+    let files: std::collections::BTreeMap<String, serde_json::Value> = files(&s, kind, &id, &read)
+        .await
+        .into_iter()
+        .map(|(h, i)| (h.clone(), serde_json::json!({ "type": "info", "hash": h, "mime": i.mime, "bytes": i.bytes, "width": i.width, "height": i.height, "kind": i.kind, "name": i.name })))
+        .collect();
+    let slot = match kind {
+        Kind::Note => s.seam.read_slot(&id).await.ok().flatten().map(|(f, props)| {
+            serde_json::json!({ "component": f.component, "version": f.version, "props": serde_json::from_str::<serde_json::Value>(&props).unwrap_or_default() })
+        }),
+        Kind::Ticket => None,
+    };
+    // Asked once more, last: one made private while this was read is not answered.
+    if !matches!(s.shares.get(kind, &id), Ok(Some(_))) {
+        return gone();
+    }
+    let body = serde_json::json!({ "kind": kind.as_str(), "id": read.id, "title": read.title, "body": read.body, "at": read.at, "files": files, "slot": slot,
+        "ticket_kind": read.kind, "status": read.status })
+    .to_string();
+    let tag = {
+        use sha2::{Digest, Sha256};
+        format!("\"{}\"", Sha256::digest(body.as_bytes()).iter().take(16).map(|b| format!("{b:02x}")).collect::<String>())
+    };
+    let same = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()).is_some_and(|v| v.split(',').any(|t| t.trim().trim_start_matches("W/") == tag));
+    let status = if same { StatusCode::NOT_MODIFIED } else { StatusCode::OK };
+    (
+        status,
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, NO_STORE),
+            (header::ETAG, tag.as_str()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::HeaderName::from_static("x-robots-tag"), "noindex"),
+        ],
+        if same { String::new() } else { body },
+    )
+        .into_response()
+}
+
+async fn note_data(State(s): State<PublicServe>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    data(s, Kind::Note, id, headers).await
+}
+
+async fn ticket_data(State(s): State<PublicServe>, Path(uid): Path<String>, headers: HeaderMap) -> Response {
+    data(s, Kind::Ticket, uid, headers).await
 }
 
 async fn note(State(s): State<PublicServe>, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>, headers: HeaderMap, uri: Uri) -> Response {
@@ -398,29 +509,39 @@ pre{overflow:auto;padding:1rem;border:1px solid var(--line)}code{font-size:.9em}
 table{border-collapse:collapse;display:block;overflow:auto}td,th{border:1px solid var(--line);padding:.3rem .6rem}\
 figure{margin:0 0 2rem}figure img{display:block;border:1px solid var(--line)}footer{margin-top:4rem;color:var(--soft);font-size:.85rem}";
 
-fn document(origin: &str, base: &str, read: &Read, files: &HashMap<String, MediaInfo>, picture: Option<&str>) -> String {
+/// The link's preview: its title, its opening words, and the slot's picture.
+fn head(origin: &str, base: &str, read: &Read, picture: Option<&str>) -> String {
     let title = escaped(&read.title);
     let about = escaped(&opening(&read.body));
     let address = escaped(&format!("{origin}{base}"));
-    let body = render(&read.body, base, files);
-    let (meta, figure) = match picture {
-        Some(p) => (
-            format!(
-                "<meta property=\"og:image\" content=\"{0}\"><meta property=\"og:image:width\" content=\"{1}\"><meta property=\"og:image:height\" content=\"{2}\"><meta name=\"twitter:card\" content=\"summary_large_image\"><meta name=\"twitter:image\" content=\"{0}\">",
-                escaped(&format!("{origin}{p}")),
-                crate::preview::WIDTH,
-                crate::preview::HEIGHT
-            ),
-            format!("<figure><img src=\"{}\" alt=\"What is built beside this note\" width=\"{}\" height=\"{}\"></figure>", escaped(p), crate::preview::WIDTH, crate::preview::HEIGHT),
+    let meta = match picture {
+        Some(p) => format!(
+            "<meta property=\"og:image\" content=\"{0}\"><meta property=\"og:image:width\" content=\"{1}\"><meta property=\"og:image:height\" content=\"{2}\"><meta name=\"twitter:card\" content=\"summary_large_image\"><meta name=\"twitter:image\" content=\"{0}\">",
+            escaped(&format!("{origin}{p}")),
+            crate::preview::WIDTH,
+            crate::preview::HEIGHT
         ),
-        None => ("<meta name=\"twitter:card\" content=\"summary\">".to_string(), String::new()),
+        None => "<meta name=\"twitter:card\" content=\"summary\">".to_string(),
     };
     format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{title}</title>\
-<link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\"><link rel=\"canonical\" href=\"{address}\"><meta name=\"robots\" content=\"noindex\">\
+        "<link rel=\"canonical\" href=\"{address}\"><meta name=\"robots\" content=\"noindex\">\
 <meta name=\"description\" content=\"{about}\"><meta property=\"og:type\" content=\"article\"><meta property=\"og:site_name\" content=\"menger\">\
-<meta property=\"og:title\" content=\"{title}\"><meta property=\"og:description\" content=\"{about}\"><meta property=\"og:url\" content=\"{address}\">{meta}\
-<style>{STYLE}</style></head><body><main><h1>{title}</h1>{figure}{body}<footer>Shared from menger</footer></main></body></html>"
+<meta property=\"og:title\" content=\"{title}\"><meta property=\"og:description\" content=\"{about}\"><meta property=\"og:url\" content=\"{address}\">{meta}"
+    )
+}
+
+/// The words, drawn with no script.
+fn words_of(base: &str, read: &Read, files: &HashMap<String, MediaInfo>) -> String {
+    format!("<main><h1>{}</h1>{}</main>", escaped(&read.title), render(&read.body, base, files))
+}
+
+fn document(origin: &str, base: &str, read: &Read, files: &HashMap<String, MediaInfo>, picture: Option<&str>) -> String {
+    format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{}</title>\
+<link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\">{}<style>{STYLE}</style></head><body>{}</body></html>",
+        escaped(&read.title),
+        head(origin, base, read, picture),
+        words_of(base, read, files)
     )
 }
 

@@ -229,6 +229,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tar = { version = "0.4", default-features = false }
 
 
+# The server's allocator (src/main.rs): space menger is done with goes back to the system.
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+tikv-jemallocator = { version = "0.6.1", features = ["background_threads"] }
+
 [dev-dependencies]
 # DIST-26: the tests run against the build with login — every test server
 # starts under the `key` provider (tests/support) — so `cargo test` and
