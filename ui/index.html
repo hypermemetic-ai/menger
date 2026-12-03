@@ -34,7 +34,27 @@ const version = document.querySelector('meta[name="menger-ui-version"]').content
 const { start } = await import(`/app/${version}/host.js`);
 start(version);
 </script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Martian+Mono:wdth,wght@75..112.5,100..800&family=Newsreader:opsz,wght@6..72,200..800&family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap">
 <style>
+/* Type: one family does three jobs by its width: wide for titles, normal for reading, narrow for ids and counts. */
+:root { --font-text: "Archivo", system-ui, sans-serif; --sans: "Archivo", system-ui, sans-serif; --font-display: "Archivo", system-ui, sans-serif; --mono: "Martian Mono", ui-monospace, monospace; --title-stretch: 112%; --title-weight: 620; --title-track: -.035em; --data-stretch: 84%; }
+:root[data-type=book] { --sans: "Newsreader", Georgia, serif; --font-display: "Newsreader", Georgia, serif; --title-stretch: 100%; --title-weight: 420; --title-track: -.03em; }
+:root[data-type=cut] { --font-text: "Instrument Sans", system-ui, sans-serif; --sans: "Instrument Sans", system-ui, sans-serif; --font-display: "Bricolage Grotesque", system-ui, sans-serif; --title-stretch: 88%; --title-weight: 640; --title-track: -.045em; --data-stretch: 88%; }
+/* Motion: what a thing does decides its time. Nothing over .36s; nothing loops but a wait. */
+:root { --m-touch: 80ms; --m-small: 160ms; --m-panel: 240ms; --m-page: 360ms; --e-enter: cubic-bezier(.16,1,.3,1); --e-move: cubic-bezier(.3,0,.1,1); --e-leave: cubic-bezier(.5,0,.9,.4); }
+button, a { transition: transform var(--m-touch) var(--e-move); }
+button:active { transform: translateY(1px); }
+::view-transition-group(*) { animation-duration: var(--m-page); animation-timing-function: var(--e-move); }
+::view-transition-old(root) { animation: vt-out 110ms var(--e-leave) both; }
+::view-transition-new(root) { animation: vt-in 250ms 70ms var(--e-enter) both; }
+:root[data-vt=back]::view-transition-new(root) { animation-name: vt-back; }
+::view-transition-old(side), ::view-transition-new(side) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(side) { display: none; }
+::view-transition-old(subject), ::view-transition-new(subject) { height: 100%; width: auto; overflow: clip; }
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-in { from { opacity: 0; transform: translateX(18px); } }
+@keyframes vt-back { from { opacity: 0; transform: translateX(-18px); } }
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } button:active { transform: none; } }
 /* FRAME-30: the page's frame alone. The tokens are the bundle's theme.css
    (ui/theme.toml), loaded above; every component carries its own sheet. */
 * { box-sizing: border-box; }

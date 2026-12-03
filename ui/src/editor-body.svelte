@@ -1522,7 +1522,7 @@
   .editor-body :global(.blk) { cursor: text; }
   /* EDITOR-9: the caret's line shows its markdown and nothing more: no frame, tint or highlight. */
   .editor-body :global(.eb-h) { font-family: var(--font-display); font-weight: var(--weight-strong); line-height: 1.3; }
-  .editor-body :global(.ticket-view > .head .title), .editor-body :global(.ticket-view .blk-in h1) { font-size: clamp(32px, 3.4vw, 52px); line-height: 1.04; letter-spacing: -.045em; font-weight: 640; margin: 0 0 18px; }
+  .editor-body :global(.ticket-view > .head .title), .editor-body :global(.ticket-view .blk-in h1) { font-size: clamp(32px, 3.4vw, 52px); line-height: 1.04; font-family: var(--font-display); font-stretch: var(--title-stretch); font-weight: var(--title-weight); letter-spacing: var(--title-track); margin: 0 0 18px; }
   .editor-body[data-surface] :global(.ticket-view:has(.blk-in h1) > .head .title) { display: none; }
   .editor-body :global(.eb-h1) { font-size: clamp(34px, 4vw, 60px); line-height: 1.02; letter-spacing: -.045em; font-weight: 640; }
   .editor-body :global(.eb-h2) { font-size: 16px; }

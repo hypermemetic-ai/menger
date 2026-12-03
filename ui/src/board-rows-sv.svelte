@@ -224,7 +224,7 @@
 <style>
   .board { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--bg); }
   .board-head { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: baseline; padding: 18px 14px 22px; color: var(--muted); background: var(--panel); }
-  .board-count { font: 640 clamp(44px, 5.4vw, 76px)/1 var(--font-display); letter-spacing: -.055em; color: var(--ink); font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
+  .board-count { font-size: clamp(44px, 5.4vw, 76px); line-height: 1; font-family: var(--font-display); font-stretch: var(--title-stretch); font-weight: var(--title-weight); letter-spacing: var(--title-track); color: var(--ink); font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
   .board-status { margin-left: auto; font-size: 13px; color: var(--warn); }
   .board-status::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; vertical-align: 1px; border-radius: 50%; background: var(--warn); }
   .board-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; }
@@ -249,8 +249,8 @@
   .row-id { color: var(--accent); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
   .row-title { overflow: hidden; text-overflow: ellipsis; }
   .row-kind { color: var(--muted); font-size: 13px; }
-  .row-title { font-weight: 500; }
-  .row-id { color: var(--muted); }
+  .row-title { font-weight: 500; font-size: 16px; }
+  .row-id { color: var(--muted); font-stretch: var(--data-stretch); }
   .row-status { display: inline-block; padding: 0; font-size: 13px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .board-row[data-status=Draft] .row-status { background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .board-row[data-status=Pending] .row-status { background: var(--st-pending-bg); color: var(--st-pending-fg); }

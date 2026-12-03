@@ -55,6 +55,50 @@
   let thin = $state(false);
   try { thin = localStorage.getItem("menger.side") === "thin"; } catch { /* kept for this page */ }
   $effect(() => { document.documentElement.classList.toggle("thin", thin); });
+  // The mark of where you are slides to it; it never jumps.
+  let sideNav = $state(null), mark = $state("none"), markOn = $state(false);
+  $effect(() => {
+    void hash; void thin;
+    const place = () => {
+      const a = sideNav?.querySelector("[aria-current=page]"), n = sideNav?.getBoundingClientRect();
+      markOn = !!a;
+      if (!a) return;
+      const r = a.getBoundingClientRect(), row = getComputedStyle(sideNav).flexDirection === "row";
+      mark = row ? `translateX(${r.left - n.left}px)` : `translateY(${r.top - n.top + (r.height - 46) / 2}px)`;
+    };
+    tick().then(place);
+    addEventListener("resize", place);
+    return () => removeEventListener("resize", place);
+  });
+  // Three faces to choose between, worn on the root.
+  const TYPES = { wide: "Archivo", book: "Newsreader", cut: "Bricolage" };
+  let type = $state("wide");
+  try { type = TYPES[localStorage.getItem("menger.type")] ? localStorage.getItem("menger.type") : "wide"; } catch { /* the first */ }
+  $effect(() => { document.documentElement.dataset.type = type; });
+  function nextType() { const k = Object.keys(TYPES); type = k[(k.indexOf(type) + 1) % k.length]; try { localStorage.setItem("menger.type", type); } catch { /* this page */ } }
+  // Going somewhere: the page leaves and the next arrives from the side it lies on; a ticket's title grows out of its row.
+  $effect(() => {
+    const still = matchMedia("(prefers-reduced-motion: reduce)");
+    const click = (e) => {
+      const a = e.composedPath().find((n) => n instanceof HTMLAnchorElement), to = a?.getAttribute("href");
+      if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !to?.startsWith("#/") || a.target || to === location.hash || !document.startViewTransition || still.matches) return;
+      e.preventDefault();
+      const title = a.querySelector(".row-title"), old = document.querySelector(".ticket-head .title");
+      if (old && title) old.style.viewTransitionName = "none";
+      if (title) title.style.viewTransitionName = "subject";
+      document.documentElement.dataset.vt = a.classList.contains("side-link") ? "back" : "on";
+      const want = title ? ".ticket-head .title" : null;
+      document.startViewTransition(async () => {
+        if (title) title.style.viewTransitionName = "";
+        location.hash = to;
+        // The next page is waited for, and only so long: past this it draws as it comes.
+        const until = performance.now() + 260;
+        do { await new Promise((r) => setTimeout(r, 20)); } while (performance.now() < until && want && !document.querySelector(want));
+      }).finished.finally(() => { delete document.documentElement.dataset.vt; });
+    };
+    addEventListener("click", click);
+    return () => removeEventListener("click", click);
+  });
   function fold() { thin = !thin; try { localStorage.setItem("menger.side", thin ? "thin" : "wide"); } catch { /* this page only */ } }
   const born = live({ snapshot: "tickets.health", params: {}, changes: "tickets.watch", changes_params: { membership: true },
                       key: "id", on: { health: "upsert:.", entered: "upsert:." } });
@@ -182,7 +226,8 @@
   <div class="top-search" data-form="search" role="search">
     <input type="search" name="q" placeholder="search titles and bodies" aria-label="search" spellcheck="false" autocomplete="off" onkeydown={searched}/>
   </div>
-  <nav class="side-main" aria-label="Main">
+  <nav class="side-main" aria-label="Main" bind:this={sideNav}>
+    <i class="side-mark" aria-hidden="true" style:transform={mark} style:opacity={markOn ? 1 : 0}></i>
     <a class="side-link" href="#/board" aria-current={/^#\/(board|f|ticket|t)\b/.test(hash) ? "page" : undefined} title={thin ? "Tickets" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Tickets</span></a>
     <a class="side-link" href="#/" onclick={(e) => { if (/^#\/note\b/.test(hash)) { e.preventDefault(); b.emit("notes.list", {}); } }} aria-current={hash === "#/" || /^#\/(note|edit|doc)\b/.test(hash) ? "page" : undefined} title={thin ? "Notes" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg><span>Notes</span></a>
     <a class="side-link" href="#/queue" aria-current={hash === "#/queue" || hash.startsWith("#/queue") ? "page" : undefined} title={thin ? "Queue" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Queue</span></a>
@@ -215,6 +260,7 @@
   <button class="top-jump" type="button" data-action="note.open" title={"write a note (" + capsOf("note.open").join("+") + ")"} onclick={() => b.emit("note.open", {})}>note {#each capsOf("note.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
   <button class="top-jump" type="button" data-action="palette.open" onclick={() => b.emit("palette.open", {})}>jump {#each capsOf("palette.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
   <StudioOpen/>
+  <button class="top-jump" type="button" data-action="type" onclick={nextType}>font <span class="type-now">{TYPES[type]}</span></button>
   <ThemePicker/>
   <a class="top-health" href="#/board" data-field="health" data-action="tickets.open" data-loading={loading ? "" : undefined} data-state={born.status === "live" ? "live" : "offline"} title={"open the tickets (" + born.status + ")"}><b data-health-count>{loading ? 0 : count}</b>tickets</a>
   </div>
@@ -229,20 +275,19 @@
 <WaitingNote/>
 
 <style>
-  .app-top { position: fixed; z-index: 20; inset: 0 auto 0 0; width: var(--side); box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border-right: var(--border) solid var(--line); white-space: nowrap; font-size: 16px; transition: width 260ms cubic-bezier(.2,.7,.1,1); }
+  .app-top { view-transition-name: side; position: fixed; z-index: 20; inset: 0 auto 0 0; width: var(--side); box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border-right: var(--border) solid var(--line); white-space: nowrap; font-size: 16px; transition: width 260ms cubic-bezier(.2,.7,.1,1); }
   .side-head { display: flex; align-items: center; flex: none; height: 62px; }
   .side-fold { flex: none; width: 72px; height: 46px; display: grid; place-items: center; background: none; border: 0; }
   .app-top svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
   .fold-bar { transition: transform 260ms cubic-bezier(.2,.7,.1,1); transform-origin: 9px 12px; }
   .app-top[data-thin] .fold-bar { transform: translateX(-2px); }
-  .brand { font: 640 23px/1 var(--font-display); letter-spacing: -.04em; color: var(--ink); margin-left: -10px; }
+  .brand { font-size: 23px; line-height: 1; font-family: var(--font-display); font-stretch: var(--title-stretch); font-weight: var(--title-weight); letter-spacing: var(--title-track); color: var(--ink); margin-left: -10px; }
   .top-org { margin: 0 20px 10px 22px; }
   .top-search { margin: 0 20px 16px 22px; }
   .top-search input { width: 100%; height: 38px; padding: 0 2px; background: none; border: 0; border-bottom: 2px solid var(--ink); }
-  .side-main { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
+  .side-main { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
   .side-link, .top-pages-toggle { position: relative; flex: none; display: flex; align-items: center; gap: 14px; height: 46px; padding: 0 0 0 25px; color: var(--muted); background: none; border: 0; text-align: left; transition: color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease); }
   .side-link[aria-current=page] { color: var(--ink); font-weight: 640; }
-  .side-link[aria-current=page]::before { content: ""; position: absolute; left: 0; top: 13px; bottom: 13px; width: 3px; background: var(--ink); }
   .side-link:hover, .top-pages-toggle:hover { color: var(--ink); background: var(--hover); }
   .side-link span, .top-pages-lbl, .brand, .top-org, .top-search, .side-tools { transition: opacity 120ms linear; }
   .top-pages { display: flex; flex-direction: column; }
@@ -253,13 +298,17 @@
   .side-tools :global(.top-tip) { display: none !important; }
   .side-tools :global(.tp-panel) { position: fixed; left: calc(var(--side) + 8px); right: auto; top: auto; bottom: 12px; }
   .top-kbd { margin-left: 2px; padding: 0 4px; font: 12px/18px var(--font-text); color: var(--muted); border: var(--border) solid var(--line); }
+  .type-now { margin-left: auto; color: var(--ink); }
   .top-jump .top-kbd:first-of-type { margin-left: auto; }
   .top-health b { color: var(--ink); font-weight: 640; font-variant-numeric: tabular-nums; }
   .top-health::before { content: ""; width: 7px; height: 7px; background: var(--live); margin: 0 4px 0 2px; }
   .top-health[data-state=offline]::before { background: var(--warn); }
   .app-top > :global([data-slot=note-quick]), .app-top > :global([data-slot=keys-global]), .app-top > :global([data-slot=image-zoom]), .app-top > :global([data-slot=ticket-menu]) { display: contents; }
   .side-link:focus-visible, .side-fold:focus-visible, .top-pages-toggle:focus-visible, .brand:focus-visible, .top-jump:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
-  .top-pages-menu { position: fixed; left: calc(var(--side) + 8px); top: 72px; z-index: 40; display: flex; flex-direction: column; gap: 4px; width: 320px; padding: 10px; background: var(--card); border: var(--border) solid var(--line); box-shadow: 0 10px 30px var(--shadow); }
+  .top-pages-menu { animation: menu-in var(--m-small) var(--e-enter); transform-origin: 0 30%; position: fixed; left: calc(var(--side) + 8px); top: 72px; z-index: 40; display: flex; flex-direction: column; gap: 4px; width: 320px; padding: 10px; background: var(--card); border: var(--border) solid var(--line); box-shadow: 0 10px 30px var(--shadow); }
+  .side-tools :global(.tp-panel) { animation: menu-in var(--m-small) var(--e-enter); transform-origin: 0 100%; }
+  @keyframes menu-in { from { opacity: 0; transform: scale(.97) translateX(-8px); } }
+  .side-mark { position: absolute; left: 0; top: 0; width: 3px; height: 20px; margin-top: 13px; background: var(--ink); transition: transform var(--m-panel) var(--e-move), opacity var(--m-small) linear; }
   .top-pages-menu input { padding: 4px 8px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .top-pages-menu input:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
   .top-pages-list { display: flex; flex-direction: column; max-height: min(60vh, 420px); overflow-y: auto; }
@@ -283,7 +332,7 @@
     .side-main { flex-direction: row; overflow: hidden; }
     .side-link, .top-pages { flex: 1 1 0; min-width: 0; }
     .side-link, .top-pages-toggle { height: 60px; flex-direction: column; justify-content: center; gap: 3px; padding: 0; font-size: 13px; }
-    .side-link[aria-current=page]::before { inset: -1px 25% auto 25%; width: auto; height: 3px; }
+    .side-mark { width: 10%; height: 3px; margin: 0; top: -1px; left: 3.33%; }
     .top-pages-menu { left: 0; right: 0; width: auto; top: 64px; bottom: calc(var(--foot) + 168px); }
     .top-pages-list { max-height: none; }
     .top-pages-list a { min-height: 44px; align-items: center; }
@@ -293,5 +342,5 @@
     .side-link span, .top-pages-lbl { position: absolute; clip-path: inset(50%); }
     .top-pages-menu { top: 8px; bottom: 8px; }
   }
-  @media (prefers-reduced-motion: reduce) { .app-top, .fold-bar, .side-link, .top-pages-toggle { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .app-top, .fold-bar, .side-link, .top-pages-toggle, .side-mark { transition: none; } .top-pages-menu { animation: none; } }
 </style>
