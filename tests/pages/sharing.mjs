@@ -84,6 +84,12 @@ export default async (ctx) => {
       const at = () => fetch(`${server.origin}/n/${id}`, { redirect: "manual" });
       assert((await at()).status === 303, "private");
       await s.locator("[data-action=share]").click();
+      // The whole card is on the page: none of it under the sidebar, wherever the page puts the button.
+      const card = await s.locator(".card").boundingBox(), within = await page.evaluate(() => {
+        const r = document.querySelector("[data-slot=page]")?.getBoundingClientRect();
+        return { left: Math.max(0, r?.left ?? 0), right: Math.min(innerWidth, r?.right ?? innerWidth) };
+      });
+      assert(card.x >= within.left - 1 && card.x + card.width <= within.right + 1, `the card inside the page: ${JSON.stringify({ card, within })}`);
       await s.locator("[data-action=publish]").click();
       await eventually("public", async () => (await s.getAttribute("data-public")) === "", 5_000);
       const html = await (await at()).text();
