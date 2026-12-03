@@ -208,6 +208,13 @@ pub fn tab_title(env: Option<&str>) -> &'static str {
     }
 }
 
+/// The tab icon, `(svg, ico)`: the test environment's is its own.
+fn favicons(env: Option<&str>) -> (&'static str, &'static [u8]) {
+    match env {
+        Some("test") => (FAVICON_TEST_SVG, FAVICON_TEST_ICO),
+        _ => (FAVICON_SVG, FAVICON_ICO),
+    }
+}
 
 /// v2: the page at `/` while there is no frontend — what is running and
 /// where its socket is, nothing else (stamped as the app's entrypoint is).
@@ -235,6 +242,9 @@ pub const ROOT_FILES: [&str; 6] =
 /// `.ico`, for what takes no SVG, black on white.
 const FAVICON_SVG: &str = include_str!("icons/favicon.svg");
 const FAVICON_ICO: &[u8] = include_bytes!("icons/favicon.ico");
+/// The test environment's own: the mark in iridescent colours, its top left running (`--env test`).
+const FAVICON_TEST_SVG: &str = include_str!("icons/favicon-test.svg");
+const FAVICON_TEST_ICO: &[u8] = include_bytes!("icons/favicon-test.ico");
 const ICON_KEPT: &str = "public, max-age=86400";
 
 /// APP-92: where the app's service worker is served ([`ROOT_FILES`]).
@@ -478,10 +488,11 @@ async fn router(cfg: ShellConfig, at: std::net::SocketAddr, hosts: &plexus_webap
     if let Some(public) = cfg.public {
         app = app.merge(public);
     }
+    let (svg, ico) = favicons(cfg.env.as_deref());
     app = app.merge(
         Router::new()
-            .route("/favicon.svg", get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml"), (header::CACHE_CONTROL, ICON_KEPT)], FAVICON_SVG) }))
-            .route("/favicon.ico", get(|| async { ([(header::CONTENT_TYPE, "image/x-icon"), (header::CACHE_CONTROL, ICON_KEPT)], FAVICON_ICO) })),
+            .route("/favicon.svg", get(move || async move { ([(header::CONTENT_TYPE, "image/svg+xml"), (header::CACHE_CONTROL, ICON_KEPT)], svg) }))
+            .route("/favicon.ico", get(move || async move { ([(header::CONTENT_TYPE, "image/x-icon"), (header::CACHE_CONTROL, ICON_KEPT)], ico) })),
     );
     // DESIGN-40: a framed body's document has an opaque origin, so the
     // house faces it loads from `/app/fonts/` are cross-origin fetches —
@@ -759,6 +770,14 @@ mod tests {
     }
 
     /// MFE-23: `menger.test` on the test environment, `menger` otherwise.
+    #[test]
+    fn the_tab_icon_is_its_own_only_on_the_test_environment() {
+        assert_eq!(favicons(Some("test")), (FAVICON_TEST_SVG, FAVICON_TEST_ICO));
+        for env in [None, Some("prod"), Some("dev")] {
+            assert_eq!(favicons(env), (FAVICON_SVG, FAVICON_ICO));
+        }
+    }
+
     #[test]
     fn the_tab_title_names_only_the_test_environment() {
         assert_eq!(tab_title(Some("test")), "menger.test");
