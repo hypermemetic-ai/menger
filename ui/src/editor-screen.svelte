@@ -377,8 +377,6 @@
   .btn.primary:disabled, .btn.primary:global([data-sheet~=disabled]) { color: var(--disabled); background: var(--card); border-color: var(--line); }
   .notes { display: none; }
   .refused { flex-basis: 100%; margin: 0; color: var(--warn); }
-  /* NOTES-22: at the top of the note, at the right of its first line (who is on it): a row of no height, so
-     nothing below it moves. After the note's last line it was a screen or more down a long note, and not found. */
   .note-share { display: flex; justify-content: flex-end; height: 0; position: relative; top: -6px; z-index: 3; }
   .main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 232px minmax(0, 1fr); }
   .list { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: auto; padding: 12px 10px 24px; background: var(--panel); border-right: var(--border) solid var(--line); }
