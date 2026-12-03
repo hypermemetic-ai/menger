@@ -397,11 +397,11 @@ impl Ledger {
     /// Releases reservation `ticket`: nothing is counted. Its (principal, source, amount).
     pub fn release(&self, ticket: &str) -> Result<(String, String, u64), LedgerError> {
         let conn = self.lock();
-        let hold: Option<(String, String, i64)> =
-            conn.query_row("SELECT principal, source, amount FROM holds WHERE ticket = ?1", [ticket], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
-        let (p, s, a) = hold.ok_or_else(|| LedgerError::NoHold(ticket.to_string()))?;
-        conn.execute("DELETE FROM holds WHERE ticket = ?1", [ticket])?;
-        Ok((p, s, a.max(0) as u64))
+        let hold = conn.query_row(
+            "DELETE FROM holds WHERE ticket = ?1 RETURNING principal, source, CASE WHEN expires > ?2 THEN amount ELSE 0 END",
+            params![ticket, now()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        ).optional()?;
+        hold.ok_or_else(|| LedgerError::NoHold(ticket.to_string()))
     }
 
     /// Gives `amount` of `source` back to `principal` (a deletion) — never

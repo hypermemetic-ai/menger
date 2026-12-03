@@ -440,3 +440,390 @@ async fn media_list_answers_each_reader_what_it_may_see_and_where_it_is_used() {
     let bad = one(&viewer, "media.list", json!({"kind": "movie"})).await;
     assert!(bad.to_string().contains("kind"), "{bad}");
 }
+
+async fn begin(client: &WsClient, name: &str, size: u64) -> String {
+    let r = one(client, "media.begin", json!({"name": name, "size": size})).await;
+    assert_eq!(r["type"], "upload", "{r}");
+    r["upload"].as_str().unwrap().to_string()
+}
+
+async fn chunk(client: &WsClient, upload: &str, data: &[u8]) -> Value {
+    one(client, "media.chunk", json!({"upload": upload, "offset": 0, "data": b64(data)})).await
+}
+
+async fn media_bytes(client: &WsClient) -> (u64, u64) {
+    let usage = one(client, "quota.usage", json!({})).await;
+    let line = usage["sources"].as_array().unwrap().iter().find(|s| s["source"] == "media.bytes").unwrap();
+    (line["used"].as_u64().unwrap(), line["held"].as_u64().unwrap())
+}
+
+#[tokio::test]
+async fn open_uploads_recover_lost_ids_and_cancel_gives_back_the_place_and_bytes() {
+    let port = start_server().await;
+    let admin = connect(port).await;
+    for seed in [&EDITOR_A, &STRANGER] {
+        grant(&admin, seed, "editor", "*").await;
+    }
+    grant(&admin, &VIEWER_A, "viewer", "*").await;
+    let owner = connect_key(&EDITOR_A, port).await;
+    let other = connect_key(&STRANGER, port).await;
+    let viewer = connect_key(&VIEWER_A, port).await;
+    let mine = support::principal_of(&EDITOR_A);
+    let files = support::call(&owner, "media.list", json!({})).await;
+    let usage = one(&owner, "media.usage", json!({})).await;
+    let empty = json!({"type": "end", "uploads": 0, "held": 0});
+    assert_eq!(one(&viewer, "media.open_uploads", json!({})).await, empty);
+
+    let size = 300_000_000;
+    // Both are partly sent, then recovered just from the listing.
+    for name in ["first.mp4", "second.mp4"] {
+        let id = begin(&owner, name, size).await;
+        assert_eq!(chunk(&owner, &id, b"abc").await["type"], "chunked");
+    }
+    let third = one(&owner, "media.begin", json!({"size": size})).await;
+    assert!(third["message"].as_str().unwrap().contains("too_many_at_once"), "{third}");
+    assert_eq!(media_bytes(&owner).await, (0, size * 2));
+    let their_id = begin(&other, "other.mp4", 10).await;
+
+    let own = support::call(&owner, "media.open_uploads", json!({})).await;
+    assert_eq!(own.len(), 3, "{own:?}");
+    assert_eq!(own[2], json!({"type": "end", "uploads": 2, "held": 2}));
+    for (row, name) in own[..2].iter().zip(["first.mp4", "second.mp4"]) {
+        assert_eq!(row["type"], "open_upload");
+        assert_eq!(row["name"], name);
+        assert_eq!(row["principal"], mine);
+        assert_eq!(row["size"], size);
+        assert_eq!(row["received"], 3);
+        assert!(row["ticket"].is_null() && row["note"].is_null(), "a personal upload: {row}");
+        assert_eq!(row["held"], true);
+        let began = row["began"].as_i64().unwrap();
+        let touched = row["touched"].as_i64().unwrap();
+        assert!(touched >= began && row["held_until"].as_i64().unwrap() > touched);
+        assert_eq!(row["drops_at"], touched + 86400);
+        assert!(row.as_object().unwrap().keys().all(|key| matches!(key.as_str(),
+            "type" | "upload" | "principal" | "ticket" | "note" | "name" | "size" | "received" | "held" | "began" | "touched" | "held_until" | "drops_at")), "{row}");
+    }
+    assert_eq!(support::call(&admin, "media.open_uploads", json!({"principal": mine})).await, own);
+    let all = support::call(&admin, "media.open_uploads", json!({"everyone": true})).await;
+    assert_eq!(all.len(), 4);
+    assert_eq!(all[3], json!({"type": "end", "uploads": 3, "held": 3, "principals": 2}));
+    let mut expected = vec![own[0].clone(), own[1].clone(), support::call(&other, "media.open_uploads", json!({})).await[0].clone()];
+    expected.sort_by(|a, b| a["principal"].as_str().cmp(&b["principal"].as_str()));
+    assert_eq!(all[..3], expected);
+    for params in [json!({"everyone": true}), json!({"principal": mine}), json!({"principal": support::principal_of(&STRANGER)})] {
+        let r = one(&owner, "media.open_uploads", params).await;
+        assert_eq!(r["type"], "error");
+        assert!(r["message"].as_str().unwrap().contains("admin of *"), "{r}");
+    }
+    for c in [&admin, &owner] {
+        assert_eq!(one(c, "media.cancel", json!({"upload": their_id})).await, json!({"type": "not_found", "upload": their_id}));
+    }
+    assert_eq!(one(&other, "media.begin", json!({"upload": their_id})).await["received"], 0);
+    assert_eq!(media_bytes(&other).await, (0, 10));
+
+    let first = &own[0]["upload"];
+    let second = &own[1]["upload"];
+    let id = json!({"upload": first});
+    assert_eq!(one(&owner, "media.cancel", id.clone()).await, json!({"type": "canceled", "upload": first, "principal": mine, "received": 3, "released": size}));
+    assert_eq!(one(&owner, "media.cancel", id).await, json!({"type": "not_found", "upload": first}));
+    assert_eq!(media_bytes(&owner).await, (0, size));
+    assert_eq!(one(&owner, "media.begin", json!({"upload": second})).await["received"], 3);
+    begin(&owner, "replacement.mp4", size).await;
+    assert_eq!(support::call(&owner, "media.list", json!({})).await, files);
+    assert_eq!(one(&owner, "media.usage", json!({})).await, usage);
+}
+
+async fn media_process(dir: &std::path::Path) -> support::Spawned {
+    let shell = support::free_port().await;
+    support::spawn_menger(support::free_port().await, &dir.join("tickets.db"), &["--shell-port".into(), shell.to_string()]).await
+}
+
+#[tokio::test]
+async fn a_signed_in_key_without_roles_can_list_its_uploads_but_cannot_cancel() {
+    let port = start_server().await;
+    let admin = connect(port).await;
+    let foreign = begin(&admin, "another person's file", 17).await;
+    let fresh = connect_key(&EDITOR_A, port).await;
+    assert_eq!(one(&fresh, "auth.whoami", json!({})).await["memberships"], json!([]));
+    let principal = support::principal_of(&EDITOR_A);
+    let empty = json!({"type":"end","uploads":0,"held":0});
+    assert_eq!(all(&fresh, "media.open_uploads", json!({})).await, vec![empty.clone()]);
+    for params in [json!({"everyone": true}), json!({"principal": support::admin()})] {
+        let events = all(&fresh, "media.open_uploads", params).await;
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert_eq!(events[0]["type"], "error");
+        assert!(events[0]["message"].as_str().unwrap().contains("admin of *"));
+    }
+    let missing = "0".repeat(32);
+    for id in [&foreign, &missing] {
+        for params in [json!({"upload":id}), json!({"upload":id,"principal":support::admin()})] {
+            assert_eq!(one(&fresh, "media.cancel", params).await, json!({"type":"not_found","upload":id}));
+        }
+    }
+    assert_eq!(media_bytes(&admin).await, (0, 17));
+
+    grant(&admin, &EDITOR_A, "editor", "*").await;
+    let mine = begin(&fresh, "unfinished", 10).await;
+    assert_eq!(chunk(&fresh, &mine, b"half!").await["type"], "chunked");
+    let revoke = one(&admin, "auth.revoke", json!({"principal":principal,"role":"editor","scope":"*"})).await;
+    assert!(revoke.get("error_kind").is_none() && revoke["type"] != "error", "{revoke}");
+    let demoted = connect_key(&EDITOR_A, port).await;
+    assert_eq!(one(&demoted, "auth.whoami", json!({})).await["memberships"], json!([]));
+    for params in [json!({"upload":mine}), json!({"upload":mine,"principal":principal})] {
+        assert_eq!(one(&demoted, "media.cancel", params).await, json!({"type":"not_found","upload":mine}));
+    }
+    let listed = all(&demoted, "media.open_uploads", json!({})).await;
+    assert_eq!(listed.len(), 2);
+    assert_eq!(listed[0]["upload"], mine);
+    assert_eq!(listed[0]["principal"], principal);
+    assert_eq!(listed[0]["received"], 5);
+    assert_eq!(listed[1], json!({"type":"end","uploads":1,"held":1}));
+    grant(&admin, &EDITOR_A, "editor", "*").await;
+    assert_eq!(one(&demoted, "media.cancel", json!({"upload":mine})).await,
+        json!({"type":"canceled","upload":mine,"principal":principal,"received":5,"released":10}));
+    assert_eq!(one(&demoted, "media.open_uploads", json!({})).await, empty);
+}
+
+#[tokio::test]
+async fn only_the_global_admin_cancels_a_named_owners_upload_and_records_who_did_it() {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("tempdir");
+    let (ws, shell) = (support::free_port().await, support::free_port().await);
+    let mut flags = support::login_args().to_vec();
+    flags.extend(["--db-path".into(), dir.path().join("tickets.db").display().to_string()]);
+    let (_server, _) = support::spawn_local(dir.path(), dir.path(), ws, shell, &flags);
+    let admin = connect(ws).await;
+    let principal = support::principal_of(&EDITOR_A);
+    let other_principal = support::principal_of(&STRANGER);
+    for seed in [&EDITOR_A, &STRANGER, &VIEWER_A] {
+        grant(&admin, seed, "editor", "*").await;
+    }
+    let (owner, other) = (connect_key(&EDITOR_A, ws).await, connect_key(&STRANGER, ws).await);
+    let org_admin = [0x91; 32];
+    assert_eq!(one(&admin, "orgs.create", json!({"name":"acme","admin":support::principal_of(&org_admin)})).await["type"], "created");
+    let scoped = connect_key(&org_admin, ws).await;
+    assert_eq!(one(&scoped, "members.grant", json!({"principal":principal,"scope":"acme:","role":"viewer"})).await["type"], "grant");
+
+    let viewer = connect_key(&VIEWER_A, ws).await;
+    let their_own = begin(&viewer, "made while editor", 123).await;
+    let v = support::principal_of(&VIEWER_A);
+    assert!(one(&admin, "auth.revoke", json!({"principal":v,"role":"editor","scope":"*"})).await.get("error_kind").is_none());
+    grant(&admin, &VIEWER_A, "viewer", "*").await;
+    let viewer = connect_key(&VIEWER_A, ws).await;
+    for params in [json!({"upload":their_own}), json!({"upload":their_own,"principal":v})] {
+        let denied = one(&viewer, "media.cancel", params).await;
+        assert_eq!(denied, json!({"type":"not_found","upload":their_own}));
+    }
+    assert_eq!(media_bytes(&viewer).await, (0, 123));
+    let listed = all(&viewer, "media.open_uploads", json!({})).await;
+    assert_eq!(listed[0]["upload"], their_own);
+
+    let self_id = begin(&owner, "explicit self", 3).await;
+    assert_eq!(one(&owner, "media.cancel", json!({"upload":self_id,"principal":principal})).await,
+        json!({"type":"canceled","upload":self_id,"principal":principal,"received":0,"released":3}));
+    let secret = b"private upload body: never in an audit line";
+    let id = begin(&owner, "kiln-notes.txt", 62341).await;
+    assert_eq!(chunk(&owner, &id, secret).await["type"], "chunked");
+    begin(&owner, "other owner hold", 7).await;
+    begin(&admin, "admin hold", 11).await;
+    begin(&other, "third person's hold", 13).await;
+    let named = json!({"upload":id,"principal":principal});
+    let gone = json!({"type":"not_found","upload":id});
+    for client in [&other, &scoped, &viewer] {
+        assert_eq!(one(client, "media.cancel", named.clone()).await, gone);
+        let missing = "0".repeat(32);
+        assert_eq!(one(client, "media.cancel", json!({"upload":missing,"principal":principal})).await,
+            json!({"type":"not_found","upload":missing}));
+    }
+    for params in [json!({"upload":id}), json!({"upload":id,"principal":support::admin()}), json!({"upload":id,"principal":other_principal})] {
+        assert_eq!(one(&admin, "media.cancel", params).await, gone);
+    }
+    // A global editor can be delegated quota.set without becoming an admin.
+    let roles = all(&admin, "auth.roles", json!({})).await;
+    let original = roles.iter().find(|r| r["role"] == "editor").unwrap()["grants"].clone();
+    let role = one(&admin, "auth.role_set", json!({"role":"editor","grants":["quota.set","quota.usage","media.cancel","media.begin","media.open_uploads"]})).await;
+    assert_eq!(role["type"], "role", "{role}");
+    assert_eq!(one(&other, "quota.set", json!({"principal":other_principal,"source":"media.fetch.calls","cap":"90"})).await["type"], "allowance");
+    assert_eq!(one(&other, "media.cancel", named.clone()).await, gone);
+    for params in [json!({"everyone":true}), json!({"principal":principal})] {
+        let denied = one(&other, "media.open_uploads", params).await;
+        assert_eq!(denied["type"], "error");
+        assert!(denied["message"].as_str().unwrap().contains("admin of *"), "{denied}");
+    }
+    assert_eq!(one(&admin, "auth.role_set", json!({"role":"editor","grants":original})).await["type"], "role");
+    let full = one(&owner, "media.begin", json!({"size":9})).await;
+    assert!(full["message"].as_str().unwrap().contains("too_many_at_once"), "{full}");
+    assert_eq!(media_bytes(&owner).await, (0, 62348));
+    let part = dir.path().join("media/blobs/tmp").join(format!("{id}.part"));
+    assert_eq!(std::fs::read(&part).unwrap(), secret);
+    assert_eq!(one(&admin, "media.cancel", named.clone()).await,
+        json!({"type":"canceled","upload":id,"principal":principal,"received":secret.len(),"released":62341}));
+    assert_eq!(one(&admin, "media.cancel", named).await, gone);
+    assert!(!part.exists());
+    assert_eq!(media_bytes(&owner).await, (0, 7));
+    assert_eq!(media_bytes(&admin).await, (0, 11));
+    assert_eq!(media_bytes(&other).await, (0, 13));
+    begin(&owner, "newly free place", 9).await;
+
+    let log = std::fs::read_to_string(dir.path().join("menger.stderr")).unwrap();
+    let lines: Vec<_> = log.lines().filter(|line| line.contains("canceled upload")).collect();
+    assert_eq!(lines.len(), 2, "one audit entry per successful cancellation: {lines:?}");
+    for (upload, actor, name, size) in [(&id, support::admin(), "kiln-notes.txt", "62341"), (&self_id, principal.clone(), "explicit self", "3")] {
+        let audit = lines.iter().find(|line| line.contains(upload)).unwrap();
+        for (field, expected) in [("actor", actor.as_str()), ("owner", principal.as_str()), ("upload", upload), ("size", size)] {
+            let value = audit.rsplit_once(field).and_then(|(_, rest)| rest.split_whitespace().next()).unwrap();
+            assert!(value.contains(expected), "{field} in {audit}");
+        }
+        assert!(audit.split_once("name").unwrap().1.contains(name), "{audit}");
+        assert!(!audit.contains(std::str::from_utf8(secret).unwrap()) && !audit.contains(&b64(secret)), "{audit}");
+    }
+}
+
+#[tokio::test]
+async fn open_uploads_and_cancel_survive_restart_mid_finish_and_expiry() {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("tempdir");
+    let server = media_process(dir.path()).await;
+    let admin = connect(server.port).await;
+    for seed in [&EDITOR_A, &STRANGER] {
+        grant(&admin, seed, "editor", "*").await;
+    }
+    let owner = connect_key(&EDITOR_A, server.port).await;
+    let other = connect_key(&STRANGER, server.port).await;
+    let partial = begin(&owner, "partial", 8).await;
+    let expiring = begin(&owner, "expired", 8).await;
+    let interrupted = begin(&other, "finishing", 4).await;
+    for (client, id) in [(&owner, &partial), (&owner, &expiring), (&other, &interrupted)] {
+        assert_eq!(chunk(client, id, b"abcd").await["type"], "chunked");
+    }
+    drop((admin, owner, other, server));
+
+    let media = rusqlite::Connection::open(dir.path().join("media.db")).unwrap();
+    let ledger = rusqlite::Connection::open(dir.path().join("quota.db")).unwrap();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    let hold: String = media.query_row("SELECT reservation FROM uploads WHERE id = ?1", [&expiring], |r| r.get(0)).unwrap();
+    media.execute("UPDATE uploads SET began=?1, at=?2, held_until=?3 WHERE id=?4", rusqlite::params![now - 5400, now - 600, now - 1800, expiring]).unwrap();
+    ledger.execute("UPDATE holds SET at=?1, expires=?2 WHERE ticket=?3", rusqlite::params![now - 5400, now - 1800, hold]).unwrap();
+    // The durable mark the server leaves if stopped after it claims a complete upload.
+    media.execute("UPDATE uploads SET finishing=1 WHERE id=?1", [&interrupted]).unwrap();
+
+    let server = media_process(dir.path()).await;
+    let owner = connect_key(&EDITOR_A, server.port).await;
+    let other = connect_key(&STRANGER, server.port).await;
+    let rows = support::call(&owner, "media.open_uploads", json!({})).await;
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["upload"], expiring);
+    assert_eq!(rows[0]["held"], false);
+    assert_eq!(rows[0].get("held_until"), Some(&Value::Null));
+    assert_eq!(rows[0]["drops_at"], now - 600 + 86400);
+    assert_eq!(rows[1]["upload"], partial);
+    assert_eq!(rows[2], json!({"type":"end", "uploads":2, "held":1}));
+    for (client, id, principal, released) in [(&owner, partial, &EDITOR_A, 8), (&owner, expiring, &EDITOR_A, 0), (&other, interrupted, &STRANGER, 4)] {
+        let part = dir.path().join("media/blobs/tmp").join(format!("{id}.part"));
+        assert_eq!(std::fs::read(&part).unwrap(), b"abcd");
+        let r = one(client, "media.cancel", json!({"upload":id})).await;
+        assert_eq!(r, json!({"type":"canceled","upload":id,"principal":support::principal_of(principal),"received":4,"released":released}));
+        assert!(!part.exists());
+    }
+    let count = |db: &rusqlite::Connection, sql| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(count(&media, "SELECT count(*) FROM uploads"), 0);
+    assert_eq!(count(&ledger, "SELECT count(*) FROM holds WHERE source='media.bytes'"), 0);
+}
+
+#[tokio::test]
+async fn cancel_racing_chunk_or_finish_leaves_one_outcome() {
+    cancellation_races(false).await;
+}
+
+#[tokio::test]
+async fn an_admin_cancel_racing_the_owners_chunk_finish_or_cancel_leaves_one_outcome() {
+    cancellation_races(true).await;
+}
+
+async fn cancellation_races(as_admin: bool) {
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("tempdir");
+    let port = support::free_port().await;
+    let flags = ["--shell-port".into(), support::free_port().await.to_string(), "--max-writes-per-second".into(), "0".into()];
+    let _server = support::spawn_menger(port, &dir.path().join("tickets.db"), &flags).await;
+    let admin = connect(port).await;
+    grant(&admin, &EDITOR_A, "editor", "*").await;
+    let a = connect_key(&EDITOR_A, port).await;
+    let b = if as_admin { admin } else { connect_key(&EDITOR_A, port).await };
+    let principal = support::principal_of(&EDITOR_A);
+    let cancel = |id: &str| match as_admin {
+        true => json!({"upload":id, "principal":principal}),
+        false => json!({"upload":id}),
+    };
+    let root = dir.path().join("media/blobs");
+
+    let upload = begin(&a, "one chunk", 4).await;
+    let id = json!({"upload": upload});
+    let gone = json!({"type": "not_found", "upload": upload});
+    let (write, canceled) = tokio::join!(chunk(&a, &upload, b"part"), one(&b, "media.cancel", cancel(&upload)));
+    let received = match write["type"].as_str() {
+        Some("chunked") => 4,
+        _ => { assert_eq!(write, gone); 0 }
+    };
+    assert_eq!(canceled, json!({"type":"canceled", "upload": upload, "principal": principal, "received":received, "released":4}));
+    for _ in 0..3 {
+        assert_eq!(chunk(&a, &upload, b"part").await, gone);
+    }
+    assert_eq!(one(&a, "media.begin", id.clone()).await, gone);
+    assert_eq!(one(&a, "media.finish", id.clone()).await, gone);
+    assert_eq!(media_bytes(&a).await, (0, 0));
+    let upload = begin(&a, "complete", 4).await;
+    assert_eq!(chunk(&a, &upload, b"full").await["type"], "chunked");
+    assert_eq!(one(&b, "media.cancel", cancel(&upload)).await["type"], "canceled");
+    for _ in 0..3 {
+        assert_eq!(one(&a, "media.finish", json!({"upload":upload})).await, json!({"type":"not_found", "upload":upload}));
+        assert_eq!(chunk(&a, &upload, b"full").await, json!({"type":"not_found", "upload":upload}));
+    }
+    assert_eq!(one(&a, "media.usage", json!({})).await["files"], 0);
+
+    let upload = begin(&a, "kept", 8).await;
+    assert_eq!(chunk(&a, &upload, b"finished").await["type"], "chunked");
+    let stored = one(&a, "media.finish", json!({"upload":upload})).await;
+    assert_eq!(stored["type"], "stored");
+    assert_eq!(one(&b, "media.cancel", cancel(&upload)).await, json!({"type":"not_found","upload":upload}));
+    assert_eq!(one(&a, "media.get", json!({"hash":stored["hash"]})).await["data"], b64(b"finished"));
+    assert_eq!(media_bytes(&a).await, (8, 0));
+    let missing = "0".repeat(32);
+    assert_eq!(one(&b, "media.cancel", cancel(&missing)).await, json!({"type":"not_found","upload":missing}));
+
+    let upload = begin(&a, "both cancel", 5).await;
+    assert_eq!(chunk(&a, &upload, b"abc").await["type"], "chunked");
+    let (first, second) = tokio::join!(one(&a, "media.cancel", json!({"upload":upload})), one(&b, "media.cancel", cancel(&upload)));
+    let expected = [json!({"type":"canceled","upload":upload,"principal":principal,"received":3,"released":5}), json!({"type":"not_found","upload":upload})];
+    assert!(expected.contains(&first) && expected.contains(&second) && first != second, "{first} {second}");
+    assert_eq!(media_bytes(&a).await, (8, 0));
+
+    let mut kept = 1;
+    for round in 0..24u8 {
+        let bytes = [round; 8];
+        let hash = format!("{:x}", Sha256::digest(bytes));
+        let upload = begin(&a, "race", bytes.len() as u64).await;
+        assert_eq!(chunk(&a, &upload, &bytes).await["type"], "chunked");
+        let id = json!({"upload":upload});
+        let gone = json!({"type":"not_found","upload":upload});
+        let (finish, canceled) = tokio::join!(one(&a, "media.finish", id.clone()), one(&b, "media.cancel", cancel(&upload)));
+        let file = root.join(&hash);
+        if finish["type"] == "stored" {
+            assert_eq!(finish["hash"], hash);
+            assert_eq!(canceled, gone);
+            assert_eq!(std::fs::read(file).unwrap(), bytes);
+            assert_eq!(one(&a, "media.get", json!({"hash":hash})).await["data"], b64(&bytes));
+            kept += 1;
+        } else {
+            assert_eq!(finish, gone);
+            assert_eq!(canceled, json!({"type":"canceled","upload":upload,"principal":principal,"received":8,"released":8}));
+            assert!(!file.exists());
+            assert_eq!(one(&a, "media.info", json!({"hash":hash})).await["type"], "not_found");
+        }
+        assert_eq!(std::fs::read_dir(root.join("tmp")).unwrap().count(), 0);
+        assert_eq!(media_bytes(&a).await, (kept * 8, 0));
+        if as_admin {
+            assert_eq!(media_bytes(&b).await, (0, 0));
+        }
+        assert_eq!(one(&a, "media.usage", json!({})).await["files"], kept);
+        assert_eq!(one(&a, "media.open_uploads", json!({})).await, json!({"type":"end","uploads":0,"held":0}));
+    }
+}

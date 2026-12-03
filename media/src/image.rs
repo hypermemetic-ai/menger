@@ -286,6 +286,26 @@ fn image_kind() -> String {
     "image".into()
 }
 
+/// One unfinished upload. Times are unix seconds. For older uploads the
+/// beginning, expiry and whether the reservation still holds are unknown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct OpenUpload {
+    pub upload: String,
+    pub principal: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub name: Option<String>,
+    pub size: u64,
+    pub received: u64,
+    pub began: Option<i64>,
+    pub touched: i64,
+    pub held: Option<bool>,
+    pub held_until: Option<i64>,
+    pub drops_at: i64,
+}
+
 /// What the `media` service streams. Every method returns
 /// `impl Stream<Item = MediaEvent>`; a refusal is in band.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -363,6 +383,18 @@ pub enum MediaEvent {
     /// `offset`) and the most one chunk may carry (`chunk`, in bytes before
     /// base64).
     Upload { upload: String, size: u64, received: u64, chunk: u64 },
+    /// One open upload, oldest first within each principal.
+    OpenUpload(OpenUpload),
+    /// How many uploads were listed and how many are known to hold a place.
+    End {
+        uploads: usize,
+        held: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        principals: Option<usize>,
+    },
+    /// The upload owned by `principal` was dropped, including its received bytes.
+    /// Its allowance gave back `released` bytes (zero if the reservation had expired).
+    Canceled { upload: String, principal: String, received: u64, released: u64 },
     /// `chunk`'s answer: the chunk is kept — `received` of `size` bytes so
     /// far; `duplicate` for a chunk sent again (nothing written twice).
     Chunked {

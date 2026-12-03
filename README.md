@@ -945,6 +945,8 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 |---|---|---|
 | `put` | `--data [--name] [--ticket] [--note] [--mime]` | keep any file in one message (at most 7 MiB, `data` standard base64) for a ticket you may edit, or (V2-29) a note you may write (`notes.may`) — or, with neither, as yours: `stored { hash, mime, kind, name, bytes, width, height, duplicate }` |
 | `begin` | `--size [--name] [--ticket] [--doc]` · `--upload` | start an upload of any size, or resume one of yours: `upload { upload, size, received, chunk }` |
+| `open_uploads` | `[--principal P] [--everyone true]` | your unfinished uploads, oldest first. An admin of `*` may specify a principal or list everyone by principal. Each `open_upload` names the upload, principal, ticket or note, name, size, received bytes, start and last activity, whether its reservation holds, its expiry and when cleanup is due. Then `end { uploads, held }`, where `held` counts uploads known to hold a place, with `principals` for everyone |
+| `cancel` | `--upload [--principal P]` | an editor drops their own unfinished upload. An admin of `*` can drop P’s upload by naming P. The owner gets the place and held bytes back. Answers `canceled { upload, principal, received, released }` with the upload owner, bytes received and bytes released. A missing upload, a mismatched owner or an unauthorized request for another person’s upload answers `not_found { upload }` |
 | `chunk` | `--upload --offset --data` | the next bytes (at most `chunk`, 4 MiB) at `offset` (what the upload has): `chunked { upload, received, size, duplicate }`; a gap `refused { reason: out_of_order }` |
 | `finish` | `--upload` | the upload hashed and kept: `stored { … }`, or `refused { reason: incomplete }` |
 | `get` | `--hash` | a file's bytes up to 7 MiB: `media { …, data }` (data base64); larger, `refused { reason: too_large }` — read it at `/media/<hash>` |
@@ -965,7 +967,15 @@ anything else as an attachment, always `nosniff`, framed by this origin
 alone and (but a PDF) under a sandboxing policy, with one `Range` (`206`)
 so a video seeks. A file larger than one message goes up in chunks and
 resumes after a dropped connection (`begin --upload <id>` answers what it
-has); one untouched for a day is dropped. There is no fixed cap: every
+has). The hourly sweep drops uploads untouched for a day. Recover a lost
+upload ID with `media.open_uploads`, or cancel directly on `#/usage`. An admin of `*` can cancel
+another principal's upload at `#/usage/:principal` or `#/quota` after
+confirming the owner and file. Each successful cancellation logs the actor,
+owner, upload ID, file name and size.
+For uploads begun before V2-77, `began`, `held_until` and `held` are
+unknown. The finishing or canceling call settles the actual reservation.
+
+There is no fixed cap: every
 byte is asked of the uploader's allowance first (`media.bytes`; a link read
 counts `media.fetch.calls` and `media.fetch.bytes`, a byte served
 `media.egress.bytes`) — one call site, `menger_media::Allowance`, answered

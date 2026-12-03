@@ -89,6 +89,8 @@ mod tests {
 pub struct Hold {
     pub ticket: Option<String>,
     pub remaining: Option<u64>,
+    /// When the reservation expires (unix seconds).
+    pub expires: Option<i64>,
 }
 
 /// The quota service, as a service writing for a principal sees it.
@@ -99,7 +101,13 @@ pub trait Meter: Send + Sync {
     /// The write landed: `amount` of it counts (none: all reserved).
     async fn commit(&self, hold: Hold, amount: Option<u64>);
     /// The write did not land: nothing counts.
-    async fn release(&self, hold: Hold);
+    async fn release(&self, hold: Hold) {
+        if let Err(e) = self.release_amount(hold).await {
+            tracing::warn!("quota.release: {e}");
+        }
+    }
+    /// The amount returned by releasing a hold, zero when it has expired.
+    async fn release_amount(&self, hold: Hold) -> Result<u64, Refusal>;
     /// A deletion: `amount` of `source` back to `principal`.
     async fn credit(&self, principal: &str, source: &str, amount: u64);
 }
@@ -118,7 +126,7 @@ impl Meter for Unmetered {
         }
     }
     async fn commit(&self, _: Hold, _: Option<u64>) {}
-    async fn release(&self, _: Hold) {}
+    async fn release_amount(&self, _: Hold) -> Result<u64, Refusal> { Ok(0) }
     async fn credit(&self, _: &str, _: &str, _: u64) {}
 }
 

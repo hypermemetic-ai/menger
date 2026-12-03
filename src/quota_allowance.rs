@@ -41,12 +41,13 @@ pub fn denied(r: Refusal) -> Denied {
 impl menger_media::Allowance for Metered {
     async fn reserve(&self, principal: &str, source: &str, amount: u64) -> Result<Reservation, Denied> {
         match self.0.get().reserve(principal, source, amount).await {
-            Ok(Hold { ticket, .. }) => Ok(Reservation {
+            Ok(Hold { ticket, expires, .. }) => Ok(Reservation {
                 // Unmetered (no quota service attached) holds nothing: an id of its own.
                 id: ticket.unwrap_or_else(|| format!("unmetered-{}", uuid_like())),
                 principal: principal.to_string(),
                 source: source.to_string(),
                 amount,
+                expires,
             }),
             Err(r) => Err(denied(r)),
         }
@@ -54,14 +55,13 @@ impl menger_media::Allowance for Metered {
 
     async fn commit(&self, id: &str, amount: Option<u64>) {
         if !id.starts_with("unmetered-") {
-            self.0.get().commit(Hold { ticket: Some(id.to_string()), remaining: None }, amount).await;
+            self.0.get().commit(Hold { ticket: Some(id.to_string()), ..Hold::default() }, amount).await;
         }
     }
 
-    async fn release(&self, id: &str) {
-        if !id.starts_with("unmetered-") {
-            self.0.get().release(Hold { ticket: Some(id.to_string()), remaining: None }).await;
-        }
+    async fn release_amount(&self, id: &str) -> Result<u64, String> {
+        if id.starts_with("unmetered-") { return Ok(0) }
+        self.0.get().release_amount(Hold { ticket: Some(id.to_string()), ..Hold::default() }).await.map_err(|e| e.to_string())
     }
 }
 
@@ -113,13 +113,13 @@ impl menger_notes::quota::Quota for NotesMetered {
     fn release(&self, reserved: menger_notes::quota::Reserved) {
         if let Some(t) = reserved.hold {
             let meter = self.0.get();
-            Self::wait(meter.release(Hold { ticket: Some(t), remaining: None }));
+            Self::wait(meter.release(Hold { ticket: Some(t), ..Hold::default() }));
         }
     }
     fn commit(&self, reserved: menger_notes::quota::Reserved) {
         if let Some(t) = reserved.hold {
             let meter = self.0.get();
-            Self::wait(meter.commit(Hold { ticket: Some(t), remaining: None }, None));
+            Self::wait(meter.commit(Hold { ticket: Some(t), ..Hold::default() }, None));
         }
     }
     /// A squash: what `author` keeps shrank (credited back) or, their share
@@ -131,7 +131,7 @@ impl menger_notes::quota::Quota for NotesMetered {
             Self::wait(meter.credit(author, "notes.bytes", delta.unsigned_abs()));
         } else if let Ok(h) = self.hold(author, "notes.bytes", delta as u64) {
             if let Some(t) = h.hold {
-                Self::wait(meter.commit(Hold { ticket: Some(t), remaining: None }, None));
+                Self::wait(meter.commit(Hold { ticket: Some(t), ..Hold::default() }, None));
             }
         }
     }
@@ -159,13 +159,13 @@ impl menger_code::Allowance for CodeMetered {
 
     async fn commit(&self, id: &str, amount: u64) {
         if !id.starts_with("unmetered-") {
-            self.0.get().commit(Hold { ticket: Some(id.to_string()), remaining: None }, Some(amount)).await;
+            self.0.get().commit(Hold { ticket: Some(id.to_string()), ..Hold::default() }, Some(amount)).await;
         }
     }
 
     async fn release(&self, id: &str) {
         if !id.starts_with("unmetered-") {
-            self.0.get().release(Hold { ticket: Some(id.to_string()), remaining: None }).await;
+            self.0.get().release(Hold { ticket: Some(id.to_string()), ..Hold::default() }).await;
         }
     }
 
@@ -193,13 +193,13 @@ impl menger_logs::Allowance for LogsMetered {
 
     async fn commit(&self, id: &str, amount: u64) {
         if !id.starts_with("unmetered-") {
-            self.0.get().commit(Hold { ticket: Some(id.to_string()), remaining: None }, Some(amount)).await;
+            self.0.get().commit(Hold { ticket: Some(id.to_string()), ..Hold::default() }, Some(amount)).await;
         }
     }
 
     async fn release(&self, id: &str) {
         if !id.starts_with("unmetered-") {
-            self.0.get().release(Hold { ticket: Some(id.to_string()), remaining: None }).await;
+            self.0.get().release(Hold { ticket: Some(id.to_string()), ..Hold::default() }).await;
         }
     }
 }

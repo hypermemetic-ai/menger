@@ -41,6 +41,7 @@
     status = "live";
   }
   load();
+  b.on("media.uploads_changed", load);
 
   const NAMES = {
     "media.bytes": "files kept", "media.fetch.bytes": "fetched today", "media.fetch.calls": "fetches today",

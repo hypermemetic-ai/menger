@@ -478,6 +478,15 @@ async fn writes_past_the_rate_are_answered_too_many_writes_and_not_run() {
     }
     // Another principal has a bucket of its own; an admin of * none.
     assert_eq!(one(&other, "tickets.create", json!({"epic": "R", "title": "mine"})).await["type"], "created");
+    // Cancel spends the uploader's write token, even when the id names nothing.
+    let missing = "0".repeat(32);
+    let cancels = futures::future::join_all((0..8).map(|_| one(&other, "media.cancel", json!({"upload":missing})))).await;
+    let passed = cancels.iter().filter(|e| **e == json!({"type":"not_found", "upload":missing})).count();
+    let limited = cancels.iter().filter(|e| e["error_kind"] == "too_many_writes").count();
+    assert!(passed > 0 && limited > 0, "{cancels:?}");
+    assert_eq!(passed + limited, 8);
+    let reads = futures::future::join_all((0..8).map(|_| one(&other, "media.open_uploads", json!({})))).await;
+    assert!(reads.iter().all(|r| *r == json!({"type":"end", "uploads":0, "held":0})), "{reads:?}");
     let admins = futures::future::join_all((0..12).map(|i| one(&admin, "tickets.create", json!({"epic": "R", "title": format!("a{i}")})))).await;
     assert!(admins.iter().all(|a| a["type"] == "created"), "{admins:?}");
     // And it fills again with time.

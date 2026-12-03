@@ -157,7 +157,7 @@ VERSION --ui DIR` — publish, tag, and menger's bump, one step.
 (children `commits`, `filters`, `inputs`, `nav`, `revisions`, `subtasks`, `work`),
 `members` (child `teams`), `orgs`, `session`, `auth`, `ui`
 (child `slots`), `media` (V2-24: `media/`, `menger-media` — images by
-sha256 in `media.db`, `--media-db-path`), `notes` (V2-29, NOTES-3: `notes/`,
+sha256 in `media.db`, `--media-db-path`; V2-77: `media.open_uploads` lists the signed-in caller’s unfinished uploads. An editor cancels their own with `media.cancel`. An admin of `*` may list everyone’s and cancel another person’s upload by naming its owner. The `canceled` event names the upload owner in `principal`. The server logs the actor, owner, upload ID, file name and size), `notes` (V2-29, NOTES-3: `notes/`,
 `menger-notes` — notes as Yjs CRDTs in `notes.db`, `--notes-db-path`;
 who may is the gate's word on the note's organization, asked through
 its seam; the editor writes it at `#/note/:id`, and `#/doc/:id` opens the

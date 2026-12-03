@@ -35,7 +35,9 @@ use crate::auth_backend::MengerAuth;
 /// still sees what they store; V2-70: and its history (`quota.history`).
 /// ACCESS-66: and its requests for a role — made, read and taken back.
 /// ACCESS-73: and the note someone who holds nothing leaves for the admins.
-pub const SIGNED_IN_GRANTS: [&str; 11] = [
+/// V2-77: anyone signed in can list their uploads. Cancel checks the writer
+/// or admin grant inside the method so a refusal discloses no upload.
+pub const SIGNED_IN_GRANTS: [&str; 13] = [
     "session.whoami",
     "session.login",
     "session.logout",
@@ -45,6 +47,8 @@ pub const SIGNED_IN_GRANTS: [&str; 11] = [
     "members.access.mine",
     "members.access.withdraw",
     "members.note",
+    "media.open_uploads",
+    "media.cancel",
     "quota.usage",
     "quota.history",
 ];

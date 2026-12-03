@@ -1,16 +1,26 @@
 <!-- V2-31: the admin's table of everyone's usage — #/quota: the app's top in its `top` section, the palette in its `palette` section (ui/slots.json), quota-table between. SV-4: real Svelte (svelte/1), page-quota.rhx's port (ui/retired-rhx/). -->
 <script module>
-  export const uses = [];
+  export const uses = ["quota.schema", "media.schema", "members.mine"];
 </script>
 
 <script>
+  import { quotaAccess } from "./quota-usage.svelte";
+  import OpenUploads from "plexus-ui:open-uploads";
   import QuotaTable from "plexus-ui:quota-table";
+  const access = quotaAccess();
 </script>
 
 <section class="page page-quota">
   <div data-slot="top" data-here="quota"></div>
   <header class="page-title"><h1>usage — everyone</h1></header>
-  <QuotaTable/>
+  {#if access.table}
+    <QuotaTable readonly={access.maySet ? null : "true"}/>
+  {/if}
+  {#if access.admin}
+    <OpenUploads everyone="true" cancelable={access.mayCancel || null}/>
+  {:else if access.ready && !access.table}
+    <p class="page-title" data-refused="">Only an admin of everything can see everyone's usage.</p>
+  {/if}
   <div data-slot="palette"></div>
 </section>
 

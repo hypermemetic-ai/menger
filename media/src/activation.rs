@@ -97,8 +97,8 @@ impl MediaActivation {
     request = MediaRequest,
     typed_params,
     roles(
-        viewer = ["get", "info", "list", "usage", "unfurl"],
-        editor = [viewer, "put", "attach", "begin", "chunk", "finish", "fetch"],
+        viewer = ["get", "info", "list", "usage", "open_uploads", "unfurl"],
+        editor = [viewer, "put", "attach", "begin", "chunk", "finish", "cancel", "fetch"],
     )
 )]
 impl MediaActivation {
@@ -268,6 +268,41 @@ impl MediaActivation {
         futures::stream::once(crate::streams::usage(self.clone(), user, asked)).flat_map(futures::stream::iter)
     }
 
+    /// List your unfinished uploads, oldest first. Each open_upload gives the id, destination, size, progress and times. Ends with end { uploads, held, principals? }.
+    ///
+    /// Held counts uploads known to have a live reservation. Times are unix
+    /// seconds. Older uploads have no recorded start or reservation expiry.
+    /// An admin of * can list one principal or everyone, grouped by principal.
+    #[plexus_rpc::macros::method(group = "read", example(note = "my open uploads", params = r#"{}"#))]
+    pub async fn open_uploads(
+        &self,
+        #[from_auth(self.callers.verify)] user: Caller,
+        /// Whose uploads to list (admin of * only). Omit to see your own.
+        principal: Option<menger_tickets_api::vocab::Principal>,
+        /// List every principal's uploads (admin of * only).
+        everyone: Option<bool>,
+    ) -> impl Stream<Item = MediaEvent> + Send + 'static {
+        use futures::StreamExt;
+        futures::stream::once(crate::streams::open_uploads(self.clone(), user, principal.map(|p| p.to_string()), everyone.unwrap_or(false))).flat_map(futures::stream::iter)
+    }
+
+    /// Cancel your unfinished upload. An admin of * may name its owner to cancel another's. Yields canceled { upload, principal, received, released } with the upload owner, the bytes received and the bytes returned to that owner’s allowance.
+    ///
+    /// An editor cancels their own upload. A missing upload, a wrong owner,
+    /// or another principal's upload outside your permission yields not_found { upload }.
+    /// The server logs the actor, owner, upload id, name and size when the upload is dropped.
+    #[plexus_rpc::macros::method(group = "write", example(note = "drop my upload", params = r#"{"upload": "0f1e2d3c4b5a69788796a5b4c3d2e1f0"}"#))]
+    pub async fn cancel(
+        &self,
+        #[from_auth(self.callers.verify)] user: Caller,
+        /// The id from begin or open_uploads.
+        upload: UploadId,
+        /// The upload's owner. Omit for your own. Naming another requires admin on *.
+        principal: Option<menger_tickets_api::vocab::Principal>,
+    ) -> impl Stream<Item = MediaEvent> + Send + 'static {
+        futures::stream::once(crate::streams::writing(crate::streams::cancel(self.clone(), user, upload, principal.map(|p| p.to_string()))))
+    }
+
     /// Start (or resume) an upload of any size in chunks; yields upload { upload, size, received, chunk }.
     ///
     /// For a file too large for `put`. Say its `size` in bytes and its
@@ -303,7 +338,7 @@ impl MediaActivation {
         upload: Option<UploadId>,
     ) -> impl Stream<Item = MediaEvent> + Send + 'static {
         let _ = mime;
-        futures::stream::once(crate::streams::begin(self.clone(), user, ticket, note, name, size, upload))
+        futures::stream::once(crate::streams::writing(crate::streams::begin(self.clone(), user, ticket, note, name, size, upload)))
     }
 
     /// One chunk of an upload, at its byte offset; yields chunked { upload, received, size, duplicate }.
@@ -327,7 +362,7 @@ impl MediaActivation {
         /// Its bytes, standard base64.
         data: MediaData,
     ) -> impl Stream<Item = MediaEvent> + Send + 'static {
-        futures::stream::once(crate::streams::chunk(self.clone(), user, upload, offset, data))
+        futures::stream::once(crate::streams::writing(crate::streams::chunk(self.clone(), user, upload, offset, data)))
     }
 
     /// Finish an upload whose every byte came; yields stored { hash, mime, kind, name, bytes, width, height, duplicate }.
@@ -342,7 +377,7 @@ impl MediaActivation {
         /// The upload, as `begin` answered it.
         upload: UploadId,
     ) -> impl Stream<Item = MediaEvent> + Send + 'static {
-        futures::stream::once(crate::streams::finish(self.clone(), user, upload))
+        futures::stream::once(crate::streams::writing(crate::streams::finish(self.clone(), user, upload)))
     }
 
     /// Read a public link into a card; yields unfurled { url, kind, title, description, site, image, provider, embed }.

@@ -261,7 +261,7 @@ impl Meter for QuotaSeam {
         let (p, s) = (Self::principal(principal)?, Self::source(source)?);
         let events = self.client()?.reserve(p, s, amount).try_collect::<Vec<_>>().await.map_err(|e| Refusal::Failed(format!("quota.reserve: {e}")))?;
         match events.as_slice() {
-            [QuotaEvent::Reserved { ticket, remaining, .. }] => Ok(Hold { ticket: Some(ticket.clone()), remaining: *remaining }),
+            [QuotaEvent::Reserved { ticket, remaining, expires }] => Ok(Hold { ticket: Some(ticket.clone()), remaining: *remaining, expires: Some(*expires) }),
             [QuotaEvent::OverAllowance { source, used, cap, asked, .. }] => Err(Refusal::OverAllowance { source: source.clone(), used: *used, cap: *cap, asked: *asked }),
             [QuotaEvent::TooManyAtOnce { source, open, max, .. }] => Err(Refusal::TooManyAtOnce { source: source.clone(), open: *open, max: *max }),
             [QuotaEvent::BoxFull { used_percent, full_percent, .. }] => Err(Refusal::BoxFull { used_percent: *used_percent, full_percent: *full_percent }),
@@ -281,12 +281,15 @@ impl Meter for QuotaSeam {
         }
     }
 
-    async fn release(&self, hold: Hold) {
-        let Some(t) = hold.ticket.as_deref().and_then(Self::ticket) else { return };
-        if let Ok(c) = self.client() {
-            if let Err(e) = c.release(t).try_collect::<Vec<_>>().await {
-                tracing::warn!("V2-31: quota.release: {e}");
-            }
+    async fn release_amount(&self, hold: Hold) -> Result<u64, Refusal> {
+        let Some(id) = hold.ticket else { return Ok(0) };
+        let t = Self::ticket(&id).ok_or_else(|| Refusal::Failed(format!("invalid reservation id {id}")))?;
+        let events = self.client()?.release(t).try_collect::<Vec<_>>().await.map_err(|e| Refusal::Failed(format!("quota.release: {e}")))?;
+        match events.as_slice() {
+            [QuotaEvent::Released { amount, .. }] => Ok(*amount),
+            [QuotaEvent::Error { message }] if *message == crate::ledger::LedgerError::NoHold(id).to_string() => Ok(0),
+            [QuotaEvent::Error { message }] => Err(Refusal::Failed(message.clone())),
+            other => Err(Refusal::Failed(format!("quota.release answered {other:?}"))),
         }
     }
 

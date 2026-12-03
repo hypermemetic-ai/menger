@@ -16,7 +16,7 @@
 
 <script>
   import { bus } from "plexus-ui/host";
-  let { sheet = null } = $props();
+  let { sheet = null, readonly = false } = $props();
   const b = bus();
 
   const COLUMNS = [
@@ -44,6 +44,7 @@
     status = "live";
   }
   $effect(() => { sort; load(); });
+  b.on("media.uploads_changed", load);
 
   function amount(unit, n) {
     if (n == null) return "unlimited";
@@ -110,7 +111,7 @@
             {#if editing && editing.principal === row.principal && editing.source === source}
               <input data-cap-input="" aria-label={`${source} cap for ${row.principal}`} bind:value={editing.text} onkeydown={save} onblur={() => (editing = null)} use:focus/>
             {:else}
-              <button type="button" class="cap" data-action="quota.set" disabled={row.exempt} title={row.exempt ? "an admin of everything is never capped" : `the cap (${s.from}) — click to change`} onclick={() => edit(row, s)}>{amount(s.unit, s.cap)}</button>
+              <button type="button" class="cap" data-action="quota.set" disabled={row.exempt || !!readonly} title={row.exempt ? "an admin of everything is never capped" : readonly ? s.from : `the cap (${s.from}) — click to change`} onclick={() => edit(row, s)}>{amount(s.unit, s.cap)}</button>
             {/if}
           </span>
         {/each}
