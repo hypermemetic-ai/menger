@@ -27,6 +27,7 @@
 </script>
 
 <script>
+  import { appControls } from "./app-frame.svelte";
   import { untrack } from "svelte";
   import { wearSaved } from "./theme-picker.svelte";
   import { bus } from "plexus-ui/host";
@@ -44,8 +45,10 @@
     // A bound component is instantiated before its host is inserted.
     const frame = requestAnimationFrame(() => {
       const mark = node.closest("[data-slot]");
-      active = !sheet && window.parent === window && location.pathname === "/app/" &&
-        mark?.parentElement?.parentElement === document.body;
+      active = !sheet && appControls() && location.pathname === "/app/" &&
+        (mark?.parentElement?.parentElement === document.body ||
+          (window.parent !== window && mark?.parentElement?.parentElement?.matches(".page-mark[data-slot=page]") &&
+            mark.closest("app-frame")?.parentElement === document.body));
     });
     return { destroy: () => cancelAnimationFrame(frame) };
   }

@@ -64,6 +64,7 @@
 </script>
 
 <script>
+  import { appControls } from "./app-frame.svelte";
   import { tick } from "svelte";
   import { bus } from "plexus-ui/host";
 
@@ -72,7 +73,7 @@
   // The sheet's image: a drawing of a screenshot, made here (the page loads no image from another origin).
   const SAMPLE = { src: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><rect width="640" height="400" fill="#8aa"/><rect width="640" height="80" fill="#577"/></svg>'), alt: "a screenshot, opened large" };
   let shown = $state(sheet != null ? SAMPLE : null); // { src, alt }
-  const onApp = !/^\/(studio|frame)(\/|$)/.test(location.pathname) && window.parent === window;
+  const onApp = appControls();
 
   async function open(img) {
     reset(img.naturalWidth && img.naturalHeight ? { w: img.naturalWidth, h: img.naturalHeight } : null);

@@ -23,7 +23,8 @@
      opens nothing, and a ticket opened at `#/edit/:id` is not remembered). Keys: `escape` (outside
      the text) and the bar's *board* go to `#/board`; `n` is *new*; `/` the
      search. NOTES-4: a note's page is the note on the left and its slot
-     on the right (note-slot, placed by its bound mark), each scrolling on its
+     on the right (APP-122: a canvas note places its live pages and marker here, in the reader’s origin).
+     The ordinary slot is note-slot, placed by its bound mark, each scrolling on its
      own; under 760 px the two are tabs, the note first; the list of notes is
      a drawer at every width on a note. A ticket is drawn as before, with no
      slot. The page is flat on a note: hairlines, no shadow. NOTES-17 (the
@@ -38,7 +39,7 @@
      what is on the surface is drawn it says `editor.ready { id }` (sticky)
      for page-editor's loading tile. -->
 <script module>
-  export const uses = ["tickets.get", "tickets.watch", "notes.list", "notes.watch", "notes.create", "notes.search"];
+  export const uses = ["tickets.get", "tickets.watch", "notes.list", "notes.watch", "notes.create", "notes.search", "notes.slot"];
   export const LAST = "menger.editor.last";
   export const RECENT = "menger.editor.recent";
   /** What `menger.editor.last` names: `note:<id>` a note (`doc:<id>` before NOTES-3), anything else a ticket's id. */
@@ -59,6 +60,8 @@
   import { ticketHref, settle, activeOrg } from "./ticket-links.svelte";
   import Editor from "plexus-ui:editor-body";
   import Questions from "plexus-ui:ticket-questions";
+  import LiveCanvas from "plexus-ui:live-canvas";
+  import NoteMarker from "plexus-ui:note-marker";
   import NoteSlot from "plexus-ui:note-slot";
   import ShareControl from "plexus-ui:share-control";
 
@@ -71,7 +74,7 @@
   const byUid = live({ snapshot: "tickets.get", params: () => ({ id: uid }), key: "id", when: () => uid != null && id == null && note == null });
   const resolved = $derived(uid != null && id == null && note == null ? (byUid.rows.find((r) => r.id && r.title != null)?.id ?? null) : null);
   const remembered = () => { try { return localStorage.getItem(LAST) || null; } catch { return null; } };
-  const remember = (v) => { try { localStorage.setItem(LAST, v); } catch { /* a private window */ } };
+  const remember = (v) => { try { if (window.self === window.top) localStorage.setItem(LAST, v); } catch { /* a private window */ } };
   // NOTES-9: the recent are notes alone — a ticket a browser kept there before is left out.
   const readRecent = () => { try { const r = JSON.parse(localStorage.getItem(RECENT) || "[]"); return Array.isArray(r) ? r.filter((x) => x && typeof x.id === "string" && kindOf(x.kind) === "note") : []; } catch { return []; } };
   const notes = live({ snapshot: "notes.list", params: { limit: 200 }, changes: "notes.watch", changes_params: {}, key: "id",
@@ -88,6 +91,12 @@
   const cur = $derived(route ?? (uid != null && id == null && note == null ? null : rememberedInOrg));
   const current = $derived(cur?.id ?? null);
   const isNote = $derived(cur?.kind === "note");
+  const slot = live({ snapshot: "notes.slot", params: () => ({ id: current }), changes: "notes.watch",
+    changes_params: () => ({ id: current }), key: "id", when: () => !!current && isNote,
+    on: { slot_changed: "upsert:slot", props_changed: "upsert:slot" } });
+  const slotProps = $derived(slot.rows.find(r => r.id === current)?.props ?? {});
+  const canvas = $derived(slotProps["menger.canvas"]);
+  const nested = window.self !== window.top;
   $effect(() => { if (route?.kind === "note") { const v = "note:" + route.id; remember(v); last = v; } });
   // The note `#/` opened has an address: `#/note/<id>` takes the place of `#/` (no new history entry).
   // location.replace, not replaceState: the router and the top hear the hashchange.
@@ -110,7 +119,7 @@
   /** The note on the surface goes first in recent, by its title now (NOTES-9: a ticket is not kept there). */
   $effect(() => {
     const title = isNote ? titled.get(current) : null;
-    if (!cur || title == null) return;
+    if (nested || !cur || title == null) return;
     const row = { id: cur.id, title, kind: "note" };
     const next = [row, ...recent.filter((r) => r.id !== row.id)].slice(0, 12);
     if (JSON.stringify(next) === JSON.stringify(recent)) return;
@@ -190,6 +199,7 @@
   const fit = (w) => (pageW < 2 * SPLIT_MIN ? pageW / 2 : Math.min(pageW - SPLIT_MIN, Math.max(SPLIT_MIN, w)));
   const noteW = $derived(dragW ?? fit((split ?? SPLIT_DEFAULT) * pageW));
   const cols = $derived(!sideBySide ? undefined
+    : canvas && pageW > 0 ? Math.round(noteW * devicePixelRatio) / devicePixelRatio + "px minmax(0, 1fr)"
     : split == null && dragW == null ? "minmax(0, 42fr) minmax(0, 58fr)"
     : pageW > 0 ? `${noteW}px minmax(0, 1fr)` : `minmax(0, ${split}fr) minmax(0, ${1 - split}fr)`);
   // A component in the slot is laid out at its new width by the layout itself (a ResizeObserver hears it, a
@@ -321,13 +331,23 @@
       {#if current && isNote}
         <div class="tabs" role="tablist" aria-label="the note and its slot">
           <button type="button" role="tab" class="tab" data-tab="note" aria-selected={tab === "note"} onclick={() => (tab = "note")}>note</button>
-          <button type="button" role="tab" class="tab" data-tab="slot" aria-selected={tab === "slot"} onclick={() => (tab = "slot")}>slot</button>
+          <button type="button" role="tab" class="tab" data-tab="slot" aria-selected={tab === "slot"} onclick={() => (tab = "slot")}>{canvas ? "Live pages" : "slot"}</button>
         </div>
         <div class="col note-col" data-col="note">
           <div class="sheet">{#key `${cur.kind}:${current}`}<Editor id={current} kind={cur.kind} {sheet}/>{/key}
             {#if sheet == null}<div class="note-share">{#key current}<ShareControl note={current}/>{/key}</div>{/if}</div>
         </div>
-        <div class="col slot-col" data-col="slot">{#key current}<NoteSlot note={current}/>{/key}</div>
+        <div class="col slot-col" data-col="slot" data-canvas={canvas ? "" : undefined}>
+          {#key current}
+            {#if canvas && nested}<p class="canvas-message">Pages are not drawn inside a page.</p>
+            {:else if canvas && narrow}<p class="canvas-message">Live pages need a wider window.</p>
+            {:else if canvas}<LiveCanvas note={current} config={JSON.stringify(Object.fromEntries(Object.entries(slotProps).filter(([key]) => key === "menger.canvas" || key.startsWith("menger.canvas.frame."))))}/>
+            {:else}<NoteSlot note={current}/>{/if}
+          {/key}
+        </div>
+        {#if canvas && !nested && !narrow}
+          {#key current}<NoteMarker note={current} props={JSON.stringify(slotProps)}/>{/key}
+        {/if}
         {#if sideBySide && pageW > 0}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
           <div class="divider" data-field="divider" role="separator" aria-orientation="vertical" aria-label="the note and its slot: drag, or the arrow keys, to share the width; enter or a double-click puts it back"
@@ -427,6 +447,14 @@
   .page[data-two] { display: grid; grid-template-columns: minmax(0, 42fr) minmax(0, 58fr); overflow: hidden; }
   .page[data-two] .col { min-width: 0; min-height: 0; overflow: auto; }
   .note-col { container: note-col / size; /* NOTES-11: its height too, a third of which caps a note's picture (editor-body) */ background: var(--bg); }
+  .page[data-two] .slot-col[data-canvas] { overflow: hidden; padding: 0; }
+  .slot-col > :global([data-slot=live-canvas]), .slot-col :global(live-canvas) { display: block; height: 100%; }
+  .page:has(> :global([data-slot=note-marker])) { grid-template-rows: auto minmax(0,1fr); isolation:isolate; }
+  .page > :global([data-slot=note-marker]) { grid-area:1 / 1 / 2 / -1; pointer-events:none; }
+  .page:has(> :global([data-slot=note-marker])) > .col { grid-row:2; }
+  .page:has(:global([data-ink-layer][data-active=true])) .divider { pointer-events:none; }
+  .note-col:has(:global([data-action=share][aria-expanded=true])), .note-col:has(:global(.ask)), .note-col:has(:global([data-fold-menu])) { position:relative; z-index:4; }
+  .canvas-message { margin: 24px; color: var(--muted); }
   .slot-col { background: var(--bg); padding: 22px 20px 22px 8px; }
   /* NOTES-11: the slot's mark a column the column's height at least, so the slot's card can take the height left. */
   .slot-col > :global([data-slot=note-slot]) { display: flex; flex-direction: column; min-height: 100%; }

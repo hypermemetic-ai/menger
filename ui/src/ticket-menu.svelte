@@ -120,13 +120,14 @@
 </script>
 
 <script>
+  import { appControls } from "./app-frame.svelte";
   import { tick } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import { ticketHref, permalink, copyText, named } from "./ticket-links.svelte";
 
   let { sheet = null } = $props();
   const b = bus();
-  const onApp = !/^\/(studio|frame)(\/|$)/.test(location.pathname) && window.parent === window;
+  const onApp = appControls();
 
   // Who may put a section back: ui.slots.set's roles, held on `*` — known before a right click, so a
   // right click with nothing else to offer is the browser's at once.

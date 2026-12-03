@@ -1,0 +1,690 @@
+// APP-122. Real, signed-in pages in two browser sessions. The geometry checks
+// project the persisted polylines and SVG clips back through the browser's CTM.
+import { browserSession, devPrincipal } from "../../scripts/throwaway-login.mjs";
+import { push } from "../../scripts/ui-throwaway.mjs";
+import http from "node:http";
+
+export default async function(ctx) {
+  const {test,assert,eventually,sy,openPage,server,fs,path,session}=ctx;
+  const body = "# Mobile layout review\n\nUse the live pages beside this note to review the phone navigation.\n\n" +
+    Array.from({length:35},(_,i)=>"## "+(i+1)+". "+["Queue navigation","Question rows","Bottom menu","Page spacing"][i%4]+"\n\nCompare the touch targets and the space around the current selection.").join("\n\n");
+  const cell=(route="#/queue",x=26,y=96,id="phone")=>({id,route,x,y,w:390,h:844});
+  const desk=frames=>({frames});
+  const initialZoom=new Map();
+  const make=(frames=[],zoom=1)=>{
+    const id=sy("notes","create","--title","Mobile layout review","--body",body).find(e=>e.note).note.id;
+    patch(id,{"menger.canvas":desk(frames)});
+    if (zoom!==1) initialZoom.set(id,zoom);
+    return id;
+  };
+  function patch(id, patch) {
+    const file=path.join(path.dirname(session),"canvas-patch.json");
+    fs.writeFileSync(file,JSON.stringify(patch));
+    const result=sy("notes","props","--id",id,"--patch","@"+file);
+    assert(result.some(e=>e.slot),"write canvas fixture: "+(result[0]?.message??"no slot"));
+  }
+  const props=id=>sy("notes","slot","--id",id).find(e=>e.slot).slot.props;
+  const keys=id=>Object.keys(props(id)).filter(k=>k.startsWith("menger.ink."));
+  const viewport="[data-canvas-view]", layer="[data-ink-layer]", col='[data-col="note"]';
+  const frame=(p,id="phone")=>p.frameLocator('[data-frame-id="'+id+'"] iframe');
+  const bounds=(p,s)=>p.locator(s).boundingBox();
+  const near=(a,b,what,tol=.5)=>assert(Math.abs(a-b)<=tol,what+": "+a+" vs "+b);
+  async function opened(id,as) {
+    const doc=await openPage("#/note/"+id,{signedIn:true,as});
+    if(initialZoom.has(id)) {
+      await doc.page.evaluate(([id,zoom])=>localStorage.setItem("menger.livePages.view."+id,JSON.stringify({x:0,y:0,zoom})),[id,initialZoom.get(id)]);
+      await doc.page.reload();
+    }
+    await doc.page.setViewportSize({width:1440,height:960});
+    await doc.page.locator(viewport).waitFor();
+    await doc.page.locator('[data-ink-surface="canvas"]').waitFor({state:"attached"});
+    return doc;
+  }
+  async function visit(id,fn) {
+    const {page,context}=await opened(id);
+    try {await fn(page);} finally {await context.close();}
+  }
+  async function drag(p,x,y,dx,dy) {
+    await p.mouse.move(x,y); await p.mouse.down();
+    await p.mouse.move(x+dx,y+dy,{steps:12}); await p.mouse.up();
+  }
+  async function pan(p) {
+    const b=await bounds(p,viewport);
+    await drag(p,b.x+16,b.y+b.height-22,200,0);
+  }
+  async function zoom(p,x,y,delta) {
+    await p.mouse.move(x,y); await p.keyboard.down("Control");
+    await p.mouse.wheel(0,delta); await p.keyboard.up("Control");
+  }
+  const marker=p=>p.getByRole("button",{name:/^Marker/});
+  async function draw(p,pts) {
+    await p.mouse.move(...pts[0]); await p.mouse.down();
+    for(const pt of pts.slice(1)) await p.mouse.move(...pt);
+    await p.mouse.up();
+  }
+
+  const epic="CANVAS";
+  const ticket=sy("tickets","create","--epic",epic,"--kind","scope","--title","Review phone navigation").find(e=>e.ticket).ticket.id;
+  sy("tickets","queue","--id",ticket,"--urgency","now","--reason","Check the bottom menu");
+  await test("phone_queue_and_marker_off_make_a_real_write",async()=>{
+    const id=make([cell()]);
+    await visit(id,async p=>{
+      const f=frame(p), row=f.locator('[data-id="'+ticket+'"]');
+      await row.waitFor();
+      const native=await row.evaluate(e=>({w:e.ownerDocument.defaultView.innerWidth,h:e.ownerDocument.defaultView.innerHeight,
+        bar:e.ownerDocument.querySelector(".app-top").getBoundingClientRect().bottom}));
+      assert(native.w===390 && native.h===844,"native phone viewport");
+      near(native.bar,844,"bottom navigation");
+      await marker(p).click(); await p.keyboard.press("m");
+      assert(await p.locator(layer).getAttribute("data-active")==="false","marker off");
+      await row.locator('[data-action="tickets.snooze"]').click();
+      await eventually("real server snooze",()=>sy("tickets","queued","--id",ticket).some(r=>r.entry?.snoozed_until_unix> Date.now()/1000));
+    });
+  });
+
+  await test("framed_app_keeps_its_global_controls",async()=>{
+    const id=make([cell()]);
+    await visit(id,async p=>{
+      const f=frame(p),row=f.locator('[data-id="'+ticket+'"]');
+      await row.waitFor();
+      await row.click({button:"right"});
+      await f.locator("[data-ticket-menu]").waitFor();
+      await p.keyboard.press("Escape");
+      await row.locator("a").focus();
+      await p.keyboard.press("Control+k");await f.locator("[data-palette-input]").waitFor();await p.keyboard.press("Escape");
+      await f.getByRole("button",{name:"Follow agent"}).evaluate(b=>b.click());
+      await f.getByLabel("Agent name or principal").waitFor();
+      await f.locator("body").evaluate(el=>{
+        const image=new Image();image.src="/app/icon-192.png";image.alt="Frame image";
+        const block=document.createElement("div");block.dataset.zoomable="";block.append(image);el.append(block);image.click();
+      });
+      await f.getByRole("dialog",{name:"Frame image"}).waitFor();
+      await f.locator("dialog [data-action=close]").evaluate(b=>b.click());
+      await row.locator("a").focus();await p.keyboard.press("Control+e");
+      await eventually("studio opened inside its own frame",()=>p.locator("[data-frame-id] iframe").evaluate(e=>e.contentWindow.location.hash.startsWith("#/studio/page/")));
+    });
+  });
+
+  await test("pan_and_zoom_about_pointer_leave_text_still",async()=>{
+    const id=make([cell()]);
+    await visit(id,async p=>{
+      const selector='[data-frame-id="phone"]', before=await bounds(p,selector), text=await bounds(p,col+" .sheet");
+      await pan(p);
+      await eventually("200 pixel pan",async()=>Math.abs((await bounds(p,selector)).x-before.x-200)<.5);
+      const moved=await bounds(p,selector), c=await bounds(p,viewport);
+      const x=c.x+100,y=c.y+70;
+      await zoom(p,x,y,240);
+      await eventually("half zoom",async()=>Math.abs((await bounds(p,selector)).width-before.width/2)<.5);
+      const after=await bounds(p,selector), afterText=await bounds(p,col+" .sheet");
+      near(after.x,x+(moved.x-x)/2,"pointer x");near(after.y,y+(moved.y-y)/2,"pointer y");
+      near(afterText.x,text.x,"text x");near(afterText.y,text.y,"text y");
+    });
+  });
+
+  sy("members","grant","--principal",devPrincipal("canvas-reader"),"--role","editor","--scope","*");
+  await test("two_readers_move_resize_reload_open_and_remove_a_frame",async()=>{
+    const id=make([cell(),cell("#/board",9000,0,"far")]);
+    await visit(id,async p=>{
+      const other=await opened(id,"canvas-reader");
+      try {
+        const handle='[data-frame-id="phone"] header', h=await bounds(p,handle);
+        await drag(p,h.x+20,h.y+8,52,35);
+        await eventually("move echoed to reader",async()=>Math.abs((await bounds(other.page,handle)).x-h.x-52)<.5);
+        assert(await p.locator('[data-frame-id=far] iframe').count()===0,"distant page unloaded");
+        const frameEl=p.locator('[data-frame-id=phone]');
+        const size=frameEl.getByLabel("Frame size");
+        for (const [i,w,h] of [[1,768,1024],[2,1280,800],[0,390,844]]) {
+          await size.selectOption(String(i));
+          await eventually("size "+w,async()=>await frameEl.locator("iframe").evaluate((e,[w,h])=>e.contentWindow.innerWidth===w && e.contentWindow.innerHeight===h,[w,h]));
+        }
+        const prev=await frameEl.locator("iframe").evaluate(e=>e.contentWindow.performance.timeOrigin);
+        await frameEl.getByLabel("Reload page").click();
+        await eventually("frame reloaded",async()=>await frameEl.locator("iframe").evaluate((e,n)=>e.contentDocument.readyState==="complete" && e.contentWindow.performance.timeOrigin!==n,prev));
+        const popup=other.context.waitForEvent("page");
+        await other.page.locator('[data-frame-id=phone]').getByLabel("Open in tab").click();
+        const tab=await popup; await tab.waitForURL("**/app/#/queue"); await tab.close();
+        await frameEl.getByLabel("Remove frame").click();
+        await other.page.locator('[data-frame-id=phone]').waitFor({state:"detached"});
+        await p.getByLabel("App route").fill("#/search"); await p.getByRole("button",{name:"Add page"}).click();
+        await other.page.locator('iframe[title="#/search"]').waitFor();
+      } finally {await other.context.close();}
+    });
+  });
+
+  await test("live_pages_reconnects_to_frame_edits_and_ink_without_moving_the_view",async()=>{
+    const id=make([cell()]);
+    const reader=await opened(id,"canvas-reader");
+    try {
+      const p=reader.page, frameSel='[data-frame-id="phone"] iframe';
+      await frame(p).locator("[data-surface=queue-page]").waitFor();
+      await pan(p);
+      const before=await bounds(p,frameSel), documentTime=await p.evaluate(()=>performance.timeOrigin);
+      await reader.context.setOffline(true);
+      for(const f of p.frames()) await f.evaluate(()=>window.__pages?.sockets.forEach(s=>s.close()));
+      await visit(id,async other=>{
+        await other.locator('[data-frame-id="phone"]').getByLabel("Frame size").selectOption("1");
+        const r=await bounds(other,viewport);
+        await marker(other).click();await draw(other,[[r.x-18,r.y+130],[r.x+19,r.y+153]]);
+        await eventually("frame and stroke kept",()=>props(id)["menger.canvas.frame.phone"]?.w===768 && keys(id).length===1);
+      });
+      await reader.context.setOffline(false);
+      await eventually("reconnected to the frame edit",async()=>Math.abs((await bounds(p,frameSel)).width-768)<.5);
+      await eventually("sees both halves after reconnect",async()=>await p.locator("[data-ink]").count()===2);
+      const after=await bounds(p,frameSel);
+      near(after.x,before.x,"reader pan retained");
+      assert(await p.evaluate(()=>performance.timeOrigin)===documentTime,"same note document after reconnect");
+      patch(id,{[keys(id)[0]]:null});
+      await eventually("still watching",async()=>await p.locator("[data-ink]").count()===0);
+    } finally {await reader.context.close();}
+  });
+
+  await test("nested_canvas_and_narrow_window",async()=>{
+    const id=make();
+    const f=cell("#/note/"+id); f.w=1024;
+    patch(id,{"menger.canvas":desk([f])});
+    await visit(id,async p=>{
+      const nested=frame(p);
+      await nested.getByText("Pages are not drawn inside a page.").waitFor();
+      assert(await nested.locator("[data-frame-id]").count()===0,"no nested page frames");
+      const inner=sy("notes","create","--title","Framed note","--body","inside").find(e=>e.note).note.id;
+      await nested.locator("body").evaluate((el,id)=>el.ownerDocument.defaultView.location.hash="#/note/"+id,inner);
+      await nested.locator('[data-surface=editor-screen][data-ticket="'+inner+'"]').waitFor();
+      assert(await p.evaluate(()=>localStorage.getItem("menger.editor.last"))==="note:"+id,"framed navigation preserves the outer last note");
+      await p.setViewportSize({width:390,height:844});
+      await p.locator(col+" .cm-content").waitFor();
+      await p.getByRole("tab",{name:"Live pages"}).click();
+      await p.getByText("Live pages need a wider window.").waitFor();
+      assert(await p.locator("[data-frame-id]").count()===0,"phone keeps frames unloaded");
+    });
+  });
+
+  await test("another_origin_cannot_embed_the_app",async()=>{
+    // Another port on the same host keeps the real login cookie eligible.
+    const foreign=http.createServer((_req,res)=>{res.setHeader("content-type","text/html");res.end('<iframe src="'+server.origin+'/app/#/queue"></iframe>');});
+    await new Promise(resolve=>foreign.listen(0,"127.0.0.1",resolve));
+    const {page,context}=await openPage("#/queue");
+    try {
+      await page.locator("[data-surface=queue-page]").waitFor();
+      const blocked=[], resources=[];
+      page.on("console",m=>{if (/frame-ancestors|content security policy|x-frame-options/i.test(m.text())) blocked.push(m.text());});
+      page.on("requestfailed",req=>{if(req.url().startsWith(server.origin+"/app/") && /csp|frame|blocked.by.response/i.test(req.failure()?.errorText??"")) blocked.push(req.failure().errorText);});
+      page.on("request",req=>{if(req.url().startsWith(server.origin+"/app/") && req.resourceType()==="script") resources.push(req.url());});
+      const r=await context.request.get(server.origin+"/app/");
+      await page.goto("http://127.0.0.1:"+foreign.address().port+"/",{waitUntil:"domcontentloaded"});
+
+      assert(r.status()===200 && r.headers()["content-security-policy"].includes("frame-ancestors 'self'"),"signed-in app response");
+      await eventually("browser refused embedding",()=>blocked.length>0 || page.frames().some(f=>/chrome-error:|about:(neterror|blankblocked)/.test(f.url())));
+      assert(resources.length===0,"the refused frame never loads the app runtime");
+      console.log("foreign frame refusal",blocked[0]??page.frames().at(-1)?.url());
+    } finally {await context.close();await new Promise(resolve=>foreign.close(resolve));}
+  });
+  // Walk the rendered polylines, including every SVG transform and live viewport position.
+  const geometry=p=>p.locator(layer).evaluate(svg=>{
+    const screen=(el,x,y)=>{const pt=new DOMPoint(x,y).matrixTransform(el.getScreenCTM());return [pt.x,pt.y];};
+    const result={};
+    for (const s of ["note","canvas"]) {
+      const outer=svg.querySelector('[data-ink-surface="'+s+'"]'), line=outer.querySelector("polyline");
+      if(!line) return null;
+      const runs=[...outer.querySelectorAll("polyline")].map(l=>[...l.points].map(pt=>screen(l,pt.x,pt.y)));
+      const points=runs.flat();
+      const clip=outer.querySelector("clipPath rect");
+      const x=Number(clip.getAttribute("x")),y=Number(clip.getAttribute("y")),w=Number(clip.getAttribute("width")),h=Number(clip.getAttribute("height"));
+      // Nested SVG getBoundingClientRect() encloses its graphics in Chromium.
+      // Its clipping viewport is the specified rectangle in its parent SVG space.
+      const corner=screen(svg,outer.x.baseVal.value,outer.y.baseVal.value);
+      const end=screen(svg,outer.x.baseVal.value+outer.width.baseVal.value,outer.y.baseVal.value+outer.height.baseVal.value);
+      result[s]={points,runs, clip:[screen(line,x,y),screen(line,x+w,y+h)],viewport:[...corner,...end],
+        clipped:line.getAttribute("clip-path")==="url(#"+clip.parentNode.id+")" && getComputedStyle(outer).overflow==="hidden"};
+    }
+    return result;
+  });
+  function intersections(points,x) {
+    const out=[];
+    for(let i=1;i<points.length;i++) {
+      const [ax,ay]=points[i-1], [bx,by]=points[i];
+      if ((ax<x)===(bx<x)) continue;
+      const dx=bx-ax,dy=by-ay,n=Math.hypot(dx,dy);
+      out.push([x,ay+(x-ax)*dy/dx,dx/n,dy/n]);
+    }
+    return out;
+  }
+  function checkSeam(g,dx=0,dy=0) {
+    const nx=g.note.clip[1][0], cx=g.canvas.clip[0][0];
+    const cuts=(s,x)=>g[s].runs.flatMap(path=>intersections(path,x)).sort((a,b)=>a[1]-b[1]);
+    const a=cuts("note",nx), b=cuts("canvas",cx);
+    assert(a.length===2 && b.length===2,"two crossings per clip");
+    for(let i=0;i<2;i++) {
+      near(a[i][0],b[i][0]-dx,"crossing x");near(a[i][1],b[i][1]+dy,"crossing y");
+      near(a[i][2],b[i][2],"tangent x",.005);near(a[i][3],b[i][3],"tangent y",.005);
+    }
+    return a;
+  }
+  await test("circle_crossings_and_tangents_before_and_after_pan_and_scroll",async()=>{
+    const example=sy("notes","create","--title","Navigation notes","--body","Review the current page and its navigation.").find(e=>e.note).note.id;
+    const routes=["#/queue","#/board","#/ticket/"+ticket,"#/","#/note/"+example,"#/search","#/new"];
+    const frames=routes.map((route,i)=>cell(route,26+i*424,96,i===1?"board":"phone"+(i||"")));
+    const id=make(frames,.67);
+    assert(props(id)["menger.canvas"].frames.every(f=>f.w===390 && f.h===844),"seven phone viewports");
+    await visit(id,async p=>{
+      await frame(p).locator("[data-surface=queue-page]").waitFor();
+      await frame(p,"board").locator("[data-board]").waitFor();
+      const c=await bounds(p,viewport), x=c.x,y=c.y+280,r=107;
+      const circle=Array.from({length:81},(_,i)=>[x+r*Math.cos(i*Math.PI/40),y+r*Math.sin(i*Math.PI/40)]);
+      await marker(p).click();await draw(p,circle);
+      await eventually("both persisted halves rendered",async()=>!!await geometry(p));
+      const first=await geometry(p);
+      const saved=props(id), stroke=saved[keys(id)[0]];
+      assert(Array.isArray(stroke) && stroke[1] && typeof stroke[2]==="string" && typeof stroke[3]==="string","both compact parts and a text anchor");
+      for(const side of ["note","canvas"]) {
+        const pts=first[side].points;
+        assert(pts.length<circle.length/2,"each surface keeps a simplified arc");
+        assert(pts.every(([a]) => side==="note" ? a<x+40 : a>x-40),"no foreign arc stored");
+      }
+      near(first.note.clip[1][0],first.canvas.clip[0][0],"capture edges meet",.05);
+      near(first.note.clip[1][0],x,"edge follows the divider");
+      const crossings=checkSeam(first);
+      const png=await p.screenshot();
+      const seam=await p.evaluate(async({png,x,y})=>{
+        const image=new Image(); image.src="data:image/png;base64,"+png; await image.decode();
+        const cv=document.createElement("canvas");cv.width=image.width;cv.height=image.height;
+        const ctx=cv.getContext("2d");ctx.drawImage(image,0,0);
+        const rgb=(x,y)=>[...ctx.getImageData(x,y,1,1).data].slice(0,3);
+        const pen=getComputedStyle(document.querySelector("[data-ink]")).stroke;
+        ctx.fillStyle=pen;ctx.fillRect(0,0,1,1);
+        return {pen:rgb(0,0),pixels:Array.from({length:5},(_,i)=>rgb(Math.floor(x)-2+i,Math.floor(y)))};
+      },{png:png.toString("base64"),x,y:crossings[0][1]});
+      assert(seam.pixels.every(pixel=>pixel.every((ch,i)=>Math.abs(ch-seam.pen[i])<=2)),"solid pixels through seam: "+JSON.stringify(seam));
+      console.log("crossings",JSON.stringify(crossings));
+      if(process.env.PAGES_SHOTS) await p.screenshot({path:path.join(process.env.PAGES_SHOTS,"pass2-canvas-"+p.context().browser().browserType().name()+".png")});
+      await p.keyboard.press("m"); await pan(p);
+      await p.locator(col).evaluate(el=>{el.scrollTop+=100;});
+      await eventually("independent ink transforms",async()=>{
+        const g=await geometry(p);
+        return Math.abs(g.canvas.points[0][0]-first.canvas.points[0][0]-200)<.5 &&
+          Math.abs(g.note.points[0][1]-first.note.points[0][1]+100)<.5;
+      });
+      const moved=await geometry(p);
+      near(moved.canvas.clip[0][0],x+200,"captured canvas clip moved");
+      near(moved.note.clip[1][0],x,"note clip x");
+      for(const side of ["note","canvas"]) {
+        assert(moved[side].clipped,"kept clip and present viewport clip");
+        for(let i=0;i<first[side].points.length;i++) {
+          near(moved[side].points[i][0],first[side].points[i][0]+(side==="canvas"?200:0),"every point x");
+          near(moved[side].points[i][1],first[side].points[i][1]-(side==="note"?100:0),"every point y");
+        }
+      }
+      near(moved.note.viewport[2],moved.canvas.viewport[0],"surface viewports meet");
+      console.log("crossings after movement",JSON.stringify(checkSeam(moved,200,-100)));
+      const hits=await p.locator(layer).evaluate((svg,{x,y,r})=>{
+        // Ask the browser's hit tester about the painted strokes, including both clips.
+        const lines=Array.from(svg.querySelectorAll("polyline"));
+        for(const line of lines) line.style.pointerEvents="visibleStroke";
+        const at=(px,py)=>document.elementsFromPoint(px,py).filter(el=>lines.includes(el)).map(el=>el.closest("[data-ink-surface]").dataset.inkSurface);
+        try {return [at(x-r,y-100),at(x+r,y-100),at(x+200+r,y),at(x+200-r,y)];}
+        finally {for(const line of lines) line.style.removeProperty("pointer-events");}
+      },{x,y,r});
+      assert(JSON.stringify(hits)===JSON.stringify([["note"],[],["canvas"],[]]),"only the owned arcs are painted: "+JSON.stringify(hits));
+    });
+  });
+  await test("half_zoom_draws_under_pointer_and_scales_with_frame",async()=>{
+    const id=make([cell()],.5);
+    await visit(id,async p=>{
+      const f=await bounds(p,"[data-frame-id=phone] iframe");
+      const points=[[f.x+35,f.y+50],[f.x+80,f.y+75]].map(p=>p.map(Math.round));
+      await marker(p).click();await p.getByLabel("Blue",{exact:true}).click();
+      await p.getByLabel("Marker width").selectOption({label:"Broad"});
+      await p.mouse.move(...points[0]);await p.mouse.down();await p.mouse.move(...points[1]);
+      const ends=l=>l.evaluate(el=>{
+        const map=pt=>{const s=new DOMPoint(pt.x,pt.y).matrixTransform(el.getScreenCTM());return [s.x,s.y];};
+        return [map(el.points[0]),map(el.points[el.points.length-1])];
+      });
+      const preview=await ends(p.locator("[data-preview]"));
+      for(let i=0;i<2;i++) for(let j=0;j<2;j++) near(preview[i][j],points[i][j],"pointer preview");
+      await p.mouse.up();
+      const line=p.locator('[data-ink-surface="canvas"] polyline');await line.waitFor({state:"attached"});
+      const before=await ends(line);
+      for(let i=0;i<2;i++) for(let j=0;j<2;j++) near(before[i][j],points[i][j],"kept under pointer");
+      await p.keyboard.press("m");await zoom(p,points[0][0],points[0][1],-240);
+      await eventually("frame at full size",async()=>Math.abs((await bounds(p,"[data-frame-id=phone] iframe")).width-390)<.5);
+      const full=await bounds(p,"[data-frame-id=phone] iframe"), after=await ends(line);
+      for(let i=0;i<2;i++){
+        near(after[i][0]-full.x,2*(before[i][0]-f.x),"frame-relative x");
+        near(after[i][1]-full.y,2*(before[i][1]-f.y),"frame-relative y");
+      }
+      const v=props(id)[keys(id)[0]];
+      assert(v[0]===3 && v[4]===.5,"color and native width persisted");
+    });
+  });
+
+  await test("two_readers_draw_concurrently_erase_whole_and_undo",async()=>{
+    const id=make([cell()]);
+    await visit(id,async p=>{
+      // Independent browser processes give both readers a physical pointer
+      // capture at once, including on Firefox where tabs share one mouse.
+      const kind=ctx.browser.browserType();
+      const second=await kind.launch({executablePath:process.env[kind.name()==="firefox"?"FFX":"CHROMIUM"]});
+      const context=await second.newContext({viewport:{width:1440,height:960}});
+      const other={page:await context.newPage()};
+      try {
+        await context.addCookies((await browserSession(server.origin,"canvas-reader")).cookies);
+        await other.page.goto(server.origin+"/app/#/note/"+id);
+        await other.page.locator('[data-ink-surface="canvas"]').waitFor({state:"attached"});
+        const c=await bounds(p,viewport),x=c.x,y=c.y+100;
+        await Promise.all([marker(p).click(),marker(other.page).click()]);
+        const pairs=[[p,y],[other.page,y+75]];
+        // Both pointers are down before either reader commits.
+        await Promise.all(pairs.map(async([page,h])=>{await page.mouse.move(x-40,h);await page.mouse.down();await page.mouse.move(x+40,h);}));
+        for(const [page] of pairs) assert(await page.locator("[data-preview]").count()===1,"each reader holds a live stroke");
+        await Promise.all(pairs.map(([page])=>page.mouse.up()));
+        await eventually("both strokes kept",()=>keys(id).length===2);
+        for(const [page] of pairs) await eventually("both strokes, both surfaces on each reader",async()=>await page.locator("[data-ink]").count()===4);
+        // After the concurrent pair, make a newer stroke on the other page.
+        await draw(other.page,[[x-40,y+125],[x+40,y+125]]);
+        await eventually("all three strokes echoed",async()=>await p.locator("[data-ink]").count()===6);
+        await p.getByRole("button",{name:"Undo",exact:true}).click();
+        await eventually("undo removed one complete stroke",async()=>await other.page.locator("[data-ink]").count()===4 && keys(id).length===2);
+        const remaining=await other.page.locator('[data-ink-surface=note] polyline').evaluateAll(lines=>lines.map(l=>
+          new DOMPoint(l.points[0].x,l.points[0].y).matrixTransform(l.getScreenCTM()).y).sort((a,b)=>a-b));
+        near(remaining[0],y+75,"other reader's first stroke");near(remaining[1],y+125,"other reader's newest stroke");
+        await p.getByRole("button",{name:"Erase",exact:true}).click();await p.mouse.click(x-20,y+75);
+        await eventually("erase took another reader's stroke",async()=>await other.page.locator("[data-ink]").count()===2);
+        await other.page.getByRole("button",{name:"Undo",exact:true}).click();
+        await eventually("all three gone",async()=>await p.locator("[data-ink]").count()===0 && keys(id).length===0);
+      } finally {await second.close();}
+    });
+  });
+
+  await test("full_note_refuses_new_ink_and_keeps_every_old_stroke",async()=>{
+    const id=make([cell()]);
+    await visit(id,async p=>{
+      const c=await bounds(p,viewport),x=c.x,y=c.y+220;
+      await marker(p).click();await draw(p,[[x-20,y],[x+20,y]]);
+      await eventually("earlier stroke kept",()=>keys(id).length===1);
+      const before=props(id);
+      const pad=65536-Buffer.byteLength(JSON.stringify({...before,padding:""}))-8;
+      patch(id,{padding:"x".repeat(pad)});
+      await draw(p,[[x-22,y+50],[x+22,y+52]]);
+      await p.getByRole("alert").filter({hasText:"drawings are full"}).waitFor();
+      const after=props(id);
+      delete after.padding;
+      assert(JSON.stringify(before)===JSON.stringify(after),"all earlier props identical");
+      assert(await p.locator("[data-ink]").count()===2 && !await p.locator("[data-preview]").count(),"refused stroke gone");
+    });
+  });
+
+  await test("viewer_view_is_local_and_dirty_frames_wait_for_room",async()=>{
+    const reader="live-pages-viewer";
+    sy("members","grant","--principal",devPrincipal(reader),"--role","viewer","--scope","*");
+    const fixtures=Array.from({length:7},(_,i)=>cell("#/queue",12+i*45,95+i*60,"v"+i));
+    const id=make(fixtures);
+    const {page:p,context}=await opened(id,reader);
+    try {
+      const before=props(id);
+      const pages=p.locator("article iframe");
+      await eventually("three loaded",async()=>await pages.count()===3);
+      for(const f of ["v0","v1","v2"]) await frame(p,f).locator("[data-surface=queue-page]").waitFor();
+      await p.locator('[data-frame-id=v3] [data-frame-waiting]').waitFor();
+      const child=frame(p,"v0").locator("body");
+      await child.evaluate(body=>{
+        const input=body.ownerDocument.createElement("textarea"); body.prepend(input);input.value="draft";input.dispatchEvent(new Event("input",{bubbles:true}));
+      });
+      const held=await child.evaluate(el=>el.ownerDocument.defaultView.performance.timeOrigin);
+      await p.locator('[data-frame-id=v2]').getByLabel("Unload page").evaluate(b=>b.click());
+      await frame(p,"v3").locator("[data-surface=queue-page]").waitFor();
+      await p.locator(viewport).evaluate(el=>el.dispatchEvent(new WheelEvent("wheel",{deltaY:275,cancelable:true})));
+      await p.waitForTimeout(250);
+      assert(await child.evaluate(el=>el.ownerDocument.defaultView.performance.timeOrigin)===held,"typed frame kept alive");
+      await p.locator(viewport).evaluate(el=>el.dispatchEvent(new WheelEvent("wheel",{deltaX:1500,cancelable:true})));
+      assert(await pages.count()===3,"pan past viewport alone unloads nothing");
+      // A newly visible frame needs room. The two clean least-recent pages can give it up.
+      patch(id,{"menger.canvas.frame.fresh":cell("#/board",1530,370,"fresh")});
+      await frame(p,"fresh").locator("[data-board]").waitFor();
+      assert(await pages.count()===3 && await child.evaluate(el=>el.querySelector("textarea").value)==="draft","no fourth frame, typed input survives eviction");
+      const kept=props(id);delete kept["menger.canvas.frame.fresh"];
+      assert(JSON.stringify(kept)===JSON.stringify(before),"viewer's pan never writes props");
+      const transform=await p.locator("[data-canvas-world]").getAttribute("style");
+      await p.reload();await p.locator(viewport).waitFor();
+      assert(await p.locator("[data-canvas-world]").getAttribute("style")===transform,"view survives reload in this browser");
+      await visit(id,async other=>{
+        assert(await other.locator("[data-canvas-world]").getAttribute("style")!==transform,"second browser keeps its own view");
+      });
+    } finally {await context.close();}
+  });
+  await test("a_pan_cannot_overwrite_a_concurrent_frame_edit",async()=>{
+    const id=make([cell()]);
+    const first=await opened(id),other=await opened(id,"canvas-reader");
+    try {
+      const p=first.page,c=await bounds(p,viewport),x=c.x+12,y=c.y+c.height-30;
+      await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x+70,y);
+      await other.page.locator("[data-frame-id=phone]").getByLabel("Frame size").selectOption("1");
+      await eventually("new width seen during the pan",()=>p.locator("[data-frame-id=phone]").evaluate(e=>e.style.width==="768px"));
+      await p.mouse.move(x+110,y);await p.mouse.up();
+      assert(props(id)["menger.canvas.frame.phone"].w===768,"pan did not restore the old frame");
+      const matrix=await other.page.locator("[data-canvas-world]").evaluate(e=>new DOMMatrix(getComputedStyle(e).transform).e);
+      near(matrix,0,"other reader's view held still");
+    } finally {await first.context.close();await other.context.close();}
+  });
+  await test("oldest_offscreen_page_makes_room_and_typing_warns",async()=>{
+    const reader="limited-frame-reader";
+    sy("members","grant","--principal",devPrincipal(reader),"--role","editor","--scope","*");
+    const id=make([cell("#/queue",0,95,"old"),cell("#/queue",425,95,"next"),cell("#/queue",850,95,"keep"),cell("#/queue",1600,95,"new")]);
+    const {page:p,context}=await opened(id,reader);
+    try {
+      const panBy=dx=>p.locator(viewport).evaluate((el,deltaX)=>el.dispatchEvent(new WheelEvent("wheel",{deltaX,cancelable:true})),dx);
+      await frame(p,"old").locator("[data-surface=queue-page]").waitFor();
+      await frame(p,"next").locator("[data-surface=queue-page]").waitFor();
+      await panBy(430); await frame(p,"keep").locator("[data-surface=queue-page]").waitFor();
+      assert(await p.locator("[data-frame-id=old] iframe").count()===1,"little out of view but no pressure");
+      await panBy(850);await frame(p,"new").locator("[data-surface=queue-page]").waitFor();
+      assert(!await p.locator("[data-frame-id=old] iframe").count() && await p.locator("[data-frame-id=next] iframe").count()===1,"oldest unseen evicted first");
+      const field=frame(p,"new").locator("body");
+      await field.evaluate(el=>{const t=el.ownerDocument.createElement("textarea");el.prepend(t);t.value="draft";t.dispatchEvent(new Event("input",{bubbles:true}));});
+      const warned=new Promise(resolve=>p.once("dialog",async dialog=>{const message=dialog.message();await dialog.dismiss();resolve(message);}));
+      await p.locator("[data-frame-id=new]").getByLabel("Unload page").evaluate(el=>el.click());
+      assert((await warned).includes("typed") && await field.evaluate(el=>el.querySelector("textarea").value)==="draft","cancel preserves the typed page");
+    } finally {await context.close();}
+  });
+
+  await test("hostile_frame_records_are_bounded_and_independent_edits_merge",async()=>{
+    const frames=[null,{},cell("https://example.invalid"),{...cell(),w:10,h:99999},cell("#/new",0,0,"phone"),
+      ...Array.from({length:40},(_,i)=>cell("#/queue",4000+i*400,60,"far"+i))];
+    const id=make(frames), original=props(id)["menger.canvas"].frames;
+    await visit(id,async p=>{
+      assert(await p.locator("article[data-frame-id]").count()===24,"only 24 unique valid frames");
+      const f=p.locator("[data-frame-id=phone]");
+      assert(await f.count()===1 && await f.locator("strong").innerText()==="#/queue","first valid id wins");
+      const box=await f.locator(".glass").boundingBox();
+      assert(box.width===240 && box.height===2560,"both size limits");
+      const h=await f.locator("header").boundingBox();
+      await p.mouse.move(h.x+12,h.y+10);await p.mouse.down();await p.mouse.move(h.x+42,h.y+30);
+      patch(id,{"menger.canvas.frame.far0":cell("#/search",4900,99,"far0")});
+      await p.mouse.up();
+      await eventually("both frame patches kept",()=>{const v=props(id);return v["menger.canvas.frame.phone"]?.x===56 && v["menger.canvas.frame.far0"]?.x===4900;});
+      assert(JSON.stringify(props(id)["menger.canvas"].frames)===JSON.stringify(original),"editing one frame never resends its siblings");
+    });
+  });
+  await test("opaque_sandbox_cannot_embed_the_signed_in_app",async()=>{
+    const {page,context}=await openPage("#/queue");
+    try {
+      await page.locator("[data-surface=queue-page]").waitFor();
+      const refusals=[],responses=[],scripts=[];
+      page.on("console",m=>{if(/frame-ancestors|x-frame-options/i.test(m.text()))refusals.push(m.text());});
+      page.on("requestfailed",r=>{if(r.url().includes("/app/") && /csp|blocked.by.response|frame/i.test(r.failure()?.errorText))refusals.push(r.failure().errorText);});
+      page.on("request",r=>{if(r.resourceType()==="script")scripts.push(r.url());});
+      // Give the opaque document a real URL and no inherited frame-src.
+      // Supply the fixture cookie on its child navigation so a third-party
+      // cookie rule cannot substitute the login page for the signed-in app.
+      await page.route("**/opaque-parent",route=>route.fulfill({contentType:"text/html",body:'<iframe src="/app/?opaque-child"></iframe>'}));
+      const cookies=await context.cookies(server.origin);
+      await page.route("**/app/?opaque-child",async route=>{
+        const response=await route.fetch({headers:{...route.request().headers(),cookie:cookies.map(c=>c.name+"="+c.value).join("; ")}});
+        responses.push([response.status(),response.headers()["content-security-policy"]]);
+        await route.fulfill({response});
+      });
+      await page.evaluate(()=>{
+        const opaque=document.createElement("iframe");opaque.sandbox="allow-scripts";opaque.src="/opaque-parent";document.body.append(opaque);
+      });
+      await eventually("opaque child got the app policy",()=>responses.some(([status,csp])=>status===200 && csp.includes("frame-ancestors 'self'")));
+      await eventually("opaque parent refused",async()=>{
+        for (const f of page.frames().filter(f=>f.parentFrame()?.url().endsWith("/opaque-parent"))) {
+          const uri=await f.evaluate(()=>document.documentURI).catch(()=>"");
+          if(/chrome-error:|about:(neterror|blankblocked)/.test(uri)) return true;
+        }
+        return refusals.length>0;
+      });
+      assert(!scripts.length,"the refused document never starts its runtime");
+    } finally {await context.close();}
+  });
+  await test("ink_holds_300_ordinary_strokes_with_seven_live_pages",async()=>{
+    const id=make(Array.from({length:7},(_,i)=>cell("#/queue",900+i*424,95,"f"+i)));
+    await visit(id,async p=>{
+      const c=await bounds(p,viewport), x=Math.round(c.x),y=c.y+185;
+      await marker(p).click();
+      const circle=Array.from({length:91},(_,i)=>[x+32*Math.cos(2*Math.PI*i/90),y+32*Math.sin(2*Math.PI*i/90)]);
+      const arrow=[[x-32,y-8],[x+30,y+15],[x+22,y+1],[x+30,y+15],[x+13,y+17]];
+      // A joined handwritten "low": a tall loop, a closed bowl and two downstrokes.
+      const word=[[-43,8],[-35,1],[-28,-13],[-26,-20],[-30,-19],[-34,-10],[-36,3],[-33,9],[-27,10],
+        [-19,4],[-15,-3],[-20,-4],[-24,0],[-24,7],[-20,10],[-15,8],[-12,1],[-15,-3],[-9,0],
+        [-5,-4],[-6,5],[-4,10],[0,8],[5,-3],[4,6],[7,10],[11,8],[17,-4],[16,1],[21,1],[26,-2]].map(([a,b])=>[x+a,y+b]);
+      for(const pts of [circle,arrow,word]) await draw(p,pts);
+      await eventually("three ordinary strokes saved",()=>keys(id).length===3);
+      const kept=props(id), strokes=keys(id).map(k=>kept[k]), patchData={};
+      for(let i=3;i<300;i++) patchData["menger.ink."+i.toString(16).padStart(20,"0")]=strokes[i%3];
+      patch(id,patchData);
+      const all=props(id), bytes=Buffer.byteLength(JSON.stringify(all));
+      assert(keys(id).length===300 && all["menger.canvas"].frames.length===7 && bytes<=65536,"server kept the seven frames and 300 captured-shape strokes");
+      console.log("300 strokes and seven frames:",bytes,"bytes");
+    });
+  });
+
+  await test("ink_follows_the_same_words_through_wrap_and_crdt_edits",async()=>{
+    const id=make();
+    const text="The survey identifies a particular paragraph where the reader can mark the word porcelain before the next firing.";
+    sy("notes","save","--id",id,"--body",text);
+    await visit(id,async p=>{
+      const word=async page=>page.locator(col+" [data-block]").filter({hasText:"porcelain"}).first().evaluate(el=>{
+        const walk=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+        for(let n=walk.nextNode();n;n=walk.nextNode()) {
+          const at=n.data.indexOf("porcelain"); if(at<0) continue;
+          const r=document.createRange();r.setStart(n,at+3);r.setEnd(n,at+4);
+          const b=r.getBoundingClientRect();return [b.left+b.width/2,b.top+b.height/2];
+        }
+      });
+      const offset=async page=>{
+        const w=await word(page), pt=await page.locator('[data-ink-surface=note] polyline').evaluate(l=>{
+          const a=new DOMPoint(l.points[0].x,l.points[0].y).matrixTransform(l.getScreenCTM());return [a.x,a.y];
+        });
+        return [pt[0]-w[0],pt[1]-w[1]];
+      };
+      await marker(p).click();
+      const [x,y]=await word(p);await draw(p,[[x-9,y],[x+9,y]]);
+      await eventually("anchored stroke kept",()=>keys(id).length===1 && !!props(id)[keys(id)[0]][1]);
+      const start=await offset(p);
+      const check=async page=>{
+        const d=await offset(page);
+        return Math.abs(d[0]-start[0])<=.5 && Math.abs(d[1]-start[1])<=.5;
+      };
+      await p.keyboard.press("m");
+      const divider=p.getByRole("separator",{name:/the note and its slot/}),h=await divider.boundingBox();
+      await drag(p,h.x+4,h.y+155,-133,0);await eventually("divider reflow follows the glyph",()=>check(p));
+      await p.setViewportSize({width:1040,height:860});await eventually("window reflow follows the glyph",()=>check(p));
+      const other=await opened(id,"canvas-reader");
+      try {
+        await eventually("second reader at original width sees same words",()=>check(other.page));
+        const added="Material changes above.\n\n";
+        const edit=async add=>other.page.locator(col+" .cm-editor").evaluate((el,{add,added})=>{
+          const view=el.parentElement.editorView;view.dispatch({changes:add?{from:0,insert:added}:{from:0,to:added.length}});
+        },{add,added});
+        for(const add of [true,false]) {
+          await edit(add);
+          await eventually("remote CRDT edit arrived",()=>p.locator(col+" .cm-editor").evaluate((el,yes)=>el.parentElement.editorView.state.doc.toString().startsWith("Material changes")===yes,add));
+          await eventually("same glyph after inserting or removing a paragraph",()=>check(p));
+        }
+      } finally {await other.context.close();}
+    });
+  });
+  await test("note_popovers_and_drawer_take_the_pointer_above_ink",async()=>{
+    const id=make();
+    sy("notes","save","--id",id,"--body","The porcelain test needs another firing.");
+    await visit(id,async p=>{
+      const text=p.locator(col+" .cm-editor");
+      await text.evaluate(el=>{const v=el.parentElement.editorView;v.focus();v.dispatch({selection:{anchor:4,head:13}});});
+      await p.locator(col+" [data-action=ask-open]").click();
+      await marker(p).click();
+      const takesPointer=el=>{
+        const r=el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+      };
+      const ask=p.locator(col+" [data-ask] [data-field=instruction]");
+      assert(await ask.evaluate(takesPointer),"ask form above ink");
+      await ask.fill("Still porcelain?");await ask.press("Escape");
+      await marker(p).click();
+      await p.locator(col+" [data-action=share]").click();
+      await marker(p).click();
+      const card=p.getByRole("group",{name:"Who can read this"});
+      assert(await card.evaluate(takesPointer),"share card above ink");
+      await p.keyboard.press("/");
+      const scrim=p.getByRole("button",{name:"close the notes"});
+      await scrim.waitFor();
+      assert(await scrim.evaluate(takesPointer),"drawer scrim takes the pointer above the marker");
+    });
+  });
+  await test("marker_gestures_and_ink_during_delayed_write",async()=>{
+    const id=make([cell()]);
+    await visit(id,async p=>{
+      const c=await bounds(p,viewport), x=c.x,y=c.y+180;
+      await marker(p).click();
+      const toolbar=await marker(p).boundingBox(), note=await bounds(p,col);
+      assert(toolbar.y+toolbar.height<=note.y,"toolbar is outside the text column");
+      await p.evaluate(()=>{
+        const hold=[],proto=WebSocket.prototype,old=proto.send;
+        proto.send=function(data){if(typeof data==="string" && data.includes("notes.props"))hold.push([this,data]);else old.call(this,data);};
+        window.releaseInk=()=>{proto.send=old;for(const [socket,data] of hold)old.call(socket,data);return hold.length;};
+      });
+      await draw(p,[[x-30,y],[x+30,y]]);
+      assert(await p.locator("[data-ink]").count()===2 && !keys(id).length,"immediate ink before the write is sent");
+      assert(await p.evaluate(()=>releaseInk())===1,"one held write");
+      await eventually("kept ink replaces preview",()=>keys(id).length===1);
+      await p.mouse.move(x-35,y+10);await p.mouse.wheel(0,90);
+      await eventually("wheel scrolls the note while marking",()=>p.locator(col).evaluate(e=>e.scrollTop>=80));
+      const world=p.locator("[data-canvas-world]");
+      const matrix=()=>world.evaluate(e=>{const m=new DOMMatrix(getComputedStyle(e).transform);return [m.a,m.e,m.f];});
+      const before=await matrix();
+      await p.mouse.move(x+30,y);await p.mouse.wheel(50,30);
+      await eventually("wheel pans live pages while marking",async()=>Math.abs((await matrix())[1]-before[1]+50)<.5);
+      await zoom(p,x+40,y,240);await eventually("modified wheel zooms while marking",async()=>Math.abs((await matrix())[0]-.5)<.005);
+      await p.locator(layer).evaluate((el,{x,y})=>{
+        const send=(type,points)=>{const e=new Event(type,{cancelable:true,bubbles:true});Object.defineProperty(e,"touches",{value:points.map(([a,b])=>({clientX:a,clientY:b}))});el.dispatchEvent(e);};
+        send("touchstart",[[x+40,y],[x+80,y]]);send("touchmove",[[x+20,y],[x+100,y]]);send("touchend",[]);
+        send("touchstart",[[x-40,y],[x-80,y]]);send("touchmove",[[x-40,y-80],[x-80,y-80]]);send("touchend",[]);
+      },{x,y});
+      await eventually("two-touch pinch and note scroll",async()=>Math.abs((await matrix())[0]-1)<.005 && await p.locator(col).evaluate(el=>el.scrollTop>=160));
+      assert(keys(id).length===1,"gestures never stored a second stroke");
+    });
+  });
+
+  await test("pushing_the_interface_updates_each_open_page_frame",async()=>{
+    const id=make([cell("#/board",15,95,"a"),cell("#/board",430,95,"b")],.66);
+    const switchTo=async newer=>{
+      if(ctx.load) return ctx.load(newer?(process.env.HOT_BUNDLE || "hot.tar"):(process.env.CANVAS_BUNDLE || "app122.tar"));
+      const r=push(server,session,path.join(path.dirname(session),"signer.key"),newer?ctx.v2:ctx.v1);
+      assert(r.type==="pushed","real interface push");
+    };
+    try {
+      await switchTo(false);
+      await visit(id,async p=>{
+        const frames=["a","b"].map(i=>frame(p,i));
+        for(const f of frames) {
+          await f.locator("[data-board]").waitFor();
+          assert(!await f.locator(".board-newer").count(),"original live board");
+        }
+        const documents=await Promise.all(frames.map(f=>f.locator("[data-board]").evaluate(el=>el.ownerDocument.defaultView.performance.timeOrigin)));
+        await switchTo(true);
+        for(const [i,f] of frames.entries()) {
+          await f.locator(".board-newer").waitFor();
+          assert(await f.locator("[data-board]").evaluate(el=>el.ownerDocument.defaultView.performance.timeOrigin)===documents[i],"open frame hot-swapped in place");
+        }
+      });
+    } finally {if (!ctx.load) await switchTo(true);}
+  });
+}

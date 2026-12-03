@@ -1,5 +1,16 @@
 <script module>
   export const uses = [];
+  /** Global app controls also belong to a live page inside our own app.
+   * Reading an opaque or foreign parent's location throws. */
+  export function appControls() {
+    if (/^\/(studio|frame)(\/|$)/.test(location.pathname)) return false;
+    if (window.parent === window) return true;
+    try {
+      const parent = window.parent.location;
+      return parent.origin === location.origin && (parent.pathname === "/app/" || parent.pathname === "/");
+    } catch { return false; }
+  }
+
   export const framePages = {
     "#/": "page-editor",
     "#/board": "board-frame",
