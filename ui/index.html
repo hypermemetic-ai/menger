@@ -48,8 +48,6 @@ a, button, input, select, textarea, summary, label, tr, li, [role=tab], [role=op
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0s !important; transition-duration: 1ms !important; transition-delay: 0s !important; } }
 button:active { transform: translateY(1px); }
 ::view-transition-group(*) { animation-duration: var(--m-page); animation-timing-function: var(--e-move); }
-/* A page that is moving can still be pressed. */
-::view-transition { pointer-events: none; }
 ::view-transition-old(root) { animation: vt-out 260ms var(--e-leave) both; }
 ::view-transition-new(root) { animation: vt-in 480ms 140ms var(--e-enter) both; }
 :root[data-vt=back]::view-transition-new(root) { animation-name: vt-back; }

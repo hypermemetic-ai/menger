@@ -29,13 +29,16 @@
      `palette.open`), and show the chord keys-global lists first. -->
 <script module>
   export const suite = "core";
-  export const uses = ["tickets.health", "tickets.watch", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history", "orgs.list", "logs.append"];
+  export const uses = ["tickets.health", "tickets.watch", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history", "orgs.list", "logs.append", "tickets.nav.groups", "tickets.nav.counts", "tickets.nav.member", "tickets.filters.list", "tickets.list"];
+  /** The page change in progress: one for the page, whichever of its tops began it. */
+  const move = { now: null };
 </script>
 
 <script>
   import { organizationChoices } from "./orgs-list.svelte";
   import StudioOpen from "plexus-ui:studio-open";
   import SearchSelect from "./search-select.svelte";
+  import NavTree from "plexus-ui:nav-tree-sv";
   import MotionWatch from "./motion-watch.svelte";
   import FaultWatch from "./fault-watch.svelte";
   import ThemePicker from "./theme-picker.svelte";
@@ -83,16 +86,26 @@
       if (title) title.style.viewTransitionName = "subject";
       document.documentElement.dataset.vt = a.classList.contains("side-link") ? "back" : "on";
       const want = title ? ".ticket-head .title" : null;
-      document.startViewTransition(async () => {
+      move.now = document.startViewTransition(async () => {
         if (title) title.style.viewTransitionName = "";
         location.hash = to;
         // The next page is waited for, and only so long: past this it draws as it comes.
         const until = performance.now() + 260;
         do { await new Promise((r) => setTimeout(r, 20)); } while (performance.now() < until && want && !document.querySelector(want));
-      }).finished.finally(() => { delete document.documentElement.dataset.vt; });
+      });
+      const mine = move.now;
+      mine.finished.finally(() => { if (move.now === mine) { move.now = null; delete document.documentElement.dataset.vt; } });
+    };
+    // While a page moves the browser gives a press to nothing: the move ends at once and what is under the press gets it.
+    const pressed = (e) => {
+      if (!move.now || e.target !== document.documentElement || e.button) return;
+      move.now.skipTransition();
+      const { clientX: x, clientY: y } = e;
+      move.now.finished.finally(() => requestAnimationFrame(() => document.elementFromPoint(x, y)?.closest("a, button, summary, [role=button], [role=tab], label")?.click()));
     };
     addEventListener("click", click);
-    return () => removeEventListener("click", click);
+    addEventListener("pointerdown", pressed, true);
+    return () => { removeEventListener("click", click); removeEventListener("pointerdown", pressed, true); };
   });
   function fold() { thin = !thin; try { localStorage.setItem("menger.side", thin ? "thin" : "wide"); } catch { /* this page only */ } }
   const born = live({ snapshot: "tickets.health", params: {}, changes: "tickets.watch", changes_params: { membership: true },
@@ -143,6 +156,12 @@
     addEventListener("hashchange", hashMoved);
     return () => removeEventListener("hashchange", hashMoved);
   });
+  // The tree: Tickets pressed again, on a page of tickets. Going anywhere closes it.
+  const onTickets = $derived(/^#\/(board|f|ticket|t)\b/.test(hash));
+  const ticketHere = $derived(hash.match(/^#\/ticket\/([A-Za-z0-9.]+-\d+)/)?.[1] ?? hash.match(/^#\/t\/[^/]+\/([A-Z][A-Z0-9.]*-\d+)/)?.[1] ?? null);
+  let tree = $state(false);
+  $effect(() => { void hash; tree = false; });
+  $effect(() => { if (tree) return b.keys({ escape: { to: () => (tree = false), in_inputs: true, only: true, label: "close the tree" } }); });
   // The page you are on: the listed one the hash names, else the page's own word (`here`).
   const current = $derived(pages.find((p) => p.href === hash.split("?")[0])?.name ?? (pages.some((p) => p.name === here) ? here : null) ?? here);
 
@@ -223,7 +242,7 @@
   </div>
   <nav class="side-main" aria-label="Main" bind:this={sideNav}>
     <i class="side-mark" aria-hidden="true" style:transform={mark} style:opacity={markOn ? 1 : 0}></i>
-    <a class="side-link" href="#/board" aria-current={/^#\/(board|f|ticket|t)\b/.test(hash) ? "page" : undefined} title={thin ? "Tickets" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Tickets</span></a>
+    <a class="side-link" href="#/board" aria-expanded={onTickets ? tree : undefined} onclick={(e) => { if (onTickets && !e.metaKey && !e.ctrlKey) { e.preventDefault(); tree = !tree; } }} aria-current={/^#\/(board|f|ticket|t)\b/.test(hash) ? "page" : undefined} title={thin ? "Tickets" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Tickets</span></a>
     <a class="side-link" href="#/" onclick={(e) => { if (/^#\/note\b/.test(hash)) { e.preventDefault(); b.emit("notes.list", {}); } }} aria-current={hash === "#/" || /^#\/(note|edit|doc)\b/.test(hash) ? "page" : undefined} title={thin ? "Notes" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg><span>Notes</span></a>
     <a class="side-link" href="#/queue" aria-current={hash === "#/queue" || hash.startsWith("#/queue") ? "page" : undefined} title={thin ? "Queue" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Queue</span></a>
     <a class="side-link" href="#/search" aria-current={hash === "#/search" || hash.startsWith("#/search") ? "page" : undefined} title={thin ? "Search" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5"/></svg><span>Search</span></a>
@@ -265,6 +284,13 @@
   <KeysGlobal/>
   <ImageZoom/>
   <TicketMenu/>
+  {#if tree}
+    <button class="tree-scrim" type="button" aria-label="Close the tree" tabindex="-1" onclick={() => (tree = false)}></button>
+    <aside class="tree" data-surface="tree" aria-label="Ticket tree">
+      <p class="tree-head"><a href="#/board">Recent</a><a href={"#/f/" + encodeURIComponent("· order code")}>All tickets</a></p>
+      <NavTree filter={filter} current={ticketHere}/>
+    </aside>
+  {/if}
 </header>
 <!-- ACCESS-73: someone who holds nothing is told so under the bar of every page, with a note for the admins. -->
 <WaitingNote/>
@@ -304,6 +330,13 @@
   .top-pages-menu { animation: menu-in var(--m-small) var(--e-enter); transform-origin: 0 30%; position: fixed; left: calc(var(--side) + 8px); top: 72px; z-index: 40; display: flex; flex-direction: column; gap: 4px; width: 320px; padding: 10px; background: var(--card); border: var(--border) solid var(--line); box-shadow: 0 10px 30px var(--shadow); }
   .side-tools :global(.tp-panel) { animation: menu-in var(--m-small) var(--e-enter); transform-origin: 0 100%; }
   @keyframes menu-in { from { opacity: 0; transform: scale(.97) translateX(-8px); } }
+  .tree { position: fixed; z-index: 30; left: var(--side); top: 0; bottom: var(--foot); width: min(380px, calc(100vw - var(--side))); box-sizing: border-box; overflow: auto; padding: 18px 12px 28px; white-space: normal; background: var(--bg); border-right: var(--border) solid var(--line); animation: tree-in var(--m-panel) var(--e-enter); }
+  .tree-scrim { position: fixed; z-index: 29; inset: 0 0 var(--foot) var(--side); padding: 0; background: var(--shadow); border: 0; animation: scrim-in var(--m-panel) linear; }
+  .tree-head { display: flex; gap: 4px; margin: 0 0 8px; }
+  .tree-head a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; font-size: 15px; color: var(--ink); }
+  .tree-head a:hover { background: var(--hover); }
+  @keyframes tree-in { from { opacity: 0; translate: -14px 0; } }
+  @keyframes scrim-in { from { opacity: 0; } }
   .side-mark { position: absolute; left: 0; top: 0; width: 3px; height: 20px; margin-top: 13px; background: var(--ink); transition: transform var(--m-panel) var(--e-move), opacity var(--m-small) linear; }
   .top-pages-menu input { padding: 4px 8px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .top-pages-menu input:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }

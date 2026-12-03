@@ -5,7 +5,6 @@
   "board-frame": {
     "top": "app-top",
     "bar": "board-layout-sv",
-    "nav": "nav-tree-sv",
     "facets": "nav-facets",
     "saved": "filters-saved",
     "keys": "keys-help",
@@ -16,7 +15,6 @@
   },
   "page-ticket": {
     "top": "app-top",
-    "nav": "nav-tree-sv",
     "palette": "jump-palette-sv",
     "tile": "menger-tile"
   },
