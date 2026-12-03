@@ -28,22 +28,16 @@
      surface again"); a body is edited at `…/edit` and in the form (`e`).
      SV-4: real Svelte (svelte/1), page-ticket.rhx's port
      (ui/retired-rhx/).
-     The nav beside the ticket (the owner, 2026-11-12: "I want to see the nav next to the ticket … it should be
-     collapsable"): a column left of the ticket holding the page's `nav` section (nav-tree-sv by
-     ui/slots.json), under the top as the page scrolls, the window's height below it. Its button hides it and shows it; hidden, the section
-     is not placed, so it reads nothing. Which it is is kept in this browser (`menger.ticket.nav`), shown
-     unless it was hidden. On a narrow window it is not drawn. Marks: `[data-surface=ticket-nav]`
-     (`data-nav=open|closed`), `[data-nav-hide]` (`[aria-expanded]`).
-     The column right of the body collapses the same way (the owner: "the information section should also be
+     The tree is the sidebar's (Tickets pressed again, app-top): none is drawn beside the ticket.
+     The column right of the body collapses (the owner: "the information section should also be
      collapsed"): the actions, the commits, the history and the revisions. `hide ›` above it takes the column
      away and gives the body the width; hidden, its parts are not placed, so they read nothing. Hidden by hand
      is kept in this browser (`menger.ticket.side`) and holds at every width. The page also collapses the
-     column by itself when the window is under 1360px wide, before the nav goes (under 960px); its button
+     column by itself when the window is under 1360px wide; its button
      shows it there, under the body on a narrow window, until the window next crosses 1360px, and that is not
      kept. The width is read in script, so a collapsed column's parts are not placed either. Marks:
      `.tp[data-side=open|closed]` (closed, `data-side-why=hand|width`), `[data-side-hide]` (`[aria-expanded]`).
-     SHELL.176-4: the nav section is handed the ticket open here (`data-current`), which the nav opens the
-     way to, marks and scrolls to (nav-tree-sv). UI-20: the `tile` section (menger-tile by ui/slots.json)
+     UI-20: the `tile` section (menger-tile by ui/slots.json)
      covers the ticket until it is ready (`data-ready`): answered for this id and its body drawn. -->
 <script module>
   export const uses = ["tickets.get", "tickets.watch", "tickets.revisions.list"];
@@ -80,13 +74,6 @@
     "g b": { to: () => b.navigate("#/board"), label: "go to the board" },
   });
 
-  // The nav beside the ticket: shown unless this browser hid it.
-  const NAV = "menger.ticket.nav";
-  let nav = $state((() => { try { return localStorage.getItem(NAV) !== "closed"; } catch { return true; } })());
-  function toggleNav() {
-    nav = !nav;
-    try { localStorage.setItem(NAV, nav ? "open" : "closed"); } catch { /* a private window */ }
-  }
   // The column right of the body: hidden by hand when this browser hid it; collapsed by the page when the
   // window is under 1360px wide, unless its button showed it since the window last crossed that width.
   const SIDE = "menger.ticket.side";
@@ -195,13 +182,7 @@
   .tp-frame > .ticket-page { position: relative; flex: 1; min-width: 0; }
   /* UI-20: the loading tile over the ticket until it is ready. */
   .tp-tile { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
-  .tp-nav { position: sticky; flex: none; width: 300px; box-sizing: border-box; overflow: auto; background: var(--panel); border: 0; }
-  /* EDITOR-25 (the owner: "I don't want scroll bar on the nav"): it scrolls by the wheel, the keys and touch, and draws no bar. */
-  .tp-nav { scrollbar-width: none; }
-  .tp-nav::-webkit-scrollbar { display: none; }
-  .tp-nav[data-nav=closed] { width: auto; background: transparent; border-right: 0; }
   .tp-nav-toggle { display: block; margin: 6px 6px 2px auto; padding: 1px 8px; font: inherit; font-size: 13px; color: var(--muted); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-pill); cursor: pointer; }
-  .tp-nav[data-nav=closed] .tp-nav-toggle { margin: 8px 0 0 8px; }
   .tp-nav-toggle:hover, .tp-nav-toggle:global([data-sheet~=hover]) { color: var(--ink); background: var(--hover); }
   .tp-nav-toggle:focus-visible, .tp-nav-toggle:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 2px; }
   .crumbs { display: flex; align-items: center; padding: 8px max(28px, calc((100% - 1284px) / 2)) 0; font-size: 13px; color: var(--muted); }
@@ -239,7 +220,6 @@
   @media (max-width: 960px) {
     .tp { grid-template-columns: minmax(0, 1fr); padding: 12px 16px 40px; }
     .crumbs { display: none; }
-    .tp-nav { display: none; }
     .head, .main, .side, .revs, .revs:has(:global([data-open="true"])) { grid-column: 1; grid-row: auto; }
   }
   @media (prefers-reduced-motion: reduce) {
