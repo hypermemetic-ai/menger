@@ -1,9 +1,11 @@
 {
+  "app-frame": {
+    "top": "app-top"
+  },
   "page-shell": {
     "main": "hello-list"
   },
   "board-frame": {
-    "top": "app-top",
     "bar": "board-layout-sv",
     "facets": "nav-facets",
     "saved": "filters-saved",
@@ -14,81 +16,62 @@
     "tile": "menger-tile"
   },
   "page-ticket": {
-    "top": "app-top",
     "palette": "jump-palette-sv",
     "tile": "menger-tile"
   },
   "page-named": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-new": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-search": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-queue": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-ready": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-gantt": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-waves": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-filters": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-orgs": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-users": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-releases": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-sheet": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-editor": {
-    "top": "app-top",
     "palette": "jump-palette-sv",
     "tile": "menger-tile"
   },
   "page-usage": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-quota": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-media": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-components": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-studio": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   }
 }

@@ -1,6 +1,5 @@
 <!-- EDITOR-32: the media page, #/media (owner, 2026-11-15: "a media page that shows all saved media, should be
-     able to get to the tickets they are on too"). svelte/1. The app's top in its `top` section and the
-     palette in its `palette` section (app-top by ui/slots.json), as every page; between, a grid of every
+     able to get to the tickets they are on too"). svelte/1. The page holds its palette and a grid of every
      file `media.list` answers the reader, newest first:
 
      - an image as a thumbnail from `/media/<hash>` — never inside a link or a control, so a click on it
@@ -115,7 +114,6 @@
 </script>
 
 <section class="page page-media">
-  <div data-slot="top" data-here="media"></div>
   <header class="page-title">
     <h1>media</h1>
     <span class="sub">your files, and every file kept for a ticket or a note you can read</span>
@@ -174,7 +172,7 @@
 <span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
 
 <style>
-  .page-media { padding-bottom: 40px; min-height: 100vh; min-height: calc(100dvh - var(--foot, 0px)); color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
+  .page-media { padding-bottom: 40px; min-height: 100vh; min-height: var(--page-height, calc(100dvh - var(--foot, 0px))); color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
   .page-title { display: flex; align-items: baseline; gap: 12px; max-width: 1340px; margin: 0 auto; padding: 16px 24px 0; }
   .page-title .up { margin-left: auto; white-space: nowrap; }
   .pick { display: none; }

@@ -143,7 +143,15 @@
   const plain = (s) => (s ?? "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*#>_~|]+/g, " ").replace(/\s+/g, " ").trim();
   let listBox = $state(null);
   function findKey(e) {
-    if (e.key === "Enter" && hits.length) { e.preventDefault(); open({ kind: "note", id: hits[0].id }); }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      drawer = false;
+      const toggle = e.currentTarget.closest("app-frame")?.querySelector('.side-link[href="#/"]');
+      if (toggle) toggle.focus();
+      else e.currentTarget.blur();
+    }
+    else if (e.key === "Enter" && hits.length) { e.preventDefault(); open({ kind: "note", id: hits[0].id }); }
     else if (e.key === "ArrowDown") { const first = listBox?.querySelector("[data-hit]"); if (first) { e.preventDefault(); first.focus(); } }
   }
   function hitKey(e) {
@@ -335,6 +343,8 @@
           {#key `${cur.kind}:${current}`}<Editor id={current} kind={cur.kind} {sheet}/>{/key}
           {#key current}<Questions id={current}/>{/key}
         </div>
+      {:else if opening && (organization.name === undefined || notes.status === "pending")}
+        <p class="welcome" role="status">Opening note…</p>
       {:else}
         <div class="welcome" data-welcome>
           <p class="lead">Write a note here. It saves as you type.</p>
@@ -393,8 +403,6 @@
   .scrim { display: none; }
   .page { min-width: 0; min-height: 0; overflow: auto; }
   .sheet { max-width: 760px; margin: 0 auto; padding: 24px 28px 64px; }
-  .editor-screen[data-opening] .welcome { animation: welcome-late var(--m-small) 1.2s both; }
-  @keyframes welcome-late { from { opacity: 0; } }
   .welcome { padding: 40px 20px; text-align: center; }
   .lead { margin: 0 0 6px; font: var(--weight-strong) 18px var(--font-display); }
   .muted { margin: 0 0 14px; color: var(--muted); }
