@@ -30,6 +30,8 @@
 <script module>
   export const suite = "core";
   export const uses = ["tickets.health", "tickets.watch", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history", "orgs.list", "logs.append", "tickets.nav.groups", "tickets.nav.counts", "tickets.nav.member", "tickets.filters.list", "tickets.list"];
+  /** The page change in progress: one for the page. */
+  const move = { now: null };
 </script>
 
 <script>
@@ -50,6 +52,7 @@
   import WaitingNote from "plexus-ui:waiting-note";
   import { capsOf } from "./keys-global.svelte";
   import { livePages, pagesOf } from "./page-list.svelte";
+  import { resolvePage } from "./app-frame.svelte";
 
   let { here = "board", filter = null } = $props();
   const b = bus();
@@ -71,6 +74,41 @@
     tick().then(place);
     addEventListener("resize", place);
     return () => removeEventListener("resize", place);
+  });
+  // Going somewhere: the page leaves and the next arrives from the side it lies on; a ticket's title grows out of its row.
+  $effect(() => {
+    const still = matchMedia("(prefers-reduced-motion: reduce)");
+    const click = (e) => {
+      const a = e.composedPath().find((n) => n instanceof HTMLAnchorElement), to = a?.getAttribute("href");
+      if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !to?.startsWith("#/") || a.target || to === location.hash || !document.startViewTransition || still.matches) return;
+      e.preventDefault();
+      const title = a.querySelector(".row-title"), old = document.querySelector(".ticket-head .title");
+      if (old && title) old.style.viewTransitionName = "none";
+      if (title) title.style.viewTransitionName = "subject";
+      document.documentElement.dataset.vt = a.classList.contains("side-link") ? "back" : "on";
+      const want = title ? ".ticket-head .title" : null;
+      move.now = document.startViewTransition(async () => {
+        if (title) title.style.viewTransitionName = "";
+        location.hash = to;
+        // The next page is waited for, and only so long: past this it draws as it comes.
+        const page = resolvePage(to)?.page, shown = () => document.querySelector("app-frame [data-slot=page]");
+        const there = () => (!page || shown()?.dataset.component === page) && !document.querySelector("app-frame .frame-status") && (!want || document.querySelector(want));
+        const until = performance.now() + 260;
+        do { await new Promise((r) => setTimeout(r, 20)); } while (performance.now() < until && !there());
+      });
+      const mine = move.now;
+      mine.finished.finally(() => { if (move.now === mine) { move.now = null; delete document.documentElement.dataset.vt; } });
+    };
+    // While a page moves the browser gives a press to nothing: the move ends at once and what is under the press gets it.
+    const pressed = (e) => {
+      if (!move.now || e.target !== document.documentElement || e.button) return;
+      move.now.skipTransition();
+      const { clientX: x, clientY: y } = e;
+      move.now.finished.finally(() => requestAnimationFrame(() => document.elementFromPoint(x, y)?.closest("a, button, summary, [role=button], [role=tab], label")?.click()));
+    };
+    addEventListener("click", click);
+    addEventListener("pointerdown", pressed, true);
+    return () => { removeEventListener("click", click); removeEventListener("pointerdown", pressed, true); };
   });
   function fold() { thin = !thin; try { localStorage.setItem("menger.side", thin ? "thin" : "wide"); } catch { /* this page only */ } }
   const born = live({ snapshot: "tickets.health", params: {}, changes: "tickets.watch", changes_params: { membership: true },
@@ -208,7 +246,7 @@
   <nav class="side-main" aria-label="Main" bind:this={sideNav}>
     <i class="side-mark" aria-hidden="true" style:transform={mark} style:opacity={markOn ? 1 : 0}></i>
     <a class="side-link" href="#/board" aria-expanded={onTickets ? tree : undefined} onclick={(e) => { if (onTickets && !e.metaKey && !e.ctrlKey) { e.preventDefault(); tree = !tree; } }} aria-current={/^#\/(board|f|ticket|t)\b/.test(hash) ? "page" : undefined} title={thin ? "Tickets" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Tickets</span></a>
-    <a class="side-link" href="#/" onclick={(e) => { if (/^#\/(note\b|$)/.test(hash || "#/")) { e.preventDefault(); b.emit("notes.list", {}); } }} aria-current={hash === "#/" || /^#\/(note|edit|doc)\b/.test(hash) ? "page" : undefined} title={thin ? "Notes" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg><span>Notes</span></a>
+    <a class="side-link" href="#/" onclick={(e) => { if (/^#\/note\b/.test(hash)) { e.preventDefault(); b.emit("notes.list", {}); } }} aria-current={hash === "#/" || /^#\/(note|edit|doc)\b/.test(hash) ? "page" : undefined} title={thin ? "Notes" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg><span>Notes</span></a>
     <a class="side-link" href="#/queue" aria-current={hash === "#/queue" || hash.startsWith("#/queue") ? "page" : undefined} title={thin ? "Queue" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Queue</span></a>
     <a class="side-link" href="#/search" aria-current={hash === "#/search" || hash.startsWith("#/search") ? "page" : undefined} title={thin ? "Search" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5"/></svg><span>Search</span></a>
     <a class="side-link" href="#/studio" aria-current={hash === "#/studio" || hash.startsWith("#/studio") ? "page" : undefined} title={thin ? "Studio" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z"/></svg><span>Studio</span></a>
@@ -261,7 +299,7 @@
 <WaitingNote/>
 
 <style>
-  .app-top { position: fixed; z-index: 20; inset: 0 auto 0 0; width: var(--side); box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border-right: var(--border) solid var(--line); white-space: nowrap; font-size: 16px; transition: width var(--m-panel) cubic-bezier(.2,.7,.1,1); }
+  .app-top { view-transition-name: side; position: fixed; z-index: 20; inset: 0 auto 0 0; width: var(--side); box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border-right: var(--border) solid var(--line); white-space: nowrap; font-size: 16px; transition: width var(--m-panel) cubic-bezier(.2,.7,.1,1); }
   .side-head { display: flex; align-items: center; flex: none; height: 62px; }
   .side-fold { flex: none; width: 72px; height: 46px; display: grid; place-items: center; background: none; border: 0; }
   .app-top svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
