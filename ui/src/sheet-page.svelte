@@ -88,6 +88,8 @@
   import PageReleases from "plexus-ui:page-releases";
   // EDITOR-32: every kept file, and where it is used.
   import PageMedia from "plexus-ui:page-media";
+  import PageShared from "plexus-ui:page-shared";
+  import SharedThing from "plexus-ui:shared-thing";
   import PageSearch from "plexus-ui:page-search";
   import PageShell from "plexus-ui:page-shell";
   import PageTicket from "plexus-ui:page-ticket";
@@ -457,6 +459,7 @@
       ["studio-open", StudioOpen, F, [], {}],
       ["page-studio", PageStudio, () => ({ sheet: "loading" }), [], {}, true],
       ["page-releases", PageReleases, F, [], {}, true],
+      ["shared-thing", SharedThing, (t) => ({ sheet: "loading" }), ["focus"], {}, false, { focus: [".in"] }],
       ["page-media", PageMedia, F, [], { loading: { sheet: "loading" } }, true],
       ["page-code", PageCode, () => ({ owner: "hypermemetic-ai", name: "kiln", sheet: "sample" }), [], { loading: { sheet: "loading" } }, true],
       ["page-bulk", PageBulk, (t) => ({ ids: t }), [], {}, true],
