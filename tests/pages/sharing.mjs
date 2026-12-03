@@ -1,5 +1,6 @@
 // NOTES-21, NOTES-22: any file into a note, the media page's upload, the picker, a tar looked into, a note
 // made public and private, and (MENGER_PREVIEW_BROWSER set) the picture of its slot.
+import { spawnSync } from "node:child_process";
 import zlib from "node:zlib";
 
 function tar(files) {
@@ -110,6 +111,19 @@ export default async (ctx) => {
     assert(png.subarray(1, 4).toString() === "PNG" && png.readUInt32BE(16) === 1200 && png.readUInt32BE(20) === 630, `a 1200×630 PNG: ${png.length} bytes`);
     if (process.env.SHARING_SHOT) ctx.fs.writeFileSync(process.env.SHARING_SHOT, png);
     sy("shares", "unpublish", "--note", id);
-    assert((await fetch(server.origin + src)).status === 404, "gone with the note");
+    assert((await fetch(server.origin + src, { redirect: "manual" })).status === 404, "gone with the note");
+
+    // A component written for a note: its version holds no engine of its own.
+    const other = note("Written here");
+    const params = ctx.path.join(server.work, "pic-check.json");
+    ctx.fs.writeFileSync(params, JSON.stringify({ bundle: "notes", sources: [{ name: "pic-check", profile: "svelte/1", source: '<script module>\n  export const uses = [];\n</script>\n\n<h1>Built beside the note</h1>\n' }] }));
+    const asked = spawnSync("synapse", ["--no-hold", "--token-file", ctx.session, "-j", "-p", `@${params}`, "-P", String(server.ws), "menger", "ui", "author"], { env: { ...process.env, XDG_CACHE_HOME: ctx.path.join(server.work, "cache") }, encoding: "utf8" });
+    const authored = (asked.stdout ?? "").split("\n").filter(Boolean).map((l) => JSON.parse(l).content).filter(Boolean);
+    const made = authored.find((e) => e.type === "authored");
+    assert(made, JSON.stringify(authored).slice(0, 300));
+    sy("notes", "fill", "--id", other, "--component", "pic-check", "--version", made.version);
+    sy("shares", "publish", "--note", other);
+    await eventually("the picture of a component written here", async () => /og:image" content/.test(await (await fetch(`${server.origin}/n/${other}`, { redirect: "manual" })).text()), 60_000);
+    if (process.env.SHARING_SHOT) ctx.fs.writeFileSync(process.env.SHARING_SHOT, Buffer.from(await (await fetch(`${server.origin}/n/${other}/picture.png`)).arrayBuffer()));
   });
 };

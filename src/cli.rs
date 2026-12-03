@@ -1177,7 +1177,7 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
             login: wired.login.is_some(),
         });
         if let Some(browser) = args.preview_browser.clone() {
-            let previews = menger::preview::Previews::new(browser, args.preview_no_sandbox, shell_port, shares_serve.store.clone(), shares_serve.seam.clone());
+            let previews = menger::preview::Previews::new(browser, args.preview_no_sandbox, shell_port, shares_serve.store.clone(), shares_serve.seam.clone(), ui_store.clone());
             public = public.merge(previews.router());
             tokio::spawn(previews.run());
         }

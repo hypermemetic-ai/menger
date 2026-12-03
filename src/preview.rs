@@ -59,12 +59,13 @@ pub struct Previews {
     port: u16,
     shares: Arc<SharesStore>,
     seam: Seam,
+    ui: Arc<plexus_ui_service::UiStore>,
     shots: Arc<Mutex<HashMap<String, Arc<Shot>>>>,
 }
 
 impl Previews {
-    pub fn new(browser: PathBuf, no_sandbox: bool, port: u16, shares: Arc<SharesStore>, seam: Seam) -> Self {
-        Self { browser, no_sandbox, port, shares, seam, shots: Arc::default() }
+    pub fn new(browser: PathBuf, no_sandbox: bool, port: u16, shares: Arc<SharesStore>, seam: Seam, ui: Arc<plexus_ui_service::UiStore>) -> Self {
+        Self { browser, no_sandbox, port, shares, seam, ui, shots: Arc::default() }
     }
 
     /// The pages a picture is taken of: each behind a token made for it.
@@ -189,11 +190,18 @@ addEventListener("message", async (e) => {
     sent = true;
     try {
       const at = "/app/" + want.version;
-      const [manifest, components, wasm] = await Promise.all([text(at + "/manifest.json"), text(at + "/components.json", true), fetch(at + "/engine.wasm").then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error("engine"))))]);
+      // As the app's own frames do: a version that holds no engine is drawn with the live app's.
+      const engineOf = async (v) => {
+        const r = await fetch("/app/" + v + "/engine.wasm");
+        if (r.ok) return [v, await r.arrayBuffer()];
+        if (r.status === 404 && want.own && v !== want.own) return engineOf(want.own);
+        throw new Error("engine");
+      };
+      const [manifest, components, [engine, wasm]] = await Promise.all([text(at + "/manifest.json"), text(at + "/components.json", true), engineOf(want.version)]);
       const css = getComputedStyle(document.documentElement), names = new Set();
       for (const s of document.styleSheets) for (const r of s.cssRules) if (r.style) for (const n of r.style) if (n.startsWith("--")) names.add(n);
       const theme = ":root{color-scheme:light;" + [...names].map((n) => n + ":" + css.getPropertyValue(n)).join(";") + "}";
-      post({ type: "plexus:component", version: want.version, name: want.name, props: want.props, manifest, components, wasm, css: theme }, [wasm]);
+      post({ type: "plexus:component", version: want.version, engine, name: want.name, props: want.props, manifest, components, wasm, css: theme, fill: true }, [wasm]);
     } catch (_) { say("failed"); }
   } else if (d.type === "plexus:call") post({ type: "plexus:answer", id: d.id, ok: false, events: [], message: "signed out", refused: true });
   else if (d.type === "plexus:stream") post({ type: "plexus:item", id: d.id, item: { type: "refused", message: "signed out" } });
@@ -208,10 +216,11 @@ document.body.append(f);
 async fn shot_page(State(p): State<Previews>, Path(token): Path<String>) -> Response {
     let Some(shot) = p.shot(&token) else { return StatusCode::NOT_FOUND.into_response() };
     let at = format!("/preview/{token}");
-    let want = serde_json::json!({ "at": at, "version": shot.fill.version, "name": shot.fill.component, "props": { "note": shot.note, "props": shot.props } });
+    let own = p.ui.pointer().ok().flatten().map(|l| l.hash).unwrap_or_default();
+    let want = serde_json::json!({ "at": at, "own": own, "version": shot.fill.version, "name": shot.fill.component, "props": { "note": shot.note, "props": shot.props } });
     // In a script: no `<` ends it.
     let want = want.to_string().replace('<', "\\u003c");
-    let html = PAGE.replace("__VERSION__", &shot.fill.version).replace("__AT__", &at).replace("__WANT__", &want);
+    let html = PAGE.replace("__VERSION__", &own).replace("__AT__", &at).replace("__WANT__", &want);
     (
         [
             (header::CONTENT_TYPE, "text/html; charset=utf-8"),
