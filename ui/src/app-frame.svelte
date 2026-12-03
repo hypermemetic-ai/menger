@@ -121,7 +121,7 @@
 
   function settled() {
     arriving = false;
-    delete document.documentElement.dataset.vt;
+    if (document.documentElement.dataset.vt === "page") delete document.documentElement.dataset.vt;
   }
 
   onMount(() => {
@@ -141,10 +141,12 @@
         failed = error;
         if (error) settled();
         if (drawn?.page === next.page) return;
+        // A change a link began is drawn by the browser (app-top's view transition): the frame adds nothing to it.
+        const led = /^(on|back)$/.test(document.documentElement.dataset.vt ?? "");
         contentReady = false;
-        arriving = !error && !motion.matches;
+        arriving = !error && !motion.matches && !led;
         if (arriving) document.documentElement.dataset.vt = "page";
-        else settled();
+        else if (!led) settled();
         drawn = next;
       }
       // Import the same URL as the engine. After the deadline the new mark

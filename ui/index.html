@@ -48,7 +48,17 @@ code, pre, samp, pre code { font-family: var(--mono); font-variant-ligatures: co
 a, button, input, select, textarea, summary, label, tr, li, [role=tab], [role=option], [role=button], [role=menuitem], [role=radio] { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), box-shadow var(--m-small), opacity var(--m-small), transform var(--m-touch) var(--e-move); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0s !important; transition-duration: 1ms !important; transition-delay: 0s !important; } }
 button:active { transform: translateY(1px); }
-@media (prefers-reduced-motion: reduce) { button:active { transform: none; } }
+::view-transition-group(*) { animation-duration: var(--m-page); animation-timing-function: var(--e-move); }
+::view-transition-old(root) { animation: vt-out 260ms var(--e-leave) both; }
+::view-transition-new(root) { animation: vt-in 480ms 140ms var(--e-enter) both; }
+:root[data-vt=back]::view-transition-new(root) { animation-name: vt-back; }
+::view-transition-old(side), ::view-transition-new(side) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(side) { display: none; }
+::view-transition-old(subject), ::view-transition-new(subject) { height: 100%; width: auto; overflow: clip; }
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-in { from { opacity: 0; transform: translateX(12px); } }
+@keyframes vt-back { from { opacity: 0; transform: translateX(-12px); } }
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } button:active { transform: none; } }
 /* FRAME-30: the page's frame alone. The tokens are the bundle's theme.css
    (ui/theme.toml), loaded above; every component carries its own sheet. */
 * { box-sizing: border-box; }
