@@ -92,6 +92,8 @@
           if (state === "drawn") arrived(l.key);
           else if (state === "failed") node.dataset.failed = message ?? "";
         } });
+      // A sandboxed frame has no origin of its own, so Firefox matches "fullscreen" to nobody: every origin, for this frame alone.
+      for (const i of node.querySelectorAll("iframe")) i.setAttribute("allow", "fullscreen *");
     } catch (e) {
       node.dataset.frame = "failed";
       node.dataset.failed = String(e?.message ?? e);

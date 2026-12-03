@@ -29,13 +29,14 @@
      `palette.open`), and show the chord keys-global lists first. -->
 <script module>
   export const suite = "core";
-  export const uses = ["tickets.health", "tickets.watch", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history", "orgs.list"];
+  export const uses = ["tickets.health", "tickets.watch", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history", "orgs.list", "logs.append"];
 </script>
 
 <script>
   import { organizationChoices } from "./orgs-list.svelte";
   import StudioOpen from "plexus-ui:studio-open";
   import SearchSelect from "./search-select.svelte";
+  import FaultWatch from "./fault-watch.svelte";
   import ThemePicker from "./theme-picker.svelte";
   import { tick } from "svelte";
   import { bus, live } from "plexus-ui/host";
@@ -217,6 +218,7 @@
   <ThemePicker/>
   <a class="top-health" href="#/board" data-field="health" data-action="tickets.open" data-loading={loading ? "" : undefined} data-state={born.status === "live" ? "live" : "offline"} title={"open the tickets (" + born.status + ")"}><b data-health-count>{loading ? 0 : count}</b>tickets</a>
   </div>
+  <FaultWatch/>
   <NoteQuick/>
   <MediaPicker/>
   <KeysGlobal/>
