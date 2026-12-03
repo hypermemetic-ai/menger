@@ -216,6 +216,7 @@
   .ip-full { position: absolute; top: 12px; right: 12px; padding: 0 6px; font-family: var(--font-text); font-size: 13px; line-height: 18px;
              color: var(--muted); background: var(--card); cursor: pointer; border: var(--border) solid var(--line); border-radius: var(--radius);
              opacity: 0; transition: opacity var(--motion-fast) var(--ease); }
+  .ip-card { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
   .ip-card:hover .ip-full, .ip-full:focus-visible { opacity: 1; }
   .ip-full:hover { color: var(--ink); }
   .ip-state { margin: 8px 0 0; font-family: var(--font-text); font-size: 13px; color: var(--muted); }

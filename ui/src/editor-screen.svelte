@@ -88,6 +88,9 @@
   const cur = $derived(route ?? (uid != null && id == null && note == null ? null : rememberedInOrg));
   const current = $derived(cur?.id ?? null);
   const isNote = $derived(cur?.kind === "note");
+  // `#/` is a note's page from the first frame: its list is a drawer whatever is known so far, opened by a press alone.
+  // A remembered note may wait for the organization and the notes.
+  const opening = $derived(!cur && !(id || uid || note) && lastNote != null);
   $effect(() => { if (route?.kind === "note") { const v = "note:" + route.id; remember(v); last = v; } });
   // The note `#/` opened has an address: `#/note/<id>` takes the place of `#/` (no new history entry).
   // location.replace, not replaceState: the router and the top hear the hashchange.
@@ -256,13 +259,13 @@
   b.keys({
     escape: { to: () => (drawer ? (drawer = false) : b.navigate("#/board")), label: "the board" },
     n: { to: create, label: "a new note" },
-    "/": { to: () => { drawer = true; searchBox?.focus(); }, label: "find a note" },
+    "/": { to: () => { drawer = true; requestAnimationFrame(() => searchBox?.focus()); /* once it can be seen */ }, label: "find a note" },
   });
 </script>
 
-<div class="editor-screen" data-surface="editor-screen" data-ticket={current ?? undefined} data-kind={cur?.kind} data-drawer={drawer ? "open" : undefined}>
+<div class="editor-screen" data-surface="editor-screen" data-ticket={current ?? undefined} data-kind={cur?.kind ?? "note"} data-opening={opening ? "" : undefined} data-drawer={drawer ? "open" : undefined}>
   {#if refused}<p class="refused" data-refused role="alert">{refused}</p>{/if}
-  {#if !(current && isNote)}
+  {#if current && !isNote}
   <div class="bar">
     <button type="button" class="btn notes" data-action="notes" aria-expanded={drawer} onclick={() => (drawer = !drawer)}>notes</button>
     {#if current && isNote}
@@ -390,6 +393,8 @@
   .scrim { display: none; }
   .page { min-width: 0; min-height: 0; overflow: auto; }
   .sheet { max-width: 760px; margin: 0 auto; padding: 24px 28px 64px; }
+  .editor-screen[data-opening] .welcome { animation: welcome-late var(--m-small) 1.2s both; }
+  @keyframes welcome-late { from { opacity: 0; } }
   .welcome { padding: 40px 20px; text-align: center; }
   .lead { margin: 0 0 6px; font: var(--weight-strong) 18px var(--font-display); }
   .muted { margin: 0 0 14px; color: var(--muted); }
@@ -414,6 +419,8 @@
   .editor-screen[data-kind=note] .notes { display: inline-flex; }
   .editor-screen[data-kind=note] .main { grid-template-columns: minmax(0, 1fr); }
   .editor-screen[data-kind=note] .list { position: absolute; z-index: 4; top: 0; bottom: 0; left: 0; width: min(280px, 82vw); transform: translateX(-100%); transition: transform var(--m-panel) var(--e-enter); box-shadow: none; border-right: var(--border) solid var(--line); }
+  /* Closed, it is not there: not drawn, not reached by a key, not in a page change's picture. It goes once it has slid away. */
+  .editor-screen:not([data-drawer=open]) .list { visibility: hidden; transition: transform var(--m-panel) var(--e-enter), visibility 0s var(--m-panel); }
   .editor-screen[data-kind=note][data-drawer=open] .list { transform: none; }
   .editor-screen[data-kind=note][data-drawer=open] .scrim { display: block; position: absolute; inset: 0; z-index: 3; padding: 0; background: transparent; border: 0; }
   .page[data-two] { display: grid; grid-template-columns: minmax(0, 42fr) minmax(0, 58fr); overflow: hidden; }

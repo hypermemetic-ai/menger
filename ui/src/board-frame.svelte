@@ -42,7 +42,6 @@
   <div data-slot="bar" data-filter={filter}></div>
   <div class="board-body">
     <div class="board-side">
-      <div class="nav" data-slot="nav" data-filter={routed ?? RECENT}></div>
       <div data-slot="facets" data-filter={filter} data-after="board.drawn"></div>
       <div data-slot="saved" data-filter={filter} data-compact="true" data-after="board.drawn"></div>
       <div data-slot="keys" hidden></div>
@@ -51,7 +50,7 @@
       <div class="main" data-slot="main" data-filter={filter}></div>
       <div data-slot="bulk"></div>
     </div>
-    <div class="tile" data-slot="tile" data-until="board.drawn nav.drawn"></div>
+    <div class="tile" data-slot="tile" data-until="board.drawn"></div>
   </div>
   <div data-slot="palette"></div>
 </div>
@@ -64,7 +63,6 @@
   /* UI-20: the loading tile over the board's body until the rows and the nav are drawn. */
   .tile { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
   .board-side { order: 2; width: 330px; flex: none; display: flex; flex-direction: column; border: 0; padding: 22px 28px 40px 12px; overflow: auto;  background: var(--panel); }
-  .nav { flex: 1 0 auto; }
   .board-side > [data-slot=keys] { display: none; }
   .board-main { padding-left: 42px; flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .main { flex: 1; min-height: 0; min-width: 0; display: flex; }
@@ -74,9 +72,7 @@
      its nav alone (no facets, saved filters or keymap), and the rows and the
      bulk bar are not drawn; a shortcode or a child opens its ticket. */
   @media (max-width: 720px) {
-    .board-side { flex: 1; width: auto; border-right: 0; }
-    .board-side > :not(.nav) { display: none; }
-    .board-main { display: none; }
-    .board-side { padding: 0 8px; }
+    .board-side { display: none; }
+    .board-main { padding-left: 0; }
   }
 </style>

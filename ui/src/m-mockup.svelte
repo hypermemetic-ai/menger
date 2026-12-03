@@ -700,9 +700,12 @@
   /* COMPS-26: as a site the two controls leave the page's own bar alone — at the foot, shown as it opens, then
      gone until the pointer is on them again; always shown where there is no pointer. */
   .pf-box.site { margin: 0; padding: 0; }
+  /* motion-ok: a reading aid that fades by itself, not an answer to a press */
   .pf-box.site .pf-close { top: auto; bottom: 10px; animation: pf-settle 4s ease-out both; }
+  /* motion-ok: stops that fade under the pointer */
   .pf-box.site .pf-close:hover, .pf-box.site .pf-close:focus-visible { animation: none; opacity: 1; }
   @keyframes pf-settle { 0%, 60% { opacity: .8; } 100% { opacity: 0; } }
+  /* motion-ok: stops that fade under the pointer */
   @media (hover: none) { .pf-box.site .pf-close { animation: none; } }
   .pf-win { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; min-height: 26px; font-family: var(--font-text); font-size: 13px; color: var(--muted); opacity: 0; }
   .pf-win label { display: inline-flex; gap: 4px; align-items: center; }

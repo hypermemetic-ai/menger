@@ -116,7 +116,7 @@
   .det-mark { flex: none; align-self: center; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 18px; margin: 0 0 0 -2px; padding: 0; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
   .det-mark:hover, .det-mark:global([data-sheet~=hover]) { color: var(--ink); }
   .det-mark:focus-visible, .det-mark:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .det-tri { width: 0; height: 0; border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 6px solid currentColor; transition: transform 0.12s ease; }
+  .det-tri { width: 0; height: 0; border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 6px solid currentColor; transition: transform var(--m-small) ease; }
   [data-open] .det-tri { transform: rotate(90deg); }
   .det-dot { flex: none; align-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
   .det-dot[data-status=done] { background: var(--st-complete-fg); }

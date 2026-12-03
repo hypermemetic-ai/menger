@@ -143,10 +143,6 @@
 <section class="page page-ticket">
   <div data-slot="top" data-here="ticket" bind:clientHeight={topH}></div>
   <div class="tp-frame">
-  <aside class="tp-nav" data-surface="ticket-nav" data-nav={nav ? "open" : "closed"} style:top={`${topH}px`} style:height={nav ? `calc(100dvh - ${topH}px)` : null}>
-    <button type="button" class="tp-nav-toggle" data-nav-hide aria-expanded={nav} aria-label={nav ? "Hide the nav" : "Show the nav"} title={nav ? "Hide the nav" : "Show the nav"} onclick={toggleNav}>{nav ? "‹ hide" : "›"}</button>
-    {#if nav}<div class="tp-nav-slot" data-slot="nav" data-current={id}></div>{/if}
-  </aside>
   <article class="ticket-page" data-surface="ticket-page" data-ticket={id} data-edit-asked={knocked}>
     <div class="tp-tile" data-slot="tile" data-ready={ready ? "true" : "false"}></div>
     <nav class="crumbs" aria-hidden="true"><span class="keys" data-keys><kbd>e</kbd> edit<i class="sep"></i><kbd>esc</kbd> board<i class="sep"></i><kbd>[</kbd><kbd>]</kbd> siblings<i class="sep"></i><kbd>?</kbd> keys</span></nav>

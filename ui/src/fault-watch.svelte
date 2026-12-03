@@ -109,7 +109,7 @@
 
 <style>
   @keyframes fault-in { from { opacity: 0; transform: translateY(12px); } }
-  @media (prefers-reduced-motion: no-preference) { .fault { animation: fault-in 240ms cubic-bezier(.16,1,.3,1); } }
+  @media (prefers-reduced-motion: no-preference) { .fault { animation: fault-in var(--m-panel) cubic-bezier(.16,1,.3,1); } }
   .fault { position: fixed; z-index: 60; left: calc(var(--side, 0px) + 16px); bottom: calc(var(--foot, 0px) + 16px); max-width: min(560px, calc(100vw - var(--side, 0px) - 32px)); display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 12px 14px; white-space: normal; font: 15px/1.4 var(--font-text); color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-left: 4px solid var(--warn); box-shadow: 0 10px 30px var(--shadow); }
   .fault span { flex: 1 1 260px; }
   .fault button { min-height: 44px; padding: 0 14px; }

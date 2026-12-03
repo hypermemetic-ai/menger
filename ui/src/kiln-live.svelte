@@ -437,7 +437,9 @@
   .badge[data-s=running] .dot { background: var(--live); }
   .badge[data-s=failed] { color: var(--warn); }
   .badge[data-s=failed] .dot { background: var(--warn); }
+  /* motion-ok: it shows something still running */
   .badge[data-s=starting] .dot { animation: kl-breathe var(--motion-pulse) var(--ease) infinite alternate; }
+  /* motion-ok: it shows something still running */
   .kiln-live .dot.busy { background: var(--chart-2); box-shadow: 0 0 0 0 var(--kl-ping); animation: kl-ping 1s var(--ease) infinite; }
   .what { max-width: 76ch; margin: 8px 0 0; font-family: var(--sans); font-size: 12.5px; line-height: 1.55; color: var(--muted); }
   .what strong { color: var(--ink); font-weight: var(--weight-medium); }
@@ -478,15 +480,17 @@
   .kiln .door { fill: var(--bg); stroke: var(--tree-line); stroke-width: 1.2; }
   .kiln .seam { stroke: var(--line); stroke-width: 1; }
   .kiln .rim { fill: var(--card); stroke: var(--tree-line); stroke-width: 2; }
-  .kiln .win { fill: var(--heat); stroke: var(--tree-line); stroke-width: 1; transition: fill 0.3s var(--ease); }
-  .kiln .win-light { opacity: var(--glow); transition: opacity 0.3s var(--ease); }
+  .kiln .win { fill: var(--heat); stroke: var(--tree-line); stroke-width: 1; transition: fill var(--m-panel) var(--ease); }
+  .kiln .win-light { opacity: var(--glow); transition: opacity var(--m-panel) var(--ease); }
   .kiln .win-core { stop-color: var(--kl-hot); stop-opacity: 0.9; }
   .kiln .win-edge { stop-color: var(--heat); stop-opacity: 0; }
-  .kiln .halo { fill: var(--heat); opacity: calc(var(--glow) * 0.75); transition: opacity 0.3s var(--ease), fill 0.3s var(--ease); }
+  .kiln .halo { fill: var(--heat); opacity: calc(var(--glow) * 0.75); transition: opacity var(--m-panel) var(--ease), fill var(--m-panel) var(--ease); }
   .kiln .led { fill: var(--live); }
   .kiln .led.off { fill: var(--disabled); }
+  /* motion-ok: it shows something still running */
   .kiln .led.busy { fill: var(--chart-2); animation: kl-blink 0.8s steps(2, jump-none) infinite; }
   .kiln .wisps path { fill: none; stroke: var(--muted); stroke-width: 1.4; stroke-linecap: round; opacity: 0; }
+  /* motion-ok: it shows something still running */
   .kiln .wisps.on path { animation: kl-rise 2.4s var(--ease) infinite; }
   .kiln .wisps.on path:nth-child(2) { animation-delay: 0.8s; }
   .kiln .wisps.on path:nth-child(3) { animation-delay: 1.6s; }
@@ -539,7 +543,7 @@
   .actions button:focus-visible, .actions button:global([data-sheet~=focus]), .cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
   /* a refusal: a notice beside the controls */
-  .notice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; font-family: var(--sans); font-size: 12.5px; color: var(--ink); background: var(--st-blocked-bg); border: var(--border) solid var(--kl-warn-line); border-radius: var(--radius-lg); animation: kl-enter 0.18s var(--ease); }
+  .notice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; font-family: var(--sans); font-size: 12.5px; color: var(--ink); background: var(--st-blocked-bg); border: var(--border) solid var(--kl-warn-line); border-radius: var(--radius-lg); animation: kl-enter var(--m-small) var(--ease); }
   .notice p { margin: 0; }
   .notice code { padding: 1px 6px; font-size: 11.5px; color: var(--st-blocked-fg); background: var(--panel); border-radius: var(--radius-sm); }
   .notice svg { flex: none; width: 16px; height: 16px; margin-top: 1px; }
@@ -558,9 +562,10 @@
   .ramp-3 { stop-color: var(--kl-hot); }
   .area { opacity: 0.16; }
   .curve { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
-  .curve.grow { stroke-dasharray: 1; animation: kl-draw 0.2s var(--ease) both; }
+  .curve.grow { stroke-dasharray: 1; animation: kl-draw var(--m-small) var(--ease) both; }
   .pt { fill: var(--panel); stroke: var(--muted); stroke-width: 1.2; }
-  .pt.last { fill: var(--heat); stroke: var(--panel); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: kl-pop 0.2s var(--ease) both; }
+  .pt.last { fill: var(--heat); stroke: var(--panel); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: kl-pop var(--m-small) var(--ease) both; }
+  /* motion-ok: it shows something still running */
   .pt.last.live { animation: kl-pop 0.2s var(--ease) both, kl-glow 1s var(--ease) 0.2s infinite; }
   .last-label { fill: var(--ink); font-family: var(--font-text); font-size: 11.5px; font-weight: var(--weight-medium); }
   .band[data-phase=climbing], .phase i[data-phase=climbing] { fill: var(--chart-2); background: var(--chart-2); }
@@ -606,7 +611,7 @@
   .dirs .in { color: var(--chart-3); }
   .tape-wrap { position: relative; }
   .frames { display: grid; align-content: start; min-height: 88px; max-height: 340px; margin: 0; padding: 6px 0; overflow: auto; font-family: var(--font-text); font-size: 11.5px; line-height: 1.7; white-space: pre; background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius-lg); }
-  .frame { display: block; width: max-content; min-width: 100%; padding: 0 12px 0 10px; border-left: 2px solid transparent; color: var(--ink); animation: kl-enter 0.16s var(--ease); }
+  .frame { display: block; width: max-content; min-width: 100%; padding: 0 12px 0 10px; border-left: 2px solid transparent; color: var(--ink); animation: kl-enter var(--m-small) var(--ease); }
   .frame b { font-weight: var(--weight-bold); }
   .frame.out { border-left-color: var(--accent); }
   .frame.out b { color: var(--accent); }

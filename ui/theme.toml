@@ -142,7 +142,7 @@
 "--radius-pill" = ['999px', '999px', 'a ticket chip, a count']
 
 [motion]   # reduced motion: none of them run
-"--motion-fast"  = ['.12s', '.12s', 'a hover, a menu opening']
+"--motion-fast"  = ['.26s', '.26s', 'a hover, a menu opening']
 "--motion-flash" = ['1.8s', '1.8s', 'a new row flashing --sel']
 "--motion-pulse" = ['1.2s', '1.2s', 'a skeleton breathing, the spinner']
-"--ease"         = ['ease-out', 'ease-out', 'all of them']
+"--ease"         = ['cubic-bezier(.3,.4,.2,1)', 'cubic-bezier(.3,.4,.2,1)', 'all of them']
