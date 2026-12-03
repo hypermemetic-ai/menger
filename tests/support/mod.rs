@@ -286,7 +286,7 @@ pub async fn spawn_menger(port: u16, db: &Path, extra: &[String]) -> Spawned {
     cmd.args(["start", "--foreground"]).arg("--port").arg(port.to_string()).arg("--db-path").arg(db).args(login_args()).args(extra);
     // Never the default data directory.
     cmd.arg("--data-dir").arg(db.parent().expect("a db in a directory"));
-    for var in ["MENGER_DB_PATH", "MENGER_AUTH_PROVIDERS", "MENGER_ADMINS", "MENGER_UI_DB_PATH", "MENGER_UI_SIGNERS", "MENGER_UI_COMPILER", "MENGER_UI_ALLOW_RHX", "MENGER_UI_CHANNEL", "MENGER_ENV", "MENGER_MEDIA_DB_PATH", "MENGER_NOTES_DB_PATH", "MENGER_MAX_MESSAGE_BYTES", "RUST_LOG"] {
+    for var in ["MENGER_DB_PATH", "MENGER_AUTH_PROVIDERS", "MENGER_ADMINS", "MENGER_UI_DB_PATH", "MENGER_UI_SIGNERS", "MENGER_UI_COMPILER", "MENGER_UI_ALLOW_RHX", "MENGER_UI_CHANNEL", "MENGER_ENV", "MENGER_MEDIA_DB_PATH", "MENGER_NOTES_DB_PATH", "MENGER_STUDY_DB_PATH", "MENGER_MAX_MESSAGE_BYTES", "RUST_LOG"] {
         cmd.env_remove(var);
     }
     cmd.env_remove("MENGER_UI_SVELTE_COMPILER"); // NOTES-2

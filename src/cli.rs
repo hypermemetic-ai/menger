@@ -25,7 +25,7 @@ use menger::login::{LoginButton, Provider};
 use menger::wiring::{LoginOptions, Wiring};
 use menger_tickets_api::access::Access;
 use menger::first_run::{self, Mode};
-use menger::{background, build_rpc_services, local, shell, start, MengerAccess};
+use menger::{background, local, shell, start, MengerAccess};
 use plexus_rpc::transport::{ConnectionQuotas, TransportServer};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -184,6 +184,10 @@ struct Args {
     /// The shares service's file (default: shares.db beside the database file)
     #[arg(global = true, long, env = "MENGER_SHARES_DB_PATH", value_name = "PATH", help_heading = RUN, hide_short_help = true)]
     shares_db_path: Option<PathBuf>,
+
+    /// The study service's file (default: study.db beside the database file)
+    #[arg(global = true, long, env = "MENGER_STUDY_DB_PATH", value_name = "PATH", help_heading = RUN, hide_short_help = true)]
+    study_db_path: Option<PathBuf>,
 
     /// A Chromium that draws the picture of a public note's slot (none: previews are words)
     #[arg(global = true, long, env = "MENGER_PREVIEW_BROWSER", value_name = "PATH", help_heading = RUN, hide_short_help = true)]
@@ -1083,6 +1087,11 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
     }
     let shares = menger::SharesSetup::open(&shares_db_path)?;
     let shares_serve = shares.clone();
+    let study_db_path = args.study_db_path.clone().unwrap_or_else(|| menger::default_study_db_path(&db_path));
+    if [&db_path, &ui_db_path, &media_db_path, &notes_db_path, &quota_db_path, &code_db_path, &logs_db_path, &shares_db_path].contains(&&study_db_path) {
+        anyhow::bail!("--study-db-path {} is another service's file: the study service keeps a file of its own", study_db_path.display());
+    }
+    let study = crate::builder::open_study(&study_db_path)?;
     // POLYGLOT-5: each `--child` started (or dialed) and its schema asked
     // before anything is served; one that does not answer stops the start,
     // named, exit 2.
@@ -1093,7 +1102,7 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
             std::process::exit(2);
         }
     };
-    let service = build_rpc_services(&db_path, seed, args.seed_shape, offers, access, wired.backend.clone(), metadata, args.max_body_bytes, ui, media, notes, quota, code, logs, shares, children, |store, access| {
+    let service = crate::builder::build_rpc_with_study(&db_path, seed, args.seed_shape, offers, access, wired.backend.clone(), metadata, args.max_body_bytes, ui, media, notes, quota, code, logs, shares, study, children, |store, access| {
         menger::TicketsActivation::with_access(store, access)
     })
     .await?;
@@ -1222,7 +1231,7 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
             // or a token an --auth-provider admits) names the caller to the
             // gate, as the WebSocket's upgrade does; no credential is the
             // anonymous view (the door). Every service registered is there:
-            // tickets, members, orgs, ui, media, notes, quota, code, logs, shares, auth, session.
+            // tickets, members, orgs, ui, media, notes, quota, code, logs, shares, study, auth, session.
             // With --mcp-authorization-server, /mcp is an OAuth 2.1
             // protected resource and says so on a 401.
             mcp: (!args.no_mcp).then(|| {

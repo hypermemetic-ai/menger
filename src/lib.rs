@@ -112,5 +112,5 @@ pub use builder::{
     default_quota_db_path, default_ui_channel, default_ui_db_path, sessions_file, NotesSetup, MediaSetup, QuotaSetup, UiSetup, SESSIONS_FILE, SIGNED_IN_GRANTS,
     default_code_blob_dir, default_code_db_path, CodeSetup,
     default_logs_db_path, LogsSetup,
-    default_shares_db_path, SharesSetup,
+    default_shares_db_path, SharesSetup, default_study_db_path,
 };

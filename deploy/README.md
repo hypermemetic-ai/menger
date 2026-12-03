@@ -334,6 +334,8 @@ an empty one, and the server reads `github.com` and
 LOGS-2: the logs service alike — `logs.db` beside the database
 (`--logs-db-path`, `MENGER_LOGS_DB_PATH`); the first deploy after it opens
 an empty `logs.db` in the data volume.
+Study course trees use `study.db` in the same data volume
+(`--study-db-path`, `MENGER_STUDY_DB_PATH`).
 
 ### Notes, once documents (NOTES-3)
 

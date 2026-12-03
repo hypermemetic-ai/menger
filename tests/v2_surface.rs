@@ -140,7 +140,7 @@ async fn the_service_registers_tickets_members_orgs_session_and_nothing_else() {
     assert_eq!(
         (service, tickets),
         (
-            set(&["auth", "tickets", "members", "orgs", "session", "ui", "media", "notes", "quota", "code", "logs", "shares"]),
+            set(&["auth", "tickets", "members", "orgs", "session", "ui", "media", "notes", "quota", "code", "logs", "shares", "study"]),
             set(&["commits", "inputs", "nav", "work", "filters", "subtasks", "revisions"])
         ),
         "(the service's activations, tickets' children)"
@@ -148,6 +148,9 @@ async fn the_service_registers_tickets_members_orgs_session_and_nothing_else() {
     // `members` comes back with `teams`, and without `profiles` (the
     // profiles service's); ACCESS-66: and with `access`.
     assert_eq!(children(&one(&c, "members.schema", json!({})).await), set(&["teams", "access"]), "members' children");
+
+    let study = one(&c, "study.schema", json!({})).await;
+    assert_eq!(methods(&study), set(&["create", "get", "outline", "amend", "move", "delete", "schema"]));
 
     // V2-20: the queue's methods are back…
     let have = methods(&tickets_schema);
