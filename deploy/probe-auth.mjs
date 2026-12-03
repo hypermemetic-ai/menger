@@ -182,7 +182,9 @@ check((await open({ origin: null, bearer: 'mgs_forged' })).refused, 'a forged se
 for (const path of ['/', '/login']) {
   const r = await fetch(`${SHELL}${path}`, { redirect: 'manual' });
   const csp = r.headers.get('content-security-policy') || '';
-  check(r.headers.get('x-frame-options') === 'DENY' && csp.includes("frame-ancestors 'none'"), `${path} refuses to be framed`);
+  // APP-122: the app's own pages may frame the app (a note's canvas of live pages); the sign-in page, nobody.
+  const xfo = r.headers.get('x-frame-options'), own = path !== '/login' && xfo === 'SAMEORIGIN' && csp.includes("frame-ancestors 'self'");
+  check((xfo === 'DENY' && csp.includes("frame-ancestors 'none'")) || own, `${path} refuses to be framed by another origin`);
 }
 {
   // ACCESS-28: a body's frame starts as the frame document — public, under

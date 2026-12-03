@@ -268,7 +268,7 @@ pub const SERVICE_WORKER: &str = "/sw.js";
 /// - frames: its own (a PDF from `/media/<hash>` in the browser's viewer)
 ///   and, EDITOR-10, the four providers' players a link card draws —
 ///   [`menger_media::unfurl::EMBED_ORIGINS`], each by its exact origin;
-///   nothing frames it;
+///   its own pages may frame it;
 /// - objects: none (a PDF is framed, never an `<object>`).
 ///
 /// No `form-action`: the sign-out form's answer may go on to a provider's
@@ -277,7 +277,7 @@ pub const PAGE_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-e
 style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; img-src 'self' data: blob:; \
 media-src 'self' blob:; connect-src 'self' {{SERVICE}} ws://127.0.0.1:* ws://localhost:*; \
 frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://platform.twitter.com https://www.figma.com; \
-object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
 
 /// APP-110: **the live test app in a ticket.** The tracker draws test's app
 /// in device frames in a ticket body, so two policies move, each by one
@@ -285,10 +285,10 @@ object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 ///
 /// - the tracker's `frame-src` gains `--live-origin` (the test app's origin);
 /// - test's `frame-ancestors` gains each `--frame-ancestor` (the tracker's
-///   origin) in place of `'none'`.
+///   origin) alongside `'self'`.
 ///
-/// Both default to nothing: a server that is told neither is as it was —
-/// frames only its own body frames, and is framed by no one. The sign-in
+/// Both default to nothing: a server that is told neither
+/// can show its own pages inside a canvas. The sign-in
 /// pages keep `frame-ancestors 'none'` (plexus-login), so a reader with no
 /// session on test signs in in a tab, not in the frame.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -329,7 +329,7 @@ pub fn page_csp(framing: &Framing) -> String {
         csp = csp.replace("frame-src 'self' ", &format!("frame-src 'self' {live} "));
     }
     if !framing.ancestors.is_empty() {
-        csp = csp.replace("frame-ancestors 'none'", &format!("frame-ancestors {}", framing.ancestors.join(" ")));
+        csp = csp.replace("frame-ancestors 'self'", &format!("frame-ancestors 'self' {}", framing.ancestors.join(" ")));
     }
     csp
 }
@@ -461,6 +461,16 @@ async fn router(cfg: ShellConfig, at: std::net::SocketAddr, hosts: &plexus_webap
         };
         app = routes.mount(app);
     }
+    // APP-122: keep older frame checks in agreement with the app's self-only CSP.
+    // The outer hardening layer preserves this header, and handles explicit additional ancestors.
+    app = app.layer(axum::middleware::map_response(|mut r: Response| async move {
+        let self_only = r.headers().get(header::CONTENT_SECURITY_POLICY).and_then(|h| h.to_str().ok())
+            .is_some_and(|csp| csp.split(';').any(|d| d.trim() == "frame-ancestors 'self'"));
+        if self_only {
+            r.headers_mut().insert(header::X_FRAME_OPTIONS, header::HeaderValue::from_static("SAMEORIGIN"));
+        }
+        r
+    }));
     // V2-24: `/media/<hash>` from the media service, as the session —
     // inside the session check below, like the ui routes.
     if let Some(serve) = cfg.media.clone() {
@@ -842,18 +852,19 @@ mod tests {
     }
 
     /// APP-110: unconfigured, the policy is [`PAGE_CSP`] to the byte — frames
-    /// only its own, framed by no one. Configured, exactly two directives move,
+    /// its live pages from the same origin. Configured, exactly two directives move,
     /// each by the origins named, and nothing else changes.
     #[test]
     fn the_page_policy_moves_only_what_framing_names() {
         assert_eq!(page_csp(&Framing::default()), PAGE_CSP);
-        assert!(page_csp(&Framing::default()).contains("frame-ancestors 'none'"));
+        let ancestors: Vec<_> = PAGE_CSP.split(';').map(str::trim).filter(|d| d.starts_with("frame-ancestors")).collect();
+        assert_eq!(ancestors, ["frame-ancestors 'self'"], "only the app's origin can frame a live page");
         let tracker = page_csp(&Framing { ancestors: vec![], live: Some("https://app-test.menger.sh".into()) });
-        assert!(tracker.contains("frame-src 'self' https://app-test.menger.sh https://www.youtube-nocookie.com") && tracker.contains("frame-ancestors 'none'"), "{tracker}");
+        assert!(tracker.contains("frame-src 'self' https://app-test.menger.sh https://www.youtube-nocookie.com") && tracker.contains("frame-ancestors 'self'"), "{tracker}");
         let test = page_csp(&Framing { ancestors: vec!["https://app.menger.sh".into(), "http://127.0.0.1:4456".into()], live: None });
-        assert!(test.contains("frame-ancestors https://app.menger.sh http://127.0.0.1:4456") && test.contains("frame-src 'self' https://www.youtube-nocookie.com"), "{test}");
+        assert!(test.contains("frame-ancestors 'self' https://app.menger.sh http://127.0.0.1:4456") && test.contains("frame-src 'self' https://www.youtube-nocookie.com"), "{test}");
         // Nothing else moved.
-        assert_eq!(test.replace("frame-ancestors https://app.menger.sh http://127.0.0.1:4456", "frame-ancestors 'none'"), PAGE_CSP);
+        assert_eq!(test.replace("frame-ancestors 'self' https://app.menger.sh http://127.0.0.1:4456", "frame-ancestors 'self'"), PAGE_CSP);
         assert_eq!(tracker.replace("frame-src 'self' https://app-test.menger.sh ", "frame-src 'self' "), PAGE_CSP);
     }
 
