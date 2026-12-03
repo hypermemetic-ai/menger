@@ -29,7 +29,7 @@
      `palette.open`), and show the chord keys-global lists first. -->
 <script module>
   export const suite = "core";
-  export const uses = ["tickets.health", "tickets.watch", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history", "orgs.list", "logs.append", "tickets.nav.groups", "tickets.nav.counts", "tickets.nav.member", "tickets.filters.list", "tickets.list"];
+  export const uses = ["tickets.health", "tickets.watch", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history", "orgs.list", "tickets.nav.groups", "tickets.nav.counts", "tickets.nav.member", "tickets.filters.list", "tickets.list"];
   /** The page change in progress: one for the page. */
   const move = { now: null };
 </script>
@@ -41,7 +41,7 @@
   import NavTree from "plexus-ui:nav-tree-sv";
   import MotionWatch from "plexus-ui:motion-watch";
   import ErrorCopy from "plexus-ui:error-copy";
-  import FaultWatch from "./fault-watch.svelte";
+  import FaultWatch from "plexus-ui:fault-watch";
   import ThemePicker from "./theme-picker.svelte";
   import { tick } from "svelte";
   import { bus, live } from "plexus-ui/host";
