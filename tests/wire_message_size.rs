@@ -40,6 +40,10 @@ async fn a_message_past_ten_mib_is_answered_and_the_flag_sets_the_limit() {
         let c = client(s.port).await;
         let item = answered(&c, 11 << 20).await.expect("an 11 MiB message answered (plexus-transport's default drops it)");
         assert!(item.to_string().contains("padding"), "refused by its unknown parameter, so it was read: {item}");
+        // FRAME-75: a bundle at the ui service's limit, 32 MiB, is 42.7 MiB as base64 and its message a little more.
+        let item = answered(&c, 44 << 20).await.expect("a 44 MiB message answered under the default 48 MiB");
+        assert!(item.to_string().contains("padding"), "read whole: {}", &item.to_string()[..200.min(item.to_string().len())]);
+        assert!(answered(&c, 49 << 20).await.is_none(), "a 49 MiB message past the default is not taken");
     }
     // The same 11 MiB under the transport's own 10 MiB: what release cf06e82's push met.
     let s = spawn_menger(free_port().await, &dir.path().join("b.db"), &["--max-message-bytes".into(), (10u32 << 20).to_string()]).await;

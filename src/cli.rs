@@ -38,8 +38,9 @@ const SIGN_IN: &str = "Sign-in";
 const LIMITS: &str = "Limits";
 const MAINTENANCE: &str = "Maintenance and testing";
 
-/// V2-54: the largest socket message by default — a UI bundle, base64, with room to grow.
-const MAX_MESSAGE_BYTES: usize = 32 << 20;
+/// V2-54: the largest socket message by default — a UI bundle, base64, with room beside it. FRAME-75: 48 MiB,
+/// since the ui service takes a bundle of up to 32 MiB (`BUNDLE_MAX`), which is 42.7 MiB as base64.
+const MAX_MESSAGE_BYTES: usize = 48 << 20;
 
 #[derive(Parser, Debug)]
 #[command(name = "menger", version)]
@@ -506,7 +507,7 @@ struct Args {
     #[arg(global = true, long, env = "MENGER_MAX_CALLS_PER_CONNECTION", default_value_t = menger::calls::CALLS_PER_CONNECTION, value_name = "N", help_heading = LIMITS, hide_short_help = true)]
     max_calls_per_connection: usize,
 
-    /// V2-54: the largest message one socket takes, in bytes (default 32 MiB). A UI bundle is pushed in one
+    /// V2-54: the largest message one socket takes, in bytes (default 48 MiB, FRAME-75). A UI bundle is pushed in one
     /// message, base64; plexus-transport's own default, 10 MiB, dropped a 7.9 MB bundle with no answer.
     #[arg(global = true, long, env = "MENGER_MAX_MESSAGE_BYTES", default_value_t = MAX_MESSAGE_BYTES, value_name = "BYTES", help_heading = LIMITS, hide_short_help = true)]
     max_message_bytes: usize,
