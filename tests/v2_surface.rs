@@ -140,7 +140,7 @@ async fn the_service_registers_tickets_members_orgs_session_and_nothing_else() {
     assert_eq!(
         (service, tickets),
         (
-            set(&["auth", "tickets", "members", "orgs", "session", "ui", "media", "notes", "quota", "code", "logs"]),
+            set(&["auth", "tickets", "members", "orgs", "session", "ui", "media", "notes", "quota", "code", "logs", "shares"]),
             set(&["commits", "inputs", "nav", "work", "filters", "subtasks", "revisions"])
         ),
         "(the service's activations, tickets' children)"

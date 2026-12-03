@@ -5,8 +5,8 @@
 //! are on too").
 //!
 //! The store answers rows ([`MediaStore::list`]: files kept for a ticket or
-//! a note, never a putter's own or a link's preview — those are used
-//! nowhere); whose each owner is, is asked of the seam as the caller —
+//! a note, and — NOTES-21 — the caller's own, kept for neither; never another
+//! putter's own or a link's preview); whose each owner is, is asked of the seam as the caller —
 //! `tickets.may { id, role: viewer }` for a ticket, `notes.may` for a
 //! note — once per owner per call, a few at a time. An owner the caller
 //! cannot read is left off its row, and a row left with none is left out
@@ -60,7 +60,7 @@ pub struct Page {
 /// `decide` — `Some(id)`, the id it is read by now, for an owner the caller
 /// reads; `None` for one it does not. A hash `after` that names no file is
 /// [`StoreError::NotFound`].
-pub async fn page<F, Fut>(store: &Arc<MediaStore>, kind: Option<MediaKind>, after: Option<&str>, limit: usize, decide: F) -> Result<Page, StoreError>
+pub async fn page<F, Fut>(store: &Arc<MediaStore>, kind: Option<MediaKind>, after: Option<&str>, limit: usize, mine: Option<&str>, decide: F) -> Result<Page, StoreError>
 where
     F: Fn(Owner) -> Fut,
     Fut: Future<Output = Option<String>>,
@@ -71,7 +71,7 @@ where
     let mut cursor = after.map(str::to_string);
     let mut read = 0;
     loop {
-        let batch = store.list(kind.map(MediaKind::as_str), cursor.as_deref(), BATCH).await?;
+        let batch = store.list(kind.map(MediaKind::as_str), cursor.as_deref(), BATCH, mine).await?;
         let mut seen = std::collections::HashSet::new();
         let asked: Vec<Owner> = batch.iter().flat_map(|f| f.owners.iter()).filter(|o| !known.contains_key(*o) && seen.insert(*o)).cloned().collect();
         let answers: Vec<(Owner, Option<String>)> = futures::stream::iter(asked).map(|o| {
@@ -84,6 +84,8 @@ where
             read += 1;
             cursor = Some(file.info.hash.clone());
             let (mut tickets, mut notes) = (Vec::new(), Vec::new());
+            // NOTES-21: the store answers no other person's own file.
+            let own = file.owners.iter().any(|o| matches!(o, Owner::App(p) if p.is_some() && p.as_deref() == mine));
             for o in &file.owners {
                 let into = match o {
                     Owner::Ticket(_) => &mut tickets,
@@ -96,7 +98,7 @@ where
                     }
                 }
             }
-            if tickets.is_empty() && notes.is_empty() {
+            if tickets.is_empty() && notes.is_empty() && !own {
                 continue;
             }
             out.rows.push(Shown { file, tickets, notes });
@@ -142,7 +144,7 @@ pub(crate) async fn list(me: MediaActivation, user: Caller, kind: Option<MediaKi
         return vec![MediaEvent::Error { message: "the media service is not attached to a running service".into() }];
     }
     let limit = limit.map_or(LIST_DEFAULT, |l| l as usize);
-    let asked = page(&me.store, kind, after.as_ref().map(MediaHash::as_str), limit, |o| reads(&me, &user, o)).await;
+    let asked = page(&me.store, kind, after.as_ref().map(MediaHash::as_str), limit, Some(user.principal()), |o| reads(&me, &user, o)).await;
     match asked {
         Ok(Page { rows, next }) => {
             let mut events: Vec<MediaEvent> = rows.into_iter().map(listed).collect();

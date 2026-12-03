@@ -619,8 +619,8 @@ impl MediaStore {
     /// that names none. Each with its ticket and note owners, in the
     /// order they were added. Who may see which is the caller's to decide
     /// ([`crate::listing`]); this reads rows.
-    pub async fn list(self: &Arc<Self>, kind: Option<&str>, after: Option<&str>, limit: usize) -> Result<Vec<Listed>, StoreError> {
-        let (kind, after) = (kind.map(str::to_string), after.map(str::to_string));
+    pub async fn list(self: &Arc<Self>, kind: Option<&str>, after: Option<&str>, limit: usize, mine: Option<&str>) -> Result<Vec<Listed>, StoreError> {
+        let (kind, after, mine) = (kind.map(str::to_string), after.map(str::to_string), mine.map(str::to_string));
         self.blocking(move |conn| {
             let from = match &after {
                 Some(h) => Some(conn.query_row("SELECT at, rowid FROM media WHERE hash = ?1", [h], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))).optional()?.ok_or_else(|| StoreError::NotFound(h.clone()))?),
@@ -628,22 +628,30 @@ impl MediaStore {
             };
             let mut stmt = conn.prepare(&format!(
                 "SELECT {INFO_COLUMNS}, at FROM media m
-                 WHERE EXISTS (SELECT 1 FROM media_owners o WHERE o.hash = m.hash AND o.ticket != '')
+                 WHERE EXISTS (SELECT 1 FROM media_owners o WHERE o.hash = m.hash AND (o.ticket != '' OR o.principal = ?5))
                    AND (?1 IS NULL OR kind = ?1)
                    AND (?2 IS NULL OR at < ?2 OR (at = ?2 AND rowid < ?3))
                  ORDER BY at DESC, rowid DESC LIMIT ?4"
             ))?;
             let (at, rowid) = (from.map(|f| f.0), from.map(|f| f.1));
-            let rows = stmt.query_map(params![kind, at, rowid, limit as i64], |r| Ok((info_row(r)?, r.get::<_, i64>(7)?)))?.collect::<Result<Vec<_>, _>>()?;
-            let mut owned = conn.prepare("SELECT ticket, principal FROM media_owners WHERE hash = ?1 AND ticket != '' ORDER BY at, rowid")?;
+            let rows = stmt.query_map(params![kind, at, rowid, limit as i64, mine], |r| Ok((info_row(r)?, r.get::<_, i64>(7)?)))?.collect::<Result<Vec<_>, _>>()?;
+            let mut owned = conn.prepare("SELECT ticket, principal FROM media_owners WHERE hash = ?1 AND (ticket != '' OR principal = ?2) ORDER BY at, rowid")?;
             rows.into_iter()
                 .map(|(info, at)| {
-                    let owners = owned.query_map([&info.hash], |r| Ok(Owner::of(r.get(0)?, r.get(1)?)))?.collect::<Result<Vec<_>, _>>()?;
+                    let owners = owned.query_map(params![info.hash, mine], |r| Ok(Owner::of(r.get(0)?, r.get(1)?)))?.collect::<Result<Vec<_>, _>>()?;
                     Ok(Listed { info, at, owners })
                 })
                 .collect()
         })
         .await
+    }
+
+    /// NOTES-21: the kept file `hash` made `owner`'s too, by `put_by`, with no
+    /// bytes sent — [`StoreError::NotFound`] for none. Whether the caller may
+    /// see it and may write `owner` is decided before this is asked.
+    pub async fn attach(self: &Arc<Self>, hash: &str, owner: Owner, put_by: &str) -> Result<Put, StoreError> {
+        let info = self.kept(hash).await?.info;
+        self.row(info, owner, Some(put_by.to_string())).await
     }
 
     /// The file named `hash` and all its bytes; [`StoreError::NotFound`]
