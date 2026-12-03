@@ -455,9 +455,9 @@
   .note-col { container: note-col / size; /* NOTES-11: its height too, a third of which caps a note's picture (editor-body) */ background: var(--bg); }
   .page[data-two] .slot-col[data-canvas] { overflow: hidden; padding: 0; }
   .slot-col > :global([data-slot=live-canvas]), .slot-col :global(live-canvas) { display: block; height: 100%; }
-  .page:has(> :global([data-slot=note-marker])) { grid-template-rows: auto minmax(0,1fr); isolation:isolate; }
-  .page > :global([data-slot=note-marker]) { grid-area:1 / 1 / 2 / -1; pointer-events:none; }
-  .page:has(> :global([data-slot=note-marker])) > .col { grid-row:2; }
+  /* The marker lies over the whole page and takes no row of it: its ink over both columns, its tools floating over the desk. */
+  .page:has(> :global([data-slot=note-marker])) { isolation:isolate; }
+  .page > :global([data-slot=note-marker]) { position:absolute; inset:0; pointer-events:none; }
   .page:has(:global([data-ink-layer][data-active=true])) .divider { pointer-events:none; }
   /* Above the ink only: a note with no marker keeps its column under the drawer and its scrim. */
   .page:has(> :global([data-slot=note-marker])) .note-col:has(:global([data-action=share][aria-expanded=true])),

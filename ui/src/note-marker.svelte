@@ -157,9 +157,21 @@
     };
     const n=bounds(col), c=bounds(canvas), w=bounds(world);
     glyphLocations.clear();
+    const form=canvas.querySelector("form");
     geometry={note:{...n,ox:n.x-col.scrollLeft,oy:n.y-col.scrollTop,z:1},
-      canvas:{...c,ox:w.x,oy:w.y,z:new DOMMatrix(getComputedStyle(world).transform).a}};
+      canvas:{...c,ox:w.x,oy:w.y,z:new DOMMatrix(getComputedStyle(world).transform).a},
+      bar:form ? bounds(form) : null};
   }
+  // The tools float over the desk (owner, 2026-12-03: "the marker is in the top section. that doesn't
+  // really make sense; it belongs as a canvas tool floating above the canvas inside a tool bar"):
+  // beside the Live pages bar where there is room, under it where there is not.
+  let toolsW=$state(0);
+  const dock=$derived.by(()=>{
+    const c=geometry?.canvas, bar=geometry?.bar;
+    if (!c) return {right:"10px",top:"10px"};
+    if (bar && bar.x+bar.w+8+toolsW<=c.x+c.w-10) return {left:(bar.x+bar.w+8)+"px",top:bar.y+"px"};
+    return {left:(c.x+10)+"px",top:(bar ? bar.y+bar.h+6 : c.y+10)+"px"};
+  });
   function projection(side,stroke) {
     const surface=geometry[side];
     if (side!=="note" || !stroke.anchor) return surface;
@@ -319,7 +331,8 @@
   {/if}
   {#if pending.length}<polyline data-preview points={pointList(pending)} stroke={'var(--'+color+')'} stroke-width={width}/>{/if}
 </svg>
-<div class="tools" role="group" aria-label="Draw on note and Live pages">
+<div class="tools" role="group" aria-label="Draw on note and Live pages" data-marker-tools bind:clientWidth={toolsW}
+  style:left={dock.left} style:right={dock.right} style:top={dock.top}>
   <button aria-pressed={active} title="Toggle marker (M)" onclick={toggle}>Marker <kbd>M</kbd></button>
   {#if active}
     {#each Object.entries(colors) as [token,label]}
@@ -335,7 +348,7 @@
   .ink { z-index:2; position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
   .ink[data-active=true] { pointer-events:all; touch-action:none; cursor:crosshair; }
   polyline { fill:none; stroke-linecap:round; stroke-linejoin:round; }
-  .tools { box-sizing:border-box; min-height:44px; position:relative; z-index:3; display:flex; align-items:center; flex-wrap:wrap; gap:5px; padding:5px; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius); pointer-events:auto; }
+  .tools { box-sizing:border-box; position:absolute; z-index:3; display:flex; align-items:center; flex-wrap:wrap; gap:5px; padding:6px 9px; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius); pointer-events:auto; }
   button, select { font:13px var(--font-text); color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); padding:4px 7px; cursor:pointer; }
   button[aria-pressed=true] { border-color:var(--ink); }
   .swatch { width:24px; height:24px; background:var(--swatch); border:3px solid var(--card); border-radius:50%; }
