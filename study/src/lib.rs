@@ -10,7 +10,7 @@ pub use activation::StudyClient;
 pub use caller::{Caller, StudyRequest};
 pub use events::{Document, Entry, StudyEvent};
 pub use store::StudyStore;
-pub use vocab::{Kind, StudyId, StudyTitle};
+pub use vocab::{Kind, StudyBody, StudyId, StudyTitle};
 
 pub const STUDY_DB_FILE: &str = "study.db";
 
