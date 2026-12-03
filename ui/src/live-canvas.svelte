@@ -6,7 +6,7 @@
      page the one in use (no cover, the focus inside it), and a press anywhere outside it
      releases it. -->
 <script module>
-  export const uses = ["notes.props", "members.mine"];
+  export const uses = ["notes.props"];
   const sizes = [[390,844], [768,1024], [1280,800]];
   const validRoute = route => typeof route === "string" && /^#\/[^\s#]*$/.test(route);
   const clamp = z => Math.min(4, Math.max(.125, z));
@@ -40,11 +40,12 @@
 </script>
 <script>
   import { tick, untrack } from "svelte";
-  import { bus, live } from "plexus-ui/host";
-  let { note, config } = $props();
+  import { bus } from "plexus-ui/host";
+  // `seats`: how many pages this reader may have loaded at once. The note's page says it (it reads
+  // members.mine; this component calls nothing but notes.props, so it can be authored at run time).
+  let { note, config, seats = "3" } = $props();
   const b = bus();
-  const me = live({snapshot:"members.mine",key:"principal"});
-  const capacity = $derived(me.rows.some(r=>r.admin_everywhere) ? 24 : 3);
+  const capacity = $derived(Math.min(24, Math.max(1, Math.round(Number(seats)) || 3)));
   const saved = $derived(read(config));
   let view = $state(untrack(()=>readerView(note)));
   let error = $state(""), route = $state(""), moving = $state(null);

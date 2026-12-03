@@ -42,7 +42,7 @@
      what is on the surface is drawn it says `editor.ready { id }` (sticky)
      for page-editor's loading tile. -->
 <script module>
-  export const uses = ["tickets.get", "tickets.watch", "notes.list", "notes.watch", "notes.create", "notes.search", "notes.slot"];
+  export const uses = ["tickets.get", "tickets.watch", "notes.list", "notes.watch", "notes.create", "notes.search", "notes.slot", "members.mine"];
   export const LAST = "menger.editor.last";
   export const RECENT = "menger.editor.recent";
   /** What `menger.editor.last` names: `note:<id>` a note (`doc:<id>` before NOTES-3), anything else a ticket's id. */
@@ -98,6 +98,10 @@
   const slotProps = $derived(slot.rows.find(r => r.id === current)?.props ?? {});
   const canvas = $derived(slotProps["menger.canvas"]);
   const nested = window.self !== window.top;
+  // How many pages a reader may have loaded: the server holds a person to four sockets unless they are an
+  // admin of `*`. Read here and handed to the section, so live-canvas itself calls nothing but notes.props.
+  const me = live({ snapshot: "members.mine", key: "principal", when: () => !!canvas });
+  const seats = $derived(me.rows.some((r) => r.admin_everywhere) ? 24 : 3);
   $effect(() => { if (route?.kind === "note") { const v = "note:" + route.id; remember(v); last = v; } });
   // The note `#/` opened has an address: `#/note/<id>` takes the place of `#/` (no new history entry).
   // location.replace, not replaceState: the router and the top hear the hashchange.
@@ -342,7 +346,7 @@
           {#key current}
             {#if canvas && nested}<p class="canvas-message">Pages are not drawn inside a page.</p>
             {:else if canvas && narrow}<p class="canvas-message">Live pages need a wider window.</p>
-            {:else if canvas}<div data-slot="live-canvas" data-note={current} data-config={JSON.stringify(Object.fromEntries(Object.entries(slotProps).filter(([key]) => key === "menger.canvas" || key.startsWith("menger.canvas.frame."))))}></div>
+            {:else if canvas}<div data-slot="live-canvas" data-note={current} data-seats={seats} data-config={JSON.stringify(Object.fromEntries(Object.entries(slotProps).filter(([key]) => key === "menger.canvas" || key.startsWith("menger.canvas.frame."))))}></div>
             {:else}<NoteSlot note={current}/>{/if}
           {/key}
         </div>
