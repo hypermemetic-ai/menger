@@ -100,7 +100,7 @@ async fn a_public_note_shows_its_words_and_files_until_it_is_private_again() {
     assert_eq!(m.get(&format!("/n/{id}/media/{}", "0".repeat(64)), None).await.status(), 404);
     // Its reader goes to the app, unless they ask for this page.
     let r = m.get(&page, Some(&owner)).await;
-    assert_eq!((r.status().as_u16(), header(&r, "location")), (303, format!("/app/#/note/{id}")));
+    assert_eq!((r.status().as_u16(), header(&r, "location")), (302, format!("/app/#/note/{id}")));
     assert_eq!(m.get(&format!("{page}?view=public"), Some(&owner)).await.status(), 200);
 
     // A word taken out takes its file with it.
