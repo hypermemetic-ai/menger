@@ -1,6 +1,5 @@
-use crate::{Kind, StudyEvent, StudyTitle};
+use crate::{Kind, StudyBody, StudyEvent, StudyTitle};
 use menger_notes::vocab::{draw, id_of_bits};
-use menger_notes::NoteBody;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::{path::Path, sync::Mutex};
 
@@ -77,7 +76,7 @@ impl Node {
 pub(crate) struct New<'a> {
     pub kind: Kind,
     pub title: &'a StudyTitle,
-    pub body: Option<&'a NoteBody>,
+    pub body: Option<&'a StudyBody>,
     pub org: Option<&'a str>,
     pub parent: Option<&'a str>,
     pub after: Option<&'a str>,
@@ -190,7 +189,7 @@ impl StudyStore {
                     org,
                     doc.kind.name(),
                     doc.title.as_str(),
-                    doc.body.map_or_else(|| doc.kind.shape(), NoteBody::as_str),
+                    doc.body.map_or_else(|| doc.kind.shape(), StudyBody::as_str),
                     doc.parent,
                     pos
                 ],
@@ -199,7 +198,7 @@ impl StudyStore {
         })
     }
 
-    pub(crate) fn amend(&self, scope: &impl Scope, id: &str, title: Option<&StudyTitle>, body: Option<&NoteBody>) -> Result<StudyEvent> {
+    pub(crate) fn amend(&self, scope: &impl Scope, id: &str, title: Option<&StudyTitle>, body: Option<&StudyBody>) -> Result<StudyEvent> {
         self.transaction(|tx| {
             scope.permit(&Node::reached(tx, scope, id)?.org)?;
             if title.is_none() && body.is_none() {
@@ -207,7 +206,7 @@ impl StudyStore {
             }
             tx.execute(
                 "UPDATE documents SET title = coalesce(?2,title), body = coalesce(?3,body) WHERE id = ?1",
-                params![id, title.map(StudyTitle::as_str), body.map(NoteBody::as_str)],
+                params![id, title.map(StudyTitle::as_str), body.map(StudyBody::as_str)],
             )?;
             Ok(StudyEvent::Amended { id: id.into() })
         })

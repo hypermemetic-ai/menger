@@ -1,4 +1,4 @@
-use menger_notes::vocab::{ID_ALPHABET, ID_LEN, TITLE_MAX};
+use menger_notes::vocab::{BODY_MAX, ID_ALPHABET, ID_LEN, TITLE_MAX};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +40,28 @@ impl TryFrom<String> for StudyTitle {
 }
 
 impl StudyTitle {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A study document's body: markdown, kept byte for byte, at most 2 MiB.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(try_from = "String")]
+pub struct StudyBody(String);
+
+impl TryFrom<String> for StudyBody {
+    type Error = String;
+    fn try_from(body: String) -> Result<Self, String> {
+        if body.len() > BODY_MAX {
+            Err(format!("a body is at most {BODY_MAX} bytes; this one is {}", body.len()))
+        } else {
+            Ok(Self(body))
+        }
+    }
+}
+
+impl StudyBody {
     pub fn as_str(&self) -> &str {
         &self.0
     }

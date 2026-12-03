@@ -1,8 +1,7 @@
 use crate::caller::{Caller, StudyRequest};
 use crate::store::New;
-use crate::{Kind, StudyActivation, StudyEvent, StudyId, StudyTitle};
+use crate::{Kind, StudyActivation, StudyBody, StudyEvent, StudyId, StudyTitle};
 use futures::Stream;
-use menger_notes::NoteBody;
 use menger_tickets_api::address::OrgId;
 use plexus_rpc::macros as plexus_macros;
 
@@ -29,7 +28,7 @@ impl StudyActivation {
         /// A course's organization. Defaults to the first writable one. Children inherit it.
         org: Option<OrgId>,
         /// Markdown, up to 2 MiB. An explicit empty body stays empty.
-        body: Option<NoteBody>,
+        body: Option<StudyBody>,
         /// Insert after this sibling. Defaults to last.
         after: Option<StudyId>,
     ) -> impl Stream<Item = StudyEvent> + Send + 'static {
@@ -81,7 +80,7 @@ impl StudyActivation {
         /// The new title.
         title: Option<StudyTitle>,
         /// The replacement markdown.
-        body: Option<NoteBody>,
+        body: Option<StudyBody>,
     ) -> impl Stream<Item = StudyEvent> + Send + 'static {
         self.answer(user, "study.amend", false, move |s, access, _| {
             s.amend(access, id.as_str(), title.as_ref(), body.as_ref())

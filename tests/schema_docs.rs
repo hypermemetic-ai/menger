@@ -86,6 +86,8 @@ const PATHS: &[&str] = &[
     // LOGS-2: the logs service.
     "logs",
     "shares",
+    // STUDY-2: the study service.
+    "study",
 ];
 
 /// Whether `word` occurs in `text` as an identifier of its own, ignoring
