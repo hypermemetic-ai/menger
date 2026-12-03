@@ -431,6 +431,9 @@
 </article>{/if}
 
 <style>
+  .md :global(.mx-card) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .md :global(.mx-again) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .title[contenteditable] { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
   .ticket-view { color: var(--ink); font-size: 14px; }
   .head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
   .title { margin: 0; min-width: 0; flex: 1; font-family: var(--font-display); font-size: 14px; font-weight: var(--weight-strong); overflow-wrap: anywhere; }

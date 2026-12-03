@@ -453,6 +453,8 @@
   @keyframes g-pulse { to { opacity: .5; } }
   .g-none { position: sticky; left: 0; margin: 0; padding: 14px; color: var(--muted); }
   .g-none code { color: var(--ink); }
+  @keyframes card-in { from { opacity: 0; translate: 0 6px; } }
+  .g-card { animation: card-in var(--m-small) var(--e-enter); }
   .g-card { position: fixed; z-index: 10; width: 284px; padding: 10px 12px; font-size: 13px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-lg); box-shadow: 0 6px 20px var(--shadow); pointer-events: none; }
   .g-card[data-above] { transform: translateY(-100%); }
   .g-card p { margin: 6px 0 0; }

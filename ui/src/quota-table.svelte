@@ -153,6 +153,7 @@
   .th button:focus-visible, .cap:focus-visible, .cap:global([data-sheet~=focus]) { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
   .tr { min-height: 36px; padding-top: 4px; padding-bottom: 4px; border-bottom: var(--border) solid var(--line); }
   .tr:last-child { border-bottom: 0; }
+  .tr { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
   .tr:hover, .tr:global([data-sheet~=hover]) { background: var(--hover); }
   .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-text); font-size: 13px; }
   .chip { margin-left: 6px; padding: 0 6px; font-family: var(--font-text); font-size: 13px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }

@@ -607,6 +607,7 @@
   .spec-bar { display: inline-block; vertical-align: middle; width: 56px; height: 4px; margin-left: 4px; background: var(--line); border-radius: var(--radius-pill); overflow: hidden; }
   .spec-bar span { display: block; height: 100%; background: var(--live); }
   .spec-edit { margin-left: auto; color: var(--muted); cursor: pointer; text-decoration: underline; }
+  .spec-edit { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
   .spec-edit:hover, .spec-edit:global([data-sheet~=hover]) { color: var(--ink); }
 
   .spec-sections { display: flex; flex-wrap: wrap; gap: 4px 6px; }

@@ -74,6 +74,7 @@
 
 <style>
   .nav-row { display: grid; grid-template-columns: 16px 14px minmax(0, 1fr) auto auto auto; gap: 5px; align-items: center; height: var(--pitch); padding: 0 6px 0 2px; border-radius: var(--radius); user-select: none; transition: background-color var(--motion-fast) var(--ease); }
+  .nav-row { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
   .nav-row:hover, .nav-row:global([data-sheet~=hover]) { background: var(--hover); }
   .nav-row[data-nav-current] { background: var(--row-sel); box-shadow: inset 3px 0 0 var(--accent); }
   .nav-row[data-nav-current] .title { font-weight: var(--weight-bold); }

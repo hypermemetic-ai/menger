@@ -1609,6 +1609,7 @@
   .editor-body :global(.nm-tag-zoom > .nm-zoom:not(:modal)) { padding-inline-end:32px; }
   .editor-body :global(.nm-cap) { padding-inline-end:34px; }
   .editor-body :global(.nm-expand) { position:absolute; z-index:1; inset-block-start:2px; inset-inline-end:3px; width:27px; height:24px; padding:0; border:0; border-radius:var(--radius-sm); color:var(--muted); background:transparent; font:17px/1 var(--font-text); cursor:zoom-in; }
+  .editor-body :global(.nm-expand) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
   .editor-body :global(.nm-expand:hover), .editor-body :global(.nm-expand:focus-visible) { color:var(--ink); background:var(--hover); }
   .editor-body :global(.nm-expand:focus-visible), .editor-body :global(.nm-zoom-bar button:focus-visible) { outline:2px solid var(--focus); outline-offset:-2px; }
   .editor-body :global(.nm-placed:has(> .nm-zoom > .nm-fill > * > [data-placement=bare]) > .nm-zoom:not(:modal)) { padding-inline-end:32px; }

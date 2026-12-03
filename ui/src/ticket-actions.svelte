@@ -547,6 +547,7 @@
 </section>
 
 <style>
+  .btn { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
   .ticket-actions { display: block; margin-top: 2px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
   .sec { display: flex; gap: 7px; align-items: baseline; margin: 22px 0 6px; font-size: 13px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
   [data-group]:first-child > .sec { margin-top: 0; }
@@ -610,6 +611,30 @@
   .btn.primary:hover, .btn.primary:global([data-sheet~=hover]) { opacity: .88; }
   .btn.danger { color: var(--bg); background: var(--warn); border-color: var(--warn); }
   .btn.danger:hover, .btn.danger:global([data-sheet~=hover]) { opacity: .88; }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .btn:global([data-sheet~=disabled]) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
   .btn:disabled, .btn:disabled:hover, .btn:global([data-sheet~=disabled]), .btn:disabled:global([data-sheet~=hover]), .btn:global([data-sheet~=disabled]):hover, .btn:global([data-sheet~=disabled]):global([data-sheet~=hover]) { color: var(--disabled); background: var(--card); border-color: var(--line); cursor: not-allowed; opacity: 1; }
   .btn[aria-pressed="true"], .btn:global([data-sheet~=checked]) { color: var(--accent); background: var(--sel); border-color: var(--accent); }
   .btn[data-refused-on="true"] { color: var(--warn); border-color: var(--warn); }

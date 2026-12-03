@@ -36,6 +36,7 @@
   import { organizationChoices } from "./orgs-list.svelte";
   import StudioOpen from "plexus-ui:studio-open";
   import SearchSelect from "./search-select.svelte";
+  import MotionWatch from "./motion-watch.svelte";
   import FaultWatch from "./fault-watch.svelte";
   import ThemePicker from "./theme-picker.svelte";
   import { tick } from "svelte";
@@ -258,6 +259,7 @@
   <a class="top-health" href="#/board" data-field="health" data-action="tickets.open" data-loading={loading ? "" : undefined} data-state={born.status === "live" ? "live" : "offline"} title={"open the tickets (" + born.status + ")"}><b data-health-count>{loading ? 0 : count}</b>tickets</a>
   </div>
   <FaultWatch/>
+  <MotionWatch/>
   <NoteQuick/>
   <MediaPicker/>
   <KeysGlobal/>
@@ -268,11 +270,11 @@
 <WaitingNote/>
 
 <style>
-  .app-top { view-transition-name: side; position: fixed; z-index: 20; inset: 0 auto 0 0; width: var(--side); box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border-right: var(--border) solid var(--line); white-space: nowrap; font-size: 16px; transition: width 260ms cubic-bezier(.2,.7,.1,1); }
+  .app-top { view-transition-name: side; position: fixed; z-index: 20; inset: 0 auto 0 0; width: var(--side); box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border-right: var(--border) solid var(--line); white-space: nowrap; font-size: 16px; transition: width var(--m-panel) cubic-bezier(.2,.7,.1,1); }
   .side-head { display: flex; align-items: center; flex: none; height: 62px; }
   .side-fold { flex: none; width: 72px; height: 46px; display: grid; place-items: center; background: none; border: 0; }
   .app-top svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
-  .fold-bar { transition: transform 260ms cubic-bezier(.2,.7,.1,1); transform-origin: 9px 12px; }
+  .fold-bar { transition: transform var(--m-panel) cubic-bezier(.2,.7,.1,1); transform-origin: 9px 12px; }
   .app-top[data-thin] .fold-bar { transform: translateX(-2px); }
   .brand { font-size: 23px; line-height: 1; font-family: var(--font-display); font-stretch: var(--title-stretch); font-weight: var(--title-weight); letter-spacing: var(--title-track); color: var(--ink); margin-left: -10px; }
   .top-org { margin: 0 20px 10px 22px; }
@@ -282,11 +284,13 @@
   .side-link, .top-pages-toggle { position: relative; flex: none; display: flex; align-items: center; gap: 14px; height: 46px; padding: 0 0 0 25px; color: var(--muted); background: none; border: 0; text-align: left; transition: color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease); }
   .side-link[aria-current=page] { color: var(--ink); font-weight: 640; }
   .side-link:hover, .top-pages-toggle:hover { color: var(--ink); background: var(--hover); }
-  .side-link span, .top-pages-lbl, .brand, .top-org, .top-search, .side-tools { transition: opacity 120ms linear; }
+  .side-link span, .top-pages-lbl, .brand, .top-org, .top-search, .side-tools { transition: opacity var(--m-small) linear; }
   .top-pages { display: flex; flex-direction: column; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .side-tools { flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 10px 14px 16px; }
   .top-jump, .side-tools :global(.top-edit), .side-tools :global(.tp-toggle), .top-health { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 11px; font-size: 14px; color: var(--muted); background: none; border: 0; text-align: left; }
+  .side-tools :global(.top-edit) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
+  .side-tools :global(.tp-toggle) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
   .top-jump:hover, .side-tools :global(.top-edit:hover), .side-tools :global(.tp-toggle:hover) { color: var(--ink); background: var(--hover); }
   .side-tools :global(.top-tip) { display: none !important; }
   .side-tools :global(.tp-panel) { position: fixed; left: calc(var(--side) + 8px); right: auto; top: auto; bottom: 12px; }
