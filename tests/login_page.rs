@@ -861,17 +861,17 @@ async fn the_home_screen_files_need_no_session() {
 }
 
 #[tokio::test]
-async fn every_page_refuses_to_be_framed() {
+async fn the_app_allows_its_own_frames_and_login_refuses_every_frame() {
     let m = start().await;
     let id = sign_in(&m).await;
     for path in ["/app/", "/login", "/login/me"] {
         let r = m.http.get(m.url(path)).header("cookie", m.jar(&id)).send().await.unwrap();
         let h = r.headers();
-        assert_eq!(h.get("x-frame-options").and_then(|v| v.to_str().ok()), Some("DENY"), "{path}");
+        assert_eq!(h.get("x-frame-options").and_then(|v| v.to_str().ok()), Some(if path == "/app/" { "SAMEORIGIN" } else { "DENY" }), "{path}");
         assert_eq!(h.get("x-content-type-options").and_then(|v| v.to_str().ok()), Some("nosniff"), "{path}");
         assert_eq!(h.get("referrer-policy").and_then(|v| v.to_str().ok()), Some("same-origin"), "{path}");
         let csp = h.get("content-security-policy").and_then(|v| v.to_str().ok()).unwrap_or_default();
-        assert!(csp.contains("frame-ancestors 'none'"), "{path}: {csp}");
+        assert!(csp.split(';').any(|d| d.trim() == if path == "/app/" { "frame-ancestors 'self'" } else { "frame-ancestors 'none'" }), "{path}: {csp}");
         // ACCESS-28: a page's scripts are its own, never any inline one.
         if path == "/app/" {
             let scripts = csp.split(';').map(str::trim).find(|d| d.starts_with("script-src ")).unwrap_or_default();

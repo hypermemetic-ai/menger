@@ -51,7 +51,7 @@ try {
   await page.locator('#nav [data-nav-id], #nav [data-node-key]').filter({ visible: true }).first().waitFor({ timeout: 20000 });
   const csp = (doc && (await doc.headerValue('content-security-policy'))) || '';
   const scripts = csp.split(';').map((d) => d.trim()).find((d) => d.startsWith('script-src ')) || '';
-  if (!scripts.includes("'sha256-") || scripts.includes("'unsafe-inline'") || !csp.includes("frame-ancestors 'none'")) {
+  if (!scripts.includes("'sha256-") || scripts.includes("'unsafe-inline'") || !csp.includes("frame-ancestors 'self'")) { // APP-122: framed by its own pages alone
     throw new Error(`the app's page is not under its policy: ${csp || 'no Content-Security-Policy'}`);
   }
 } catch (e) {
