@@ -75,12 +75,19 @@ export default async (ctx) => {
   });
 
   await test("sharing_a_note_is_made_public_and_private_on_its_page", async () => {
-    const id = note("Shared", "Read **me**.");
+    // A long note: share is found without scrolling to its end.
+    const id = note("Shared", "Read **me**.\n\n" + Array.from({ length: 40 }, (_, i) => `## Part ${i + 1}\n\nWords for part ${i + 1}, enough of them to fill a line of the page or two.`).join("\n\n"));
     const { context, page } = await openPage(`#/note/${id}`);
     try {
       assert(await page.evaluate(() => document.querySelector("link[rel=icon]")?.getAttribute("href")) === "/favicon.svg", "the tab icon");
       const s = page.locator("[data-surface=share-control]");
       await eventually("the control", async () => (await s.count()) === 1, 10_000);
+      // At the top of the note, whatever its length: on the screen as the page opens, nothing over it.
+      const seen = () => page.evaluate(() => {
+        const el = document.querySelector("[data-surface=share-control] [data-action=share]"), r = el.getBoundingClientRect();
+        return { y: Math.round(r.y), shown: r.y >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el };
+      });
+      assert((await seen()).shown, `share is on the screen: ${JSON.stringify(await seen())}`);
       const at = () => fetch(`${server.origin}/n/${id}`, { redirect: "manual" });
       assert((await at()).status === 303, "private");
       await s.locator("[data-action=share]").click();
