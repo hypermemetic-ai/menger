@@ -82,11 +82,22 @@
   const arrived = (key) => { if (coming?.key === key) { drawn = coming; coming = null; } };
   /** KAYOKEN-16: a fill drawn in a frame, never in this page; `arrived(key)` once it says it is drawn, its
    *  props handed over in place after that. A frame that could not draw says why where it would have been. */
+  // A sandboxed frame loads nothing of this page's: its theme carries the page's typefaces with the tokens, and follows them.
+  const faces = () => [...document.styleSheets].flatMap((x) => { try { return [...x.cssRules]; } catch { return []; } }).filter((x) => x instanceof CSSFontFaceRule).map((x) => x.cssText).join("");
+  const tokens = () => {
+    const cs = getComputedStyle(document.documentElement);
+    return `:root{color-scheme:${cs.colorScheme || "normal"};${[...cs].filter((n) => n.startsWith("--")).map((n) => `${n}:${cs.getPropertyValue(n).trim()}`).join(";")}}`;
+  };
+  const themed = () => tokens() + faces();
   function framed(node, l) {
+    const turned = new MutationObserver(() => f?.update({ theme: themed() }));
+    turned.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
+    const scheme = matchMedia("(prefers-color-scheme: dark)"), scheming = () => f?.update({ theme: themed() });
+    scheme.addEventListener("change", scheming);
     const given = (l) => ({ note, props: l.props });
     let f = null;
     try {
-      f = b.frame(node, { component: { version: l.version, name: l.component }, props: given(l), theme: true, text: true, fill: true, fullscreen: true, topics: TOPICS, title: l.component,
+      f = b.frame(node, { component: { version: l.version, name: l.component }, props: given(l), theme: themed(), text: true, fill: true, fullscreen: true, topics: TOPICS, title: l.component,
         onstate: (state, message) => {
           node.dataset.frame = state;
           if (state === "drawn") arrived(l.key);
@@ -98,7 +109,7 @@
       node.dataset.frame = "failed";
       node.dataset.failed = String(e?.message ?? e);
     }
-    return { update: (l) => f?.update({ props: given(l) }), destroy: () => f?.destroy() };
+    return { update: (l) => f?.update({ props: given(l) }), destroy: () => { turned.disconnect(); scheme.removeEventListener("change", scheming); f?.destroy(); } };
   }
   const order = $derived(fills.map((f) => f.n).sort((x, y) => x - y));
   const step = (by) => { const at = order.indexOf(shown?.n); const to = order[at + by]; if (to != null) pick(to); };

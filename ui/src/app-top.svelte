@@ -70,12 +70,6 @@
     addEventListener("resize", place);
     return () => removeEventListener("resize", place);
   });
-  // Three faces to choose between, worn on the root.
-  const TYPES = { wide: "Archivo", book: "Newsreader", cut: "Bricolage" };
-  let type = $state("wide");
-  try { type = TYPES[localStorage.getItem("menger.type")] ? localStorage.getItem("menger.type") : "wide"; } catch { /* the first */ }
-  $effect(() => { document.documentElement.dataset.type = type; });
-  function nextType() { const k = Object.keys(TYPES); type = k[(k.indexOf(type) + 1) % k.length]; try { localStorage.setItem("menger.type", type); } catch { /* this page */ } }
   // Going somewhere: the page leaves and the next arrives from the side it lies on; a ticket's title grows out of its row.
   $effect(() => {
     const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -260,7 +254,6 @@
   <button class="top-jump" type="button" data-action="note.open" title={"write a note (" + capsOf("note.open").join("+") + ")"} onclick={() => b.emit("note.open", {})}>note {#each capsOf("note.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
   <button class="top-jump" type="button" data-action="palette.open" onclick={() => b.emit("palette.open", {})}>jump {#each capsOf("palette.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
   <StudioOpen/>
-  <button class="top-jump" type="button" data-action="type" onclick={nextType}>font <span class="type-now">{TYPES[type]}</span></button>
   <ThemePicker/>
   <a class="top-health" href="#/board" data-field="health" data-action="tickets.open" data-loading={loading ? "" : undefined} data-state={born.status === "live" ? "live" : "offline"} title={"open the tickets (" + born.status + ")"}><b data-health-count>{loading ? 0 : count}</b>tickets</a>
   </div>
@@ -298,7 +291,6 @@
   .side-tools :global(.top-tip) { display: none !important; }
   .side-tools :global(.tp-panel) { position: fixed; left: calc(var(--side) + 8px); right: auto; top: auto; bottom: 12px; }
   .top-kbd { margin-left: 2px; padding: 0 4px; font: 12px/18px var(--font-text); color: var(--muted); border: var(--border) solid var(--line); }
-  .type-now { margin-left: auto; color: var(--ink); }
   .top-jump .top-kbd:first-of-type { margin-left: auto; }
   .top-health b { color: var(--ink); font-weight: 640; font-variant-numeric: tabular-nums; }
   .top-health::before { content: ""; width: 7px; height: 7px; background: var(--live); margin: 0 4px 0 2px; }
