@@ -3113,9 +3113,9 @@ dependencies = [
 
 [[package]]
 name = "plexus-ui-compiler"
-version = "0.4.5"
+version = "0.4.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9baa21a34255f510f6cbf9d39a7298123f221f6c3287293b85b40ba43e2a1474"
+checksum = "53e3451be70b27681ab988a3d3d01909b32b13704e87b1eb133fab83684dff4d"
 dependencies = [
  "rhai",
  "serde",
@@ -3125,9 +3125,9 @@ dependencies = [
 
 [[package]]
 name = "plexus-ui-service"
-version = "0.4.5"
+version = "0.4.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1014c2455d6f8cf173ae60417a3a07a65f4b3db824b2fb08c652a3d6e5f43977"
+checksum = "96ef2fc662606cd4e83d9b751bb2f055f7fb0b57ad8292eed03c92970843e6f6"
 dependencies = [
  "async-stream",
  "axum",
