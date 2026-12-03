@@ -237,7 +237,10 @@
   .stack { position: relative; flex: 1; display: flex; min-height: 320px; min-width: 0; overflow: auto; } /* NOTES-11: a component taller than the card scrolls in it */
   .fill { flex: 1; min-height: 320px; min-width: 0; display: flex; }
   .fill.coming { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
-  .fill > :global(iframe) { flex: 1; min-width: 0; }
+  .fill > :global(iframe) { flex: 1; min-width: 0; opacity: 1; transition: opacity var(--m-panel) var(--e-enter); }
+  /* Not drawn yet, it is not seen; one that never says so is shown all the same after 4 s. */
+  .fill:not(:global([data-frame=drawn])):not(:global([data-frame=failed])) > :global(iframe) { opacity: 0; animation: frame-late 1ms 4s forwards; }
+  @keyframes frame-late { to { opacity: 1; } }
   .fill[data-frame=failed]::after { content: attr(data-failed); padding: 10px 12px; font-family: var(--mono); font-size: 13px; color: var(--err-fg); white-space: pre-wrap; overflow-wrap: anywhere; }
   .refusal { padding: 10px 12px; font-family: var(--mono); font-size: 13px; border-top: var(--border) solid var(--err-fg); }
   .why, .refusal-line { margin: 0 0 4px; color: var(--err-fg); white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 13px; }

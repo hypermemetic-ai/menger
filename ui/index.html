@@ -17,6 +17,7 @@
 <!-- FRAME-16: what the boot needs, asked with the HTML; host.js's start
      makes the socket and reads the manifest and the components while the
      wasm downloads and instantiates, then hands them over. -->
+<meta name="color-scheme" content="light dark">
 <!-- FRAME-30: the theme's tokens, light and dark, before anything is drawn. -->
 <link rel="stylesheet" href="/app/{{UI_VERSION}}/theme.css">
 <!-- NOTES-23: the tab icon; the shell answers it, signed in or out. -->
@@ -72,6 +73,8 @@ body { padding-left: var(--side); padding-bottom: var(--foot); transition: paddi
 /* No scroll bar anywhere: the wheel, touch and keys scroll. A component sets none of its own. */
 * { scrollbar-width: none; }
 *::-webkit-scrollbar { display: none; }
+/* A frame shows nothing of its own until it has drawn: the page's ground stands there. */
+iframe { background: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: var(--text-size)/1.45 var(--font-text); }
 a { color: inherit; text-decoration: none; }
 button, input, select, textarea { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 0; background: var(--card); }

@@ -88,6 +88,9 @@
   const cur = $derived(route ?? (uid != null && id == null && note == null ? null : rememberedInOrg));
   const current = $derived(cur?.id ?? null);
   const isNote = $derived(cur?.kind === "note");
+  // `#/` with a note to open is that note's page from the first frame: its list is the drawer it will be, not a column
+  // that then slides away. A remembered note waits for the organization and the notes.
+  const opening = $derived(!cur && !(id || uid || note) && lastNote != null && (organization.name === undefined || (organization.name && notes.status === "pending")));
   $effect(() => { if (route?.kind === "note") { const v = "note:" + route.id; remember(v); last = v; } });
   // The note `#/` opened has an address: `#/note/<id>` takes the place of `#/` (no new history entry).
   // location.replace, not replaceState: the router and the top hear the hashchange.
@@ -260,9 +263,9 @@
   });
 </script>
 
-<div class="editor-screen" data-surface="editor-screen" data-ticket={current ?? undefined} data-kind={cur?.kind} data-drawer={drawer ? "open" : undefined}>
+<div class="editor-screen" data-surface="editor-screen" data-ticket={current ?? undefined} data-kind={cur?.kind ?? (opening ? "note" : undefined)} data-opening={opening ? "" : undefined} data-drawer={drawer ? "open" : undefined}>
   {#if refused}<p class="refused" data-refused role="alert">{refused}</p>{/if}
-  {#if !(current && isNote)}
+  {#if !(current && isNote) && !opening}
   <div class="bar">
     <button type="button" class="btn notes" data-action="notes" aria-expanded={drawer} onclick={() => (drawer = !drawer)}>notes</button>
     {#if current && isNote}
@@ -390,6 +393,7 @@
   .scrim { display: none; }
   .page { min-width: 0; min-height: 0; overflow: auto; }
   .sheet { max-width: 760px; margin: 0 auto; padding: 24px 28px 64px; }
+  .editor-screen[data-opening] .welcome { visibility: hidden; }
   .welcome { padding: 40px 20px; text-align: center; }
   .lead { margin: 0 0 6px; font: var(--weight-strong) 18px var(--font-display); }
   .muted { margin: 0 0 14px; color: var(--muted); }
