@@ -43,7 +43,7 @@
     else q.push({ print, entry: { id: random(), kind: f.kind, detail: f.detail, route, session: session_id, times: 1, first_at: Date.now(), ui: document.querySelector('meta[name="menger-ui-version"]')?.content.slice(0, 12) ?? "" } });
     write(q);
     const e = (same ?? q[q.length - 1]).entry;
-    if (!same && (!shown || RANK[f.kind] > RANK[shown.kind])) { shown = { id: e.id, kind: f.kind, text: KINDS[f.kind].say(f.detail) }; sent = false; }
+    if (!same && (!shown || RANK[f.kind] > RANK[shown.kind])) { shown = { id: e.id, kind: f.kind, text: KINDS[f.kind].say(f.detail), detail: e.detail }; sent = false; }
     soon(400);
   }
   function soon(ms) { clearTimeout(timer); timer = setTimeout(flush, ms); }
@@ -100,7 +100,8 @@
 </script>
 
 {#if shown}
-  <div class="fault" role="alert" data-failure={shown.kind}>
+  <div class="fault" role="alert" data-failure={shown.kind} title="Click to copy"
+       data-copy={[shown.text, "kind: " + shown.kind, ...Object.entries(shown.detail ?? {}).filter(([, v]) => v).map(([k, v]) => k + ": " + v), "report: " + shown.id, "session: " + session()].join("\n")}>
     <span><b>{shown.text}</b> {sent ? "Report sent" : "Report saved here"}: {shown.id}</span>
     <button type="button" onclick={() => location.reload()}>Try again</button>
     <button type="button" onclick={() => (shown = null)}>Dismiss</button>
