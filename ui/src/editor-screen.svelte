@@ -245,6 +245,8 @@
   // UI-20: what is on the surface is drawn — nothing to open (the welcome), or the editor said
   // `editor.drawn` for it — said as `editor.ready { id }`, sticky, for the page's loading tile (page-editor).
   let drawnId = $state(undefined);
+  // The sidebar's Notes, pressed on a note, opens and closes the list.
+  b.on("notes.list", () => (drawer = !drawer));
   b.on("editor.drawn", (d) => (drawnId = d?.id), { last: true });
   let readySaid = undefined;
   $effect(() => {
@@ -259,6 +261,8 @@
 </script>
 
 <div class="editor-screen" data-surface="editor-screen" data-ticket={current ?? undefined} data-kind={cur?.kind} data-drawer={drawer ? "open" : undefined}>
+  {#if refused}<p class="refused" data-refused role="alert">{refused}</p>{/if}
+  {#if !(current && isNote)}
   <div class="bar">
     <button type="button" class="btn notes" data-action="notes" aria-expanded={drawer} onclick={() => (drawer = !drawer)}>notes</button>
     {#if current && isNote}
@@ -271,11 +275,10 @@
       <span class="none" data-empty>nothing open yet</span>
     {/if}
     <span class="right">
-      {#if current && isNote && sheet == null}{#key current}<ShareControl note={current}/>{/key}{/if}
       <a class="board" href="#/board" data-action="board"><kbd>esc</kbd> board</a>
     </span>
-    {#if refused}<p class="refused" data-refused role="alert">{refused}</p>{/if}
   </div>
+  {/if}
   <div class="main">
     <nav class="list" data-field="notes" aria-label="notes" bind:this={listBox}>
       <button type="button" class="btn primary new" data-action="new" disabled={making || organization.name === undefined || sheet === "loading"} onclick={create}>+ new note <kbd>n</kbd></button>
@@ -313,7 +316,8 @@
           <button type="button" role="tab" class="tab" data-tab="slot" aria-selected={tab === "slot"} onclick={() => (tab = "slot")}>slot</button>
         </div>
         <div class="col note-col" data-col="note">
-          <div class="sheet">{#key `${cur.kind}:${current}`}<Editor id={current} kind={cur.kind} {sheet}/>{/key}</div>
+          <div class="sheet">{#key `${cur.kind}:${current}`}<Editor id={current} kind={cur.kind} {sheet}/>{/key}
+            {#if sheet == null}<div class="note-share">{#key current}<ShareControl note={current}/>{/key}</div>{/if}</div>
         </div>
         <div class="col slot-col" data-col="slot">{#key current}<NoteSlot note={current}/>{/key}</div>
         {#if sideBySide && pageW > 0}
@@ -364,6 +368,7 @@
   .btn.primary:disabled, .btn.primary:global([data-sheet~=disabled]) { color: var(--disabled); background: var(--card); border-color: var(--line); }
   .notes { display: none; }
   .refused { flex-basis: 100%; margin: 0; color: var(--warn); }
+  .note-share { margin-top: 18px; }
   .main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 232px minmax(0, 1fr); }
   .list { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: auto; padding: 12px 10px 24px; background: var(--panel); border-right: var(--border) solid var(--line); }
   .new { justify-content: center; margin-bottom: 8px; }
