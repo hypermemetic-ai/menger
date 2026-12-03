@@ -62,6 +62,8 @@ button:active { transform: translateY(1px); }
 * { box-sizing: border-box; }
 :root { --side: 224px; --foot: 0px; }
 :root.thin { --side: 72px; }
+/* A page with no sidebar keeps its whole width. */
+:root:not(:has(.app-top)) { --side: 0px !important; --foot: 0px !important; }
 body { padding-left: var(--side); padding-bottom: var(--foot); transition: padding-left 260ms cubic-bezier(.2,.7,.1,1); }
 @media (max-width: 720px) { :root, :root.thin { --side: 0px; --foot: calc(61px + env(safe-area-inset-bottom, 0px)); } }
 @media (max-height: 520px) and (orientation: landscape) { :root, :root.thin { --side: calc(56px + env(safe-area-inset-left, 0px)); --foot: 0px; } }

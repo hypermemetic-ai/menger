@@ -251,7 +251,7 @@
   .row-kind { color: var(--muted); font-size: 13px; }
   .row-title { font-weight: 500; font-size: 16px; }
   .row-id { color: var(--muted); font-stretch: var(--data-stretch); }
-  .row-status { display: inline-block; padding: 0; font-size: 13px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
+  .row-status { display: inline-block; justify-self: start; padding: 0 7px; font-size: 13px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .board-row[data-status=Draft] .row-status { background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .board-row[data-status=Pending] .row-status { background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .board-row[data-status=Ready] .row-status { background: var(--st-ready-bg); color: var(--st-ready-fg); }

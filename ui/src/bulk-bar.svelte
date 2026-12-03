@@ -131,7 +131,7 @@
   }
 </script>
 
-<div class="bulk" data-surface="bulk-bar" data-none={selIds.length ? undefined : ""}>
+<div class="bulk" data-surface="bulk-bar" data-none={selIds.length || !/^#\/(board|f|sv|rhx)?(\/|$)/.test(location.hash || "#/board") ? undefined : ""}>
   <div class="sel">
     {#if byFilter}
       <span class="n" data-bulk-count>{counted}</span><span class="l">match the filter</span>
