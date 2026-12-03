@@ -41,7 +41,7 @@
 </div>
 
 <style>
-  .cit-tabs { display: flex; min-width: 0; overflow-x: auto; background: var(--bg); border-bottom: var(--border) solid var(--line); font-family: var(--font-text); font-size: 12.5px; scrollbar-width: thin; }
+  .cit-tabs { display: flex; min-width: 0; overflow-x: auto; background: var(--bg); border-bottom: var(--border) solid var(--line); font-family: var(--font-text); font-size: 12.5px;  }
   .tab { display: flex; flex: none; gap: 6px; align-items: center; padding: 3px 4px 3px 10px; white-space: nowrap; color: var(--muted); border-right: var(--border) solid var(--line); cursor: pointer; }
   .tab:hover, .tab:global([data-sheet~=hover]) { color: var(--ink); background: var(--hover); }
   .tab:focus-visible, .tab:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }

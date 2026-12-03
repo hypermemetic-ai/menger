@@ -63,7 +63,7 @@
   .board-body { position: relative; flex: 1; min-height: 0; display: flex; }
   /* UI-20: the loading tile over the board's body until the rows and the nav are drawn. */
   .tile { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
-  .board-side { order: 2; width: 330px; flex: none; display: flex; flex-direction: column; border: 0; padding: 22px 28px 40px 12px; overflow: auto; scrollbar-width: thin; background: var(--panel); }
+  .board-side { order: 2; width: 330px; flex: none; display: flex; flex-direction: column; border: 0; padding: 22px 28px 40px 12px; overflow: auto;  background: var(--panel); }
   .nav { flex: 1 0 auto; }
   .board-side > [data-slot=keys] { display: none; }
   .board-main { padding-left: 42px; flex: 1; min-width: 0; display: flex; flex-direction: column; }
