@@ -143,7 +143,12 @@ impl Plan {
     /// every cap read.
     pub fn parse(text: &str) -> Result<Self, String> {
         let raw: Raw = serde_json::from_str(text).map_err(|e| format!("the plan: {e}"))?;
-        let known = |s: &str| sources::source(s).map(|_| ()).ok_or_else(|| format!("the plan names `{s}`, which is no source (the sources: {})", sources::names()));
+        let known = |s: &str| {
+            if s == sources::MEDIA_UPLOADS {
+                return Err("the plan sets media.uploads through concurrent.media.bytes".into());
+            }
+            sources::source(s).map(|_| ()).ok_or_else(|| format!("the plan names `{s}`, which is no source (the sources: {})", sources::names()))
+        };
         let mut default = BTreeMap::new();
         for (s, v) in raw.default {
             // NOTES-3: a source's old name (`docs.bytes`) read as its name now.

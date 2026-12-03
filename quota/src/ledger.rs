@@ -155,6 +155,8 @@ pub enum LedgerError {
     /// A commit past what was reserved.
     PastHold { ticket: String, reserved: u64, amount: u64 },
     UnknownSource(String),
+    DerivedSource(String),
+    InvalidUploadCap,
     Db(String),
 }
 
@@ -164,6 +166,8 @@ impl std::fmt::Display for LedgerError {
             LedgerError::NoHold(t) => write!(f, "no open reservation `{t}` (committed, released, or expired and swept)"),
             LedgerError::PastHold { ticket, reserved, amount } => write!(f, "reservation `{ticket}` holds {reserved}; {amount} is more than that — reserve again for the rest"),
             LedgerError::UnknownSource(s) => write!(f, "`{s}` is no source (the sources: {})", sources::names()),
+            LedgerError::DerivedSource(s) => write!(f, "{s} counts open reservations of media.bytes"),
+            LedgerError::InvalidUploadCap => write!(f, "media.uploads takes a whole number from 0 to {} or clear", sources::MAX_UPLOADS),
             LedgerError::Db(e) => write!(f, "the quota file: {e}"),
         }
     }
@@ -216,6 +220,15 @@ fn known(source: &str) -> Result<&'static Source, LedgerError> {
     sources::source(source).ok_or_else(|| LedgerError::UnknownSource(source.to_string()))
 }
 
+/// An open count is read from holds. It has no independently writable counter.
+fn counted_source(source: &str) -> Result<&'static Source, LedgerError> {
+    let src = known(source)?;
+    if src.window == sources::Window::Open {
+        return Err(LedgerError::DerivedSource(source.into()));
+    }
+    Ok(src)
+}
+
 impl Ledger {
     /// The ledger on `path`, made if missing. A fresh file takes `plan`'s
     /// defaults and settings, once; a file that has them keeps its own.
@@ -234,6 +247,9 @@ impl Ledger {
         }
         let had: Option<String> = conn.query_row("SELECT value FROM settings WHERE key = 'plan'", [], |r| r.get(0)).optional()?;
         if had.is_none() {
+            if plan.concurrent.get("media.bytes").is_some_and(|n| *n > sources::MAX_UPLOADS) {
+                return Err(LedgerError::InvalidUploadCap);
+            }
             let tx = conn.transaction()?;
             let at = now();
             for (source, cap) in &plan.default {
@@ -244,7 +260,11 @@ impl Ledger {
             }
             let put = |k: &str, v: String| tx.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", params![k, v]).map(|_| ());
             put("plan", plan.name.clone())?;
-            put("concurrent", serde_json::to_string(&plan.concurrent).expect("a map"))?;
+            let mut concurrent = plan.concurrent.clone();
+            // A new custom plan can omit the upload limit. Keep the built-in
+            // default in that case. Older files keep their original settings.
+            concurrent.entry("media.bytes".into()).or_insert_with(|| Plan::built_in().concurrent["media.bytes"]);
+            put("concurrent", serde_json::to_string(&concurrent).expect("a map"))?;
             put("box.warn_percent", plan.box_lines.warn_percent.to_string())?;
             put("box.full_percent", plan.box_lines.full_percent.to_string())?;
             put("hold_secs", plan.hold_secs.to_string())?;
@@ -259,6 +279,12 @@ impl Ledger {
             box_lines: BoxLines { warn_percent: num("box.warn_percent", 70.0)?, full_percent: num("box.full_percent", 85.0)? },
             hold_secs: num("hold_secs", 3600.0)? as i64,
         };
+        // V2-76: keep the old setting intact for a rollback. An admin's edit
+        // of the new row wins at every subsequent start.
+        conn.execute(
+            "INSERT OR IGNORE INTO allowances (kind, who, source, cap, set_by, at) VALUES ('default', '', ?1, ?2, ?3, ?4)",
+            params![sources::MEDIA_UPLOADS, settings.concurrent.get("media.bytes"), format!("plan:{}", settings.plan), now()],
+        )?;
         Ok(Self { conn: Mutex::new(conn), path: path.to_path_buf(), settings })
     }
 
@@ -314,18 +340,18 @@ impl Ledger {
             .map(|o| o.unwrap_or(0).max(0) as u64)
     }
 
-    fn held(conn: &Connection, principal: &str, source: &str, window: i64) -> rusqlite::Result<(u64, u32)> {
-        conn.prepare_cached("SELECT coalesce(sum(amount), 0), count(*) FROM holds WHERE principal = ?1 AND source = ?2 AND window = ?3")?
-            .query_row(params![principal, source, window], |r| Ok((r.get::<_, i64>(0)?.max(0) as u64, r.get::<_, i64>(1)? as u32)))
+    fn held(conn: &Connection, principal: &str, source: &str, window: i64, now: i64) -> rusqlite::Result<(u64, u32, Option<i64>)> {
+        conn.prepare_cached("SELECT coalesce(sum(amount), 0), count(*), min(expires) FROM holds WHERE principal = ?1 AND source = ?2 AND window = ?3 AND expires > ?4")?
+            .query_row(params![principal, source, window, now], |r| Ok((r.get::<_, i64>(0)?.max(0) as u64, r.get(1)?, r.get(2)?)))
     }
 
     /// Reserves `amount` of `source` for `who` at `now` — one transaction:
     /// the expired swept, then refused if the box is full (`box_used`, past
     /// the full line, for anyone not exempt, on a source that stores), if as many reservations of the
-    /// source are open as the plan allows at once, or if used + held +
+    /// source are open as its concurrency limit allows, or if used + held +
     /// `amount` would pass the cap; else held until `now` + the hold time.
     pub fn reserve(&self, who: &Who, source: &str, amount: u64, now: i64, box_used: Option<f64>) -> Result<Reserved, Refusal> {
-        let src = known(source)?;
+        let src = counted_source(source)?;
         let mut conn = self.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(LedgerError::from)?;
         tx.execute("DELETE FROM holds WHERE expires <= ?1", [now]).map_err(LedgerError::from)?;
@@ -337,10 +363,17 @@ impl Ledger {
             }
         }
         let window = src.window.at(now);
-        let (held, open) = Self::held(&tx, &who.principal, source, window).map_err(LedgerError::from)?;
-        if let Some(max) = self.settings.concurrent.get(source).copied().filter(|_| !who.exempt) {
-            if open >= max {
-                return Err(Refusal::TooManyAtOnce { source: source.to_string(), open, max });
+        let (held, open, expires) = Self::held(&tx, &who.principal, source, window, now).map_err(LedgerError::from)?;
+        let (limit, from) = if source == "media.bytes" {
+            Self::cap_of(&tx, who, sources::MEDIA_UPLOADS).map_err(LedgerError::from)?
+        } else {
+            // Other sources keep any concurrency guard in the operator's plan.
+            let max = self.settings.concurrent.get(source).filter(|_| !who.exempt);
+            (max.map_or(Cap::Unlimited, |n| Cap::At(u64::from(*n))), CapFrom::Default)
+        };
+        if let Cap::At(max) = limit {
+            if u64::from(open) >= max {
+                return Err(Refusal::TooManyAtOnce { source: source.to_string(), open, max: max as u32, from: from.to_string(), expires });
             }
         }
         let used = Self::used(&tx, &who.principal, source, window).map_err(LedgerError::from)?;
@@ -407,7 +440,7 @@ impl Ledger {
     /// Gives `amount` of `source` back to `principal` (a deletion) — never
     /// below nothing; in the current window for a windowed source. Used, after.
     pub fn credit(&self, principal: &str, source: &str, amount: u64, now: i64) -> Result<u64, LedgerError> {
-        let src = known(source)?;
+        let src = counted_source(source)?;
         let window = src.window.at(now);
         let conn = self.lock();
         conn.execute(
@@ -435,8 +468,13 @@ impl Ledger {
         let mut lines = Vec::new();
         for source in sources::SOURCES {
             let w = source.window.at(now);
-            let used = Self::used(&conn, &who.principal, source.name, w)?;
-            let (held, _) = Self::held(&conn, &who.principal, source.name, w)?;
+            let (used, held) = if source.window == sources::Window::Open {
+                let (_, open, _) = Self::held(&conn, &who.principal, "media.bytes", 0, now)?;
+                (u64::from(open), 0)
+            } else {
+                let (held, _, _) = Self::held(&conn, &who.principal, source.name, w, now)?;
+                (Self::used(&conn, &who.principal, source.name, w)?, held)
+            };
             let (cap, from) = Self::cap_of(&conn, who, source.name)?;
             lines.push(Line { source, used, held, cap, from });
         }
@@ -481,10 +519,24 @@ impl Ledger {
     }
 
     /// Sets `holder`'s allowance on `source` to `cap`; `None` removes it (a
-    /// principal or team then falls back; the default then is unlimited). A
+    /// principal or team then falls back; the upload default returns to the
+    /// original setting, other defaults become unlimited). A
     /// cap below what is used blocks new writes and deletes nothing.
     pub fn set(&self, holder: &Holder, source: &str, cap: Option<Cap>, by: &str) -> Result<(), LedgerError> {
         known(source)?;
+        let cap = if source == sources::MEDIA_UPLOADS {
+            match cap {
+                Some(Cap::At(n)) if n <= u64::from(sources::MAX_UPLOADS) => cap,
+                Some(_) => return Err(LedgerError::InvalidUploadCap),
+                // Clearing the default restores the file's original limit.
+                None if *holder == Holder::Default => {
+                    Some(self.settings.concurrent.get("media.bytes").map_or(Cap::Unlimited, |n| Cap::At(u64::from(*n))))
+                }
+                None => None,
+            }
+        } else {
+            cap
+        };
         let (kind, who) = holder.columns();
         let conn = self.lock();
         match cap {
@@ -506,7 +558,7 @@ impl Ledger {
 
     /// [`Self::replace_total`] at `now` (its history's day).
     pub fn replace_total_at(&self, principal: &str, source: &str, counted: u64, now: i64) -> Result<u64, LedgerError> {
-        known(source)?;
+        counted_source(source)?;
         let conn = self.lock();
         let was = Self::used(&conn, principal, source, 0)?;
         conn.execute(

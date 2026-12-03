@@ -24,14 +24,15 @@ impl Unit {
     }
 }
 
-/// Over what it is counted: for good (`total`, given back only by
-/// `credit`), or per UTC day (`day`, a windowed counter that starts at
-/// nothing each day).
+/// Over what it is counted: for good (`total`), per UTC day (`day`), or
+/// while a reservation holds (`open`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Window {
     Total,
     Day,
+    /// A live count of unexpired reservations.
+    Open,
 }
 
 impl Window {
@@ -39,6 +40,7 @@ impl Window {
         match self {
             Window::Total => "total",
             Window::Day => "day",
+            Window::Open => "open",
         }
     }
 
@@ -46,7 +48,7 @@ impl Window {
     /// day's number for a day.
     pub fn at(self, now: i64) -> i64 {
         match self {
-            Window::Total => 0,
+            Window::Total | Window::Open => 0,
             Window::Day => now.div_euclid(86_400),
         }
     }
@@ -62,9 +64,13 @@ pub struct Source {
     pub what: &'static str,
 }
 
+pub const MEDIA_UPLOADS: &str = "media.uploads";
+pub const MAX_UPLOADS: u32 = 16;
+
 /// Every source, in the order the surface shows them.
 pub const SOURCES: &[Source] = &[
     Source { name: "media.bytes", unit: Unit::Bytes, window: Window::Total, what: "files uploaded (media.put), kept by their hash" },
+    Source { name: MEDIA_UPLOADS, unit: Unit::Count, window: Window::Open, what: "open reservations for media.bytes" },
     Source { name: "media.fetch.bytes", unit: Unit::Bytes, window: Window::Day, what: "bytes the server fetched for you (unfurl, fetch)" },
     Source { name: "media.fetch.calls", unit: Unit::Calls, window: Window::Day, what: "fetches the server made for you (unfurl, fetch)" },
     Source { name: "media.egress.bytes", unit: Unit::Bytes, window: Window::Day, what: "media served to you at /media/<hash>" },

@@ -14,7 +14,7 @@
   <div data-slot="top" data-here="quota"></div>
   <header class="page-title"><h1>usage — everyone</h1></header>
   {#if access.table}
-    <QuotaTable readonly={access.maySet ? null : "true"}/>
+    <QuotaTable readonly={access.maySet ? null : "true"} uploads_editable={access.admin || null}/>
   {/if}
   {#if access.admin}
     <OpenUploads everyone="true" cancelable={access.mayCancel || null}/>

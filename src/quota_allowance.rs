@@ -34,7 +34,7 @@ pub fn denied(r: Refusal) -> Denied {
         _ => None,
     };
     let reason = reason_of(&r);
-    Denied { remaining, message: format!("{reason}: {r}") }
+    Denied { reason: reason.into(), remaining, message: format!("{reason}: {r}") }
 }
 
 #[async_trait::async_trait]
@@ -220,6 +220,6 @@ mod tests {
         assert_eq!(d.remaining, Some(100_000_000));
         assert!(d.message.starts_with("over_allowance: ") && d.message.contains("1.9 GB used of 2 GB") && d.message.contains("300 MB more"), "{}", d.message);
         assert!(denied(Refusal::BoxFull { used_percent: 90.0, full_percent: 85.0 }).message.starts_with("box_full: "));
-        assert!(denied(Refusal::TooManyAtOnce { source: "media.bytes".into(), open: 2, max: 2 }).message.starts_with("too_many_at_once: "));
+        assert!(denied(Refusal::TooManyAtOnce { source: "media.bytes".into(), open: 2, max: 2, from: "default".into(), expires: Some(3600) }).message.starts_with("too_many_at_once: "));
     }
 }

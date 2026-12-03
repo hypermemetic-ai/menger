@@ -18,7 +18,7 @@ pub enum Refusal {
     OverAllowance { source: String, used: u64, cap: u64, asked: u64 },
     /// As many reservations of `source` are open as are allowed at once
     /// (`max`; the free tier: 2 uploads at a time).
-    TooManyAtOnce { source: String, open: u32, max: u32 },
+    TooManyAtOnce { source: String, open: u32, max: u32, from: String, expires: Option<i64> },
     /// The data disk is `used_percent` full, past `full_percent`: free-tier
     /// writes wait until an admin makes room.
     BoxFull { used_percent: f64, full_percent: f64 },
@@ -35,7 +35,23 @@ impl std::fmt::Display for Refusal {
                 let n = |v: u64| amount(source, v);
                 write!(f, "over your allowance of {source}: {} used of {}, and this asks {} more (an admin raises it with quota.set)", n(*used), n(*cap), n(*asked))
             }
-            Refusal::TooManyAtOnce { source, open, max } => write!(f, "{open} of {source} already in flight, at most {max} at once: wait for one to finish"),
+            Refusal::TooManyAtOnce { source, open, max, from, expires } => {
+                let what = if source == "media.bytes" { "uploads" } else { source.as_str() };
+                write!(f, "{open} open {what}, at most {max} (limit from {from})")?;
+                if source == "media.bytes" {
+                    write!(f, ". An admin can raise it with quota.set --source media.uploads")?;
+                    if *open > 0 {
+                        write!(f, ". To drop an upload, use media cancel")?;
+                    }
+                }
+                if let Some(at) = expires {
+                    let minutes = (at.saturating_sub(crate::ledger::now()).max(0) as u64).div_ceil(60);
+                    let what = if open == max { "A place frees" } else { "The first reservation expires" };
+                    let unit = if minutes == 1 { "minute" } else { "minutes" };
+                    write!(f, ". {what} in {minutes} {unit} if nothing finishes sooner")?;
+                }
+                Ok(())
+            }
             Refusal::BoxFull { used_percent, full_percent } => {
                 write!(f, "the server's disk is {used_percent:.0}% full (writes stop at {full_percent:.0}%): nothing was written; an admin makes room")
             }

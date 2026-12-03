@@ -827,3 +827,66 @@ async fn cancellation_races(as_admin: bool) {
         assert_eq!(one(&a, "media.open_uploads", json!({})).await, json!({"type":"end","uploads":0,"held":0}));
     }
 }
+
+#[tokio::test]
+async fn upload_limits_apply_at_once_and_lowering_them_keeps_every_upload() {
+    let port = start_server().await;
+    let admin = connect(port).await;
+    for seed in [&EDITOR_A, &STRANGER] {
+        grant(&admin, seed, "editor", "*").await;
+    }
+    let a = connect_key(&EDITOR_A, port).await;
+    let b = connect_key(&STRANGER, port).await;
+    let principal = support::principal_of(&EDITOR_A);
+    let set_limit = |cap: &str| json!({"principal": principal, "source": "media.uploads", "cap": cap});
+    let mut ids = Vec::new();
+    for c in [&a, &b] {
+        let first = begin(c, "first", 1).await;
+        let second = begin(c, "second", 1).await;
+        let resumed = one(c, "media.begin", json!({"upload":first})).await;
+        assert_eq!(resumed["type"], "upload");
+        assert_eq!(resumed["upload"], first);
+        assert_eq!(resumed["received"], 0);
+        let denied = one(c, "media.begin", json!({"size":1})).await;
+        assert_eq!(denied["reason"], "too_many_at_once", "{denied}");
+        let message = denied["message"].as_str().unwrap();
+        for word in ["2 open", "at most 2", "default", "quota.set --source media.uploads", "60 minute", "media cancel"] {
+            assert!(message.contains(word), "{message}");
+        }
+        if ids.is_empty() {
+            ids.extend([first, second]);
+        }
+    }
+    assert_eq!(one(&admin, "quota.set", set_limit("8")).await["cap"], 8);
+    for _ in 0..3 {
+        ids.push(begin(&a, "raised", 1).await);
+    }
+    assert_eq!(one(&b, "media.begin", json!({"size":1})).await["reason"], "too_many_at_once");
+    assert_eq!(one(&admin, "quota.set", json!({"default":true, "source":"media.uploads", "cap":"3"})).await["cap"], 3);
+    begin(&b, "third at the new default", 1).await;
+    assert_eq!(one(&b, "media.begin", json!({"size":1})).await["reason"], "too_many_at_once");
+    let refused = one(&admin, "quota.reserve", json!({"principal":support::principal_of(&STRANGER), "source":"media.bytes", "amount":1})).await;
+    assert_eq!(refused["type"], "too_many_at_once");
+    assert_eq!(refused["from"], "default");
+    assert_eq!(refused["open"], 3);
+    assert_eq!(refused["max"], 3);
+    assert_eq!(one(&admin, "quota.set", set_limit("2")).await["cap"], 2);
+    for (i, id) in ids.iter().enumerate() {
+        if i < 4 {
+            assert_eq!(one(&a, "media.begin", json!({"size":1})).await["reason"], "too_many_at_once");
+        } else {
+            let last = begin(&a, "now it fits", 1).await;
+            assert_eq!(one(&a, "media.cancel", json!({"upload":last})).await["type"], "canceled");
+        }
+        assert_eq!(chunk(&a, id, &[i as u8]).await["type"], "chunked");
+        assert_eq!(one(&a, "media.finish", json!({"upload": id})).await["type"], "stored");
+    }
+    assert_eq!(media_bytes(&a).await, (5, 0));
+    assert_eq!(one(&admin, "quota.set", set_limit("16")).await["cap"], 16);
+    assert_eq!(one(&admin, "quota.set", json!({"principal": principal, "source":"media.bytes", "cap":"13"})).await["cap"], 13);
+    for _ in 0..8 {
+        begin(&a, "one byte", 1).await;
+    }
+    assert_eq!(media_bytes(&a).await, (5, 8));
+    assert_eq!(one(&a, "media.begin", json!({"size":1})).await["reason"], "over_allowance");
+}

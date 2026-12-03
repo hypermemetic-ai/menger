@@ -782,7 +782,7 @@ async fn history_is_a_point_a_day_yours_and_the_systems_an_admins() {
     let end = h.last().unwrap();
     assert_eq!((end["type"].as_str(), end["principal"].as_str(), end["everyone"].as_bool(), end["days"].as_u64()), (Some("end"), Some(me.as_str()), Some(false), Some(3)), "{end}");
     let points: Vec<&Value> = h.iter().filter(|e| e["type"] == "point").collect();
-    assert_eq!(points.len(), 3 * 11, "every source (CODE-2: code.bytes the tenth; LOGS-2: logs.bytes the eleventh), every day");
+    assert_eq!(points.len(), 3 * 11, "every historical source, every day");
     let tb: Vec<&Value> = points.iter().copied().filter(|p| p["source"] == "tickets.bytes").collect();
     let used = source(&one(&editor, "quota.usage", json!({})).await, "tickets.bytes")["used"].as_u64().unwrap();
     assert_eq!(tb.iter().map(|p| p["used"].as_u64().unwrap()).collect::<Vec<_>>(), vec![0, 0, used], "today's is now; before, nothing");
@@ -820,4 +820,104 @@ async fn history_is_a_point_a_day_yours_and_the_systems_an_admins() {
     // The recount backfills nothing written today (only days before the first counted one).
     let done = all(&admin, "quota.recount", json!({})).await.pop().unwrap();
     assert_eq!(done["backfilled"].as_u64(), Some(0), "{done}");
+}
+
+#[tokio::test]
+async fn upload_limits_are_set_by_the_admin_of_everything_and_take_counts_only() {
+    let port = start(None).await;
+    let admin = support::connect(port).await;
+    let who = support::principal_of(&EDITOR);
+    grant(&admin, &EDITOR, "editor", "*").await;
+    assert_eq!(one(&admin, "orgs.create", json!({"name":"acme", "admin":support::principal_of(&ORG_ADMIN)})).await["type"], "created");
+    let org_admin = connect_key(&ORG_ADMIN, port).await;
+    assert_eq!(one(&org_admin, "members.grant", json!({"principal":who, "scope":"acme:", "role":"viewer"})).await["type"], "grant");
+    let editor = connect_key(&EDITOR, port).await;
+    for c in [&editor, &org_admin] {
+        let r = one(c, "quota.set", json!({"principal":who,"source":"media.uploads","cap":"8"})).await;
+        assert_eq!(r["error_kind"], "forbidden", "{r}");
+    }
+    let before = one(&editor, "quota.usage", json!({})).await;
+    assert_eq!(source(&before, "media.uploads")["cap"], 2);
+    for (field, value) in [("principal", json!(who)), ("team", json!("crew")), ("default", json!(true))] {
+        for bad in ["17", "1 B", "unlimited"] {
+            let r = one(&admin, "quota.set", json!({(field):value,"source":"media.uploads","cap":bad})).await;
+            assert_eq!(r["type"], "error", "{r}");
+            assert!(r["message"].as_str().unwrap().contains("0 to 16"), "{field} {bad}: {r}");
+        }
+    }
+    assert_eq!(one(&editor, "quota.usage", json!({})).await, before);
+    assert_eq!(one(&admin, "quota.set", json!({"principal":who,"source":"media.bytes","cap":"unlimited"})).await["type"], "allowance");
+    for (team, limit) in [("small", 4u64), ("crew", 8)] {
+        assert_eq!(one(&admin, "members.teams.create", json!({"name":team})).await["type"], "team");
+        assert_eq!(one(&admin, "members.teams.add", json!({"team":team,"principal":who})).await["type"], "team_member");
+        let r = one(&admin, "quota.set", json!({"team":team,"source":"media.uploads","cap":limit.to_string()})).await;
+        assert_eq!(r, json!({"type":"allowance","holder":format!("team:{team}"),"source":"media.uploads","cap":limit,"cleared":false}));
+    }
+    assert_eq!(one(&editor, "media.begin", json!({"size":1})).await["type"], "upload");
+    // Expiries have second precision. Give the first reservation a distinct expiry.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    for _ in 1..8 {
+        assert_eq!(one(&editor, "media.begin", json!({"size":1})).await["type"], "upload");
+    }
+    let r = one(&admin, "quota.reserve", json!({"principal":who,"source":"media.bytes","amount":1})).await;
+    let rows = support::call(&editor, "media.open_uploads", json!({})).await;
+    let earliest = rows.iter().filter_map(|e| e["held_until"].as_i64()).min().unwrap();
+    assert_eq!(r["type"], "too_many_at_once", "{r}");
+    assert_eq!(r["open"], 8);
+    assert_eq!(r["max"], 8);
+    assert_eq!(r["from"], "team:crew");
+    assert_eq!(r["expires"], earliest);
+    let u = one(&editor, "quota.usage", json!({})).await;
+    assert_eq!(source(&u, "media.uploads"), &json!({"source":"media.uploads","unit":"count","window":"open","used":8,"held":0,"cap":8,"from":"team:crew"}));
+    assert_eq!(u["bytes"], 0);
+    assert_eq!(one(&admin, "quota.set", json!({"principal":who,"source":"media.uploads","cap":"3"})).await["cap"], 3);
+    let r = one(&admin, "quota.reserve", json!({"principal":who,"source":"media.bytes","amount":1})).await;
+    assert_eq!((r["open"].as_u64(), r["max"].as_u64(), r["from"].as_str()), (Some(8), Some(3), Some("own")));
+    for e in &rows[..8] {
+        assert_eq!(one(&editor, "media.cancel", json!({"upload":e["upload"]})).await["type"], "canceled");
+    }
+    assert_eq!(one(&admin, "quota.set", json!({"principal":who,"source":"media.uploads","cap":"8"})).await["cap"], 8);
+    assert_eq!(one(&editor, "media.begin", json!({"size":1})).await["type"], "upload");
+    let mine = one(&editor, "quota.usage", json!({})).await;
+    assert_eq!(source(&mine, "media.uploads"), &json!({"source":"media.uploads","unit":"count","window":"open","used":1,"held":0,"cap":8,"from":"own"}));
+    assert_eq!(one(&admin, "quota.usage", json!({"principal":who})).await, mine);
+    let recount = all(&admin, "quota.recount", json!({})).await;
+    assert!(!recount.iter().any(|e| e["source"] == "media.uploads"));
+    assert!(!recount.last().unwrap()["sources"].as_array().unwrap().contains(&json!("media.uploads")));
+    assert_eq!(one(&editor, "quota.usage", json!({})).await, mine);
+    assert!(!all(&editor, "quota.history", json!({"days":1})).await.iter().any(|e| e["source"] == "media.uploads"));
+
+    let recipient = support::principal_of(&OTHER);
+    assert_eq!(one(&admin, "quota.set", json!({"principal":recipient,"source":"media.uploads","cap":"6"})).await["cap"], 6);
+    let role = one(&admin, "auth.role_set", json!({"role":"editor","grants":["quota.set","quota.usage","media.cancel"]})).await;
+    assert_eq!(role["type"], "role", "{role}");
+    assert_eq!(one(&editor, "quota.set", json!({"principal":who,"source":"media.bytes","cap":"2 GB"})).await["type"], "allowance");
+    let denied = one(&editor, "quota.set", json!({"principal":recipient,"source":"media.uploads","cap":"16"})).await;
+    assert_eq!(denied["type"], "error");
+    assert!(denied["message"].as_str().unwrap().contains("admin of *"), "{denied}");
+    assert_eq!(source(&one(&admin, "quota.usage", json!({"principal":recipient})).await, "media.uploads")["cap"], 6);
+}
+
+#[tokio::test]
+async fn upload_limits_guard_put_and_fetch_and_the_disk_still_guards_begin() {
+    let file = serve_file("image/png", png(9)).await;
+    let disk = Arc::new(FakeDisk::at(50.0));
+    let port = start_full(Some(disk.clone()), Default::default(), vec![file]).await;
+    let admin = support::connect(port).await;
+    grant(&admin, &EDITOR, "editor", "*").await;
+    let editor = connect_key(&EDITOR, port).await;
+    let who = support::principal_of(&EDITOR);
+    let held = one(&editor, "media.begin", json!({"size":2})).await;
+    assert_eq!(held["type"], "upload");
+    assert_eq!(one(&admin, "quota.set", json!({"default":true,"source":"media.uploads","cap":"1"})).await["cap"], 1);
+    for (method, params) in [("media.put", json!({"data":"YQ=="})), ("media.fetch", json!({"url":format!("http://{file}/one.png")}))] {
+        let r = one(&editor, method, params).await;
+        assert_eq!(r["reason"], "too_many_at_once", "{method}: {r}");
+    }
+    assert_eq!(one(&editor, "media.cancel", json!({"upload":held["upload"]})).await["type"], "canceled");
+    assert_eq!(one(&admin, "quota.set", json!({"principal":who,"source":"media.uploads","cap":"16"})).await["cap"], 16);
+    disk.set(86.0);
+    let r = one(&editor, "media.begin", json!({"size":1})).await;
+    assert_eq!(r["reason"], "box_full", "{r}");
+    assert_eq!(source(&one(&editor, "quota.usage", json!({})).await, "media.uploads")["used"], 0);
 }

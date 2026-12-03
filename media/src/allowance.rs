@@ -48,6 +48,7 @@ pub struct Reservation {
 /// Why an allowance refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Denied {
+    pub reason: String,
     /// What is left on the source, when the allowance says.
     pub remaining: Option<u64>,
     pub message: String,
@@ -97,6 +98,6 @@ impl Allowance for Unlimited {
 
 impl From<Denied> for crate::MediaEvent {
     fn from(d: Denied) -> Self {
-        crate::MediaEvent::Refused { reason: "over_allowance".into(), message: format!("{} (nothing was kept)", d.message), bytes: None, max: d.remaining }
+        crate::MediaEvent::Refused { reason: d.reason, message: format!("{} (nothing was kept)", d.message), bytes: None, max: d.remaining }
     }
 }

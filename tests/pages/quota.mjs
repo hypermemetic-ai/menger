@@ -280,6 +280,8 @@ export default async (ctx) => {
       await eventually("ordinary cap can be edited", async () => (await ordinary.count()) === 1 && await ordinary.isEnabled());
       assert((await page.locator("[data-surface=open-uploads]").count()) === 0, "no foreign files or cancel controls in the table");
       assert(!(await sentCalls(page)).some((c) => c.method === "media.open_uploads" && c.params.everyone), "no request for everyone's uploads");
+      const uploadCap = person.locator('[data-cell="media.uploads"] [data-action="quota.set"]');
+      assert(await uploadCap.isDisabled(), "an upload limit is editable only by a global admin");
     } finally {
       await context?.close();
       await rpc(owner, "quota.set", { ...params, cap: "clear" });
@@ -288,11 +290,35 @@ export default async (ctx) => {
     }
   });
 
+  await test("quota_edits_the_open_upload_limit_in_place", async () => {
+    const upload = await begin(s, "report.pdf", 80);
+    const { page, context } = await openPage("#/quota");
+    try {
+      const cell = page.locator(`[data-id="${editor}"] [data-cell="media.uploads"]`);
+      await eventually("one upload open", async () => (await text(cell.locator("[data-field=used]"))) === "1");
+      await cell.getByRole("button").click();
+      const input = cell.locator("[data-cap-input]");
+      await input.fill("8");
+      await input.press("Enter");
+      await eventually("limit updated", async () => (await text(cell.getByRole("button"))) === "8");
+      await page.goto(`${server.origin}/app/#/usage/${encodeURIComponent(editor)}`);
+      const row = page.locator('[data-surface=quota-usage] [data-id="media.uploads"]');
+      await eventually("personal usage shows the new allowance", async () => (await text(row.locator("[data-field=cap]"))) === "8");
+      assert(await text(row.locator("[data-field=used]")) === "1", "the count of current uploads");
+      assert(await row.getAttribute("data-window") === "open", "open now");
+      assert(await text(row.locator("[data-field=from]")) === "personal cap", "own allowance");
+    } finally {
+      sy("quota", "set", "--principal", editor, "--source", "media.uploads", "--cap", "clear");
+      await rpc(s, "media.cancel", { upload });
+      await context.close();
+    }
+  });
+
   await test("usage_page_a_bar_per_source", async () => {
     const { page, context } = await openAs(s, "#/usage");
     const root = page.locator("[data-surface=quota-usage]");
     try {
-      await eventually("a row per source", async () => (await root.locator("[data-id]").count()) === 11);
+      await eventually("a row per source", async () => (await root.locator("[data-id]").count()) === 12);
       const tickets = root.locator('[data-id="tickets.bytes"]');
       // V2-40: one 4,321-byte ticket is kept twice — its current body (the
       // tickets row) and its first revision's copy (revision_bodies) — 8.6 KB.
@@ -433,7 +459,7 @@ export default async (ctx) => {
       assert(above, "above the person's own");
       // An admin looking at another person: the section too.
       await page.goto(`${server.origin}/app/#/usage/${encodeURIComponent(editor)}`);
-      await eventually("the editor's usage", async () => (await page.locator("[data-surface=quota-usage] [data-id]").count()) === 11, 5_000);
+      await eventually("the editor's usage", async () => (await page.locator("[data-surface=quota-usage] [data-id]").count()) === 12, 5_000);
       await eventually("and the system's", async () => (await root.locator("[data-total]").count()) === 1, 5_000);
       await shoot(page, "usage-admin");
     } finally {
@@ -444,7 +470,7 @@ export default async (ctx) => {
   await test("usage_page_shows_no_one_else_the_whole_system", async () => {
     const { page, context } = await openAs(s, "#/usage");
     try {
-      await eventually("their own usage", async () => (await page.locator("[data-surface=quota-usage] [data-id]").count()) === 11, 5_000);
+      await eventually("their own usage", async () => (await page.locator("[data-surface=quota-usage] [data-id]").count()) === 12, 5_000);
       await eventually("the caller’s effective quota grants asked", async () => (await sentCalls(page)).some((c) => c.method === "quota.schema"), 5_000);
       await eventually("who they are asked", async () => (await sentCalls(page)).some((c) => c.method === "members.mine"), 5_000);
       await page.waitForTimeout(500);

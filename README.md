@@ -1272,10 +1272,10 @@ use that to measure and prevent them from exceeding their cap."
 |---|---|---|---|
 | `usage` | `[--principal]` | anyone signed in (their own); an admin of `*` names anyone | one `usage { principal, exempt, bytes, sources }`: per source its `unit`, `window`, `used`, `held` (reserved, in flight), `cap` (none: unlimited) and `from` (`own`, `team:<name>`, `default`, `exempt`); `bytes` is what they store |
 | `table` | `[--org] [--sort bytes\|principal\|<source>]` | admin of `*` | the tabulation: `box { used_percent, warn_percent, full_percent, state }`, one `usage` per principal (with `org`, everyone granted a role in it), sorted, then `total { principals, bytes, sources }` |
-| `set` | `--principal \| --team \| --default true`, `--source --cap` | admin of `*` | an allowance: `unlimited`, a number, `2 GB` (powers of 1000; `GiB` of 1024), or `clear`: `allowance { holder, source, cap, cleared }`. A cap below what is used blocks new writes and deletes nothing |
+| `set` | `--principal \| --team \| --default true`, `--source --cap` | admin of `*` | an allowance: `unlimited`, a number, `2 GB` (powers of 1000; `GiB` of 1024), or `clear`: `allowance { holder, source, cap, cleared }`. A cap below usage blocks new writes and deletes nothing. For `media.uploads`, a whole number from 0 to 16 or `clear`. Lowering it lets uploads already open finish |
 | `history` | `[--principal] [--source] [--days] [--everyone true]` | anyone signed in (their own); an admin of `*` names anyone, or everyone | V2-70: consumption over time — one `point { day, source, used, estimate }` per source (or `--source`) per UTC day of the last `--days` (90; 1 to 730) to today, oldest first: a total at the day's end (today's: now), carried over days nothing moved; a day's counter its day's total; `everyone` the system's sum per day. Then `end { principal, everyone, from, to, days }` |
 | `recount` | `[--principal]` | admin of `*` | usage rebuilt from the stores, each through its own read: `drift { principal, source, was, counted }` per total that moved, then `recounted { principals, drifted, sources, not_counted, backfilled }`; the server runs one nightly and logs the drift. V2-70: and the history backfilled — each store asked by day (`daily: true` on `tickets.revisions.usage`, `media.usage { everyone }`, `notes.usage`) |
-| `reserve` | `--principal --source --amount` | the server's own caller (admin of `*`) | the seam's first step: `reserved { ticket, remaining, expires }`, or `over_allowance { source, used, cap, asked }`, `too_many_at_once { source, open, max }`, `box_full { used_percent, full_percent }` — nothing held |
+| `reserve` | `--principal --source --amount` | the server's own caller (admin of `*`) | the seam's first step: `reserved { ticket, remaining, expires }`, or `over_allowance { source, used, cap, asked }`, `too_many_at_once { source, open, max, from, expires }`, `box_full { used_percent, full_percent }` — nothing held |
 | `commit` | `--ticket [--amount]` | the server's | the write landed: `amount` (what was kept, at most what was held; none: all) counts — `committed { …, used }` |
 | `release` | `--ticket` | the server's | the write did not land: nothing counts |
 | `credit` | `--principal --source --amount` | the server's | a deletion gives bytes back: `credited { used }` |
@@ -1286,6 +1286,7 @@ name is refused, so a new input registers one):
 | source | unit | window | counted when |
 |---|---|---|---|
 | `media.bytes` | bytes | total | a file is put, uploaded or fetched (`media.put`, `media.begin`, `media.fetch`): against each principal who keeps it, once — V2-69: a duplicate of a file someone else kept is charged to you too (your allowance is what you keep, whoever kept it first; the disk keeps it once), the same file again for another ticket is not. Not charged: a link's preview (`media.unfurl`, kept as anyone's — the server's cache of a public page, one per link), and a ticket's file from before uploaders were recorded; `quota.recount` names both in `not_counted` |
+| `media.uploads` | count | open | the current number of unexpired `media.bytes` reservations, including a put or fetch while it is being kept. Shown on `#/usage` and editable on `#/quota`. Kept out of storage totals, history and recount |
 | `media.fetch.bytes` | bytes | day | the server reads a file for you (`media.fetch`) |
 | `media.fetch.calls` | calls | day | the server reads a link for you (`media.unfurl`, `media.fetch`) |
 | `media.egress.bytes` | bytes | day | `/media/<hash>` serves bytes to you |
@@ -1328,7 +1329,14 @@ built-in `quota/plans/free-1k.json` (the owner's answer to `defaults`, "1k
 concurrent free users per day on a decent sized computer": media 2 GB,
 documents 200 MB, tickets 50 MB, 300 fetches and 200 MB fetched a day, 2 GB
 served a day, two uploads at once), or `--quota-plan FILE`. After that the
-file's rows are the truth and `quota.set` moves them.
+file's rows are the truth and `quota.set` moves them. On first open, the
+ledger seeds the default `media.uploads` from its original `concurrent`
+setting for `media.bytes`, preserving that setting for a rollback. An admin
+of `*` can set a principal, team or default upload count while the server
+runs. Clearing a principal or team allowance restores inheritance.
+Clearing the default restores its original limit. A fresh custom plan that
+omits upload concurrency gets the built-in default of two. Existing files
+retain their original setting, including an omitted or higher limit.
 
 **The box guard.** Writes that store (a total source) by anyone capped are
 refused `box_full` once the data disk — the one holding `quota.db` — is past
@@ -2132,6 +2140,7 @@ ticket. No scope menger keeps begins with `/`.
 | a title / a filter | `TITLE_MAX` 1 KiB / `FILTER_MAX` 4 KiB (`tickets-api/src/limits.rs`) | `invalid_params` |
 | a body | `--max-body-bytes` (8 MiB) | `body_too_large` |
 | writes per principal (an admin of `*` has no bucket; V2-31) | `--max-writes-per-second` (20 sustained, twice that at once) | `error_kind: too_many_writes`, `retry_after_ms` |
+| uploads in flight per principal | `media.uploads`, default 2 in the built-in plan, set with `quota.set` (0–16) | `too_many_at_once`, with the effective limit, its source and the earliest expiry |
 | what a principal stores and fetches, per source (V2-31) | the quota service's allowances ("`quota`") | `over_allowance`, `box_full`, `too_many_at_once` |
 | `tickets.list`'s page | 1,000 unless `--limit`, at most 10,000 | page with `page.next` |
 | a ui bundle | `BUNDLE_MAX` 16 MiB (`../plexus-ui/service/src/vocab.rs`) | `invalid_params` |

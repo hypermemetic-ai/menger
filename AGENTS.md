@@ -171,7 +171,7 @@ component of a kept version under its passage (`component`, `version`,
 `props`, asked of the ui service through the seam a slot's fill uses), its
 props patched by `notes mark_props` — README "`notes`"), and `quota` (V2-31: `quota/`, `menger-quota` —
 every principal's allowance per source in `quota.db`, `--quota-db-path`;
-every storing write reserved through its seam; V2-70: a point a day per
+every storing write reserved through its seam; V2-76: `media.uploads` counts live `media.bytes` reservations and resolves its cap by principal, team or default. An admin of `*` sets it to 0–16 with `quota.set`; V2-70: a point a day per
 principal and source kept as history, `quota.history`, backfilled by the
 recount and charted on `#/usage` — README "`quota`"), and `code` (CODE-2:
 `code/`, `menger-code` — a public GitHub repository's branch or tag resolved

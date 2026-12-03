@@ -267,7 +267,7 @@ mod tests {
     #[async_trait::async_trait]
     impl Allowance for Spent {
         async fn reserve(&self, _: &str, source: &str, _: u64) -> Result<Reservation, Denied> {
-            Err(Denied { remaining: Some(0), message: format!("{source}: none left") })
+            Err(Denied { reason: "over_allowance".into(), remaining: Some(0), message: format!("{source}: none left") })
         }
         async fn commit(&self, _: &str, _: Option<u64>) {}
         async fn release_amount(&self, _: &str) -> Result<u64, String> { Ok(0) }

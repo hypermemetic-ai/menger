@@ -312,8 +312,10 @@ impl MediaActivation {
     /// `finish { upload }`. After a dropped connection, `begin { upload }`
     /// with the same id answers what it has, and the next chunk goes from
     /// there. The size is held against your allowance from the start
-    /// (`refused { reason: over_allowance }` when it does not fit; the
-    /// server may also cap one upload: `too_large`). An upload untouched
+    /// (over_allowance when it does not fit). Each new upload needs one
+    /// free place under media.uploads. At its limit, too_many_at_once says
+    /// where the cap came from and when the first hold expires. A resume
+    /// takes no new place. The server may cap one file (too_large). An upload untouched
     /// for a day is dropped. `not_found { ticket }` for a ticket you may
     /// not edit; `not_found { upload }` to resume one that is not yours or
     /// gone. Editor.
