@@ -84,15 +84,6 @@ export default async function(ctx) {
     await p.mouse.wheel(0,delta); await p.keyboard.up("Control");
   }
   const marker=p=>p.getByRole("button",{name:/^Marker/});
-  function strokeEnds(line) {
-    return line.evaluate(el => {
-      const matrix = el.getScreenCTM();
-      return [el.points[0], el.points[el.points.length - 1]].map(point => {
-        const screen = point.matrixTransform(matrix);
-        return [screen.x, screen.y];
-      });
-    });
-  }
   async function draw(p,pts) {
     await p.mouse.move(...pts[0]); await p.mouse.down();
     for(const pt of pts.slice(1)) await p.mouse.move(...pt);
@@ -255,78 +246,6 @@ export default async function(ctx) {
         await eventually("and the other reader's desk",async()=>await other.page.locator("[data-comment]",{hasText:"Room for a tablet frame here"}).count()===0);
       } finally { await other.context.close(); }
     });
-  });
-
-  await test("canvas_gestures_follow_the_pointer_after_pinning_and_toggling_the_sidebar", async () => {
-    const id = make([cell()]);
-    const { page: p, context } = await openPage("#/board");
-    try {
-      const bar = p.locator(".frame-top [data-surface=app-top]");
-      const gutter = () => p.evaluate(() => getComputedStyle(document.body).paddingLeft);
-      await bar.locator("[data-action='side.fold']").click();
-      await bar.getByRole("button", { name: "Keep the sidebar open" }).click();
-      await eventually("the board reserves the pinned sidebar", async () =>
-        await bar.getAttribute("data-side") === "wide" && await gutter() === "224px");
-
-      await p.evaluate(id => { location.hash = "#/note/" + id; }, id);
-      await bar.locator("[data-action='side.show']").waitFor();
-      await p.locator("[data-frame-handle]").waitFor();
-      await p.locator(layer).waitFor({ state: "attached" });
-      await eventually("the canvas note releases the gutter", async () => await gutter() === "0px");
-      const desk = await bounds(p, viewport);
-
-      async function gestures(label, y) {
-        // Leave room for the pin on the right, but put the press where the composer opens left.
-        const x = Math.round(desk.x + desk.width - 200);
-        await p.getByRole("button", { name: /^Comment/ }).click();
-        await p.mouse.click(x, y);
-        const draft = p.locator("[data-canvas-world] > [data-comment-draft]");
-        const field = draft.locator("textarea");
-        await field.fill(label);
-        const composer = await (await still(draft)).boundingBox();
-        near(composer.x + composer.width, x, label + " composer at press, across");
-        await field.press("Enter");
-        const pin = p.locator("[data-canvas-world] > [data-comment]").filter({ hasText: label });
-        await pin.waitFor();
-        const saved = await (await still(pin)).boundingBox();
-        near(saved.x + saved.width, x, label + " pin at press, across");
-        near(saved.y, y, label + " pin at press, down");
-
-        const prior = keys(id);
-        const points = [[x - 130, y + 50], [x - 70, y + 70]];
-        await marker(p).click();
-        await draw(p, points);
-        const key = await eventually(label + " stroke saved", () => keys(id).find(k => !prior.includes(k)));
-        const ends = await strokeEnds(p.locator('[data-ink-surface="canvas"] polyline[data-ink="' + key + '"]'));
-        for (let i = 0; i < 2; i++) {
-          near(ends[i][0], points[i][0], label + " stroke at pointer, across");
-          near(ends[i][1], points[i][1], label + " stroke at pointer, down");
-        }
-        await marker(p).click();
-
-        const handle = "[data-frame-handle]";
-        const from = await bounds(p, handle);
-        await drag(p, from.x + 20, from.y + 8, 42, 25);
-        await eventually(label + " page move saved", () => {
-          const page = props(id)["menger.canvas.frame.phone"];
-          return page && page.x === from.x - desk.x + 42 && page.y === from.y - desk.y + 25;
-        });
-        const to = await bounds(p, handle);
-        near(to.x, from.x + 42, label + " page at release, across");
-        near(to.y, from.y + 25, label + " page at release, down");
-      }
-
-      await gestures("Pinned on the board", desk.y + 330);
-      await bar.locator("[data-action='side.show']").click();
-      await eventually("the sidebar covers the note", async () =>
-        await bar.getAttribute("data-over") !== null && (await bar.boundingBox()).width === 224);
-      const openDesk = await bounds(p, viewport);
-      near(openDesk.x, desk.x, "opening the sidebar keeps the canvas origin");
-      near(openDesk.width, desk.width, "opening the sidebar keeps the canvas width");
-      await bar.getByRole("button", { name: "Close sidebar" }).click();
-      await bar.locator("[data-action='side.show']").waitFor();
-      await gestures("After closing the sidebar", desk.y + 520);
-    } finally { await context.close(); }
   });
 
   // Owner, 2026-12-04: "we should be building layers. if a commend comes after a mark it should be on top";
@@ -1733,15 +1652,19 @@ export default async function(ctx) {
       await marker(p).click();await p.getByLabel("Blue",{exact:true}).click();
       await p.getByLabel("Marker width").selectOption({label:"Broad"});
       await p.mouse.move(...points[0]);await p.mouse.down();await p.mouse.move(...points[1]);
-      const preview=await strokeEnds(p.locator("[data-preview]"));
+      const ends=l=>l.evaluate(el=>{
+        const map=pt=>{const s=new DOMPoint(pt.x,pt.y).matrixTransform(el.getScreenCTM());return [s.x,s.y];};
+        return [map(el.points[0]),map(el.points[el.points.length-1])];
+      });
+      const preview=await ends(p.locator("[data-preview]"));
       for(let i=0;i<2;i++) for(let j=0;j<2;j++) near(preview[i][j],points[i][j],"pointer preview");
       await p.mouse.up();
       const line=p.locator('[data-ink-surface="canvas"] polyline');await line.waitFor({state:"attached"});
-      const before=await strokeEnds(line);
+      const before=await ends(line);
       for(let i=0;i<2;i++) for(let j=0;j<2;j++) near(before[i][j],points[i][j],"kept under pointer");
       await p.keyboard.press("m");await zoom(p,points[0][0],points[0][1],-240);
       await eventually("frame at full size",async()=>Math.abs((await bounds(p,"[data-frame-id=phone] iframe")).width-390)<.5);
-      const full=await bounds(p,"[data-frame-id=phone] iframe"), after=await strokeEnds(line);
+      const full=await bounds(p,"[data-frame-id=phone] iframe"), after=await ends(line);
       for(let i=0;i<2;i++){
         near(after[i][0]-full.x,2*(before[i][0]-f.x),"frame-relative x");
         near(after[i][1]-full.y,2*(before[i][1]-f.y),"frame-relative y");

@@ -234,7 +234,6 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     // APP-130: on the queue — at #/search the search is in the page, and the button puts the caret in it.
     await page.evaluate(() => (location.hash = "#/queue"));
     await eventually("the queue draws, its search shut", async () => (await page.locator("[data-surface=queue-page]").count()) === 1 && (await palInput(page).count()) === 0);
-    await page.locator('[data-surface=app-top] [data-action="side.fold"]').click();
     await page.locator('[data-surface=app-top] [data-action="palette.open"]').click();
     await eventually("palette.open on the bus opens it", async () => (await palInput(page).count()) === 1, 2_000);
     await palInput(page).focus();
@@ -624,7 +623,6 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
       await eventually("the search page draws, its switch on as its address says", async () => (await sp(page).count()) === 1 && (await sp(page).locator("input[data-action=archived]").isChecked()));
       await page.evaluate((r) => (location.hash = r), SV.route);
       await eventually("the board's palette", async () => (await page.locator("[data-layout=board-frame][data-slot=palette] [data-surface=jump-palette-sv]").count()) === 1);
-      await page.locator('[data-surface=app-top] [data-action="side.fold"]').click();
       await page.locator('[data-surface=app-top] [data-action="palette.open"]').click();
       await eventually("open after a reload", async () => (await palInput(page).count()) === 1, 2_000);
       assert(!(await box().isChecked()), "a reload turns it off");

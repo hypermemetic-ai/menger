@@ -4,7 +4,7 @@
      SURFACE-2). The sections are board-frame's (SV-4: a svelte/1 layout,
      its sections DOM marks the host fills; board-layout.rhx is retired to
      ui/retired-rhx/). SHELL.176-3: the filter's chips (filter-chips, a
-     sibling) under the line, the line kept for what chips cannot say. APP-132 declares the board’s tree in the open sidebar. -->
+     sibling) under the line, the line kept for what chips cannot say. -->
 <script module>
   export const uses = [];
 </script>
@@ -13,14 +13,10 @@
   import FilterLine from "./filter-line-sv.svelte";
   import FilterChips from "./filter-chips.svelte";
 
-  import { bus } from "plexus-ui/host";
-  import { pageSidebar } from "./app-frame.svelte";
-
-  let { filter = null, treefilter = null } = $props();
-  const sidebar = pageSidebar(bus());
+  let { filter = null } = $props();
 </script>
 
-<header class="topbar" use:sidebar={{ here: "board", holds: { label: "Tree", component: "nav-tree-sv", props: { filter: treefilter } } }}>
+<header class="topbar">
   <div class="lines">
     <FilterLine {filter}/>
     <FilterChips {filter}/>
