@@ -8,6 +8,19 @@
      Comments (owner, the same day: "need the ability to add comments"): with Comment on, a click on
      a page or on the desk opens a field there; enter keeps it as `menger.comment.<id>` in the note's
      props. A comment on a page is kept in that page's own pixels and moves with it.
+     Layers (owner, 2026-12-04: "we should be building layers. if a commend comes after a mark it
+     should be on top"): the desk's ink is drawn here, in the desk's own stack, not over the whole
+     page. Marks and comments lie in the order they were made, the newest on top. note-marker still
+     takes the pointer, writes each stroke and draws the part of it over the note's text.
+     A comment is tied to the interface (owner, the same day: "attach comments to the ui; I circle
+     an element then put a comment on it; it should select the biggest element that spans the
+     marking I made"): a comment on a page is kept with the element it is on. Placed on a marking,
+     that is the biggest element the marking's box holds; else the element under the press. The
+     record names it (`el`: its tag, words, the components it is in, a path that finds it again, the
+     page's route then), so a reader of the props knows what was meant without seeing the page; the
+     pin and an outline follow the element as the page scrolls.
+     Escape leaves Comment (owner: "esc should exit an open tool"), and one tool is open at a time:
+     turning the marker on turns Comment off, and the other way round.
      Written through `ui.author`: the styles stand before the markup so that a save in the middle
      of writing does not compile and nothing half-written is drawn. -->
 <script module>
@@ -17,6 +30,9 @@
   const clamp = z => Math.min(4, Math.max(.125, z));
   const framePrefix = "menger.canvas.frame.";
   const commentPrefix = "menger.comment.";
+  const inkPrefix = "menger.ink.";
+  const UNIT = 256; // note-marker's: a stroke's points are desk pixels times this
+  const pens = ["accent","warn","live"];
   function read(config) {
     const props = JSON.parse(config);
     const seed = props["menger.canvas"]?.frames;
@@ -36,17 +52,138 @@
     }
     return [...frames.values()].slice(0,24);
   }
+  // The element a comment is on, as it was written: bounded, and nothing of it is run. `path` is
+  // only ever handed to querySelector.
+  function readElement(el) {
+    if (!el || typeof el.tag !== "string" || typeof el.path !== "string" || !el.path || el.path.length > 600) return null;
+    return {tag:el.tag.slice(0,40), text:typeof el.text === "string" ? el.text.slice(0,80) : "",
+      in:Array.isArray(el.in) ? el.in.filter(s=>typeof s === "string").slice(0,4).map(s=>s.slice(0,60)) : [],
+      path:el.path, route:typeof el.route === "string" ? el.route.slice(0,200) : null};
+  }
   // A comment is words pinned to a place: on a page (`frame` its id, x and y in the page's own
   // pixels) or on the desk (x and y in the desk's). Oldest first; the number shown is its place.
+  // On a page it may name its element (`el`) and where that was then (`box`, the page's pixels).
   function readComments(props) {
     const out = [];
     for (const [key,c] of Object.entries(props ?? {})) {
       if (!key.startsWith(commentPrefix) || !c || typeof c.text !== "string" || !c.text.trim() ||
           ![c.x,c.y].every(Number.isFinite)) continue;
+      const box = Array.isArray(c.box) && c.box.length === 4 && c.box.every(Number.isFinite) ? c.box : null;
+      const el = box && typeof c.frame === "string" ? readElement(c.el) : null;
       out.push({id:key.slice(commentPrefix.length),x:c.x,y:c.y,frame:typeof c.frame === "string" ? c.frame : null,
-        text:c.text.slice(0,1000),at:Number.isFinite(c.at) ? c.at : 0});
+        text:c.text.slice(0,1000),at:Number.isFinite(c.at) ? c.at : 0,el,box:el ? box : null});
     }
     return out.sort((a,b)=>a.at-b.at || a.id.localeCompare(b.id)).slice(0,200);
+  }
+  // Ink, as note-marker writes it. Only the part on the desk is read here.
+  function unpack(data) {
+    const out = [];
+    let n = 0, mul = 1;
+    for (const ch of atob(data)) {
+      const b = ch.charCodeAt(0);
+      n += (b%128)*mul;
+      if (!Number.isSafeInteger(n) || mul > 2**49) throw Error();
+      if (b < 128) { out.push(n%2 ? -(n+1)/2 : n/2); n = 0; mul = 1; }
+      else mul *= 128;
+    }
+    if (mul !== 1) throw Error();
+    return out;
+  }
+  const validPart = part => part && Array.isArray(part.p) && part.p.length > 0 &&
+    part.p.every(p=>Array.isArray(p) && p.length === 2 && p.every(Number.isSafeInteger)) &&
+    Array.isArray(part.clip) && part.clip.length === 4 && part.clip.every(Number.isSafeInteger) && Number.isSafeInteger(part.w);
+  // When a stroke was made: note-marker begins its id with `t` and the time. One with no time is
+  // from before layers and lies under everything.
+  const inkTime = id => /^t[0-9a-z]{9}/.test(id) ? parseInt(id.slice(1,10),36) : 0;
+  function deskStroke(key, v) {
+    let color, parts = [];
+    try {
+      if (Array.isArray(v)) {
+        const [pen,,,c,z=1] = v;
+        if (!Number.isInteger(pen) || pen < 0 || pen >= 6 || typeof c !== "string" || !Number.isFinite(z) || z < .125 || z > 4) return null;
+        const numbers = unpack(c), scale = UNIT/z, clip = numbers.slice(0,4).map(n=>n*scale/64), w = (pen >= 3 ? 7 : 3)*scale;
+        color = pens[pen%3];
+        let i = 4;
+        while (i < numbers.length) {
+          const count = numbers[i++];
+          if (count < 2 || count > (numbers.length-i)/2) return null;
+          let x = numbers[i++]/64, y = numbers[i++]/64;
+          const p = [[x*scale,y*scale]];
+          for (let j = 1; j < count; j++) { x += numbers[i++]; y += numbers[i++]; p.push([x*scale,y*scale]); }
+          parts.push({p,clip,w});
+        }
+      } else {
+        if (!v || !pens.includes(v.color) || !validPart(v.canvas)) return null;
+        color = v.color; parts = [v.canvas];
+      }
+    } catch { return null; }
+    if (!parts.length) return null;
+    // Its box on the desk, in the desk's pixels: what of it the clip kept.
+    const [cx,cy,cw,ch] = parts[0].clip;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const part of parts) for (const [x,y] of part.p) {
+      const a = Math.min(cx+cw,Math.max(cx,x)), b = Math.min(cy+ch,Math.max(cy,y));
+      x0 = Math.min(x0,a); y0 = Math.min(y0,b); x1 = Math.max(x1,a); y1 = Math.max(y1,b);
+    }
+    const id = key.slice(inkPrefix.length);
+    return {key, id, at:inkTime(id), color, clip:parts[0].clip, box:{x0:x0/UNIT,y0:y0/UNIT,x1:x1/UNIT,y1:y1/UNIT},
+      parts:parts.map(part=>({points:part.p.map(p=>p.join(",")).join(" "),w:part.w}))};
+  }
+  const later = (a,b) => a.at-b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  // The biggest element of a page a marking's box holds (nine tenths of it, the box given a little
+  // room: a loop drawn by hand cuts close); where it holds none, or there is no marking, the
+  // element under the point.
+  function pick(doc, region, point) {
+    if (region) {
+      const x0 = region.x0-6, y0 = region.y0-6, x1 = region.x1+6, y1 = region.y1+6;
+      const all = doc.body.getElementsByTagName("*");
+      let best = null, most = 0;
+      for (let i = 0; i < all.length && i < 20000; i++) {
+        const r = all[i].getBoundingClientRect(), area = r.width*r.height;
+        if (area < 16 || area <= most) continue;
+        const w = Math.min(r.right,x1)-Math.max(r.left,x0), h = Math.min(r.bottom,y1)-Math.max(r.top,y0);
+        if (w <= 0 || h <= 0 || w*h < area*.9) continue;
+        if (all[i].checkVisibility && !all[i].checkVisibility({visibilityProperty:true})) continue;
+        best = all[i]; most = area;
+      }
+      if (best) return best;
+      point = {x:(region.x0+region.x1)/2, y:(region.y0+region.y1)/2};
+    }
+    return doc.elementFromPoint(point.x,point.y);
+  }
+  // A path that finds the element again: from the nearest component that is alone on its page,
+  // else from the body, by tag and place among its kind. No class is in it: a class comes and goes.
+  function pathOf(el, doc) {
+    const steps = [];
+    let n = el;
+    for (; n && n.nodeType === 1 && n !== doc.body && n !== doc.documentElement; n = n.parentElement) {
+      const tag = n.localName;
+      if (tag.includes("-") && doc.getElementsByTagName(tag).length === 1) { steps.unshift(tag); break; }
+      let i = 1, twins = false;
+      for (let s = n.previousElementSibling; s; s = s.previousElementSibling) if (s.localName === tag) { i++; twins = true; }
+      for (let s = n.nextElementSibling; s && !twins; s = s.nextElementSibling) if (s.localName === tag) twins = true;
+      steps.unshift(tag+(twins ? ":nth-of-type("+i+")" : ""));
+    }
+    if (n === doc.body) steps.unshift("body");
+    while (steps.length > 1 && steps.join(" > ").length > 600) steps.shift();
+    return steps.join(" > ");
+  }
+  const named = /^(id|role|href|type|name|class|data-(action|field|id|tab|col|slot|surface|kind|state))$/;
+  function describe(el, doc) {
+    const within = [];
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      const name = n.localName.includes("-") ? n.localName : n.dataset?.surface;
+      if (name && within.at(-1) !== name) within.push(name);
+    }
+    const words = (el.getAttribute("aria-label") || el.getAttribute("title") || el.innerText || el.getAttribute("alt") ||
+      el.getAttribute("placeholder") || "").replace(/\s+/g," ").trim().slice(0,80);
+    const attrs = {};
+    for (const a of el.attributes) {
+      const value = a.name === "class" ? a.value.split(/\s+/).filter(c=>c && !/^(svelte-|s-)/.test(c)).slice(0,4).join(" ") : a.value;
+      if (named.test(a.name) && value) attrs[a.name] = value.slice(0,80);
+    }
+    return {tag:el.localName, text:words, in:within.slice(0,4), ...(Object.keys(attrs).length ? {attrs} : {}),
+      path:pathOf(el,doc), route:doc.location.hash || "#/"};
   }
   function readerView(note) {
     try {
@@ -74,9 +211,45 @@
   // The note's whole props, read here: the page hands this component the frames' keys alone.
   const slot = live({ snapshot: "notes.slot", params: () => ({ id: note }), changes: "notes.watch",
     changes_params: () => ({ id: note }), key: "id", on: { slot_changed: "upsert:slot", props_changed: "upsert:slot" } });
-  const comments = $derived(readComments(slot.rows.find(r => r.id === note)?.props));
+  const kept = $derived(slot.rows.find(r => r.id === note)?.props);
+  const comments = $derived(readComments(kept));
+  // Ink: what the note holds, and what note-marker has drawn and is still sending (it says each
+  // stroke as the pen lifts, so the stroke is on the desk before the write is back).
+  let sendingInk = $state.raw({});
+  b.on("canvas.ink", e => {
+    if (e.note !== note || typeof e.key !== "string") return;
+    const next = {...sendingInk};
+    if (e.value) next[e.key] = e.value; else delete next[e.key];
+    sendingInk = next;
+  });
+  $effect(() => {
+    const left = Object.keys(sendingInk).filter(key => !(kept && Object.hasOwn(kept,key)));
+    if (left.length !== Object.keys(sendingInk).length) sendingInk = Object.fromEntries(left.map(key=>[key,sendingInk[key]]));
+  });
+  const strokes = $derived.by(() => {
+    const out = [];
+    for (const [key,v] of Object.entries({...sendingInk,...(kept ?? {})})) {
+      if (!key.startsWith(inkPrefix) || v == null) continue;
+      const s = deskStroke(key,v);
+      if (s) out.push(s);
+    }
+    return out.sort(later);
+  });
+  // The desk's stack: marks and comments in the order they were made. Marks with no comment
+  // between them share one drawing; each comment is a step of its own above what came before it.
+  const layers = $derived.by(() => {
+    const items = [...strokes.map(s=>({at:s.at,id:s.id,s})), ...comments.map(c=>({at:c.at,id:c.id,c}))].sort(later);
+    const bands = [], z = new Map();
+    let n = 0, band = null;
+    for (const item of items) {
+      if (item.s) { if (!band) bands.push(band = {z:++n,strokes:[]}); band.strokes.push(item.s); }
+      else { z.set(item.id,++n); band = null; }
+    }
+    return {bands, z, top:n+1};
+  });
   let commenting = $state(false), draft = $state(null);
   const articleOf = id => [...(viewport?.querySelectorAll("article") ?? [])].find(a => a.dataset.frameId === id);
+  const pageOf = id => { try { return articleOf(id)?.querySelector("iframe")?.contentDocument ?? null; } catch { return null; } };
   function use(id) {
     if (active === id) return;
     active = id;
@@ -136,31 +309,105 @@
     changeView(e.ctrlKey || e.metaKey ? zoomAt(view,p,p,2**(-e.deltaY*unit/240)) :
       {...view,x:view.x-e.deltaX*unit,y:view.y-e.deltaY*unit});
   }
-  // Comments. Where a press landed: on a page, in that page's own pixels; else on the desk.
-  function toggleComment() { commenting = !commenting; draft = null; if (commenting) use(null); }
+  // Comments. One tool is open at a time, and Escape leaves it: first the field, if words are in
+  // it, then Comment.
+  function setCommenting(on) {
+    if (commenting === on) return;
+    commenting = on; draft = null;
+    if (on) { use(null); b.emit("canvas.tool",{note,tool:"comment"}); }
+  }
+  b.on("canvas.tool", e => { if (e.note === note && e.tool !== "comment") setCommenting(false); });
+  function leave() {
+    const words = !!draft?.text.trim();
+    draft = null;
+    if (!words) setCommenting(false);
+  }
+  $effect(() => { if (commenting) return b.keys({ escape: { to: leave, in_inputs: true, only: true, label: "Leave Comment" } }); });
+  // What a press on a page is on: the newest marking whose box holds the press picks the biggest
+  // element inside it; with no marking there, the element under the press.
+  function target(frame, x, y) {
+    const f = frames.find(f=>f.id===frame), glass = articleOf(frame)?.querySelector(".glass"), doc = pageOf(frame);
+    if (!f || !glass || !doc?.body) return {};
+    const ox = f.x, oy = f.y+glass.offsetTop;
+    const mark = strokes.filter(s=>x >= s.box.x0-ox-12 && x <= s.box.x1-ox+12 && y >= s.box.y0-oy-12 && y <= s.box.y1-oy+12).at(-1);
+    const region = mark ? {x0:mark.box.x0-ox,y0:mark.box.y0-oy,x1:mark.box.x1-ox,y1:mark.box.y1-oy} : null;
+    const said = mark ? {mark:mark.id} : {};
+    let el = null;
+    try { el = pick(doc, region && (region.x1-region.x0)*(region.y1-region.y0) >= 64 ? region : null, {x,y}); } catch { /* a page mid-load */ }
+    if (!el || el === doc.body || el === doc.documentElement) return said;
+    const r = el.getBoundingClientRect();
+    return {...said, el:describe(el,doc), box:[r.x,r.y,r.width,r.height].map(Math.round)};
+  }
   function spot(e, frame) {
     const glass = frame ? articleOf(frame)?.querySelector(".glass")?.getBoundingClientRect() : null;
-    if (glass) return {frame, x:Math.round((e.clientX-glass.left)/view.zoom), y:Math.round((e.clientY-glass.top)/view.zoom)};
+    if (glass) {
+      const x = Math.round((e.clientX-glass.left)/view.zoom), y = Math.round((e.clientY-glass.top)/view.zoom);
+      return {frame, x, y, ...target(frame,x,y)};
+    }
     const p = local(e);
     return {frame:null, x:Math.round((p.x-view.x)/view.zoom), y:Math.round((p.y-view.y)/view.zoom)};
   }
   async function saveComment() {
-    const kept = draft, text = kept?.text.trim();
+    const held = draft, text = held?.text.trim();
     draft = null;
     if (!text) return;
     const id = crypto.randomUUID().slice(0,13);
-    const r = await b.call("notes.props",{id:note,patch:{[commentPrefix+id]:{text:text.slice(0,1000),x:kept.x,y:kept.y,frame:kept.frame,at:Date.now()}}});
+    const r = await b.call("notes.props",{id:note,patch:{[commentPrefix+id]:{text:text.slice(0,1000),x:held.x,y:held.y,frame:held.frame,at:Date.now(),
+      ...(held.el ? {el:held.el,box:held.box} : {}), ...(held.mark ? {mark:held.mark} : {})}}});
     error = refusal(r);
-    if (error && !draft) draft = kept;
+    if (error && !draft) draft = held;
   }
   async function removeComment(id) {
     error = refusal(await b.call("notes.props",{id:note,patch:{[commentPrefix+id]:null}}));
   }
   function draftKey(e) {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveComment(); }
-    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); draft = null; }
   }
   const focusNow = node => { node.focus({preventScroll:true}); };
+  // Where each comment's element is now, in its page's pixels: found again by its path while the
+  // page is on the route it was on. `null`: not on the page now. Not in the map: its page is not loaded.
+  let boxes = $state.raw(new Map()), found = "";
+  function locate() {
+    const next = new Map();
+    for (const c of comments) {
+      if (!c.el) continue;
+      const doc = pageOf(c.frame);
+      if (!doc?.body) continue;
+      let el = null;
+      try { if ((doc.location.hash || "#/") === c.el.route) el = doc.querySelector(c.el.path); } catch { /* a path that is no selector */ }
+      const r = el?.localName === c.el.tag ? el.getBoundingClientRect() : null;
+      next.set(c.id, r && (r.width || r.height) ? [r.x,r.y,r.width,r.height].map(Math.round) : null);
+    }
+    const now = JSON.stringify([...next]);
+    if (now !== found) { found = now; boxes = next; }
+  }
+  let looking = 0;
+  const locateSoon = () => { looking ||= requestAnimationFrame(() => { looking = 0; locate(); }); };
+  $effect(() => {
+    void loaded;
+    if (!comments.some(c=>c.el)) return;
+    locate();
+    const timer = setInterval(locate,400);
+    return () => clearInterval(timer);
+  });
+  // Where a comment is drawn: with its element, as far from the element's corner as it was put;
+  // inside its page. Its outline is what of the element the page shows; an element that is most
+  // of its page has none (an outline round the whole page says nothing).
+  // A pin is at most 240 px wide on the screen at any zoom. One that would run off the desk's right
+  // edge is drawn to the left of its place, so its words and its button stay on the desk. `x`: the desk's.
+  const flipped = x => { const at = view.x+x*view.zoom; return !!bounds && at+244 > bounds.width && at-244 >= 0; };
+  const outlined = (f, x0, y0, x1, y1) => x1 > x0 && y1 > y0 && (x1-x0)*(y1-y0) < .7*f.w*f.h ? [x0,y0,x1-x0,y1-y0] : null;
+  function place(c, lost) {
+    const f = lost ? null : frames.find(f=>f.id===c.frame);
+    if (!f || !c.el) return {x:c.x,y:c.y,box:null,gone:false,flip:flipped((f?.x ?? 0)+c.x)};
+    const now = boxes.get(c.id);
+    if (now === null) return {x:c.x,y:c.y,box:null,gone:true,flip:flipped(f.x+c.x)};
+    const box = now ?? c.box;
+    const x0 = Math.max(0,box[0]), y0 = Math.max(0,box[1]), x1 = Math.min(f.w,box[0]+box[2]), y1 = Math.min(f.h,box[1]+box[3]);
+    const x = Math.min(f.w-12,Math.max(0,box[0]+c.x-c.box[0])), y = Math.min(f.h-12,Math.max(0,box[1]+c.y-c.box[1]));
+    return {x, y, box:outlined(f,x0,y0,x1,y1), gone:false, flip:flipped(f.x+x)};
+  }
+  const on = el => el.tag+(el.text ? " “"+el.text.slice(0,40)+(el.text.length > 40 ? "…" : "")+"”" : "")+(el.in[0] ? " in "+el.in[0] : "");
   const touches = new Map();
   const center = ([a,b]) => ({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
   const span = ([a,b]) => Math.hypot(a.x-b.x,a.y-b.y);
@@ -237,11 +484,15 @@
   }
   // The embedded page owns ordinary scrolling. A modified wheel is a canvas
   // zoom even when the pointer is over that page; translate its viewport point.
+  // A scroll in it moves what its comments are on, so they are found again.
   function frameWheel(node) {
     let doc;
     const id=node.closest("article").dataset.frameId;
     const edited=()=>dirty.add(id);
-    function detach() { doc?.removeEventListener("wheel",zoomFrame,true); doc?.removeEventListener("input",edited,true); }
+    function detach() {
+      doc?.removeEventListener("wheel",zoomFrame,true); doc?.removeEventListener("input",edited,true);
+      doc?.removeEventListener("scroll",locateSoon,true);
+    }
     function zoomFrame(e) {
       if (!e.ctrlKey && !e.metaKey) return;
       const frame = node.getBoundingClientRect(), canvas = viewport.getBoundingClientRect();
@@ -253,6 +504,8 @@
       doc = node.contentDocument;
       doc?.addEventListener("input",edited,true);
       doc?.addEventListener("wheel", zoomFrame, { passive: false, capture: true });
+      doc?.addEventListener("scroll", locateSoon, { passive: true, capture: true });
+      locateSoon();
     }
     node.addEventListener("load", listen);
     return { destroy() { node.removeEventListener("load", listen); detach(); } };
@@ -265,7 +518,9 @@
   }
 </script>
 <style>
-  .canvas { position: relative; height: 100%; overflow: hidden; touch-action: none; background: var(--hover); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 16px 16px; color:var(--ink); }
+  /* Clipped, and never scrolled: a field that takes typing near the desk's edge would otherwise scroll the desk
+     inside its own box (Firefox does), and every place on it would be off from the pointer by that much. */
+  .canvas { position: relative; height: 100%; overflow: hidden; overflow: clip; touch-action: none; background: var(--hover); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 16px 16px; color:var(--ink); }
   .world { position:absolute; inset:0 auto auto 0; width:1px; height:1px; transform-origin:0 0; }
   article { position:absolute; background:var(--bg); outline:1px solid var(--line); }
   header, form, label { display:flex; align-items:center; gap:6px; }
@@ -280,7 +535,8 @@
   .cover:hover span { display:block; }
   .canvas[data-commenting], .canvas[data-commenting] .cover { cursor:crosshair; }
   .canvas[data-commenting] .cover:hover span { display:none; }
-  form { position:absolute; top:10px; left:10px; max-width:calc(100% - 20px); padding:6px 9px; border:1px solid var(--line); border-radius:var(--radius); background:var(--card); }
+  /* The bar stands above the marker's layer (2 in the note's page), so Comment is pressed with the marker on. */
+  form { position:absolute; z-index:3; top:10px; left:10px; max-width:calc(100% - 20px); padding:6px 9px; border:1px solid var(--line); border-radius:var(--radius); background:var(--card); }
   form span { font-weight:var(--weight-strong); white-space:nowrap; } label { min-width:0; }
   input { width:10em; min-width:0; }
   button, a, select, input { color:var(--ink); font:inherit; background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); padding:3px 6px; }
@@ -288,25 +544,38 @@
   button[aria-pressed=true] { border-color:var(--ink); }
   output { color:var(--muted); font:12px var(--mono); }
   p { position:absolute; top:48px; left:10px; background:var(--card); color:var(--warn); }
-  .pin { position:absolute; z-index:1; display:flex; align-items:flex-start; gap:6px; width:max-content; max-width:240px; padding:5px 7px; transform-origin:0 0; font:13px/1.35 var(--font-text); color:var(--ink); background:var(--card); border:1px solid var(--ink); border-radius:var(--radius-sm); cursor:default; }
+  /* The desk's ink. Its drawings and the pins are children of the desk's one stack, each at its step. */
+  .inks { display:contents; }
+  .ink { position:absolute; left:0; top:0; width:1px; height:1px; overflow:visible; pointer-events:none; }
+  polyline { fill:none; stroke-linecap:round; stroke-linejoin:round; }
+  .pin { position:absolute; display:flex; align-items:flex-start; gap:6px; width:max-content; max-width:240px; padding:5px 7px; transform-origin:0 0; font:13px/1.35 var(--font-text); color:var(--ink); background:var(--card); border:1px solid var(--ink); border-radius:var(--radius-sm); cursor:default; }
   .pin b { flex:none; min-width:1.5em; padding:0 3px; text-align:center; font:12px/1.5 var(--mono); color:var(--bg); background:var(--ink); border-radius:var(--radius-sm); }
   .pin .words { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .pin small { display:block; margin-top:2px; font:11px/1.35 var(--mono); color:var(--muted); white-space:normal; }
   .pin button { flex:none; padding:0 4px; border:0; background:none; color:var(--muted); }
   .pin textarea { width:210px; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); padding:3px 5px; resize:vertical; }
+  .target { position:absolute; box-sizing:border-box; pointer-events:none; border:2px dashed var(--ink); border-radius:var(--radius-sm); }
 </style>
 {#snippet pin(c, lost)}
-  <div class="pin" data-comment={c.id} style:left={c.x+'px'} style:top={c.y+'px'} style:transform={'scale('+1/view.zoom+')'}>
-    <b>{comments.indexOf(c)+1}</b><span class="words">{c.text}{lost ? " (its page was removed)" : ""}</span>
+  {@const at = place(c, lost)}
+  {#if at.box}<div class="target" data-comment-target={c.id} style:left={at.box[0]+'px'} style:top={at.box[1]+'px'} style:width={at.box[2]+'px'} style:height={at.box[3]+'px'} style:z-index={layers.z.get(c.id)}></div>{/if}
+  <div class="pin" data-comment={c.id} data-flipped={at.flip ? "" : undefined} style:left={at.x+'px'} style:top={at.y+'px'} style:z-index={layers.z.get(c.id)} style:transform={'scale('+1/view.zoom+')'+(at.flip ? ' translateX(-100%)' : '')}>
+    <b>{comments.indexOf(c)+1}</b><span class="words">{c.text}{lost ? " (its page was removed)" : ""}{#if c.el}<small data-comment-on>on {on(c.el)}{at.gone ? " (not on this page now)" : ""}</small>{/if}</span>
     <button type="button" title="Delete comment" aria-label="Delete comment" onclick={()=>removeComment(c.id)}>×</button>
   </div>
 {/snippet}
 {#snippet composer()}
-  <div class="pin" data-comment-draft style:left={draft.x+'px'} style:top={draft.y+'px'} style:transform={'scale('+1/view.zoom+')'}>
-    <textarea rows="2" aria-label="Comment" placeholder="Comment, then enter" bind:value={draft.text} onkeydown={draftKey} use:focusNow></textarea>
+  {@const f = draft.box ? frames.find(f=>f.id===draft.frame) : null}
+  {@const ring = f ? outlined(f,Math.max(0,draft.box[0]),Math.max(0,draft.box[1]),Math.min(f.w,draft.box[0]+draft.box[2]),Math.min(f.h,draft.box[1]+draft.box[3])) : null}
+  {#if ring}<div class="target" data-comment-target="draft" style:left={ring[0]+'px'} style:top={ring[1]+'px'} style:width={ring[2]+'px'} style:height={ring[3]+'px'} style:z-index={layers.top}></div>{/if}
+  {@const left = flipped((frames.find(f=>f.id===draft.frame)?.x ?? 0)+draft.x)}
+  <div class="pin" data-comment-draft data-flipped={left ? "" : undefined} style:left={draft.x+'px'} style:top={draft.y+'px'} style:z-index={layers.top} style:transform={'scale('+1/view.zoom+')'+(left ? ' translateX(-100%)' : '')}>
+    <span class="words"><textarea rows="2" aria-label="Comment" placeholder="Comment, then enter" bind:value={draft.text} onkeydown={draftKey} use:focusNow></textarea>{#if draft.el}<small data-comment-on>on {on(draft.el)}</small>{/if}</span>
   </div>
 {/snippet}
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="canvas" data-canvas-view data-commenting={commenting ? "" : undefined} tabindex="-1" bind:this={viewport} bind:contentRect={bounds} use:wheels
+  onscroll={e=>{ e.currentTarget.scrollLeft = 0; e.currentTarget.scrollTop = 0; }}
   onpointerdown={e=>start(e,null)} onpointermove={move} onpointerup={end} onpointercancel={end} onlostpointercapture={end}>
   <div class="world" data-canvas-world style:transform={'translate('+view.x+'px,'+view.y+'px) scale('+view.zoom+')'}>
     {#each frames as f (f.id)}
@@ -333,13 +602,28 @@
         </div>
       </article>
     {/each}
+    <div class="inks" data-ink-surface="canvas">
+      {#each layers.bands as band (band.z)}
+        <svg class="ink" data-ink-band={band.z} aria-hidden="true" style:z-index={band.z}>
+          <g transform={'scale('+1/UNIT+')'}>
+            {#each band.strokes as s (s.key)}
+              {@const clip='ink-'+note+'-canvas-'+encodeURIComponent(s.key)}
+              <defs><clipPath id={clip}><rect x={s.clip[0]} y={s.clip[1]} width={s.clip[2]} height={s.clip[3]}/></clipPath></defs>
+              {#each s.parts as part}
+                <polyline data-ink={s.key} points={part.points} clip-path={'url(#'+clip+')'} stroke={'var(--'+s.color+')'} stroke-width={part.w}/>
+              {/each}
+            {/each}
+          </g>
+        </svg>
+      {/each}
+    </div>
     {#each comments.filter(c=>!frames.some(f=>f.id===c.frame)) as c (c.id)}{@render pin(c, c.frame!=null)}{/each}
     {#if draft && draft.frame==null}{@render composer()}{/if}
   </div>
   <form onsubmit={add}>
     <label><span>Live pages</span><input aria-label="App route" bind:value={route} placeholder="#/queue" /></label>
     <button type="submit">Add page</button>
-    <button type="button" aria-pressed={commenting} title="Comment: click a place on a page or on the desk, type, enter" onclick={toggleComment}>Comment</button>
+    <button type="button" aria-pressed={commenting} title="Comment: click a place on a page or on the desk, type, enter. Escape leaves." onclick={()=>setCommenting(!commenting)}>Comment</button>
     <output>{Math.round(view.zoom*100)}%</output>
   </form>
   {#if error}<p role="alert">{error}</p>{/if}
