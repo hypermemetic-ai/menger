@@ -7,6 +7,14 @@
   import { markdown } from "plexus-ui/host";
   export const uses = ["tickets.get", "tickets.list"];
 
+  function artifactKind(page) {
+    if (page.raw) return "html";
+    if (pageTag(page) === "m-live") return "live";
+    const fence = /^\s*(?:`{3,}|~{3,})(\w+)/.exec(page.text)?.[1]?.toLowerCase();
+    if (fence === "html") return "html";
+    return fence === "page" || /^\s*<(?:!doctype|html)\b/i.test(page.text) ? "page" : "mockup";
+  }
+
   function sections(body) {
     const pages = blocks(body).filter(p => p.page);
     if (!pages.length && !/<m-input[\s>]/i.test(body)) return [{body}];
@@ -42,6 +50,7 @@
 <script>
   import { getAllContexts, mount, setContext, unmount } from "svelte";
   import MessageQuestion from "./message-question.svelte";
+  import Artifact from "./message-artifact.svelte";
   import Mockup from "./m-mockup.svelte";
   import LivePage from "./m-live.svelte";
   import RawPage from "./m-page.svelte";
@@ -85,9 +94,11 @@
   {#if part.page}
     {@const p = part.page}
     <div data-message-part="page">
-      {#if p.raw}<RawPage source={p.text} pieces={rawPieces(p.text)} diagramVersion={version}/>
-      {:else if pageTag(p) === "m-live"}<LivePage source={p.text}/>
-      {:else}<Mockup source={p.text}/>{/if}
+      <Artifact kind={artifactKind(p)}>
+        {#if p.raw}<RawPage source={p.text} pieces={rawPieces(p.text)} diagramVersion={version}/>
+        {:else if pageTag(p) === "m-live"}<LivePage source={p.text}/>
+        {:else}<Mockup source={p.text}/>{/if}
+      </Artifact>
     </div>
   {:else}
     <div data-message-part="prose" data-questions={part.questions?.size || undefined} use:placeQuestions={part.questions}>

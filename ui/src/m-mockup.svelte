@@ -312,6 +312,7 @@
   import { untrack, getContext, setContext } from "svelte";
   import { bus as member } from "plexus-ui/host";
   import { ticketHref } from "./ticket-links.svelte";
+  import { showPageLayer } from "./message-artifact.svelte";
   import Self from "./m-mockup.svelte";
 
   const bus = member();
@@ -482,13 +483,7 @@
   });
   $effect(() => {
     if (!site || !box) return;
-    let waiting = 0;
-    const show = () => {
-      if (!box.isConnected) { waiting = requestAnimationFrame(show); return; } // drawn, and not on the page yet
-      try { if (!box.matches(":popover-open")) box.showPopover(); } catch { /* no top layer here: the overlay alone */ }
-    };
-    show();
-    return () => cancelAnimationFrame(waiting);
+    return showPageLayer(box);
   });
   let drag = $state(null);
   const sized = $derived(!!(size || own || full));
@@ -659,8 +654,8 @@
           {#if phone}<select data-field="phone" aria-label="The phone it is drawn in" value={phone.id} onchange={(e) => pickPhone(e.currentTarget.value)}>{#each PHONES as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select>{/if}
           {#if own}<button type="button" data-action="reset-size" onclick={() => (own = null)}>reset</button>{/if}
           <button type="button" data-action="reload" onclick={reload}>reload</button>
-          <button type="button" data-action="full" onclick={openFull}>full screen</button>
-          <button type="button" data-action="site" onclick={openSite}>as a site</button>
+          {#if !inline}<button type="button" data-action="full" onclick={openFull}>full screen</button>
+          <button type="button" data-action="site" onclick={openSite}>as a site</button>{/if}
         </div>
       {/if}
     </div>

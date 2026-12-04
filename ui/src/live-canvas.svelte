@@ -117,7 +117,7 @@
       out.get(to).push({key, id:rest.slice(dot+1), text:v.text, at:Number.isFinite(v.at) ? v.at : 0,
         by:typeof v.by === "string" ? v.by.slice(0,60) : ""});
     }
-    for (const list of out.values()) { list.sort((a,b)=>a.at-b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)); list.splice(0,Math.max(0,list.length-200)); }
+    for (const list of out.values()) list.sort((a,b)=>a.at-b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     return out;
   }
   // What is resolved, by the id of the comment or the mark: when, and by whom and with what words
@@ -253,6 +253,7 @@
 <script>
   import { tick, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
+  import ConfirmContent, { positionOf } from "./confirm-content.svelte";
   import Thread from "plexus-ui:comment-thread";
   // `seats`: how many pages this reader may have loaded at once. The note's page says it (it reads
   // members.mine; this component calls only what an editor holds on `*`, so it can be authored).
@@ -389,6 +390,7 @@
   b.on("canvas.history.ask", e => { if (e.note === note) b.emit("canvas.history",{note,undo:undos.length,redo:redos.length}); });
   // One step at a time, in the order the keys were pressed. A step the note refuses stays where it was.
   let steps = Promise.resolve();
+  let pendingEdits = $state(0);
   const step = redo => (steps = steps.then(async () => {
     const entry = (redo ? redos : undos).at(-1);
     if (!entry) return;
@@ -429,7 +431,7 @@
   // Where the focus is, looked at when it moves, at each press, and after each act and each change of
   // the comment's field (a field that is taken off the page says nothing as it goes).
   let typing = $state(false), claimed = $state(0);
-  const see = () => { typing = inField(); };
+  const see = () => { queueMicrotask(() => { typing = inField(); }); };
   $effect(() => {
     const claim = e => { if (viewport?.contains(e.target)) claimed++; setTimeout(see); };
     see();
@@ -440,7 +442,7 @@
   $effect(() => { void draft; void undos; void redos; tick().then(see); });
   $effect(() => {
     void claimed;
-    if (typing || !(undos.length || redos.length)) return;
+    if (typing || !(undos.length || redos.length || pendingEdits)) return;
     const undo = { to: () => { if (!inField()) step(false); }, only: true, label: "Take back the last mark or comment" };
     const redo = { to: () => { if (!inField()) step(true); }, only: true, label: "Put back what was taken back" };
     return b.keys({ "ctrl+z": undo, "meta+z": undo, "ctrl+shift+z": redo, "meta+shift+z": redo, "ctrl+y": redo });
@@ -540,13 +542,20 @@
     else act({[commentPrefix+id]:null},patch);
   }
   // A write of the reader's own that can be taken back: what it overwrites is read first.
-  async function undoable(patch) {
+  function undoable(patch) {
     const undo = before(patch);
-    const result = await b.call("notes.props",{id:note,patch});
-    error = refusal(result);
-    if (result.events.some(e => e.reason === "forbidden")) access = "read";
-    if (!error) act(undo,patch);
-    return error;
+    // A watch can show the deletion before its call returns. Queue an immediate Undo behind it.
+    pendingEdits++;
+    return steps = steps.then(async () => {
+      try {
+        const result = await b.call("notes.props",{id:note,patch});
+        error = refusal(result);
+        if (result.events.some(e => e.reason === "forbidden")) access = "read";
+        if (!error) act(undo,patch);
+      } catch (e) { error = e.message || "Could not save."; }
+      finally { pendingEdits--; }
+      return error;
+    });
   }
   async function removeComment(id) {
     await undoable({[commentPrefix+id]:null, ...(resolved.has(id) ? {[resolvedPrefix+id]:null} : {}),
@@ -588,7 +597,7 @@
   const chatOf = $derived(chat == null ? null : seenComments.find(c => c.id === chat) ?? null);
   $effect(() => { if (chat != null && !chatOf) chat = null; });
   const entry = $derived(chatOf && {
-    id: chatOf.id, answers:answersOf(chatOf.id,"open"), text: chatOf.text, by: chatOf.by, at: chatOf.at,
+    id: chatOf.id, replyCount:repliesOf(chatOf.id).length, answers:answersOf(chatOf.id,"open"), text: chatOf.text, by: chatOf.by, at: chatOf.at,
     number: comments.indexOf(chatOf)+1, resolved: resolved.get(chatOf.id),
     about: chatOf.el ? "on "+on(chatOf.el)+(boxes.get(chatOf.id) === null ? " (not on this page now)" : "")
       : chatOf.frame == null ? "on the desk" : "",
@@ -762,16 +771,20 @@
     }
     if (next.length!==loaded.length || next.some((id,i)=>id!==loaded[i])) loaded=next;
   });
-  function allowDiscard(id) {
-    if (dirty.has(id) && !confirm("You typed in this page. Discard its local edits?")) return false;
-    dirty.delete(id); return true;
-  }
-  function removeFrame(id) {
-    const seed=JSON.parse(config)["menger.canvas"]?.frames;
-    if (allowDiscard(id)) write(id,Array.isArray(seed) && seed.some(f=>f?.id===id) ? false : null);
-  }
-  function pause(id) {
-    if (allowDiscard(id)) paused=new Set([...paused,id]);
+  let frameChoice = $state.raw(null);
+  function frameAction(action, f, node) {
+    const finish = () => {
+      dirty.delete(f.id);
+      if (action === "remove") {
+        viewport.focus({preventScroll:true});
+        const seed = JSON.parse(config)["menger.canvas"]?.frames;
+        undoable({[framePrefix+f.id]:Array.isArray(seed) && seed.some(item=>item?.id===f.id) ? false : null});
+      } else if (action === "unload") paused = new Set([...paused,f.id]);
+      else reloads = new Map(reloads).set(f.id,(reloads.get(f.id)??0)+1);
+    };
+    if (action !== "remove" && !dirty.has(f.id)) { finish(); return; }
+    const verb = {remove:"Remove", unload:"Unload", reload:"Reload"}[action];
+    frameChoice = {at:positionOf(node), id:f.id, finish, words:verb+" the "+f.route+" frame"+(dirty.has(f.id)?" and discard the local edits you typed":"")+"?"};
   }
   // Marker gestures reach the same wheel and pinch transforms as the desk.
   function markerWheel(e) { wheel(e.detail); }
@@ -902,11 +915,14 @@
             {#if !sizes.some(([w,h])=>w===f.w && h===f.h)}<option value="-1">{f.w}×{f.h}</option>{/if}
             {#each sizes as size,i}<option value={i}>{size.join("×")}</option>{/each}
           </select>
-          <button title="Reload page" aria-label="Reload page" onclick={()=>{if (allowDiscard(f.id)) reloads=new Map(reloads).set(f.id,(reloads.get(f.id)??0)+1);}}>↻</button>
-          {#if loaded.includes(f.id)}<button title="Unload page" aria-label="Unload page" onclick={()=>pause(f.id)}>−</button>{/if}
+          <button title="Reload page" aria-label="Reload page" onclick={e=>frameAction("reload",f,e.currentTarget)}>↻</button>
+          {#if loaded.includes(f.id)}<button title="Unload page" aria-label="Unload page" onclick={e=>frameAction("unload",f,e.currentTarget)}>−</button>{/if}
           <a href={"/app/"+f.route} target="_blank" rel="noopener" aria-label="Open in tab" title="Open in tab">↗</a>
-          <button title="Remove frame" aria-label="Remove frame" onclick={()=>removeFrame(f.id)}>×</button>
+          <button title="Remove frame" aria-label="Remove frame" onclick={e=>frameAction("remove",f,e.currentTarget)}>×</button>
         </header>
+        {#if frameChoice?.id === f.id}
+          <ConfirmContent at={frameChoice.at} words={frameChoice.words} cancel={()=>frameChoice=null} accept={()=>{frameChoice.finish(); frameChoice=null;}}/>
+        {/if}
         <div class="glass" style:height={f.h+'px'}>
           {#if loaded.includes(f.id)}{#key reloads.get(f.id) ?? 0}<iframe use:frameWheel title={f.route} src={"/app/"+f.route}></iframe>{/key}
             {#if active!==f.id}<div class="cover" data-frame-cover title={commenting ? "Click to comment here" : "Click to use this page"}><span>Click to use</span></div>{/if}
@@ -936,7 +952,7 @@
     {#if draft && draft.frame==null}{@render composer()}{/if}
   </div>
   {#if opened}
-    <Thread {channel} {note} {reader} {access} entry={JSON.stringify(entry)} replies={JSON.stringify(repliesOf(chat).map(r => ({...r, answers:answersOf(chat,r.id)})))}
+    <Thread {channel} {note} {reader} {access} entry={JSON.stringify(entry)} replies={JSON.stringify(repliesOf(chat).slice(-200).map(r => ({...r, answers:answersOf(chat,r.id)})))}
       area={JSON.stringify(area)}/>
   {/if}
   <form onsubmit={add}>

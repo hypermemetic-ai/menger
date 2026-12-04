@@ -6,11 +6,47 @@
 </script>
 
 <script>
+  import { mount, unmount, getAllContexts } from "svelte";
+  import Artifact from "./message-artifact.svelte";
   import { markdown } from "plexus-ui/host";
 
   let { text, answers, channel, comment, message, access } = $props();
   const html = $derived(markdown(text.replace(MEDIA, (_, hash) => "]("+location.origin+"/media/"+hash.toLowerCase()+")")));
   let drawn = $state(false);
+
+  const contexts = getAllContexts();
+  // The interface's ticket renderer may arrive later or replace a bare link
+  // with a player. Keep its actual element, controls and bound marks alive.
+  function artifacts(node) {
+    const selector = "[data-media], m-diagram, m-dag, .diagram, .code, pre, table, img, audio, video, iframe";
+    const mounted = new Map();
+    function scan() {
+      for (const [el, {host,app}] of mounted) {
+        if (host.contains(el) && node.contains(host)) continue;
+        unmount(app); host.remove(); mounted.delete(el);
+      }
+      for (const el of node.querySelectorAll(selector)) {
+        if (el.closest("dialog, [data-artifact], [data-message-part=page], [data-confirm-content]") ||
+            el.parentElement.closest(selector)) continue;
+        if (el.matches("pre") && el.previousElementSibling?.matches(".code,.diagram")) continue;
+        const kind = el.dataset.media || ({IMG:"picture",TABLE:"table",PRE:"code",IFRAME:"file",AUDIO:"audio",VIDEO:"video"}[el.tagName]) ||
+          (el.matches(".diagram,m-diagram,m-dag") ? "diagram" : "code");
+        const host = document.createElement("span");
+        // Keep a rendered card beside its source fence. The ticket's own CSS
+        // reveals that source while a diagram is loading or when drawing fails.
+        const fence = el.matches(".code,.diagram") && el.nextElementSibling?.matches("pre") ? el.nextElementSibling : null;
+        const link = el.matches("img") && el.parentElement.closest("a");
+        const content = link && link.childNodes.length===1 ? link : el;
+        content.before(host);
+        const app = mount(Artifact,{target:host,context:contexts,props:{kind,content,fence,picture:kind==="picture" ? el : null}});
+        mounted.set(el,{host,app});
+      }
+    }
+    const changes = new MutationObserver(scan);
+    changes.observe(node,{childList:true,subtree:true});
+    scan();
+    return {destroy(){changes.disconnect(); for (const {app} of mounted.values()) unmount(app);}};
+  }
 
   function watch(node) {
     function inspect() {
@@ -43,7 +79,7 @@
   }
 </script>
 
-<div class="words">
+<div class="words" use:artifacts>
   {#if !drawn}<div class="fallback" use:readable>{@html html}</div>{/if}
   <div class:pending={!drawn} inert={!drawn} use:watch>
     <div data-slot="message-body" data-component="comment-body" data-body={text} data-answers={answers} data-channel={channel} data-thread={comment} data-message={message} data-access={access}></div>

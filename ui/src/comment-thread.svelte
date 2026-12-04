@@ -24,6 +24,7 @@
 
 <script>
   import { tick } from "svelte";
+  import ConfirmContent, { positionOf } from "./confirm-content.svelte";
   import Words from "./comment-words.svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { bus } from "plexus-ui/host";
@@ -130,9 +131,10 @@
     return {destroy() { cancelAnimationFrame(frame); if (home) move(home); }};
   }
 
+  let deleting = $state.raw(null);
   let size = $state.raw(savedSize());
   let chatMoved = $state.raw(null), chatDrag = null;
-  $effect(() => { void chat; chatMoved = null; chatDrag = null; });
+  $effect(() => { void chat; deleting = null; chatMoved = null; chatDrag = null; });
   const chatAt = $derived.by(() => {
     if (!bounds || bounds.id !== chat || phone) return null;
     const maxW = Math.max(1, bounds.width-16), maxH = Math.max(1, bounds.height-16);
@@ -245,15 +247,15 @@
   .chat small { font:11px/1.4 var(--mono); color:var(--muted); }
   .chat .who button { margin-left:auto; padding:0 6px; font:14px/1.2 var(--font-text); color:var(--muted); background:none; border:0; cursor:pointer; }
   .chat[data-phone] .who button { min-width:44px; min-height:44px; }
-  .message { min-width:0; max-width:100%; overflow-x:auto; overscroll-behavior-x:contain; overflow-wrap:anywhere; }
+  .message { min-width:0; max-width:100%; overflow-x:clip; overflow-wrap:anywhere; }
   .chat[data-phone] .message :global(:is(button,input:not([type=checkbox]),select,textarea)) { min-width:44px; min-height:44px; }
   .grip { position:absolute; z-index:1; touch-action:none; }
   .grip.n, .grip.s { left:8px; right:8px; height:8px; cursor:ns-resize; }
   .grip.e, .grip.w { top:8px; bottom:8px; width:8px; cursor:ew-resize; }
   .grip.n, .grip.ne, .grip.nw { top:-4px; }
   .grip.s, .grip.se, .grip.sw { bottom:-4px; }
-  .grip.e, .grip.ne, .grip.se { right:-4px; }
-  .grip.w, .grip.nw, .grip.sw { left:-4px; }
+  .grip.e, .grip.ne, .grip.se { right:0; }
+  .grip.w, .grip.nw, .grip.sw { left:0; }
   .grip:is(.ne,.se,.sw,.nw) { width:14px; height:14px; }
   .grip.ne, .grip.sw { cursor:nesw-resize; }
   .grip.nw, .grip.se { cursor:nwse-resize; }
@@ -287,7 +289,7 @@
       <small title={message.at ? new Date(message.at).toLocaleString() : undefined}>{ago(message.at,clock)}</small>
       {#if !first}
         <button type="button" title="Delete response" aria-label="Delete response"
-          onclick={()=>act("delete-reply", {reply:message.id})}>×</button>
+          onclick={e=>deleting={at:positionOf(e.currentTarget), comment:c, reply:message.id}}>×</button>
       {/if}
     </div>
     <div class="message" data-chat-words={first ? "" : undefined} data-reply-text={first ? undefined : ""}>
@@ -301,7 +303,7 @@
 {#key phone}
   {@const r = c.resolved}
   <section class="chat" use:windowed={phone} role="dialog" aria-label={"Comment "+c.number} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-resolved={r ? "" : undefined} ondragover={e=>{ if ([...(e.dataTransfer?.types ?? [])].includes("Files")) e.preventDefault(); }} ondrop={e=>droppedOn(e,c)}
-    style:left={phone ? undefined : (chatAt?.x ?? 8)+'px'} style:top={phone ? (tall?.top ?? 0)+'px' : (chatAt?.y ?? 8)+'px'}
+    style:--artifact-limit={0.4*(phone ? tall?.h ?? window.innerHeight : chatAt?.h ?? CHAT_H)+"px"} style:left={phone ? undefined : (chatAt?.x ?? 8)+'px'} style:top={phone ? (tall?.top ?? 0)+'px' : (chatAt?.y ?? 8)+'px'}
     style:width={phone ? undefined : (chatAt?.w ?? CHAT_W)+'px'} style:height={phone ? (tall ? tall.h+'px' : undefined) : (chatAt?.h ?? CHAT_H)+'px'} style:visibility={phone || chatAt ? undefined : 'hidden'}>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <header data-chat-head onpointerdown={chatGrab} onpointermove={chatDragged} onpointerup={chatDropped} onpointercancel={chatDropped}>
@@ -311,7 +313,7 @@
       {#if !phone}<button type="button" title={size === "full" ? "Phone size" : "Fill canvas"} aria-label={size === "full" ? "Phone size" : "Fill canvas"} onclick={toggleSize}>{size === "full" ? "↙" : "⛶"}</button>{/if}
       {#if r}<button type="button" title="Open again" aria-label="Open comment again" onclick={()=>act("reopen")}>↺</button>
       {:else}<button type="button" title="Resolve comment" aria-label="Resolve comment" onclick={()=>act("resolve")}>✓</button>{/if}
-      <button type="button" title="Delete comment" class="word" aria-label="Delete comment" onclick={()=>act("delete")}>Delete</button>
+      <button type="button" title="Delete comment" class="word" aria-label="Delete comment" onclick={e=>deleting={at:positionOf(e.currentTarget), comment:c}}>Delete</button>
       <button type="button" class="close" title="Close (Escape)" aria-label="Close comment" onclick={()=>act("close")}>×</button>
     </header>
     <div class="talk" data-chat-talk bind:this={talk} use:followNewest={c.id+":"+said.length}>
@@ -322,6 +324,12 @@
     </div>
     {#if sending.get(c.id)}<p class="media" data-chat-sending role="status">Sending {sending.get(c.id)}…<span class="bar"></span></p>{/if}
     {#if unsent.get(c.id)}<p class="media" data-chat-unsent role="alert">{unsent.get(c.id)}</p>{/if}
+    {#if deleting?.comment.id === c.id && (!deleting.reply || said.some(r=>r.id===deleting.reply))}
+      {@const n = c.replyCount ?? said.length}
+      <ConfirmContent at={deleting.at} words={deleting.reply ? "Delete this response and its saved answers?" :
+        "Delete this comment, its pin"+(n ? " and its "+n+" response"+(n===1?"":"s") : "")+", including saved answers?"}
+        cancel={()=>deleting=null} accept={()=>{ if (deleting.reply) act("delete-reply",{reply:deleting.reply}); else act("delete"); deleting=null; }}/>
+    {/if}
     <footer>
       <label class="pick" title="Add a picture or a file"><input type="file" multiple aria-label="Add a picture or a file" data-chat-file onchange={e=>{ const f=[...e.currentTarget.files]; e.currentTarget.value=""; attach(c,f); }}/><span aria-hidden="true">+</span></label>
       <textarea rows={phone ? 1 : 2} aria-label="Respond" placeholder={phone ? "Respond" : "Respond, then enter"} value={drafts.get(c.id) ?? ""} oninput={e=>drafts.set(c.id,e.currentTarget.value)} onkeydown={e=>replyKey(e,c)} onpaste={e=>pastedInto(e,c)}></textarea>

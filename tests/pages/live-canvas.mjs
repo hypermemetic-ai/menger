@@ -53,6 +53,7 @@ export default async function(ctx) {
     await p.mouse.click(Math.round(d.x+d.width-20),Math.round(d.y+d.height-20));
     await p.locator('[data-frame-id="'+id+'"] [data-frame-cover]').waitFor();
   };
+  const confirmContent = p => p.locator("[data-confirm-content] [data-confirm]").click();
   const near=(a,b,what,tol=.5)=>assert(Math.abs(a-b)<=tol,what+": "+a+" vs "+b);
   // What a press brings in rises into place (motion-watch: 6 px over .48 s). Its place is measured once it is there.
   const still=async l=>{await l.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)).then(()=>null)); return l;};
@@ -233,6 +234,7 @@ export default async function(ctx) {
         await p.locator("[data-canvas-world] > [data-comment]").waitFor();
         // A comment whose page is removed is kept, and says so.
         await p.locator(art).getByLabel("Remove frame").click();
+        await confirmContent(p);
         await eventually("the page's comment is drawn on the desk and says its page was removed",async()=>{
           const pins=p.locator("[data-canvas-world] > [data-comment]");
           return await pins.count()===2&&await pins.filter({hasText:"The tab bar hides this row"}).getAttribute("data-lost")==="";
@@ -242,6 +244,7 @@ export default async function(ctx) {
         await eventually("Escape closes the chat",async()=>await p.locator("[data-comment-chat]").count()===0);
         // Deleting one takes it from the slot and from the other reader.
         await (await inChat(p,p.locator("[data-canvas-world] > [data-comment]",{hasText:"Room for a tablet frame here"}))).getByLabel("Delete comment").click();
+        await confirmContent(p);
         await eventually("the deleted comment left the slot",()=>kept().length===1&&kept()[0].text==="The tab bar hides this row");
         await eventually("and the other reader's desk",async()=>await other.page.locator("[data-comment]",{hasText:"Room for a tablet frame here"}).count()===0);
       } finally { await other.context.close(); }
@@ -545,7 +548,7 @@ export default async function(ctx) {
       ["menger.reply."+cid+".body"]:{text,at:now+1,by:"builder"}});
     // The authored frame renderer and shared Markdown parser travel with the canvas.
     const file=path.join(path.dirname(session),"thread-sources.json");
-    const sources=["comment-thread","live-canvas","note-marker","comment-words","comment-body","body-blocks","tag-source","m-page","m-mockup","m-live","ticket-links","message-question","question-card"].map(name=>({name,profile:"svelte/1",
+    const sources=["comment-thread","live-canvas","note-marker","comment-words","comment-body","body-blocks","tag-source","m-page","m-mockup","m-live","ticket-links","message-question","question-card","message-artifact","image-viewer","confirm-content"].map(name=>({name,profile:"svelte/1",
       source:fs.readFileSync(new URL("../../ui/src/"+name+".svelte",import.meta.url),"utf8")}));
     fs.writeFileSync(file,JSON.stringify({bundle:"notes",sources}));
     const result=execFileSync("synapse",["--no-hold","--token-file",session,"-j","-p","@"+file,"-P",String(server.ws),"menger","ui","author"],
@@ -632,6 +635,7 @@ export default async function(ctx) {
       await questionShot(free,"message-answered");
       await one.locator("[data-option=Wait]").click(); const changed=await answer("open.q1","q1","Wait");
       await one.getByRole("button",{name:"clear"}).click();
+      await confirmContent(writer.page);
       await eventually("clear removes the key and reopens both cards",async()=>!Object.hasOwn(props(id),key+"open.q1")
         && await one.getAttribute("data-state")==="open" && await card(read,"q1").getAttribute("data-state")==="open");
       await writer.page.keyboard.press("Control+z");
@@ -655,6 +659,7 @@ export default async function(ctx) {
     await visit(id,async page=>{
       const chat=await inChat(page,page.locator('[data-comment="review"]'));
       await chat.locator('[data-reply="part"] button[aria-label="Delete response"]').click();
+      await confirmContent(page);
       await eventually("only the first response and its answer were removed",()=>{
         const kept=props(id); return !kept[reply+"part"] && !kept[root+"part.q1"] && kept[root+"part.2.q1"]?.value==="Two";
       });
@@ -837,7 +842,7 @@ export default async function(ctx) {
     });
   });
 
-  await test("wide_content_scrolls_inside_the_phone_message_at_both_heights",async()=>{
+  await test("wide_content_scrolls_inside_its_box_at_both_phone_heights",async()=>{
     const id=make([cell()]), cid="rich-phone", now=Date.now();
     const logo=fs.readFileSync(new URL("../../landing/icons/apple-touch-icon.png",import.meta.url)).toString("base64");
     const raw=['<figure style="margin:0"><img width="54" alt="Menger" src="data:image/png;base64,'+logo+'"></figure>',
@@ -865,16 +870,204 @@ export default async function(ctx) {
         await eventually("the phone fills the available height",async()=>(await chat.boundingBox()).height===height);
         const field=chat.getByLabel("Respond"), before=await field.boundingBox();
         near((await fixed.boundingBox()).width,800,"the fixed-width frame keeps its width");
-        assert(await words.evaluate(el=>{el.scrollLeft=150; return el.scrollLeft===150;}),"the reader can pan the wide message");
+        // Round five replaces round two's sideways message: only the artifact pans.
+        const pan=words.locator("[data-artifact=mockup] .pan");
+        assert(await pan.evaluate(el=>{el.scrollLeft=150; return el.scrollLeft===150;}),"the reader can pan the wide mockup");
+        assert(await words.evaluate(el=>{el.scrollLeft=150; return el.scrollWidth===el.clientWidth && !el.scrollLeft;}),"the message fits its column");
         assert(await p.evaluate(()=>document.documentElement.scrollWidth===innerWidth)&&await chat.evaluate(el=>el.scrollWidth===el.clientWidth),"the page and dialog fit");
         const after=await field.boundingBox();
         near(after.x,before.x,"field stays put");
         assert(after.y+after.height<=height&&after.y>height-90,"composer at the foot");
-        await words.evaluate(el=>{el.scrollLeft=0;});
+        await pan.evaluate(el=>{el.scrollLeft=0;});
         await chat.locator("[data-chat-talk]").evaluate(el=>{el.scrollTop=el.scrollHeight;});
         await shot(p,"rich-phone-390x"+height);
+        const rawBox=chat.locator('[data-artifact=html]');
+        await rawBox.getByLabel("Enlarge html").click();
+        await rawBox.locator('iframe[data-buffer=shown]').contentFrame().getByText("Review loaded inside the frame",{exact:true}).waitFor();
+        near((await rawBox.boundingBox()).width,390,"mixed raw frame opens at window width");
+        await p.keyboard.press("Escape"); await rawBox.getByLabel("Enlarge html").waitFor();
       }
     } finally {await context.close();}
+  });
+
+  await test("each_message_artifact_scrolls_and_opens_alone_in_four_chat_sizes",async()=>{
+    const id=make([cell()]), cid="artifacts", at=Date.now();
+    const {page:p,context}=await opened(id);
+    try {
+      await allowPortraitCanvas(p);
+      // Exercise a distinct frame origin without a network request. This host is
+      // already permitted by the fixture page's frame-src policy.
+      const origin="https://www.figma.com";
+      await context.route(origin+"/**",r=>r.fulfill({contentType:"text/html",body:"<h1>Live review board</h1>"}));
+      await p.reload();
+      await p.evaluate(origin=>{
+        const meta=document.createElement("meta"); meta.name="menger-live-origin"; meta.content=origin; document.head.prepend(meta);
+      },origin);
+      const keep=(name,buffer)=>{
+        const file=path.join(path.dirname(session),"artifact.b64"); fs.writeFileSync(file,buffer.toString("base64"));
+        const [fileInfo]=sy("media","put","--note",id,"--name",name,"--data","@"+file);
+        assert(fileInfo.hash,"stored "+name); return "media:"+fileInfo.hash;
+      };
+      // The video has actual dimensions before it plays. Draw the picture and
+      // the clip from the same canvas so the preview is recognizable at every size.
+      const media=await p.evaluate(async()=>{
+        const canvas=document.createElement("canvas"); canvas.width=1100; canvas.height=760;
+        const pen=canvas.getContext("2d"); pen.fillStyle="#25475b"; pen.fillRect(0,0,1100,760);
+        pen.fillStyle="#fcf0d2"; pen.font="46px sans-serif"; pen.fillText("Layout review",42,86);
+        const stream=canvas.captureStream(6), rec=new MediaRecorder(stream,{mimeType:"video/webm"});
+        const chunks=[]; rec.ondataavailable=e=>chunks.push(e.data);
+        const done=new Promise(resolve=>rec.onstop=resolve); rec.start();
+        pen.fillRect(42,132,680,4); await new Promise(r=>setTimeout(r,220)); rec.stop(); await done;
+        stream.getTracks().forEach(track=>track.stop());
+        const bytes=new Uint8Array(await new Blob(chunks).arrayBuffer());
+        return [canvas.toDataURL().split(",")[1],btoa(String.fromCharCode(...bytes))];
+      });
+      const [picture,video]=media.map((bytes,i)=>keep(i?"review.webm":"layout.png",Buffer.from(bytes,"base64")));
+      const pdfObjects=["<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 720 560] /Contents 4 0 R >>",
+        "<< /Length 19 >>\nstream\n40 40 320 280 re S\nendstream"];
+      let pdfData="%PDF-1.4\n";
+      const offsets=pdfObjects.map((obj,i)=>{const at=pdfData.length; pdfData+=(i+1)+" 0 obj\n"+obj+"\nendobj\n"; return at;});
+      const xref=pdfData.length;
+      pdfData+="xref\n0 5\n0000000000 65535 f \n"+offsets.map(n=>String(n).padStart(10,"0")+" 00000 n \n").join("")+
+        "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF";
+      const pdf=keep("layout.pdf",Buffer.from(pdfData));
+      const wav=Buffer.alloc(8044,128);
+      wav.write("RIFF"); wav.writeUInt32LE(wav.length-8,4); wav.write("WAVEfmt ",8); wav.writeUInt32LE(16,16);
+      wav.writeUInt16LE(1,20); wav.writeUInt16LE(1,22); wav.writeUInt32LE(8000,24); wav.writeUInt32LE(8000,28);
+      wav.writeUInt16LE(1,32); wav.writeUInt16LE(8,34); wav.write("data",36); wav.writeUInt32LE(8000,40);
+      const audio=keep("voice.wav",wav);
+      const file=keep("layout.txt",Buffer.from("Layout review notes"));
+      const cols=Array.from({length:18},(_,i)=>"Section "+(i+1));
+      const table=[cols,cols.map(()=>"---"),...Array.from({length:32},()=>cols)].map(row=>"| "+row.join(" | ")+" |").join("\n");
+      const graph=Array.from({length:9},(_,i)=>Array.from({length:9},(_,j)=>`N${i}_${j}[Section ${i+1}.${j+1}]`).join(" --> ")).join("\n");
+      const code=Array.from({length:36},(_,i)=>"row "+i+"   "+"column   ".repeat(26)).join("\n");
+      const fence=(info,body)=>"```"+info+"\n"+body+"\n```";
+      const text=["Review the layout samples.",'<m-mockup width="1100" height="740" label="Layout preview">\n<h1>Layout preview</h1><label>Review note <input value="Draft"></label>\n</m-mockup>',
+        fence('page width="1100" height="740"','<h1>Page preview</h1>'),'<m-live width="1100" height="740" label="Live board" route="#/board"></m-live>',
+        fence('html width="1100" height="740"','<h1 id="opaque">Raw HTML preview</h1>'),table,fence("mermaid","flowchart LR\n"+graph),fence("",code),
+        "[![Layout]("+picture+")](#/board)","[Video]("+video+")","[Voice]("+audio+")","[File frame]("+pdf+")","[Text file]("+file+")"].join("\n\n");
+      patch(id,{["menger.comment."+cid]:{text,by:"builder",x:30,y:120,at}});
+      const chat=p.locator("[data-comment-chat]"), pin=p.locator('[data-comment="'+cid+'"]');
+      await pin.click();
+      const kinds=["mockup","page","live","html","table","diagram","code","picture","video","audio","pdf","file"];
+      const pan=kind=>chat.locator('[data-artifact="'+kind+'"] .pan');
+      const talk=chat.locator("[data-chat-talk]"), field=chat.getByLabel("Respond");
+      for(const [name,width,height] of [["desk-phone",1440,960],["desk-filled",1440,960],["phone-tall",390,844],["phone-short",390,508]]) {
+        await p.setViewportSize({width,height});
+        if(name==="desk-filled") await chat.getByLabel("Fill canvas").click();
+        await chat.locator("[data-artifact=live] iframe").contentFrame().getByText("Live review board").waitFor();
+        await chat.locator("[data-artifact=diagram] svg").waitFor();
+        await eventually("the movie has its intrinsic width",()=>pan("video").locator("video").evaluate(el=>el.videoWidth===1100));
+        await eventually("all drawings replaced the words",async()=>await chat.locator(".fallback").count()===0);
+        assert(await chat.locator("#opaque").count()===0,"raw HTML stays in its sandbox");
+        const mock=pan("mockup").locator('iframe[data-buffer=shown]').contentFrame().locator("input");
+        await mock.fill("Still here");
+        await chat.locator("[data-artifact] .pan").evaluateAll(nodes=>nodes.forEach(el=>el.scrollTo(0,0)));
+        await talk.evaluate(el=>el.scrollTop=0); await shot(p,"artifacts-"+name);
+        for(const kind of kinds) {
+          const view=pan(kind), box=chat.locator('[data-artifact="'+kind+'"]');
+          const open=box.getByRole("button",{name:"Enlarge "+kind,exact:true});
+          // A native audio control and a plain download are ordinarily small.
+          // Also exercise an oversized rendition without enlarging their viewport.
+          const compact=["audio","file"].includes(kind);
+          if(compact) await view.locator("[data-media]").evaluate(el=>{el.style.minWidth="1100px"; el.style.minHeight="740px";});
+          await box.scrollIntoViewIfNeeded();
+          const size=await box.boundingBox(), column=await chat.locator(".message").boundingBox(), rectangle=await chat.boundingBox();
+          assert(size.width<=column.width+1 && size.height<=rectangle.height*.4+1,kind+" bounded at "+name+": "+JSON.stringify(size));
+          if (["table","picture","pdf"].includes(kind)) await shot(p,"artifacts-"+name+"-"+kind);
+          const target=await open.boundingBox(); assert(target.width>=44 && target.height>=44,"touch target "+kind);
+          const before=await talk.evaluate(el=>el.scrollTop), composer=await field.boundingBox();
+          const geometry=await view.evaluate(el=>{el.scrollTo(36,36);return {x:el.scrollLeft,y:el.scrollTop,w:el.scrollWidth,h:el.scrollHeight,cw:el.clientWidth,ch:el.clientHeight};});
+          assert(geometry.x>0 && geometry.y>0,"two-axis scroll "+name+" "+kind+" "+JSON.stringify(geometry));
+          const outer=await chat.evaluate(el=>[el,el.querySelector(".talk"),el.querySelector(".message"),document.documentElement].map(n=>[n.className,n.scrollWidth,n.clientWidth,n.scrollLeft]));
+          assert(outer.every(([,sw,cw,x])=>sw===cw && x===0),"outer widths "+kind+": "+JSON.stringify(outer));
+          near(await talk.evaluate(el=>el.scrollTop),before,"list stationary while scrolling "+name+" "+kind); near((await field.boundingBox()).y,composer.y,"field stationary");
+          if(compact) await view.locator("[data-media]").evaluate(el=>{el.style.minWidth=""; el.style.minHeight="";});
+          for(const how of ["control","Escape","Back"]) {
+            await open.click();
+            const big=kind==="picture"?p.locator("dialog.artifact-picture[open]"):box.locator("xpath=self::*[contains(@class,'large')]");
+            await big.waitFor(); const r=await big.boundingBox(); near(r.width,width,"opened width "+kind,1); near(r.height,height,"opened height "+kind,1);
+            if(kind==="picture") near(Number(await big.locator("[data-field=stage]").getAttribute("data-scale")),1,"picture opens at natural size",.001);
+            if(kind==="mockup") {
+              assert(await mock.inputValue()==="Still here","same live document while enlarged");
+              if(how==="control") await shot(p,"opened-"+name);
+              if(how==="Escape") await mock.focus();
+            }
+            if(how==="control") await (kind==="picture"?big.locator("[data-action=close]"):box.getByRole("button",{name:"Close "+kind})).click();
+            else if(how==="Escape") await p.keyboard.press("Escape");
+            else await p.goBack();
+            await open.waitFor(); assert(await chat.isVisible(),"the thread is still open");
+            await eventually("back step consumed",()=>p.evaluate(()=>!history.state?.messageArtifact));
+          }
+        }
+        assert(await mock.inputValue()==="Still here","inline mockup retains input after every close");
+      }
+      await p.keyboard.press("Escape"); await chat.waitFor({state:"detached"});
+    } finally {await context.close();}
+  });
+
+  await test("a_horizontal_artifact_takes_arrows_and_touch_and_passes_a_vertical_wheel_to_the_list",async()=>{
+    const id=make([cell()]), at=Date.now(), cid="review-wheel";
+    const headings=Array.from({length:24},(_,i)=>"Column "+i);
+    const table=[headings,headings.map(()=>"---"),headings].map(row=>row.join(" | ")).join("\n");
+    patch(id,{["menger.comment."+cid]:{text:"Review columns\n\n"+table,x:50,y:125,at},...threadOf(cid,at)});
+    await visit(id,async p=>{
+      const chat=await inChat(p,p.locator('[data-comment="'+cid+'"]'));
+      const list=chat.locator(".talk"), pan=chat.locator("[data-artifact=table] .pan");
+      await pan.waitFor(); await list.evaluate(el=>el.scrollTop=0);
+      assert(await pan.evaluate(el=>el.scrollHeight===el.clientHeight && el.scrollWidth>el.clientWidth),"only horizontal overflow");
+      await pan.focus(); await p.keyboard.press("ArrowRight");
+      await eventually("keyboard pans the box",()=>pan.evaluate(el=>el.scrollLeft>0));
+      const r=await pan.boundingBox(), x=Math.round(r.x+r.width/2), y=Math.round(r.y+r.height/2);
+      await p.mouse.move(x,y); await p.mouse.wheel(0,160);
+      await eventually("ordinary wheel continues down the conversation",()=>list.evaluate(el=>el.scrollTop>0));
+      assert(await pan.evaluate(el=>el.scrollTop===0),"vertical wheel leaves the box at the top");
+      if(ctx.browser.browserType().name()==="chromium") {
+        await list.evaluate(el=>el.scrollTop=0); await pan.evaluate(el=>el.scrollLeft=0);
+        const session=await p.context().newCDPSession(p);
+        try {
+          await session.send("Emulation.setTouchEmulationEnabled",{enabled:true});
+          await session.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y}]});
+          for(const dx of [20,40,70,100]) await session.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x-dx,y}]});
+          await session.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+          await eventually("finger pans the box",()=>pan.evaluate(el=>el.scrollLeft>0));
+          assert(await list.evaluate(el=>!el.scrollLeft && !el.scrollTop),"horizontal swipe leaves the list in place");
+        } finally {await session.detach();}
+      }
+    });
+  });
+
+  await test("keeping_or_confirming_a_thread_or_response_is_keyboard_and_touch_sized",async()=>{
+    const id=make([cell()]), cid="delete-review", at=Date.now();
+    const key="menger.comment."+cid, replies=Object.fromEntries(Array.from({length:13},(_,i)=>
+      ["menger.reply."+cid+".r"+i,{text:"Response "+i,by:"builder",at:at+i}]));
+    patch(id,{[key]:{text:"Review the layout",x:50,y:125,at},...replies});
+    await visit(id,async p=>{
+      const pin=p.locator('[data-comment="'+cid+'"]'), chat=await inChat(p,pin);
+      for(const kind of ["response","comment"]) {
+        const trigger=kind==="comment"?chat.getByLabel("Delete comment"):chat.locator('[data-reply="r12"]').getByLabel("Delete response");
+        const prompt=p.getByRole("alertdialog",{name:kind==="comment"?/this comment.*13 responses/:/this response/});
+        const before=props(id);
+        await trigger.press("Enter"); await prompt.waitFor();
+        assert(JSON.stringify(before)===JSON.stringify(props(id)),"asking changes no records");
+        for(const button of await prompt.getByRole("button").all()) {
+          await still(button); const r=await button.boundingBox(); assert(r.width>=44 && r.height>=44,"finger-sized choice "+JSON.stringify(r));
+        }
+        await p.keyboard.press("Escape"); await prompt.waitFor({state:"detached"});
+        assert(await chat.isVisible() && JSON.stringify(before)===JSON.stringify(props(id)),"Escape keeps everything and the chat");
+        await trigger.click(); await chat.getByLabel("Respond").click(); await prompt.waitFor({state:"detached"});
+        assert(JSON.stringify(before)===JSON.stringify(props(id)),"outside keeps everything");
+        await trigger.press("Enter");
+        await prompt.getByRole("button",{name:"Confirm"}).press("Enter");
+        await eventually("confirmed records removed",()=>{
+          const after=props(id);
+          return kind==="response" ? !!after[key] && !after["menger.reply."+cid+".r12"] : !after[key] && Object.keys(replies).every(k=>!after[k]);
+        });
+        await p.keyboard.press("Control+z");
+        await eventually("undo restores the exact records",()=>{const after=props(id);return Object.keys(before).every(k=>JSON.stringify(after[k])===JSON.stringify(before[k]));});
+      }
+    });
   });
 
   await test("in_a_phone_s_window_the_chat_is_the_whole_window_and_its_field_is_on_the_keyboard",async()=>{
@@ -1217,6 +1410,7 @@ export default async function(ctx) {
       // A resolved mark that is shown is erased whole: what said it was resolved goes with it.
       await tool("Erase").click();
       await p.mouse.click(nx+50,ny);
+      await confirmContent(p);
       await eventually("the mark and its resolution are gone",()=>!keys(id).includes(words)&&!done(words));
       await eventually("nothing is resolved: the count is gone",async()=>await count.count()===0);
       await p.keyboard.press("Escape");
@@ -1227,6 +1421,7 @@ export default async function(ctx) {
       await eventually("shown, it says who resolved it and what was done",async()=>await pin.count()===1&&(await (await inChat(p,pin)).locator("[data-comment-resolved]").textContent()).trim()==="resolved by builder: moved under the title");
       // Deleted, it takes its resolution with it.
       await (await inChat(p,pin)).getByRole("button",{name:"Delete comment"}).click();
+      await confirmContent(p);
       await eventually("the comment and its resolution are gone",()=>!comment()&&!done(c.id));
     });
   });
@@ -1288,6 +1483,7 @@ export default async function(ctx) {
       } finally { await other.context.close(); }
       // A response is deleted on its own.
       await said.filter({hasText:"From the second reader"}).getByRole("button",{name:"Delete response"}).click();
+      await confirmContent(p);
       await eventually("that response is gone and the others stay",async()=>thread().length===3&&!thread().some(t=>t.text==="From the second reader")&&await said.count()===3);
       // APP-124: the reader's own response is taken back and put back by the keys, and so is one they deleted.
       await p.mouse.click(...await (async()=>{const d=await bounds(p,viewport); return [Math.round(d.x+d.width-150),Math.round(d.y+d.height-60)];})());
@@ -1308,6 +1504,7 @@ export default async function(ctx) {
       assert(await said.count()===3,"opened, a resolved comment shows its responses");
       // Deleted, it takes them with it; taken back, they come back with it.
       await (await inChat(p,pin)).getByRole("button",{name:"Delete comment"}).click();
+      await confirmContent(p);
       await eventually("no response is left in the note's props",()=>thread().length===0&&!Object.keys(props(id)).some(k=>k.startsWith("menger.reply.")||k.startsWith("menger.comment.")));
       await p.keyboard.press("Control+z");
       await eventually("the comment is back with its responses",()=>same(thread(),was)&&props(id)["menger.comment."+cid]?.text==="Move this");
@@ -1382,6 +1579,7 @@ export default async function(ctx) {
       // An erased mark is back, the same mark.
       await tool("Erase").click();
       await p.mouse.click(dx+50,dy);
+      await confirmContent(p);
       await eventually("the line is erased",()=>!keys(id).includes(line));
       await p.keyboard.press("Control+z");
       await eventually("the erased line is back",async()=>same(props(id)[line],lineWas)&&await onDesk(line).count()>0);
@@ -1402,6 +1600,7 @@ export default async function(ctx) {
       await p.locator("[data-resolved-count]").click();
       await tool("Erase").click();
       await p.mouse.click(dx+50,dy);
+      await confirmContent(p);
       await eventually("the resolved line and its resolution are erased",()=>!keys(id).includes(line)&&!done(line));
       await p.keyboard.press("Control+z");
       await eventually("it is back, resolved",()=>same(props(id)[line],lineWas)&&same(props(id)["menger.resolved."+line.slice("menger.ink.".length)],resolvedWas));
@@ -1419,6 +1618,7 @@ export default async function(ctx) {
       await p.keyboard.press("Escape");
       const c2=comments()[0], pin2=p.locator(art+' [data-comment="'+c2.id+'"]');
       await (await inChat(p,pin2)).getByRole("button",{name:"Delete comment"}).click();
+      await confirmContent(p);
       await eventually("it is deleted",()=>comments().length===0);
       await p.keyboard.press("Control+z");
       await eventually("the deleted comment is back",()=>same(comments(),[c2]));
@@ -1612,6 +1812,11 @@ export default async function(ctx) {
         await other.page.locator('[data-frame-id=phone]').getByLabel("Open in tab").click();
         const tab=await popup; await tab.waitForURL("**/app/#/queue"); await tab.close();
         await frameEl.getByLabel("Remove frame").click();
+        await confirmContent(p);
+        await other.page.locator('[data-frame-id=phone]').waitFor({state:"detached"});
+        await p.keyboard.press("Control+z");
+        await other.page.locator('[data-frame-id=phone] iframe[title="#/queue"]').waitFor();
+        await p.keyboard.press("Control+Shift+z");
         await other.page.locator('[data-frame-id=phone]').waitFor({state:"detached"});
         await p.getByLabel("App route").fill("#/search"); await p.getByRole("button",{name:"Add page"}).click();
         await other.page.locator('iframe[title="#/search"]').waitFor();
@@ -1864,6 +2069,7 @@ export default async function(ctx) {
           new DOMPoint(l.points[0].x,l.points[0].y).matrixTransform(l.getScreenCTM()).y).sort((a,b)=>a-b));
         near(remaining[0],y+75,"other reader's first stroke");near(remaining[1],y+125,"other reader's newest stroke");
         await p.getByRole("button",{name:"Erase",exact:true}).click();await p.mouse.click(x-20,y+75);
+        await confirmContent(p);
         await eventually("erase took another reader's stroke",async()=>await other.page.locator("[data-ink]").count()===2);
         await other.page.getByRole("button",{name:"Undo",exact:true}).click();
         await eventually("all three gone",async()=>await p.locator("[data-ink]").count()===0 && keys(id).length===0);
@@ -1956,9 +2162,10 @@ export default async function(ctx) {
       assert(!await p.locator("[data-frame-id=old] iframe").count() && await p.locator("[data-frame-id=next] iframe").count()===1,"oldest unseen evicted first");
       const field=frame(p,"new").locator("body");
       await field.evaluate(el=>{const t=el.ownerDocument.createElement("textarea");el.prepend(t);t.value="draft";t.dispatchEvent(new Event("input",{bubbles:true}));});
-      const warned=new Promise(resolve=>p.once("dialog",async dialog=>{const message=dialog.message();await dialog.dismiss();resolve(message);}));
+
       await p.locator("[data-frame-id=new]").getByLabel("Unload page").evaluate(el=>el.click());
-      assert((await warned).includes("typed") && await field.evaluate(el=>el.querySelector("textarea").value)==="draft","cancel preserves the typed page");
+      await p.getByRole("alertdialog",{name:/typed/}).getByRole("button",{name:"Keep"}).click();
+      assert( await field.evaluate(el=>el.querySelector("textarea").value)==="draft","cancel preserves the typed page");
     } finally {await context.close();}
   });
 

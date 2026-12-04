@@ -42,7 +42,7 @@
   {#if i.state === "withdrawn"}<p class="tq-said" data-field="withdrawn">withdrawn: its ticket is canceled</p>{/if}
   <div class="tq-tools">
     <span class="tq-state" data-field="state">{i.state}</span>
-    {#if i.state === "answered"}<button class="link" data-action={message ? "clear" : "tickets.inputs.clear"} disabled={disabled} onclick={() => clear(i)}>clear</button>{/if}
+    {#if i.state === "answered"}<button class="link" data-action={message ? "clear" : "tickets.inputs.clear"} disabled={disabled} onclick={e => clear(i,e)}>clear</button>{/if}
     {#if close && (i.state === "open" || i.state === "answered")}<button class="link" data-action="tickets.inputs.close" onclick={() => close(i)}>close</button>{/if}
     {#if reopen && i.state === "closed"}<button class="link" data-action="tickets.inputs.reopen" onclick={() => reopen(i)}>reopen</button>{/if}
   </div>

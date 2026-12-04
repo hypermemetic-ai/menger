@@ -41,6 +41,7 @@
 
 <script>
   import { bus } from "plexus-ui/host";
+  import ConfirmContent, { positionOf } from "./confirm-content.svelte";
   import QuestionCard from "./question-card.svelte";
   let { input, record, channel, comment, message, access } = $props();
   const b = bus();
@@ -71,6 +72,7 @@
   }));
   const textValue = () => draft ?? (written && input.kind === "text" ? record.value : "");
   const reply = () => save(textValue());
+  let clearing = $state.raw(null);
   let focused = $state(false);
   $effect(() => {
     if (!focused) return;
@@ -82,4 +84,8 @@
 <QuestionCard {i} message {disabled} {reason} {options} onreplyfocus={() => focused = true} onreplyblur={() => focused = false}
   bind:text={textValue, v => draft = v}
   ticked={(_, v) => options.includes(v)} tick={(_, v) => checks = options.includes(v) ? options.filter(x => x !== v) : [...options,v]}
-  answer={(_, a) => save(a.type === "multi" ? input.options.map(o => o.value).filter(v => a.options.includes(v)) : a.option)} {reply} clear={() => save(null)}/>
+  answer={(_, a) => save(a.type === "multi" ? input.options.map(o => o.value).filter(v => a.options.includes(v)) : a.option)} {reply} clear={(_,e) => clearing=positionOf(e.currentTarget)}/>
+
+{#if clearing && written}
+  <ConfirmContent at={clearing} words="Clear the saved answer to this question?" cancel={()=>clearing=null} accept={()=>{clearing=null; save(null);}}/>
+{/if}

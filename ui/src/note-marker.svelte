@@ -146,6 +146,8 @@
   }
 </script>
 <script>
+  import ConfirmContent from "./confirm-content.svelte";
+
   import {bus} from "plexus-ui/host";
   // `reader` (APP-131): the reader's name, handed down by the note's page; a mark resolved here carries it as `by`.
   let {note,props,reader=""}=$props();
@@ -267,7 +269,7 @@
     }
     return null;
   }
-  function erase(p) { const key=hit(p); if (key) drop(key); }
+  let erasing = $state.raw(null);
   async function resolve(p) {
     const key=hit(p); if (!key) return;
     const at=resolvedKey(key), was=stored[at] ?? null, now=isResolved(key) ? null : {at:Date.now(),...(typeof reader==="string"&&reader.trim() ? {by:reader.trim().slice(0,60)} : {})};
@@ -281,7 +283,7 @@
     let held=document.activeElement;
     while (held?.shadowRoot?.activeElement) held=held.shadowRoot.activeElement;
     if (held && held!==document.body && (held.isContentEditable || held.matches?.("input, textarea, select"))) held.blur();
-    if (eraser) { erase(pos(e)); return; }
+    if (eraser) { const key=hit(pos(e)); if (key) erasing={key,x:e.clientX,y:e.clientY}; return; }
     if (resolver) { resolve(pos(e)); return; }
     captured=geometry; pointer=e.pointerId; pending=[pos(e)];
     layer.setPointerCapture(pointer);
@@ -384,6 +386,9 @@
   {/if}
   {#if pending.length}<polyline data-preview points={pointList(pending)} stroke={'var(--'+color+')'} stroke-width={width}/>{/if}
 </svg>
+{#if active && eraser && erasing && stored[erasing.key]}
+  <ConfirmContent at={erasing} words="Erase this entire mark?" cancel={()=>erasing=null} accept={()=>{drop(erasing.key); erasing=null;}}/>
+{/if}
 <div class="tools" role="group" aria-label="Draw on note and Live pages" data-marker-tools bind:clientWidth={toolsW}
   style:left={dock.left} style:right={dock.right} style:top={dock.top}>
   <button aria-pressed={active} title="Toggle marker (M). Escape leaves." onclick={toggle}>Marker <kbd>M</kbd></button>
