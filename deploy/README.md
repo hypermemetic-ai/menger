@@ -582,9 +582,10 @@ none of them: its pictures are `media/study/`, 28 of the design study's,
 640 px wide, and its faces `fonts/archivo-latin.woff2` and
 `fonts/jetbrains-mono-latin.woff2`, the app's own. `tile.js` (DESIGN-72) is
 the app's loading tile, UI-20's lens ported from `ui/src/menger-tile.svelte`:
-the first thing in the page's body, it covers a load that takes more than
-200 ms and opens the page from the lens once `home.js` has built it and
-Archivo is in; a change to the component's lens is made there too, by hand.
+the first thing in the page's body, it draws the lens over a load whose
+`home.js` has not built the page within 200 ms, and opens the page from it
+once the page is built and Archivo is in (the face alone never brings the
+lens); a change to the component's lens is made there too, by hand.
 Its cases (a fast load, a slow one, each way it hands the page over, reduced
 motion, no WebGL, the policy) are `node deploy/landing-tile.mjs landing
 [chromium] [firefox] [webkit]`, run when it changes; the gate only checks

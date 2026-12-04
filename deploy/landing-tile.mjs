@@ -2,9 +2,9 @@
 // DESIGN-72: the loading tile's cases (landing/tile.js). DIR is landing/, served on a loopback
 // port with the Content-Security-Policy menger.sh.caddy declares on every answer; single files
 // are held back, refused or made to throw, and the tile is watched through each: a fast load
-// never draws it; a slow script or a slow face shows the lens from 200 ms and opens the page
-// from it; no tile.js, no home.js, a home.js that throws, a hidden tab and a face that never
-// comes each hand the page over; reduced motion; no WebGL; nothing refused by the policy.
+// never draws it, nor does a slow face alone; a slow script shows the lens from 200 ms, which
+// then waits for the face too and opens the page from it; no tile.js, no home.js, a home.js that
+// throws, a hidden tab and a face that never comes each hand the page over; reduced motion; no WebGL; nothing refused by the policy.
 // Not part of the deploy's gate (it takes a minute; the gate checks that a load leaves no
 // cover): run it when tile.js, the cover's rules in home.css or home.js's `menger:built` change.
 // Playwright comes from perf/node_modules (PLAYWRIGHT_FROM points elsewhere). Browsers default
@@ -87,10 +87,13 @@ for (const name of browsers) {
     await p.shot(`${name}-after-${w}-${scheme}`);
     const f = await p.at(11000); ok(`${tag}: the build plays after`, Number(f.v) >= 1, "v=" + f.v);
     ok(`${tag}: nothing refused, no error`, (await p.refused()).length === 0 && p.errs.length === 0, p.errs.join(" | ") + (await p.refused()).join(" | ")); await p.close(); }
-  // 3. a slow face
-  { const p = await open(b, { "fonts/archivo-latin.woff2": 1500 }); const a = await p.at(900);
-    ok(T("slow face: the lens is drawn over the built page"), a.tile.state === "shown" && a.js, a.tile.state);
-    const c = await p.at(3900); ok(T("slow face: done, no cover"), c.tile.state === "done" && !c.cover && c.anyCanvas === 0, c.tile.state); await p.close(); }
+  // 3. a slow face alone: the page was built in time, so no lens; the face is not waited for
+  { const p = await open(b, { "fonts/archivo-latin.woff2": 1500 }); const a = await p.at(700);
+    ok(T("slow face alone: no lens, the page is shown at once"), a.tile.state === "done" && !a.tile.shown && !a.cover && a.js, JSON.stringify(a.tile)); await p.close(); }
+  // 3b. a slow script and a slower face: the lens, once drawn, waits for the face too
+  { const p = await open(b, { "home.js": 1000, "fonts/archivo-latin.woff2": 2600 }); const a = await p.at(1900);
+    ok(T("slow script, slower face: built, and still under the lens until the face is in"), a.tile.state === "shown" && a.js && a.cover, a.tile.state);
+    const c = await p.at(5000); ok(T("slow script, slower face: done, no cover"), c.tile.state === "done" && !c.cover && c.anyCanvas === 0, c.tile.state); await p.close(); }
   // 4. no tile.js: the page as before
   { const p = await open(b, { "tile.js": 404 }); const a = await p.at(6000);
     ok(T("no tile.js: the page draws and plays"), a.tile === null && !a.cover && a.js && Number(a.v) >= 1 && a.cards > 0, "v=" + a.v); await p.close(); }
@@ -115,7 +118,7 @@ for (const name of browsers) {
   { const p = await open(b, { "home.js": 1500 }, { hidden: true }); const a = await p.at(1900);
     ok(T("hidden tab: handed over at once"), a.tile.state === "done" && !a.cover, a.tile.state); await p.close(); }
   // 10. the face never comes: 15 s under the lens, then handed over
-  if (name === "chromium") { const p = await open(b, { "fonts/archivo-latin.woff2": "never" }); const a = await p.at(14500);
+  if (name === "chromium") { const p = await open(b, { "home.js": 600, "fonts/archivo-latin.woff2": "never" }); const a = await p.at(14500);
     ok(T("face never comes: still under the lens at 14.5 s"), a.tile.state === "shown" && a.cover, a.tile.state);
     const c = await p.at(17600); ok(T("face never comes: handed over after 15 s"), c.tile.state === "done" && !c.cover && c.anyCanvas === 0, c.tile.state); await p.close(); }
   await b.close();
