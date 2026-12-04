@@ -26,7 +26,11 @@
      The global keys (keys-global), the note window (note-quick) and, SHELL.176-8, the right-click
      menu (ticket-menu) ride here by their bound marks, so every page with the top bar has both; the
      bar's `note` and `jump` buttons emit what the keys emit (`note.open`,
-     `palette.open`), and show the chord keys-global lists first. -->
+     `palette.open`), and show the chord keys-global lists first.
+     APP-126: on a phone (720 px or less) the bar says its own height (`--foot`, set on the root, so every
+     page ends above it), is out of the way while a field outside it is typed in on a touch screen
+     (`[data-typing]`, `--foot` 0), and, drawn alone in a frame (a ticket's drafts view), stands at the
+     foot of an empty stage. Take A: on a phone the bar floats, inset from the edges with the page's ground around it, and its four places (Tickets, Notes, Queue, More) are icons alone; Search and Studio are under More (owner, 2026-12-04: "search can also be in the ..."). -->
 <script module>
   export const suite = "core";
   export const uses = ["tickets.health", "tickets.watch", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history", "orgs.list", "tickets.nav.groups", "tickets.nav.counts", "tickets.nav.member", "tickets.filters.list", "tickets.list"];
@@ -57,6 +61,29 @@
 
   let { here = "board", filter = null } = $props();
   const b = bus();
+  // APP-126: alone in a frame the bar has no page above it: an empty stage gives it one to stand under.
+  const framed = /^\/frame(\/|$)/.test(location.pathname);
+  // APP-126: the bar's height on a phone, safe area apart; every page reads it as `--foot`.
+  const FOOT = 60;
+  let typing = $state(false);
+  $effect(() => {
+    const touch = matchMedia("(pointer: coarse)");
+    const field = (n) => n instanceof HTMLElement && !n.closest(".app-top")
+      && (n.isContentEditable || n.matches("textarea, select, input:not([type=button], [type=checkbox], [type=radio], [type=range], [type=file], [type=submit], [type=reset], [type=color])"));
+    const read = () => (typing = touch.matches && field(document.activeElement));
+    const later = () => setTimeout(read, 0);
+    addEventListener("focusin", later); addEventListener("focusout", later); touch.addEventListener("change", read);
+    read();
+    return () => { removeEventListener("focusin", later); removeEventListener("focusout", later); touch.removeEventListener("change", read); };
+  });
+  $effect(() => {
+    const phone = matchMedia("(max-width: 720px)"), root = document.documentElement.style;
+    const foot = typing ? "0px" : FOOT ? `calc(${FOOT}px + env(safe-area-inset-bottom, 0px))` : "0px";
+    const set = () => (phone.matches ? root.setProperty("--foot", foot) : root.removeProperty("--foot"));
+    set();
+    phone.addEventListener("change", set);
+    return () => { phone.removeEventListener("change", set); root.removeProperty("--foot"); };
+  });
   // The sidebar folds to its icons; kept in this browser, worn on the root so every page's width follows.
   let thin = $state(false);
   try { thin = localStorage.getItem("menger.side") === "thin"; } catch { /* kept for this page */ }
@@ -70,7 +97,8 @@
       markOn = !!a;
       if (!a) return;
       const r = a.getBoundingClientRect(), row = getComputedStyle(sideNav).flexDirection === "row";
-      mark = row ? `translateX(${r.left - n.left}px)` : `translateY(${r.top - n.top + (r.height - 46) / 2}px)`;
+      // In a row the mark is centred on its place, whatever its own width.
+      mark = row ? `translateX(${r.left - n.left + (r.width - (sideNav.querySelector(".side-mark")?.offsetWidth ?? 0)) / 2}px)` : `translateY(${r.top - n.top + (r.height - 46) / 2}px)`;
     };
     tick().then(place);
     addEventListener("resize", place);
@@ -234,7 +262,8 @@
   }
 </script>
 
-<header class="app-top" data-surface="app-top" data-thin={thin ? "" : undefined} data-open={open ? "" : undefined}>
+{#if framed}<div class="frame-stage" aria-hidden="true"></div>{/if}
+<header class="app-top" data-surface="app-top" data-thin={thin ? "" : undefined} data-open={open ? "" : undefined} data-typing={typing ? "" : undefined}>
   <div class="side-head">
     <button class="side-fold" type="button" aria-expanded={!thin} aria-label={thin ? "Open sidebar" : "Fold sidebar"} onclick={fold}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path class="fold-bar" d="M9 5v14"/></svg></button>
     <a class="brand" href="#/">menger</a>
@@ -301,6 +330,8 @@
 <WaitingNote/>
 
 <style>
+  /* Taller than wide: the frame is a phone held upright, not on its side. */
+  .frame-stage { height: 420px; }
   .app-top { view-transition-name: side; position: fixed; z-index: 20; inset: 0 auto 0 0; width: var(--side); box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border-right: var(--border) solid var(--line); white-space: nowrap; font-size: 16px; transition: width var(--m-panel) cubic-bezier(.2,.7,.1,1); }
   .side-head { display: flex; align-items: center; flex: none; height: 62px; }
   .side-fold { flex: none; width: 72px; height: 46px; display: grid; place-items: center; background: none; border: 0; }
@@ -362,11 +393,14 @@
     .top-kbd { display: none; }
   }
   @media (max-width: 720px) {
-    .app-top { inset: auto 0 0 0; width: auto; height: var(--foot); border-right: 0; border-top: var(--border) solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
+    .app-top { inset: auto 10px calc(6px + env(safe-area-inset-bottom, 0px)) 10px; width: auto; height: 48px; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-lg); box-shadow: 0 6px 20px var(--shadow); }
+    .app-top[data-typing] { height: 0; border-width: 0; box-shadow: none; }
     .side-main { flex-direction: row; overflow: hidden; }
     .side-link, .top-pages { flex: 1 1 0; min-width: 0; }
-    .side-link, .top-pages-toggle { height: 60px; flex-direction: column; justify-content: center; gap: 3px; padding: 0; font-size: 13px; }
-    .side-mark { width: 10%; height: 3px; margin: 0; top: -1px; left: 3.33%; }
+    .side-link, .top-pages-toggle { height: 46px; justify-content: center; gap: 0; padding: 0; }
+    .side-link span, .top-pages-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .side-link[href="#/search"], .side-link[href="#/studio"] { display: none; }
+    .side-mark { left: 0; top: auto; bottom: 0; width: 28px; height: 3px; margin: 0; }
     .top-pages-menu { left: 0; right: 0; width: auto; top: 64px; bottom: calc(var(--foot) + 168px); }
     .top-pages-list { max-height: none; }
     .top-pages-list a { min-height: 44px; align-items: center; }
