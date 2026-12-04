@@ -44,7 +44,6 @@
 </script>
 
 <script>
-  import { pageSidebar } from "./app-frame.svelte";
   import { bus, live } from "plexus-ui/host";
   import TicketHead from "plexus-ui:ticket-head";
   import TicketBody from "plexus-ui:ticket-body";
@@ -59,7 +58,6 @@
 
   let { id, sheet = null } = $props();
   const b = bus();
-  const sidebar = pageSidebar(b);
   let knocked = $state(0);
 
   const ticket = live({ snapshot: "tickets.get", params: () => ({ id }), changes: "tickets.watch", key: "id",
@@ -126,10 +124,9 @@
   b.on("ticket.drawn", (d) => (bodyFor = d?.id ?? null), { last: true });
   const ambiguous = $derived(ticket.rows.some((r) => Array.isArray(r.choices) || Array.isArray(r.candidates)));
   const ready = $derived(!loading && ticket.status !== "resyncing" && (deleted || !found || bodyFor === id));
-  const outline = $derived(found && !deleted ? { label: "On this ticket", component: "spec-outline", props: { ticket: id } } : null);
 </script>
 
-<section class="page page-ticket" use:sidebar={{ here: "ticket", holds: outline }}>
+<section class="page page-ticket">
   <div class="tp-frame">
   <article class="ticket-page" data-surface="ticket-page" data-ticket={id} data-edit-asked={knocked}>
     <div class="tp-tile" data-slot="tile" data-ready={ready ? "true" : "false"}></div>

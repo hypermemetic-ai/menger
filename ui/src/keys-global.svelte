@@ -21,11 +21,9 @@
      and `g n` — plain keys no browser takes, outside a text field only (a
      chord with no ctrl, cmd or option is never bound in inputs: it would eat
      typing); ctrl+alt+n stays for Linux and Windows, alt+meta+n for the day
-     the engine matches the physical key. APP-132 adds ctrl/cmd+backslash on desktop for the sidebar. -->
+     the engine matches the physical key. -->
 <script module>
   export const uses = [];
-
-  export const sidebarMedia = "(width > 721px) and (min-height: 521px)";
 
   /** Every global action: its name on the bus, the chords that run it, and what the overlay says. */
   export const GLOBAL = [
@@ -33,7 +31,6 @@
     { action: "note.open", chords: ["ctrl+shift+l", "shift+meta+l", "g n", "ctrl+alt+n", "alt+meta+n"], label: "write a note" },
     { action: "page.save", chords: ["ctrl+s", "meta+s"], label: "save" },
     { action: "page.edit", chords: ["ctrl+e"], label: "edit this page in the studio (an editor's)" },
-    { action: "side.toggle", chords: ["ctrl+\\", "meta+\\"], label: "open or fold the sidebar" },
   ];
 
   /** The keys of a chord as the bar shows them: the first chord of `action`. */
@@ -43,21 +40,9 @@
   const mounted = [];
   let off = null;
   function bind(b) {
-    const desktop = matchMedia(sidebarMedia);
-    const keys = {}, sidebar = {};
-    for (const g of GLOBAL) {
-      const map = g.action === "side.toggle" ? sidebar : keys;
-      for (const chord of g.chords) map[chord] = { to: () => b.emit(g.action, {}), label: g.label, in_inputs: /(^|\+)(ctrl|meta|alt)\+/.test(chord) };
-    }
-    const release = b.keys(keys);
-    let releaseSidebar;
-    const resize = () => {
-      releaseSidebar?.();
-      releaseSidebar = desktop.matches ? b.keys(sidebar) : null;
-    };
-    resize();
-    desktop.addEventListener("change", resize);
-    return () => { desktop.removeEventListener("change", resize); releaseSidebar?.(); release(); };
+    const keys = {};
+    for (const g of GLOBAL) for (const chord of g.chords) keys[chord] = { to: () => b.emit(g.action, {}), label: g.label, in_inputs: /(^|\+)(ctrl|meta|alt)\+/.test(chord) };
+    return b.keys(keys);
   }
   function hold(b) {
     mounted.push(b);

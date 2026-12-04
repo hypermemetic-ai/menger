@@ -1,4 +1,3 @@
-<!-- Studio gives its canvas the window. APP-132 keeps the app’s places behind the edge control. -->
 <script module>
   export const uses = ["ui.history", "ui.watch"];
 
@@ -12,12 +11,9 @@
 </script>
 
 <script>
-  import { pageSidebar } from "./app-frame.svelte";
   import { onMount } from "svelte";
-  import { bus, live } from "plexus-ui/host";
+  import { live } from "plexus-ui/host";
   let { screen = "", name = null, route = null, base = null, sheet = null } = $props();
-  const b = bus();
-  const sidebar = pageSidebar(b);
   let allowed = $state(null);
   let refusal = $state("");
   onMount(() => {
@@ -37,7 +33,7 @@
   const selection = $derived(route ? selectionOf(route) : undefined);
 </script>
 
-<section class="studio-page" use:sidebar={{ here: "studio", mode: "none" }}>
+<section class="studio-page">
   {#if sheet || allowed === null}
     <p role="status">Loading Studio…</p>
   {:else if !allowed}
@@ -62,9 +58,6 @@
 <style>
   .studio-page { display: flex; flex-direction: column; height: var(--page-height, calc(100dvh - var(--foot, 0px))); background: var(--bg); }
   .studio-page > p { margin: 2rem; }
-  @media (width > 721px) and (min-height: 521px) {
-    .studio-page > p { margin-inline-start: max(2rem, 52px); }
-  }
   .workspace { flex: 1; min-height: 0; }
   .workspace :global(.app) { height: 100%; }
   .workspace > :global(*) { display: block; height: 100%; }
