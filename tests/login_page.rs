@@ -878,6 +878,12 @@ async fn the_app_allows_its_own_frames_and_login_refuses_every_frame() {
             assert!(scripts.starts_with("script-src ") && !scripts.contains("'unsafe-inline'") && !scripts.contains("https:"), "{path}: {csp}");
         }
     }
+    // An opaque parent can request the signed-in document, but its origin
+    // cannot satisfy the returned ancestor directive in the browser.
+    let framed = m.http.get(m.url("/app/")).header("cookie", m.jar(&id)).header("origin", "null").header("sec-fetch-dest", "iframe").send().await.unwrap();
+    assert_eq!(framed.status(), 200);
+    let csp = framed.headers()["content-security-policy"].to_str().unwrap();
+    assert_eq!(csp.split(';').map(str::trim).filter(|d| d.starts_with("frame-ancestors")).collect::<Vec<_>>(), ["frame-ancestors 'self'"]);
     // The sign-in page (to the signed-out: the signed-in are sent on) names
     // its own blocks by hash (AUTH-22).
     let r = m.http.get(m.url("/login")).send().await.unwrap();

@@ -70,7 +70,8 @@ pub struct ShellConfig {
     /// is answered here. Public: never behind a session.
     pub metadata: Option<Router>,
     /// APP-110: who may frame this shell's pages, and whose pages it frames
-    /// ([`Framing`]) — nobody and nothing by default.
+    /// ([`Framing`]). The app and studio allow their own origin as an ancestor
+    /// by default. The sign-in pages refuse every ancestor.
     pub framing: Framing,
     /// UI-3: the ui service's store — `/` and `/app/` serve the live
     /// version's entrypoint (a session's preview to that session),
