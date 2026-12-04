@@ -321,10 +321,12 @@
   /** COMPS-20: `only`: the one of its sizes this instance draws, with no head — a pane of its side-by-side row.
    *  COMPS-26: `onSite`: a pane's `as a site` is its mockup's to open. */
   let { source = "", doc = null, prepare = null, only = null, pageName = null, onPhase = null, onNavigate = null, onSite = null } = $props();
+  const inlinePages = getContext("menger:inline-pages");
+  const inline = $derived(inlinePages?.() ?? false);
   const spec = $derived(doc != null ? { kind: "body", attrs: {}, html: doc } : pageSpec(source));
   const all = $derived.by(() => {
     const widths = widthsOf(spec?.attrs ?? {});
-    if (widths.length || spec?.kind !== "page" || spec.whole || spec.attrs.height) return widths;
+    if (inline || widths.length || spec?.kind !== "page" || spec.whole || spec.attrs.height) return widths;
     return [{ w: 390, h: 844 }, { w: 1280, h: 800 }];
   });
   const sizes = $derived(only != null ? all.slice(only, only + 1) : all);
@@ -539,7 +541,7 @@
   const edgesOf = (w) => { const d = deviceOf(w); return d === "phone" ? [named.bezel[1] + BUTTONS + 1, named.bezel[0]] : [EDGE[d], EDGE[d]]; };
   const edges = $derived(device ? edgesOf(W) : [0, 0]);
   const edgeX = $derived(edges[0]), edgeY = $derived(edges[1]);
-  const scale = $derived(full ? 1 : sized && col > 0 ? Math.min(1, col / ((drag?.w ?? W) + 2 * edgeX)) : 1);
+  const scale = $derived(full || inline ? 1 : sized && col > 0 ? Math.min(1, col / ((drag?.w ?? W) + 2 * edgeX)) : 1);
   const framed = $derived(spec?.kind === "page" || spec?.kind === "body");
   // A height the page names (`WxH`, or `height=`) is kept; else the device's screen at a named width; else the content's.
   const fixed = $derived(full?.h ?? own?.h ?? size?.h ?? (Number(spec?.attrs?.height) > 0 ? Math.round(Number(spec.attrs.height)) : size ? startHeight(size.w, true) : null));
@@ -632,10 +634,10 @@
     <p class="pf-note" data-field="note">The page is <a href={ticketHref({ id: encodeURIComponent(spec.attrs.ref) })}>{spec.attrs.ref}</a>'s body; open it there.</p>
   {:else if side && only == null && all.length > 1}
     <div class="pf-row" data-field="side">
-      {#each all as s, i (i)}<div class="pf-pane" style:flex={`${s.w + 2 * edgesOf(s.w)[0]} 1 0`}><Self {source} {doc} {prepare} only={i} pageName={displayedName} onNavigate={selectPage} onSite={openSite} onPhase={value => { panePhases[i] = value; }}/></div>{/each}
+      {#each all as s, i (i)}<div class="pf-pane" style:flex={inline ? `0 0 ${s.w + 2 * edgesOf(s.w)[0]}px` : `${s.w + 2 * edgesOf(s.w)[0]} 1 0`}><Self {source} {doc} {prepare} only={i} pageName={displayedName} onNavigate={selectPage} onSite={openSite} onPhase={value => { panePhases[i] = value; }}/></div>{/each}
     </div>
   {:else}
-    <div class="pf-stage" bind:clientWidth={col}>
+    <div class="pf-stage" class:inline bind:clientWidth={col}>
       <div class="pf-box" bind:this={box} class:bare={spec.kind === "body" || !!device} class:held={!!drag} class:full={!!full} class:site={site} popover={site ? "manual" : undefined}
            style:width={sized ? `${Math.round((Wv + 2 * edgeX) * scale)}px` : "100%"} style:height={`${Math.round((Hv + 2 * edgeY) * scale)}px`}>
         <div class="pf-dev" data-device={device ?? undefined} style:width={sized ? `${Wv + 2 * edgeX}px` : "100%"} style:padding={phone ? `0 ${BUTTONS + 1}px` : edgeX ? `${edgeX}px` : null} style:transform={scale < 1 ? `scale(${scale})` : null}>
@@ -682,6 +684,7 @@
   .pf-widths button[data-action=page]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .pf-stage { width: 100%; min-width: 0; }
   .pf-box { position: relative; max-width: 100%; overflow: hidden; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--panel); }
+  .pf-stage.inline > .pf-box { max-width:none; }
   .pf-box.bare { border: 0; border-radius: 0; background: none; }
   .pf-dev { box-sizing: border-box; transform-origin: 0 0; }
   /* COMPS-19: the window — its bar and its corner are drawn only while the pointer is over the mockup, a

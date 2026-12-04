@@ -25,12 +25,9 @@
      faint, each with *open again*. A pin has the tick; a mark is resolved with the marker's Resolve
      (note-marker). Resolving a comment resolves the marking it was put on, unless another open
      comment is on it.
-     Responses (APP-127; owner, 2026-12-04: "need responses on comments"): a pin shows the responses
-     to its comment under its words, oldest first, and a field that adds one. Each is a prop of its
-     own, `menger.reply.<comment id>.<id>` = `{text, at, by?}`, so two made at once are both kept and
-     an agent responds with one `notes.props` write, naming itself in `by`. The page's own carry no
-     name: this component may not ask who the reader is. A pin shows the newest three and a count
-     that opens the rest. A comment that goes takes its responses with it.
+     Responses (APP-127; owner, 2026-12-04: "need responses on comments"): each is a prop of its own,
+     `menger.reply.<comment id>.<id>` = `{text, at, by?}`, so two made at once are both kept. An agent
+     responds with one notes.props write. A pin counts its responses, and deleting it takes them too.
      Undo and redo (APP-124; owner, 2026-12-04: "give me ctrl z to undo comment and marks. also ctrl
      shift z to redo."): what this reader did on the canvas in this page is one history, kept here: a
      mark drawn or erased and a mark resolved or opened (note-marker says each, `canvas.act`), a
@@ -45,19 +42,15 @@
      what. no side panel. it should just expand into a mobile sized chat. if this canvas is being
      viewed inside a mobile device it expands into the full window. always pay attention to the ux
      there"): a closed pin is 176 by 28 px on the screen at every zoom: its number, its words on one
-     line, a count of its responses. A press opens it where it is into a chat 390 px wide and up to
-     640 tall, kept inside the canvas, above everything on it: the comment, every response in order,
-     the newest in view, the field at the foot, and the tick, open again and delete in its head. In a
-     phone's window (760 px wide or less, or 520 tall or less) the chat is the whole window, sized to
-     what the keyboard leaves. Words are drawn as a body's are, through the host's sanitized
-     `markdown()`; the closed pin shows them plain. Escape closes the chat before anything else.
+     line, a count of its responses. The shared comment-thread opens at that pin. The canvas owns
+     its records, the relationship to ink and the undo history of the reader's writes.
      Comment has a key (APP-128; owner: "comment needs a hotkey"): C, said in the button.
      Escape leaves Comment (owner: "esc should exit an open tool"), and one tool is open at a time:
      turning the marker on turns Comment off, and the other way round.
      Written through `ui.author`: the styles stand before the markup so that a save in the middle
      of writing does not compile and nothing half-written is drawn. -->
 <script module>
-  export const uses = ["notes.props", "notes.slot", "notes.watch", "media.put"];
+  export const uses = ["notes.props", "notes.slot", "notes.watch"];
   const sizes = [[390,844], [768,1024], [1280,800]];
   const validRoute = route => typeof route === "string" && /^#\/[^\s#]*$/.test(route);
   const clamp = z => Math.min(4, Math.max(.125, z));
@@ -66,10 +59,7 @@
   const inkPrefix = "menger.ink.";
   const resolvedPrefix = "menger.resolved.";
   const replyPrefix = "menger.reply.";
-  // A file kept by the media service, as a body names it: `](media:<64 hex>)` is its address on this origin.
-  const MEDIA = /\]\(\s*media:([0-9a-fA-F]{64})\s*\)/g;
-  const body = text => markdown(String(text ?? "").replace(MEDIA,(_,hash)=>"]("+location.origin+"/media/"+hash.toLowerCase()+")"));
-  const PIN_W = 176, CHAT_W = 390, CHAT_H = 640;
+  const PIN_W = 176;
   const UNIT = 256; // note-marker's: a stroke's points are desk pixels times this
   const pens = ["accent","warn","live"];
   function read(config) {
@@ -110,7 +100,7 @@
       const box = Array.isArray(c.box) && c.box.length === 4 && c.box.every(Number.isFinite) ? c.box : null;
       const el = box && typeof c.frame === "string" ? readElement(c.el) : null;
       out.push({id:key.slice(commentPrefix.length),x:c.x,y:c.y,frame:typeof c.frame === "string" ? c.frame : null,
-        text:c.text.slice(0,1000),at:Number.isFinite(c.at) ? c.at : 0,el,box:el ? box : null,
+        text:c.text,at:Number.isFinite(c.at) ? c.at : 0,el,box:el ? box : null,
         mark:typeof c.mark === "string" ? c.mark : null, by:typeof c.by === "string" ? c.by.slice(0,60) : ""});
     }
     return out.sort((a,b)=>a.at-b.at || a.id.localeCompare(b.id)).slice(0,200);
@@ -124,16 +114,11 @@
       if (dot < 1 || dot === rest.length-1) continue;
       const to = rest.slice(0,dot);
       if (!out.has(to)) out.set(to,[]);
-      out.get(to).push({key, id:rest.slice(dot+1), text:v.text.slice(0,1000), at:Number.isFinite(v.at) ? v.at : 0,
+      out.get(to).push({key, id:rest.slice(dot+1), text:v.text, at:Number.isFinite(v.at) ? v.at : 0,
         by:typeof v.by === "string" ? v.by.slice(0,60) : ""});
     }
     for (const list of out.values()) { list.sort((a,b)=>a.at-b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)); list.splice(0,Math.max(0,list.length-200)); }
     return out;
-  }
-  // How long ago, in a few letters.
-  function ago(at, now) {
-    const s = Math.max(0,(now-at)/1000);
-    return !at ? "" : s < 60 ? "now" : s < 3600 ? Math.floor(s/60)+"m" : s < 86400 ? Math.floor(s/3600)+"h" : Math.floor(s/86400)+"d";
   }
   // What is resolved, by the id of the comment or the mark: when, and by whom and with what words
   // where the writer said. A key set to null or false is open again.
@@ -267,7 +252,8 @@
 </script>
 <script>
   import { tick, untrack } from "svelte";
-  import { bus, live, markdown } from "plexus-ui/host";
+  import { bus, live } from "plexus-ui/host";
+  import Thread from "plexus-ui:comment-thread";
   // `seats`: how many pages this reader may have loaded at once. The note's page says it (it reads
   // members.mine; this component calls only what an editor holds on `*`, so it can be authored).
   // `reader` (APP-131; owner, 2026-12-04: "my name should be a commenter"): the reader's name as members.mine
@@ -299,23 +285,11 @@
   // note-marker draws the marks over the note's text, and hides and shows its resolved with these.
   $effect(() => { b.emit("canvas.resolved",{note,show:showResolved}); });
   b.on("canvas.resolved.ask", e => { if (e.note === note) b.emit("canvas.resolved",{note,show:showResolved}); });
-  // Responses: what each pin shows, the words being typed under each, and which pins show them all.
+  // The same collection supplies the pin counts and the open thread.
   const replies = $derived(readReplies(kept));
   const repliesOf = id => replies.get(id) ?? [];
-  let answers = $state({}), clock = $state(Date.now());
-  // The open chat: which comment's, where it is drawn on the desk, and whether the window is a phone's.
-  let chat = $state(null), chatAt = $state.raw(null), talk = $state(null), tall = $state.raw(null);
-  // Where the reader dragged the open chat to, in the canvas's own pixels. Theirs, for as long as it is open; never written.
-  let chatMoved = $state.raw(null), chatDrag = null;
-  const phoneQuery = typeof matchMedia === "function" ? matchMedia("(max-width: 760px), (max-height: 520px)") : null;
-  let phone = $state(phoneQuery?.matches ?? false);
-  $effect(() => {
-    if (!phoneQuery) return;
-    const on = e => { phone = e.matches; };
-    phoneQuery.addEventListener("change", on);
-    return () => phoneQuery.removeEventListener("change", on);
-  });
-  $effect(() => { const timer = setInterval(() => { clock = Date.now(); },30000); return () => clearInterval(timer); });
+  let chat = $state(null), opened = $state(false), area = $state.raw(null);
+  const channel = "comment.thread."+crypto.randomUUID();
   const seenComments = $derived(showResolved ? comments : comments.filter(c => !resolved.has(c.id)));
   // Ink: what the note holds, and what note-marker has drawn and is still sending (it says each
   // stroke as the pen lifts, so the stroke is on the desk before the write is back).
@@ -526,7 +500,7 @@
     draft = null;
     if (!text) return;
     const id = crypto.randomUUID().slice(0,13);
-    const patch = {[commentPrefix+id]:{text:text.slice(0,1000),x:held.x,y:held.y,frame:held.frame,at:Date.now(),...signed,
+    const patch = {[commentPrefix+id]:{text,x:held.x,y:held.y,frame:held.frame,at:Date.now(),...signed,
       ...(held.el ? {el:held.el,box:held.box} : {}), ...(held.mark ? {mark:held.mark} : {})}};
     const r = await b.call("notes.props",{id:note,patch});
     error = refusal(r);
@@ -538,6 +512,7 @@
     const undo = before(patch);
     error = refusal(await b.call("notes.props",{id:note,patch}));
     if (!error) act(undo,patch);
+    return error;
   }
   async function removeComment(id) {
     await undoable({[commentPrefix+id]:null, ...(resolved.has(id) ? {[resolvedPrefix+id]:null} : {}),
@@ -551,110 +526,62 @@
         !(on && comments.some(o => o.id !== c.id && o.mark === c.mark && !resolved.has(o.id)))) patch[resolvedPrefix+c.mark] = value;
     await undoable(patch);
   }
-  // A response: enter keeps it, shift+enter is a new line. Its id begins with the time, so the keys sort as they were made.
-  async function saveReply(c) {
-    const text = (answers[c.id] ?? "").trim();
-    if (!text || sending[c.id]) return;
-    answers[c.id] = ""; unsent[c.id] = "";
-    const at = Date.now(), id = at.toString(36).padStart(9,"0")+crypto.randomUUID().slice(0,6);
-    await undoable({[replyPrefix+c.id+"."+id]:{text:text.slice(0,1000),at,...signed}});
-    if (error && !answers[c.id]) answers[c.id] = text;
+  function openChat(id) {
+    opened = true;
+    chat = chat === id ? null : id;
   }
-  function replyKey(e, c) {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveReply(c); }
-  }
-  // APP-131 (owner, 2026-12-04: "make sure this chat can accept media"): a picture or file pasted, dropped or
-  // picked into the chat's field is kept by the media service for this note (`media.put { note }`, as the note's
-  // margin does) and its link is put into the words being written: `![name](media:<hash>)` for an image,
-  // `[name](media:<hash>)` for anything else. While it is sent the foot says so; one that is refused says why
-  // and the words written so far stay. One message carries a file whole, so 7 MiB at most.
-  const MEDIA_MAX = 7*1024*1024;
-  let sending = $state({}), unsent = $state({});
-  async function attach(c, files) {
-    for (const file of [...(files ?? [])]) {
-      const name = (file.name || "file").slice(0,120);
-      unsent[c.id] = "";
-      if (file.size > MEDIA_MAX) { unsent[c.id] = name+" is larger than 7 MiB and was not sent."; continue; }
-      sending[c.id] = name;
-      let stored = null, why = "";
-      try {
-        const data = await new Promise((done,fail) => { const r = new FileReader(); r.onload = () => done(String(r.result).replace(/^data:[^,]*,/,"")); r.onerror = () => fail(r.error ?? Error("could not be read")); r.readAsDataURL(file); });
-        const r = await b.call("media.put",{note,data,name,mime:file.type || undefined});
-        stored = r.events?.find(e => e.type === "stored") ?? null;
-        if (!stored) why = String(r.events?.find(e => e.message)?.message ?? r.message ?? r.events?.[0]?.reason ?? r.events?.[0]?.type ?? "refused");
-      } catch (e) { why = String(e?.message ?? e); }
-      sending[c.id] = "";
-      if (!stored) { unsent[c.id] = name+" was not sent: "+why; continue; }
-      const label = name.replace(/\.[a-z0-9]+$/i,"").replace(/[[\]\n]/g," ");
-      const was = (answers[c.id] ?? "").replace(/\s+$/,"");
-      answers[c.id] = (was ? was+"\n\n" : "")+(stored.kind === "image" || file.type.startsWith("image/") ? "!" : "")+"["+label+"](media:"+stored.hash+")\n";
-    }
-  }
-  function pastedInto(e, c) {
-    const files = [...(e.clipboardData?.files ?? [])];
-    if (!files.length) return;
-    e.preventDefault(); attach(c,files);
-  }
-  function droppedOn(e, c) {
-    const files = [...(e.dataTransfer?.files ?? [])];
-    if (!files.length) return;
-    e.preventDefault(); e.stopPropagation(); attach(c,files);
-  }
-  // The chat. A press on a pin opens it, on the same pin closes it, on another shows that one.
-  // In a phone's window the chat is the window's, not the canvas's: it is drawn in the page's body, so nothing
-  // the canvas sits in can clip it, hide it or offset it.
-  function windowed(node, on) {
-    if (on) document.body.appendChild(node);
-    return { destroy() { node.remove(); } };
-  }
-  const openChat = id => { chat = chat === id ? null : id; chatMoved = null; };
-  $effect(() => { if (chat == null) chatMoved = null; });
-  // Dragged by its head, anywhere inside the canvas. The press is the head's alone: the desk does not pan,
-  // no stroke or comment starts, and no text is selected.
-  function chatGrab(e) {
-    if (phone || e.button !== 0 || !chatAt || e.target.closest("button")) return;
-    e.preventDefault(); e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    chatDrag = {id:e.pointerId, x:e.clientX-chatAt.x, y:e.clientY-chatAt.y};
-  }
-  function chatDragged(e) {
-    if (!chatDrag || chatDrag.id !== e.pointerId) return;
-    e.stopPropagation();
-    chatMoved = {x:e.clientX-chatDrag.x, y:e.clientY-chatDrag.y};
-  }
-  function chatDropped(e) { if (chatDrag?.id === e.pointerId) { e.stopPropagation(); chatDrag = null; } }
   const chatOf = $derived(chat == null ? null : seenComments.find(c => c.id === chat) ?? null);
   $effect(() => { if (chat != null && !chatOf) chat = null; });
-  // Escape closes the chat first, whatever else is open, and nothing else hears it.
-  $effect(() => { if (chat != null) return b.keys({ escape: { to: () => { chat = null; }, in_inputs: true, only: true, label: "Close the comment" } }); });
-  // On the desk it opens at its pin and is moved in where it would cross the canvas's edge.
+  const entry = $derived(chatOf && {
+    id: chatOf.id, text: chatOf.text, by: chatOf.by, at: chatOf.at,
+    number: comments.indexOf(chatOf)+1, resolved: resolved.get(chatOf.id),
+    about: chatOf.el ? "on "+on(chatOf.el)+(boxes.get(chatOf.id) === null ? " (not on this page now)" : "")
+      : chatOf.frame == null ? "on the desk" : "",
+    missing: chatOf.frame != null && !frames.some(f => f.id === chatOf.frame) ? "(its page was removed)" : ""
+  });
+  // The pin's corner in the canvas's coordinates, after layout. Dragging and fitting the
+  // dialog are the thread's, so a second placement needs only describe its own rectangle.
   $effect(() => {
-    const moved = chatMoved;
-    if (chat == null || phone || !bounds) { chatAt = null; return; }
-    const id = chat, w = Math.min(CHAT_W,bounds.width-16), h = Math.min(CHAT_H,bounds.height-16);
-    const inside = (x,y) => ({x:Math.round(Math.max(8,Math.min(bounds.width-w-8,x))), y:Math.round(Math.max(8,Math.min(bounds.height-h-8,y))), w, h});
-    // Put somewhere by the reader, it stays there while the canvas pans and zooms under it.
-    if (moved) { chatAt = inside(moved.x,moved.y); return; }
+    const id = chat, size = bounds, node = viewport;
+    if (!id || !size || !node) { area = null; return; }
     void view; void boxes; void frames; void seenComments;
+    let current = true;
     tick().then(() => {
-      if (chat !== id || chatMoved || !viewport) return;
-      const pin = [...viewport.querySelectorAll("[data-comment]")].find(el => el.dataset.comment === id);
-      const r = pin?.getBoundingClientRect(), o = viewport.getBoundingClientRect();
-      const x = r ? r.left-o.left : (bounds.width-w)/2, y = r ? r.top-o.top : (bounds.height-h)/2;
-      chatAt = inside(x,y);
+      if (!current) return;
+      const pin = [...node.querySelectorAll("[data-comment]")].find(el => el.dataset.comment === id);
+      if (!pin) return;
+      const corner = pin.getBoundingClientRect(), desk = node.getBoundingClientRect();
+      area = {id, x:corner.left-desk.left, y:corner.top-desk.top, width:size.width, height:size.height};
     });
+    return () => { current = false; };
   });
-  // In a phone's window it is the window, as much of it as the keyboard leaves.
-  $effect(() => {
-    if (chat == null || !phone) { tall = null; return; }
-    const vv = window.visualViewport;
-    const fit = () => { tall = vv ? {top:Math.round(vv.offsetTop),h:Math.round(vv.height)} : {top:0,h:window.innerHeight}; talk?.scrollTo(0,talk.scrollHeight); };
-    fit();
-    vv?.addEventListener("resize", fit); vv?.addEventListener("scroll", fit); window.addEventListener("resize", fit);
-    return () => { vv?.removeEventListener("resize", fit); vv?.removeEventListener("scroll", fit); window.removeEventListener("resize", fit); };
+  b.on(channel, async e => {
+    const c = chatOf;
+    if (!c || c.id !== e.id) {
+      if (e.action === "reply") b.emit(channel+".saved", {id:e.id, request:e.request, error:"The thread has closed."});
+      return;
+    }
+    switch (e.action) {
+      case "close": chat = null; break;
+      case "resolve": await setResolved(c, true); break;
+      case "reopen": await setResolved(c, false); break;
+      case "delete": await removeComment(c.id); break;
+      case "delete-reply": {
+        const reply = repliesOf(c.id).find(r => r.id === e.reply);
+        if (reply) await undoable({[reply.key]:null});
+        break;
+      }
+      case "reply": {
+        const at = Date.now(), id = at.toString(36).padStart(9,"0")+crypto.randomUUID().slice(0,6);
+        const record = {text:e.text, at, ...signed};
+        let message;
+        try { message = await undoable({[replyPrefix+c.id+"."+id]:record}); }
+        catch (err) { message = String(err?.message ?? err); }
+        b.emit(channel+".saved", {id:c.id, request:e.request, error:message});
+        break;
+      }
+    }
   });
-  // The newest response is in view when the chat opens and when one is added.
-  $effect(() => { void chat; void repliesOf(chat ?? "").length; void chatAt; if (talk) tick().then(() => talk?.scrollTo(0,talk.scrollHeight)); });
   function draftKey(e) {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveComment(); }
   }
@@ -854,54 +781,12 @@
   .pin.closed { box-sizing:border-box; align-items:center; width:176px; max-width:none; height:28px; padding:0 6px; overflow:hidden; cursor:pointer; user-select:none; }
   .pin.closed .said { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .pin.closed .count { flex:none; min-width:1.4em; padding:0 4px; text-align:center; font:11px/1.6 var(--mono); color:var(--muted); border:1px solid var(--line); border-radius:999px; }
+  @media (any-pointer: coarse) {
+    .pin.closed { overflow:visible; }
+    .pin.closed::after { content:""; position:absolute; inset:-9px 0; }
+  }
   .pin.closed[data-open] { outline:2px solid var(--accent); outline-offset:1px; }
   .pin.closed:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-  /* The open chat: a phone's screen on the desk, the window on a phone. */
-  .chat { position:absolute; z-index:6; box-sizing:border-box; display:flex; flex-direction:column; max-width:calc(100% - 16px); max-height:calc(100% - 16px); font:14px/1.45 var(--font-text); color:var(--ink); background:var(--card); border:1px solid var(--ink); border-radius:var(--radius); box-shadow:0 6px 18px var(--shadow); cursor:default; touch-action:auto; }
-  .chat[data-phone] { position:fixed; z-index:1000; left:0; right:0; top:0; width:auto; height:100dvh; max-width:none; max-height:none; border:0; border-radius:0; box-shadow:none; font-size:16px; }
-  .chat header { flex:none; gap:6px; padding:8px 10px; border-bottom:1px solid var(--line); cursor:grab; background:none; font:inherit; user-select:none; touch-action:none; }
-  .chat[data-phone] header { cursor:default; touch-action:auto; }
-  .chat header b { flex:none; min-width:1.5em; padding:0 3px; text-align:center; font:12px/1.5 var(--mono); color:var(--bg); background:var(--ink); border-radius:var(--radius-sm); }
-  .chat .about { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font:11px/1.4 var(--mono); color:var(--muted); }
-  .chat header button { flex:none; min-width:28px; height:28px; padding:0 6px; font:15px/1 var(--font-text); color:var(--muted); background:none; border:1px solid transparent; border-radius:var(--radius-sm); cursor:pointer; }
-  .chat header button.word, .chat[data-phone] header button.word { font:12px/1 var(--font-text); margin-right:6px; }
-  .chat header button:hover { border-color:var(--line); color:var(--ink); }
-  .chat[data-phone] header { padding:6px 6px 6px 12px; padding-top:max(6px, env(safe-area-inset-top)); }
-  .chat[data-phone] header button { min-width:44px; height:44px; font-size:20px; }
-  .chat .talk { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; touch-action:pan-y; padding:10px 12px; }
-  .chat .turn { padding:8px 0; border-top:1px solid var(--line); }
-  .chat .turn.first { padding-top:0; border-top:0; }
-  .chat .who { display:flex; align-items:center; gap:6px; min-height:20px; }
-  .chat .who i { font:11px/1.4 var(--mono); font-style:normal; color:var(--ink); }
-  .chat .who em { font:11px/1.4 var(--mono); font-style:normal; color:var(--muted); }
-  .chat small { font:11px/1.4 var(--mono); color:var(--muted); }
-  .chat .who button { margin-left:auto; padding:0 6px; font:14px/1.2 var(--font-text); color:var(--muted); background:none; border:0; cursor:pointer; }
-  .chat[data-phone] .who button { min-width:44px; min-height:32px; }
-  .chat .md { overflow-wrap:anywhere; }
-  .chat .md :global(p) { margin:2px 0 6px; }
-  .chat .md :global(img) { max-width:100%; height:auto; border-radius:var(--radius-sm); }
-  .chat .md :global(a) { color:var(--accent); }
-  .chat .md :global(ul), .chat .md :global(ol) { margin:2px 0 6px; padding-left:1.4em; }
-  .chat .md :global(pre) { margin:4px 0 6px; padding:6px 8px; overflow-x:auto; font:12px/1.45 var(--mono); background:var(--hover); border-radius:var(--radius-sm); }
-  .chat .md :global(code) { font-family:var(--mono); font-size:.92em; }
-  .chat .md :global(blockquote) { margin:2px 0 6px; padding-left:8px; border-left:2px solid var(--line); color:var(--muted); }
-  .chat .md :global(table) { border-collapse:collapse; display:block; max-width:100%; overflow-x:auto; }
-  .chat .md :global(td), .chat .md :global(th) { padding:2px 6px; border:1px solid var(--line); }
-  .chat footer { flex:none; display:flex; align-items:flex-end; gap:6px; padding:8px 10px; border-top:1px solid var(--line); }
-  .chat[data-phone] footer { padding-bottom:max(8px, env(safe-area-inset-bottom)); }
-  .chat footer textarea { flex:1; min-width:0; box-sizing:border-box; max-height:9em; padding:6px 8px; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); resize:none; }
-  .chat[data-phone] footer textarea { min-height:44px; padding:10px; }
-  .chat footer .send { flex:none; height:32px; padding:0 10px; font:13px var(--font-text); color:var(--bg); background:var(--ink); border:1px solid var(--ink); border-radius:var(--radius-sm); cursor:pointer; }
-  .chat footer .send:disabled { opacity:.4; cursor:default; }
-  .chat footer .pick { flex:none; position:relative; display:grid; place-items:center; width:32px; height:32px; font:18px/1 var(--font-text); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius-sm); cursor:pointer; overflow:hidden; }
-  .chat footer .pick input { position:absolute; inset:0; opacity:0; cursor:pointer; font-size:0; }
-  .chat footer .pick:focus-within { box-shadow:0 0 0 2px var(--sel); }
-  .chat[data-phone] footer .pick { width:44px; height:44px; }
-  .chat .media { flex:none; margin:0; padding:6px 12px; font:12px/1.4 var(--font-text); color:var(--muted); border-top:1px solid var(--line); overflow-wrap:anywhere; }
-  .chat .media[data-chat-unsent] { color:var(--ink); }
-  .chat .media .bar { display:block; height:2px; margin-top:4px; background:var(--ink); animation:chat-sending 1.1s ease-in-out infinite alternate; transform-origin:left; }
-  @keyframes chat-sending { from { transform:scaleX(.08); } to { transform:scaleX(1); } }
-  .chat[data-phone] footer .send { height:44px; padding:0 16px; font-size:15px; }
   form kbd { margin-left:3px; font:11px var(--mono); color:var(--muted); }
   .pin[data-resolved] { border-style:dashed; border-color:var(--muted); color:var(--muted); }
   .pin[data-resolved] b { background:var(--muted); }
@@ -922,41 +807,6 @@
     onclick={()=>openChat(c.id)} onkeydown={e=>{ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openChat(c.id); } }}>
     <b>{comments.indexOf(c)+1}</b><span class="said" data-comment-words>{c.text}</span>{#if said.length}<span class="count" data-reply-count title={said.length+(said.length === 1 ? " response" : " responses")}>{said.length}</span>{/if}
   </div>
-{/snippet}
-{#snippet talking(c)}
-  {@const r = resolved.get(c.id)}
-  {@const lost = c.frame != null && !frames.some(f=>f.id===c.frame)}
-  {@const gone = boxes.get(c.id) === null}
-  {@const said = repliesOf(c.id)}
-  <section class="chat" use:windowed={phone} role="dialog" aria-label={"Comment "+(comments.indexOf(c)+1)} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-resolved={r ? "" : undefined} ondragover={e=>{ if ([...(e.dataTransfer?.types ?? [])].includes("Files")) e.preventDefault(); }} ondrop={e=>droppedOn(e,c)}
-    style:left={phone ? undefined : (chatAt?.x ?? 8)+'px'} style:top={phone ? (tall?.top ?? 0)+'px' : (chatAt?.y ?? 8)+'px'}
-    style:width={phone ? undefined : (chatAt?.w ?? CHAT_W)+'px'} style:height={phone ? (tall ? tall.h+'px' : undefined) : (chatAt?.h ?? CHAT_H)+'px'} style:visibility={phone || chatAt ? undefined : 'hidden'}>
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <header data-chat-head onpointerdown={chatGrab} onpointermove={chatDragged} onpointerup={chatDropped} onpointercancel={chatDropped}>
-      <b>{comments.indexOf(c)+1}</b>
-      <span class="about">{#if c.el}<span data-comment-on>on {on(c.el)}{gone ? " (not on this page now)" : ""}</span>{:else if c.frame == null}<span>on the desk</span>{/if}{#if lost}<span data-comment-lost> (its page was removed)</span>{/if}{#if r}<span data-comment-resolved>resolved{r.by ? " by "+r.by : ""}{r.say ? ": "+r.say : ""}</span>{/if}</span>
-      {#if r}<button type="button" title="Open again" aria-label="Open comment again" onclick={()=>setResolved(c,false)}>↺</button>
-      {:else}<button type="button" title="Resolve comment" aria-label="Resolve comment" onclick={()=>setResolved(c,true)}>✓</button>{/if}
-      <button type="button" title="Delete comment" class="word" aria-label="Delete comment" onclick={()=>removeComment(c.id)}>Delete</button>
-      <button type="button" class="close" title="Close (Escape)" aria-label="Close comment" onclick={()=>chat=null}>×</button>
-    </header>
-    <div class="talk" data-chat-talk bind:this={talk}>
-      <div class="turn first" data-comment-by={c.by || undefined}><div class="who">{#if c.by}<i>{c.by}</i>{:else}<em>no name</em>{/if}<small title={c.at ? new Date(c.at).toLocaleString() : undefined}>{ago(c.at,clock)}</small></div><div class="md" data-chat-words>{@html body(c.text)}</div></div>
-      {#each said as a (a.key)}
-        <div class="turn" data-reply={a.id} data-reply-by={a.by || undefined}>
-          <div class="who">{#if a.by}<i>{a.by}</i>{:else}<em>no name</em>{/if}<small title={a.at ? new Date(a.at).toLocaleString() : undefined}>{ago(a.at,clock)}</small><button type="button" title="Delete response" aria-label="Delete response" onclick={()=>undoable({[a.key]:null})}>×</button></div>
-          <div class="md" data-reply-text>{@html body(a.text)}</div>
-        </div>
-      {/each}
-    </div>
-    {#if sending[c.id]}<p class="media" data-chat-sending role="status">Sending {sending[c.id]}…<span class="bar"></span></p>{/if}
-    {#if unsent[c.id]}<p class="media" data-chat-unsent role="alert">{unsent[c.id]}</p>{/if}
-    <footer>
-      <label class="pick" title="Add a picture or a file"><input type="file" multiple aria-label="Add a picture or a file" data-chat-file onchange={e=>{ const f=[...e.currentTarget.files]; e.currentTarget.value=""; attach(c,f); }}/><span aria-hidden="true">+</span></label>
-      <textarea rows={phone ? 1 : 2} aria-label="Respond" placeholder={phone ? "Respond" : "Respond, then enter"} value={answers[c.id] ?? ""} oninput={e=>answers[c.id]=e.currentTarget.value} onkeydown={e=>replyKey(e,c)} onpaste={e=>pastedInto(e,c)}></textarea>
-      <button type="button" class="send" aria-label="Send response" disabled={!(answers[c.id] ?? "").trim() || !!sending[c.id]} onclick={()=>saveReply(c)}>Send</button>
-    </footer>
-  </section>
 {/snippet}
 {#snippet composer()}
   {@const f = draft.box ? frames.find(f=>f.id===draft.frame) : null}
@@ -1014,7 +864,10 @@
     {#each seenComments.filter(c=>!frames.some(f=>f.id===c.frame)) as c (c.id)}{@render pin(c, c.frame!=null)}{/each}
     {#if draft && draft.frame==null}{@render composer()}{/if}
   </div>
-  {#if chatOf}{#key phone}{@render talking(chatOf)}{/key}{/if}
+  {#if opened}
+    <Thread {channel} {note} {reader} entry={JSON.stringify(entry)} replies={JSON.stringify(repliesOf(chat))}
+      area={JSON.stringify(area)}/>
+  {/if}
   <form onsubmit={add}>
     <label><span>Live pages</span><input aria-label="App route" bind:value={route} placeholder="#/queue" /></label>
     <button type="submit">Add page</button>
