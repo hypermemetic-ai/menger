@@ -33,6 +33,13 @@ export default async function(ctx) {
     await p.locator('[data-frame-id="'+id+'"][data-active]').waitFor();
   };
   const bounds=(p,s)=>p.locator(s).boundingBox();
+  // APP-129: a pin is one size; its whole words, what it is on, its responses and its buttons are in the chat a press on it opens.
+  const inChat=async(p,pin)=>{
+    const chat=p.locator('[data-comment-chat="'+await pin.getAttribute("data-comment")+'"]');
+    if(!await chat.count()) await pin.click();
+    await chat.waitFor();
+    return chat;
+  };
   // APP-123: on a phone a closed queue row holds no button; its actions are in the opened row. The row is
   // opened in the page in use, and a press on the empty desk gives the page back its cover.
   const openRow=async(p,id="phone")=>{
@@ -164,7 +171,9 @@ export default async function(ctx) {
         const elBox=await el.boundingBox(), ring=p.locator(art+" [data-comment-target]");
         if (elBox.width*elBox.height>=.7*390*844) assert(await ring.count()===0,"an element that is most of its page is not outlined");
         else { const outline=await (await still(ring)).boundingBox(); for (const side of ["x","y","width","height"]) near(outline[side],elBox[side],"the outline is the element's box, "+side,1.5); }
-        assert((await pin.textContent()).includes("on "+first.el.tag),"the pin says what it is on");
+        assert((await (await inChat(p,pin)).locator("[data-comment-on]").textContent()).includes("on "+first.el.tag),"the opened comment says what it is on");
+        await p.keyboard.press("Escape");
+        await eventually("Escape closes the chat",async()=>await p.locator("[data-comment-chat]").count()===0);
         // The other reader gets it, on the same page at the same place.
         const theirs=other.page.locator(art+" [data-comment]");
         await theirs.waitFor();
@@ -224,11 +233,14 @@ export default async function(ctx) {
         // A comment whose page is removed is kept, and says so.
         await p.locator(art).getByLabel("Remove frame").click();
         await eventually("the page's comment is drawn on the desk and says its page was removed",async()=>{
-          const words=await p.locator("[data-canvas-world] > [data-comment]").allTextContents();
-          return words.length===2&&words.some(w=>w.includes("The tab bar hides this row")&&w.includes("its page was removed"));
+          const pins=p.locator("[data-canvas-world] > [data-comment]");
+          return await pins.count()===2&&await pins.filter({hasText:"The tab bar hides this row"}).getAttribute("data-lost")==="";
         });
+        assert((await (await inChat(p,p.locator("[data-canvas-world] > [data-comment]",{hasText:"The tab bar hides this row"}))).locator("[data-comment-lost]").textContent()).includes("its page was removed"),"opened, it says its page was removed");
+        await p.keyboard.press("Escape");
+        await eventually("Escape closes the chat",async()=>await p.locator("[data-comment-chat]").count()===0);
         // Deleting one takes it from the slot and from the other reader.
-        await p.locator("[data-canvas-world] > [data-comment]",{hasText:"Room for a tablet frame here"}).getByLabel("Delete comment").click();
+        await (await inChat(p,p.locator("[data-canvas-world] > [data-comment]",{hasText:"Room for a tablet frame here"}))).getByLabel("Delete comment").click();
         await eventually("the deleted comment left the slot",()=>kept().length===1&&kept()[0].text==="The tab bar hides this row");
         await eventually("and the other reader's desk",async()=>await other.page.locator("[data-comment]",{hasText:"Room for a tablet frame here"}).count()===0);
       } finally { await other.context.close(); }
@@ -310,7 +322,8 @@ export default async function(ctx) {
       // Its element gone from the page: the pin stays where it was put and says so.
       await p.locator(art+" [data-frame-cover]").click({position:{x:40,y:500}});
       await frame(p).locator("body").evaluate(()=>{location.hash="#/board";});
-      await eventually("on another route the comment says its element is not there",async()=>(await pin.textContent()).includes("not on this page now")&&await outline.count()===0);
+      await eventually("on another route the comment says its element is not there",async()=>await pin.getAttribute("data-gone")===""&&await outline.count()===0);
+      assert((await (await inChat(p,pin)).locator("[data-comment-on]").textContent()).includes("not on this page now"),"opened, the comment says its element is not on this page now");
     });
   });
 
@@ -359,6 +372,217 @@ export default async function(ctx) {
       await p.keyboard.press("Escape");
       assert(!await marking()&&!await commenting(),"no tool opens on Escape");
     });
+  });
+
+  // APP-129. Owner, 2026-12-04: "comments should not grow; then should be a certain size only"; "no side panel. it should
+  // just expand into a mobile sized chat. if this canvas is being viewed inside a mobile device it expands into the full
+  // window"; "comments should be able to render any element"; "I should be able to move the comment chat".
+  const shots=process.env.CANVAS_SHOTS;
+  const shot=async(p,name)=>{ if(shots){ await p.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>null))).then(()=>null)); fs.mkdirSync(shots,{recursive:true}); await p.screenshot({path:path.join(shots,ctx.browser.browserType().name()+"-"+name+".png")}); } };
+  const HASH="ab".repeat(32);
+  const longWords="The bottom menu covers the last row of the queue when the list is longer than the screen. ".repeat(7).trim();
+  const threadOf=(cid,at0)=>Object.fromEntries(Array.from({length:10},(_,i)=>["menger.reply."+cid+".r"+String(i).padStart(2,"0"),{text:"Response number "+(i+1)+" of ten, long enough to take a line or two in a chat as wide as a phone.",at:at0+1000*(i+1),...(i%2 ? {} : {by:"builder"})}]));
+  await test("a_pin_is_one_size_and_opens_in_place_into_a_chat_that_is_moved_and_draws_what_a_body_draws",async()=>{
+    const id=make([cell()]);
+    const at0=Date.now()-3600000, A="aaaaaaaa-0001", B="bbbbbbbb-0002", C="cccccccc-0003";
+    assert(longWords.length>=600,"600 characters");
+    patch(id,{["menger.comment."+A]:{text:longWords,x:150,y:150,frame:null,at:at0},["menger.comment."+B]:{text:"**Three** words here",x:150,y:220,frame:null,at:at0+1},...threadOf(A,at0)});
+    await visit(id,async p=>{
+      const pin=k=>p.locator('[data-comment="'+k+'"]'), chat=k=>p.locator('[data-comment-chat="'+k+'"]'), any=p.locator("[data-comment-chat]");
+      const art='[data-frame-id="phone"]';
+      await pin(A).waitFor(); await pin(B).waitFor(); await p.locator(art+" [data-frame-cover]").waitFor();
+      const d=await bounds(p,viewport);
+      // One size: 600 characters and ten responses, or three words and none.
+      const a=await (await still(pin(A))).boundingBox(), b=await (await still(pin(B))).boundingBox();
+      near(a.width,176,"a pin's width"); near(a.height,28,"a pin's height"); near(b.width,a.width,"the two pins are as wide"); near(b.height,a.height,"and as tall");
+      assert((await pin(A).locator("[data-reply-count]").textContent()).trim()==="10"&&await pin(B).locator("[data-reply-count]").count()===0,"the pin says 10, and the other counts nothing");
+      assert((await pin(B).locator("[data-comment-words]").textContent())==="**Three** words here"&&await pin(B).locator("strong").count()===0,"the closed pin shows plain words");
+      await shot(p,"desk-closed");
+      // Opened on a desk: a phone's width, at the pin, inside the canvas; everything is there; nothing on the canvas moved.
+      const pageWas=await bounds(p,art), propsWas=JSON.stringify(props(id));
+      await pin(A).click();
+      await chat(A).waitFor();
+      const inside=async()=>{const c=await any.boundingBox(); return c.x>=d.x-.5&&c.y>=d.y-.5&&c.x+c.width<=d.x+d.width+.5&&c.y+c.height<=d.y+d.height+.5 ? c : null;};
+      let c;
+      await eventually("the chat is wholly inside the canvas",async()=>!!(c=await inside()));
+      near(c.width,390,"the chat is a phone's width",1); near(c.x,a.x,"it opens at its pin, across",1); near(c.y,a.y,"and down",1);
+      assert(c.height>400&&c.height<=640.5,"and about a phone's height: "+c.height);
+      assert((await chat(A).locator("[data-chat-words]").textContent()).trim()===longWords,"the whole words");
+      assert(await chat(A).locator("[data-reply]").count()===10,"all ten responses");
+      const talk=chat(A).locator("[data-chat-talk]");
+      const lastSeen=async()=>{const t=await talk.boundingBox(), l=await chat(A).locator("[data-reply]").last().boundingBox(); return l.y>=t.y-1&&l.y+l.height<=t.y+t.height+1;};
+      await eventually("the newest response is in view",lastSeen);
+      assert(await talk.evaluate(t=>t.scrollHeight>t.clientHeight+50),"the list scrolls inside the chat");
+      assert(await pin(A).getAttribute("data-open")===""&&await pin(A).getAttribute("aria-expanded")==="true","its pin is marked");
+      const pageNow=await bounds(p,art);
+      near(pageNow.x,pageWas.x,"no page moved, across"); near(pageNow.y,pageWas.y,"no page moved, down"); near((await pin(B).boundingBox()).y,b.y,"nor a pin");
+      // Above everything: the browser's own hit test at its middle finds the chat.
+      assert(await p.evaluate(([x,y])=>!!document.elementFromPoint(x,y)?.closest("[data-comment-chat]"),[c.x+c.width/2,c.y+c.height/2]),"the chat is on top at its middle");
+      await shot(p,"desk-open");
+      // The wheel over it scrolls its list and does not move the desk.
+      await p.mouse.move(c.x+c.width/2,c.y+c.height/2); await p.mouse.wheel(0,-400);
+      await eventually("the wheel scrolled the list",async()=>!await lastSeen());
+      near((await bounds(p,art)).y,pageWas.y,"the desk did not move under the wheel");
+      // A response written at its foot is added under them, and is in view.
+      await chat(A).getByLabel("Respond").click();
+      await p.keyboard.type("And an eleventh"); await p.keyboard.press("Enter");
+      await eventually("the eleventh is under the ten",async()=>await chat(A).locator("[data-reply]").count()===11&&(await chat(A).locator("[data-reply-text]").last().textContent()).trim()==="And an eleventh"&&await lastSeen());
+      assert((await pin(A).locator("[data-reply-count]").textContent()).trim()==="11","the pin counts eleven"); near((await pin(A).boundingBox()).width,a.width,"and is the size it was");
+      // Drawn as a body is: an image and a list; nothing runs.
+      patch(id,{["menger.reply."+A+".zmd"]:{at:Date.now()+5,by:"builder",text:"Here is the **row**:\n\n![the row](media:"+HASH+")\n\n- one\n- two\n\n`code` and [a link](https://example.com/x)\n\n<script>window.__ran=1</script>\n\n<img src=\"/nothing.png\" onerror=\"window.__ran=2\" onclick=\"window.__ran=3\">\n\n<a href=\"javascript:window.__ran=4\">press</a>"}});
+      const md=chat(A).locator("[data-reply-text]").last();
+      await eventually("the image and the list are drawn",async()=>await md.locator("img").count()>=1&&await md.locator("li").count()===2);
+      assert((await md.locator("img").first().getAttribute("src")).endsWith("/media/"+HASH)&&await md.locator("strong").count()===1&&await md.locator("code").count()===1&&(await md.locator("a").first().getAttribute("href"))==="https://example.com/x","an image by its media address, emphasis, code and a link");
+      const ran=await md.evaluate(async el=>{
+        for (const n of el.querySelectorAll("a:not([href^='https:'])")) { try { n.click(); } catch {} } // (a press on the image would open the app's image zoom)
+        await new Promise(r=>setTimeout(r,300));
+        return {ran:window.__ran??null,scripts:el.querySelectorAll("script").length,handlers:[...el.querySelectorAll("*")].filter(n=>[...n.attributes].some(a=>/^on/i.test(a.name))).length,js:[...el.querySelectorAll("a")].filter(n=>/^\s*javascript:/i.test(n.getAttribute("href")??"")).length};
+      });
+      assert(ran.ran===null&&ran.scripts===0&&ran.handlers===0&&ran.js===0,"neither the script nor a handler ran, and none is in the page: "+JSON.stringify(ran));
+      assert(new URL(p.url()).hash==="#/note/"+id,"and the page is where it was");
+      // Moved by its head, it stays where it was put while the canvas pans under it; its pin stays marked.
+      const before=await any.boundingBox(), inkWas=keys(id).length, commentsWas=Object.keys(props(id)).filter(k=>k.startsWith("menger.comment.")).length;
+      const propsBefore=JSON.stringify(props(id));
+      const head=await chat(A).locator("[data-chat-head]").boundingBox();
+      await drag(p,head.x+90,head.y+head.height/2,300,40);
+      const put=await any.boundingBox();
+      near(put.x,Math.max(d.x+8,before.x+300>d.x+d.width-before.width-8 ? d.x+d.width-before.width-8 : before.x+300),"dragged across, kept inside the canvas",1.5);
+      assert(Math.abs(put.x-before.x)>40||Math.abs(put.y-before.y)>20,"it moved: "+JSON.stringify([before,put]));
+      near((await bounds(p,art)).x,pageWas.x,"the drag did not pan the desk");
+      const pinBefore=await pin(A).boundingBox();
+      // (Dragged from the desk's left margin: the app's notice that the made-up picture could not load lies over the desk's foot.)
+      await drag(p,d.x+12,d.y+400,200,0);
+      let pinAfter;
+      await eventually("the canvas panned under it",async()=>Math.abs((pinAfter=await pin(A).boundingBox()).x-pinBefore.x-200)<=1).catch(e=>{throw Error(e.message+": "+JSON.stringify([pinBefore,pinAfter]));});
+      const after=await any.boundingBox();
+      near(after.x,put.x,"the chat stayed where it was put, across"); near(after.y,put.y,"and down");
+      assert(await pin(A).getAttribute("data-open")==="","its pin is still marked");
+      assert(keys(id).length===inkWas&&Object.keys(props(id)).filter(k=>k.startsWith("menger.comment.")).length===commentsWas&&JSON.stringify(props(id))===propsBefore,"the drag drew nothing, made no comment and wrote nothing to the note");
+      assert(await p.evaluate(()=>String(getSelection())===""),"and selected no text");
+      await shot(p,"desk-moved");
+      // The canvas back where it was, so the second pin is clear of the chat.
+      await drag(p,d.x+212,d.y+400,-200,0);
+      await eventually("the canvas is back",async()=>Math.abs((await pin(A).boundingBox()).x-pinBefore.x)<=1);
+      near((await any.boundingBox()).x,put.x,"and the chat is still where it was put");
+      // Another pin: the chat shows that one, at that pin; its words are drawn as a body's.
+      await pin(B).click();
+      await chat(B).waitFor();
+      assert(await any.count()===1&&await pin(A).getAttribute("data-open")===null&&await pin(B).getAttribute("data-open")==="","the chat shows the second comment");
+      assert(await chat(B).locator("[data-chat-words] strong").count()===1&&(await chat(B).locator("[data-chat-words]").textContent()).trim()==="Three words here","opened, its words are drawn");
+      // Its close closes it (the chat lies over its own pin until it is moved).
+      await chat(B).getByRole("button",{name:"Close comment"}).click();
+      await eventually("its close closes it",async()=>await any.count()===0);
+      // Escape closes the chat first; Comment, if it was on, is still on after the first Escape.
+      const toggle=p.getByRole("button",{name:/^Comment/});
+      await pin(A).click(); await chat(A).waitFor();
+      await toggle.click();
+      assert(await toggle.getAttribute("aria-pressed")==="true"&&await any.count()===1,"Comment on, the chat open");
+      await p.keyboard.press("Escape");
+      await eventually("the first Escape closes the chat and leaves Comment on",async()=>await any.count()===0&&await toggle.getAttribute("aria-pressed")==="true"&&await pin(A).getAttribute("data-open")===null);
+      near((await pin(A).boundingBox()).width,a.width,"the pin is its one size");
+      await p.keyboard.press("Escape");
+      await eventually("the second leaves Comment",async()=>await toggle.getAttribute("aria-pressed")==="false");
+      assert(new URL(p.url()).hash==="#/note/"+id,"still on the note");
+      // A press on the empty desk closes it, and makes no comment of it.
+      await pin(A).click(); await chat(A).waitFor();
+      const open=await any.boundingBox();
+      await p.mouse.click(Math.round(open.x+open.width+40<d.x+d.width-10 ? open.x+open.width+40 : open.x-40),Math.round(d.y+d.height-14));
+      await eventually("a press on the empty desk closes it",async()=>await any.count()===0);
+      // Near the canvas's edge, the chat is moved in.
+      const v=await p.evaluate(key=>JSON.parse(localStorage.getItem(key)),"menger.livePages.view."+id);
+      patch(id,{["menger.comment."+C]:{text:"At the edge",x:Math.round((d.width-30-v.x)/v.zoom),y:Math.round((d.height-20-v.y)/v.zoom),frame:null,at:Date.now()}});
+      await pin(C).waitFor();
+      await pin(C).click({position:{x:8,y:8}}); await chat(C).waitFor();
+      await eventually("opened at the edge, the chat is wholly inside the canvas",async()=>!!(await inside()));
+      await shot(p,"desk-edge");
+      await p.keyboard.press("Escape");
+      // At another zoom a pin is the size it was.
+      await zoom(p,d.x+d.width/2,d.y+d.height/2,240);
+      await eventually("the canvas zoomed",async()=>(await p.evaluate(key=>JSON.parse(localStorage.getItem(key)).zoom,"menger.livePages.view."+id))!==v.zoom);
+      let z;
+      await eventually("zoomed, a pin is as wide as it was",async()=>Math.abs((z=await (await still(pin(A))).boundingBox()).width-a.width)<=1).catch(async e=>{throw Error(e.message+": "+JSON.stringify([z,await pin(A).evaluate(el=>[el.style.transform,getComputedStyle(el).transform,getComputedStyle(el.closest("[data-canvas-world]")).transform])]));});
+      near(z.width,a.width,"zoomed, a pin is as wide",1); near(z.height,a.height,"and as tall",1);
+    });
+  });
+
+  await test("in_a_phone_s_window_the_chat_is_the_whole_window_and_its_field_is_on_the_keyboard",async()=>{
+    const id=make([cell()]);
+    const at0=Date.now()-3600000, A="aaaaaaaa-0001";
+    patch(id,{["menger.comment."+A]:{text:longWords,x:300,y:120,frame:null,at:at0},...threadOf(A,at0)});
+    const whole=async(p,w,h,name)=>{
+      const chat=p.locator('[data-comment-chat="'+A+'"]');
+      await chat.waitFor();
+      let c;
+      await eventually("the chat is the whole window, "+name,async()=>{c=await chat.boundingBox(); return Math.abs(c.x)<=.5&&Math.abs(c.y)<=.5&&Math.abs(c.width-w)<=.5&&Math.abs(c.height-h)<=.5;}).catch(e=>{throw Error(e.message+": "+JSON.stringify(c));});
+      assert(await p.evaluate(([x,y])=>!!document.elementFromPoint(x,y)?.closest("[data-comment-chat]"),[w/2,h/2]),"and is on top, "+name);
+      const close=await chat.getByRole("button",{name:"Close comment"}).boundingBox(), field=await chat.getByLabel("Respond").boundingBox(), send=await chat.getByRole("button",{name:"Send response"}).boundingBox();
+      assert(close.y>=0&&close.y+close.height<=60&&close.width>=44&&close.height>=44,"its close is at the top, a thumb's size, "+name+": "+JSON.stringify(close));
+      assert(field.y+field.height<=h+.5&&field.y>h-90&&field.height>=44&&send.height>=44&&send.y+send.height<=h+.5,"the field and Send are at the foot, a thumb's size, "+name+": "+JSON.stringify([field,send]));
+      const talk=await chat.locator("[data-chat-talk]").boundingBox(), last=await chat.locator("[data-reply]").last().boundingBox();
+      assert(last.y>=talk.y-1&&last.y+last.height<=talk.y+talk.height+1&&talk.y+talk.height<=field.y+1,"the last response is in view, above the field, "+name+": "+JSON.stringify([talk,last]));
+      assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"nothing runs off the side, "+name);
+      return chat;
+    };
+    // What a reader at 390 px gets today: the note's page does not draw the canvas there (editor-screen), so no pin is reached.
+    {
+      const {page:p,context}=await openPage("#/note/"+id,{signedIn:true});
+      try {
+        await p.setViewportSize({width:390,height:844});
+        await p.reload();
+        await p.locator("[data-surface=editor-screen]").waitFor();
+        await p.waitForTimeout(1500);
+        assert(await p.locator(viewport).count()===0,"at 390 px the note's page draws no canvas today");
+        await p.locator('[data-tab="slot"]').click();
+        await eventually("its Live pages tab says they need a wider window",async()=>(await p.locator(".canvas-message").textContent().catch(()=>""))?.includes("Live pages need a wider window")&&await p.locator(viewport).count()===0);
+        await shot(p,"phone-today");
+      } finally { await context.close(); }
+    }
+    // A phone on its side is a window the canvas is drawn in today (844 by 390): the chat is the whole window.
+    await visit(id,async p=>{
+      await p.setViewportSize({width:844,height:390});
+      const pin=p.locator('[data-comment="'+A+'"]');
+      await pin.waitFor();
+      await pin.evaluate(el=>el.click());
+      const chat=await whole(p,844,390,"on its side");
+      await shot(p,"phone-landscape");
+      // It is not moved there.
+      const head=await chat.locator("[data-chat-head]").boundingBox();
+      await drag(p,head.x+120,head.y+head.height/2,60,60);
+      await whole(p,844,390,"after a drag of its head");
+      await chat.getByRole("button",{name:"Close comment"}).click();
+      await eventually("its close closes it",async()=>await chat.count()===0);
+    });
+    // Upright, 390 by 844, with the page's own narrow rule answered "no" so that the canvas is drawn: the chat's own layout.
+    {
+      const {page:p,context}=await openPage("#/note/"+id,{signedIn:true});
+      try {
+        await p.addInitScript(()=>{
+          const real=window.matchMedia.bind(window);
+          window.matchMedia=q=>q==="(max-width: 760px)" ? {matches:false,media:q,onchange:null,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){},dispatchEvent(){return false;}} : real(q);
+        });
+        await p.setViewportSize({width:390,height:844});
+        await p.reload();
+        const pin=p.locator('[data-comment="'+A+'"]');
+        await pin.waitFor({state:"attached"});
+        await pin.evaluate(el=>el.click());
+        const chat=await whole(p,390,844,"upright");
+        await shot(p,"phone-upright");
+        // The keyboard up: the window is as tall as the keyboard leaves. The field is on it, the last response still in view.
+        await chat.getByLabel("Respond").focus();
+        await p.setViewportSize({width:390,height:508});
+        await whole(p,390,508,"with the keyboard up");
+        await p.keyboard.type("From the phone");
+        await shot(p,"phone-keyboard");
+        await chat.getByRole("button",{name:"Send response"}).click();
+        await eventually("Send keeps the response",()=>Object.entries(props(id)).some(([k,v])=>k.startsWith("menger.reply."+A+".")&&v?.text==="From the phone"));
+        await eventually("and it is the last, in view",async()=>(await chat.locator("[data-reply-text]").last().textContent()).trim()==="From the phone");
+        await whole(p,390,508,"after a response is sent");
+        await p.setViewportSize({width:390,height:844});
+        await whole(p,390,844,"with the keyboard down again");
+        await p.keyboard.press("Escape");
+        await eventually("Escape closes it",async()=>await chat.count()===0);
+      } finally { await context.close(); }
+    }
   });
 
   // APP-128. Owner, 2026-12-04: "comment needs a hotkey".
@@ -457,7 +681,7 @@ export default async function(ctx) {
       await pin.waitFor();
       await p.keyboard.press("Escape");
       // Its tick resolves it and the marking it is on: both are kept, neither is drawn.
-      await pin.getByRole("button",{name:"Resolve comment"}).click();
+      await (await inChat(p,pin)).getByRole("button",{name:"Resolve comment"}).click();
       await eventually("the comment and its marking are resolved",()=>done(c.id)&&done(loop));
       await eventually("neither is drawn",async()=>await pin.count()===0&&await onDesk(loop).count()===0&&await p.locator(art+" [data-comment-target]").count()===0);
       assert(comment()?.text==="Move this"&&keys(id).includes(loop),"both are still in the note");
@@ -484,10 +708,10 @@ export default async function(ctx) {
       await count.click();
       await eventually("the resolved are shown",async()=>await pin.getAttribute("data-resolved")===""&&await onDesk(loop).first().getAttribute("data-resolved")===""&&
         await onDesk(line).first().getAttribute("data-resolved")===""&&await onNote(words).first().getAttribute("data-resolved")==="");
-      assert(await count.getAttribute("aria-pressed")==="true"&&(await pin.locator("[data-comment-resolved]").textContent()).trim()==="resolved","the pin says it is resolved");
+      assert(await count.getAttribute("aria-pressed")==="true"&&(await (await inChat(p,pin)).locator("[data-comment-resolved]").textContent()).trim()==="resolved","the opened pin says it is resolved");
       near(Number(await onDesk(line).first().evaluate(l=>getComputedStyle(l).opacity)),.3,"a resolved mark is faint",.01);
       // Open again: the comment takes its marking with it.
-      await pin.getByRole("button",{name:"Open comment again"}).click();
+      await (await inChat(p,pin)).getByRole("button",{name:"Open comment again"}).click();
       await eventually("the comment and its marking are open",async()=>!done(c.id)&&!done(loop)&&await pin.getAttribute("data-resolved")===null&&await onDesk(loop).first().getAttribute("data-resolved")===null);
       // And a mark, by a press with Resolve while the resolved are shown.
       await marker(p).click();
@@ -505,9 +729,9 @@ export default async function(ctx) {
       patch(id,{["menger.resolved."+c.id]:{at:Date.now(),by:"builder",say:"moved under the title"}});
       await eventually("the comment is not drawn and is counted",async()=>await pin.count()===0&&(await count.textContent()).trim()==="1 resolved");
       await count.click();
-      await eventually("shown, it says who resolved it and what was done",async()=>(await pin.locator("[data-comment-resolved]").textContent()).trim()==="resolved by builder: moved under the title");
+      await eventually("shown, it says who resolved it and what was done",async()=>await pin.count()===1&&(await (await inChat(p,pin)).locator("[data-comment-resolved]").textContent()).trim()==="resolved by builder: moved under the title");
       // Deleted, it takes its resolution with it.
-      await pin.getByRole("button",{name:"Delete comment"}).click();
+      await (await inChat(p,pin)).getByRole("button",{name:"Delete comment"}).click();
       await eventually("the comment and its resolution are gone",()=>!comment()&&!done(c.id));
     });
   });
@@ -520,14 +744,16 @@ export default async function(ctx) {
     const thread=()=>Object.entries(props(id)).filter(([k,v])=>k.startsWith("menger.reply.")&&v).map(([k,v])=>({...v,key:k})).sort((a,b)=>a.at-b.at);
     const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     await visit(id,async p=>{
-      const pin=p.locator('[data-comment="'+cid+'"]'), said=pin.locator("[data-reply]"), field=pin.getByLabel("Respond");
-      const words=l=>l.locator("[data-reply-text]").evaluateAll(els=>els.map(e=>e.textContent));
+      const pin=p.locator('[data-comment="'+cid+'"]'), chat=p.locator('[data-comment-chat="'+cid+'"]'), said=chat.locator("[data-reply]"), field=chat.getByLabel("Respond");
+      const words=l=>l.locator("[data-reply-text]").evaluateAll(els=>els.map(e=>e.textContent.trim()));
       await pin.waitFor();
-      assert(await said.count()===0&&await field.count()===1,"a pin with no responses shows the field alone");
+      assert(await pin.locator("[data-reply-count]").count()===0,"a pin with no responses counts none");
+      await pin.click(); await chat.waitFor();
+      assert(await said.count()===0&&await field.count()===1,"opened with no responses, the chat shows the field alone");
       // An agent responds with one write, naming itself; the open page shows it without a reload.
       patch(id,{["menger.reply."+cid+".agent1"]:{text:"Filed as APP-123",at:at0+60000,by:"builder"}});
       await eventually("the agent's response is under the comment, said to be the builder's",async()=>
-        await said.count()===1&&(await said.first().getAttribute("data-reply-by"))==="builder"&&(await said.first().textContent()).includes("Filed as APP-123")&&(await said.first().locator("i").textContent())==="builder");
+        await said.count()===1&&(await said.first().getAttribute("data-reply-by"))==="builder"&&(await said.first().textContent()).includes("Filed as APP-123")&&(await said.first().locator("i").textContent())==="builder"&&(await pin.locator("[data-reply-count]").textContent()).trim()==="1");
       assert(await p.evaluate(()=>performance.getEntriesByType("navigation").length)===1,"no reload");
       // The reader answers: enter keeps it, under the agent's, in the props under that comment.
       await field.click();
@@ -539,27 +765,30 @@ export default async function(ctx) {
       await eventually("the reader's response is kept",()=>thread().length===2);
       const mine=thread()[1];
       assert(mine.key.startsWith("menger.reply."+cid+".")&&mine.text==="Which of the two?\nThe upper one"&&Number.isFinite(mine.at)&&mine.by===undefined,"the record: its comment, the words, when, and no name from the page");
-      await eventually("it is under the agent's",async()=>same(await words(pin),["Filed as APP-123","Which of the two?\nThe upper one"]));
+      await eventually("it is under the agent's",async()=>same(await words(chat),["Filed as APP-123","Which of the two?\nThe upper one"]));
       assert(await field.inputValue()==="","the field is empty again");
-      // Escape drops the words being typed, and the reader is still on the note.
-      await p.keyboard.type("not this");
+      // Escape closes the chat and keeps nothing; the reader is still on the note, and the words wait in the field.
+      await p.keyboard.type("not yet");
       await p.keyboard.press("Escape");
-      await eventually("the words are dropped",async()=>await field.inputValue()==="");
+      await eventually("the chat is closed",async()=>await chat.count()===0);
       await p.waitForTimeout(300);
       assert(new URL(p.url()).hash==="#/note/"+id&&thread().length===2,"Escape kept nothing and left the note's page open");
+      await pin.click(); await chat.waitFor();
+      assert(await field.inputValue()==="not yet","the words typed are still in the field");
+      await field.fill("");
       // Two readers at the same moment: both are kept, and each sees both.
       const other=await opened(id,"canvas-reader");
       try {
-        const pin2=other.page.locator('[data-comment="'+cid+'"]'), field2=pin2.getByLabel("Respond");
+        const pin2=other.page.locator('[data-comment="'+cid+'"]'), chat2=other.page.locator('[data-comment-chat="'+cid+'"]'), field2=chat2.getByLabel("Respond");
+        await pin2.click(); await chat2.waitFor();
         await field2.click(); await other.page.keyboard.type("From the second reader");
         await field.click(); await p.keyboard.type("From the first reader");
         await Promise.all([p.keyboard.press("Enter"),other.page.keyboard.press("Enter")]);
         await eventually("both are kept",()=>thread().length===4);
-        // Four responses: the newest three and a count that opens the rest.
-        for (const l of [pin,pin2]) {
-          await eventually("the newest three are shown, and one earlier is counted",async()=>await l.locator("[data-reply]").count()===3&&(await l.locator("[data-replies-more]").textContent()).trim()==="1 earlier");
-          await l.locator("[data-replies-more]").click();
+        // Each reader sees all four, oldest first, and each pin counts four.
+        for (const [l,k] of [[chat,pin],[chat2,pin2]]) {
           await eventually("each reader sees both, oldest first",async()=>{const w=await words(l); return w.length===4&&w[0]==="Filed as APP-123"&&w.includes("From the first reader")&&w.includes("From the second reader")&&same(w,thread().map(t=>t.text));});
+          assert((await k.locator("[data-reply-count]").textContent()).trim()==="4","the pin counts its responses");
         }
       } finally { await other.context.close(); }
       // A response is deleted on its own.
@@ -575,13 +804,15 @@ export default async function(ctx) {
       await p.keyboard.press("Control+Shift+z"); await p.keyboard.press("Control+Shift+z");
       await eventually("both steps are put back",()=>same(thread(),was));
       // Resolved, the comment keeps its responses and shows them when the resolved are shown.
-      await pin.getByRole("button",{name:"Resolve comment"}).click();
+      await (await inChat(p,pin)).getByRole("button",{name:"Resolve comment"}).click();
       await eventually("the pin is not drawn",async()=>await pin.count()===0);
       assert(thread().length===3,"a resolved comment keeps its responses");
       await p.locator("[data-resolved-count]").click();
-      await eventually("shown, its pin shows its responses",async()=>await pin.getAttribute("data-resolved")===""&&await said.count()===3);
+      await eventually("shown, its pin counts its responses",async()=>await pin.getAttribute("data-resolved")===""&&(await pin.locator("[data-reply-count]").textContent()).trim()==="3");
+      await pin.click(); await chat.waitFor();
+      assert(await said.count()===3,"opened, a resolved comment shows its responses");
       // Deleted, it takes them with it; taken back, they come back with it.
-      await pin.getByRole("button",{name:"Delete comment"}).click();
+      await (await inChat(p,pin)).getByRole("button",{name:"Delete comment"}).click();
       await eventually("no response is left in the note's props",()=>thread().length===0&&!Object.keys(props(id)).some(k=>k.startsWith("menger.reply.")||k.startsWith("menger.comment.")));
       await p.keyboard.press("Control+z");
       await eventually("the comment is back with its responses",()=>same(thread(),was)&&props(id)["menger.comment."+cid]?.text==="Move this");
@@ -692,12 +923,12 @@ export default async function(ctx) {
       await eventually("a second comment is kept",()=>comments().length===1);
       await p.keyboard.press("Escape");
       const c2=comments()[0], pin2=p.locator(art+' [data-comment="'+c2.id+'"]');
-      await pin2.getByRole("button",{name:"Delete comment"}).click();
+      await (await inChat(p,pin2)).getByRole("button",{name:"Delete comment"}).click();
       await eventually("it is deleted",()=>comments().length===0);
       await p.keyboard.press("Control+z");
       await eventually("the deleted comment is back",()=>same(comments(),[c2]));
       // Resolved by its tick, with its marking; one press takes both back.
-      await pin2.getByRole("button",{name:"Resolve comment"}).click();
+      await (await inChat(p,pin2)).getByRole("button",{name:"Resolve comment"}).click();
       await eventually("the comment and its marking are resolved",()=>done(c2.id)&&done(loop));
       await p.keyboard.press("Control+z");
       await eventually("both are open again",()=>!done(c2.id)&&!done(loop));
