@@ -96,8 +96,9 @@
     return `:root{color-scheme:${cs.colorScheme || "normal"};${[...cs].filter((n) => n.startsWith("--")).map((n) => `${n}:${cs.getPropertyValue(n).trim()}`).join(";")}}`;
   };
   const CODE = `code,pre,samp{font-family:var(--mono);font-variant-ligatures:contextual common-ligatures;letter-spacing:0}`;
-  const themed = () => tokens() + faces() + CODE;
   function framed(node, l) {
+    // The document inside the frame scrolls. Only the whole-screen slot gives it the scrollbar's width.
+    const themed = () => tokens() + faces() + CODE + (l.bare ? ":root{scrollbar-width:none}" : "");
     const turned = new MutationObserver(() => f?.update({ theme: themed() }));
     turned.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
     const scheme = matchMedia("(prefers-color-scheme: dark)"), scheming = () => f?.update({ theme: themed() });
@@ -117,7 +118,14 @@
       node.dataset.frame = "failed";
       node.dataset.failed = String(e?.message ?? e);
     }
-    return { update: (l) => f?.update({ props: given(l) }), destroy: () => { turned.disconnect(); scheme.removeEventListener("change", scheming); f?.destroy(); } };
+    return {
+      update(next) {
+        const layoutChanged = next.bare !== l.bare;
+        l = next;
+        f?.update({ props: given(l), ...(layoutChanged ? { theme: themed() } : {}) });
+      },
+      destroy() { turned.disconnect(); scheme.removeEventListener("change", scheming); f?.destroy(); }
+    };
   }
   const order = $derived(fills.map((f) => f.n).sort((x, y) => x - y));
   const step = (by) => { const at = order.indexOf(shown?.n); const to = order[at + by]; if (to != null) pick(to); };
@@ -189,7 +197,7 @@
     <div class="card" data-field="component-card">
       <div class="stack" data-field="fill-stack">
         {#each layers as l (l.key)}
-          <div class="fill" class:coming={l.key === coming?.key} data-field="fill" data-fill-component={l.component} data-fill-version={l.version} use:framed={{ ...l, props }}></div>
+          <div class="fill" class:coming={l.key === coming?.key} data-field="fill" data-fill-component={l.component} data-fill-version={l.version} use:framed={{ ...l, props, bare }}></div>
         {/each}
       </div>
       {#if building?.failed}
