@@ -1,7 +1,8 @@
 # menger.sh — the landing page (MENGER-7, MENGER-10), served by the edge.
 #
 # Deployed by hypermemetic-infra's Ansible edge role (SCAFFOLD-19), which
-# copies menger's landing/ (index.html, style.css, main.js, favicon.svg,
+# copies menger's landing/ (index.html with home.css and home.js — the home
+# page, DESIGN-70 — style.css and main.js — the guide's — favicon.svg,
 # icons/ — APP-64's home-screen icon — guide/ — the reference — and
 # media/ — the app's stills and clips, made by v1's regenerator at tag v0.0.1 —
 # and V2-64's MCP discovery, .well-known/ai-catalog.json and llms.txt) to
@@ -61,7 +62,14 @@ menger.sh {
 	# in the background for a day
 	@assets path /style.css /main.js /favicon.svg /grain.svg /icons/*
 	header @assets Cache-Control "public, max-age=3600, stale-while-revalidate=86400"
-	# the faces (DESIGN-37: Geist and Geist Mono, self-hosted under fonts/):
+	# DESIGN-70: the home page's style and script are revalidated on every
+	# visit, as the page is: its markup and its script change together, and an
+	# hour-old script under new markup draws a broken page. file_server
+	# answers 304 while the ETag holds.
+	@home path /home.css /home.js
+	header @home Cache-Control "no-cache"
+	# the faces (DESIGN-37: Geist and Geist Mono, the guide's; DESIGN-70: Archivo
+	# and JetBrains Mono, the home page's and the app's; self-hosted under fonts/):
 	# a day, then revalidate in the background for a week — woff2 is
 	# compressed already
 	@fonts path /fonts/*
@@ -91,7 +99,8 @@ menger.sh {
 	}
 	respond @preflight 204
 
-	# the stills and clips: regenerated under the same names whenever the app
+	# the stills and clips (the guide's; DESIGN-70: the home page's pictures in
+	# media/study/, and the link preview's): regenerated under the same names whenever the app
 	# changes (DESIGN-41), so no-cache — the browser keeps each file and asks
 	# with If-None-Match on every visit; file_server answers 304 while the
 	# ETag holds, the new file the moment it changes (DESIGN-46: a day's

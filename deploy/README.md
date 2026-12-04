@@ -550,12 +550,17 @@ working tree. `deploy/pipeline landing [REV]` (default `main`) takes a
 commit there in one run:
 
 1. **Export.** `landing/` at the commit, into a scratch directory.
-2. **Gate.** `main.js` parses; neither page carries an inline style or
+2. **Gate.** Every script of the site's own parses (`main.js`, the guide's;
+   `home.js`, the home page's); neither page carries an inline style or
    script (the CSP allows none); every file a page names on its own origin
-   is in the commit; `deploy/landing-check.mjs` serves the export and loads
-   `/` and `/guide/` in Chromium at 390 and 1440: no console error, page
-   error, failed request, answer of 400 or more, horizontal scroll or
-   missing title.
+   is in the commit; `deploy/landing-check.mjs` serves the export under the
+   Content-Security-Policy `menger.sh.caddy` declares and loads `/` and
+   `/guide/` in Chromium at 390 and 1440: no console error, page error,
+   failed request, answer of 400 or more, horizontal scroll, missing title,
+   or style or script the policy refused (DESIGN-70: one a script writes is
+   in no file a grep reads); and the home page has drawn its parts — the
+   slot built, the study's pictures loaded, each of the four notes' apps,
+   its own face.
 3. **Pin and apply.** The pin set to the commit, `bin/infra edge.yml` run
    with this checkout as infra's menger source. The role validates, writes,
    reloads, and on a failed check puts the old files back by itself; then
@@ -571,29 +576,42 @@ commit there in one run:
 --diff`) and writes nothing. `status` adds an `edge` block: the pin, how
 many commits on main touch `landing/` since it, whether the live page
 answers, the last record sent. The stills and clips in `landing/media/` are
-v1's app and stay as committed (`media` is retired, above). Infra is found at
+v1's app and stay as committed (`media` is retired, above); the guide shows
+them. The home page (DESIGN-70: `index.html`, `home.css`, `home.js`) shows
+none of them: its pictures are `media/study/`, 28 of the design study's,
+640 px wide, and its faces `fonts/archivo-latin.woff2` and
+`fonts/jetbrains-mono-latin.woff2`, the app's own. Infra copies the files it
+is told to (`edge_www` in its `inventory/group_vars/all/main.yml`: each
+file by name, `media/`, `fonts/` and `icons/` whole) and checks what it is
+told to (`edge_checks`: the home page's title among them), so a new
+top-level file or a new title is a change there first. Infra is found at
 `MENGER_INFRA_DIR` (default `../hypermemetic-infra`).
 
-**Link previews** (DESIGN-52, DESIGN-53). A link to menger.sh unfurls from
+**Link previews** (DESIGN-52, DESIGN-53, DESIGN-70). A link to menger.sh unfurls from
 the tags in each page's `<head>`: `og:*` (title, description, url, site
 name, image with its type, size and alt) and `twitter:card
 summary_large_image` with `twitter:title`, `twitter:description` and
 `twitter:image` — X reads its own tags first. Every image URL is absolute
-(`https://menger.sh/media/og.jpg`). The image is the page's foot under the
-promise, 1200×630 JPEG (keep it under 1 MB; X takes 300×157 to 5 MB, no
-SVG, no animation), made from the page itself:
+(`https://menger.sh/media/og-learns.jpg`). The image is the home page's own
+notes page, lit on black over the design study, under the promise, 1200×630
+JPEG (keep it under 1 MB; X takes 300×157 to 5 MB, no SVG, no animation),
+made from the page itself; the guide's card shows the same picture:
 
 ```sh
-PLAYWRIGHT_FROM=perf node scripts/landing-og.mjs   # → landing/media/og.jpg; commit it, then landing
+PLAYWRIGHT_FROM=perf node scripts/landing-og.mjs   # → landing/media/og-learns.jpg; commit it, then landing
 ```
 
-Rerun it when the foot, the promise or the look changes. After `landing`,
+Rerun it when the promise, the notes page or the look changes. A picture
+that changes takes a new name, in the script and in both pages' `og:image`
+and `twitter:image`: an app that has drawn a card keeps the old picture by
+its address (below), and a new address is fetched fresh. `media/og.jpg`, the
+picture before DESIGN-70, stays for the cards already drawn. After `landing`,
 check what a crawler gets, from here and from outside:
 
 ```sh
 for ua in Twitterbot/1.0 facebookexternalhit/1.1 Slackbot-LinkExpanding Discordbot/2.0 LinkedInBot/1.0; do
   curl -s -A "$ua" https://menger.sh/ | grep -c 'og:image\|twitter:image'          # the tags
-  curl -s -A "$ua" -o /dev/null -w '%{http_code} %{content_type}\n' https://menger.sh/media/og.jpg
+  curl -s -A "$ua" -o /dev/null -w '%{http_code} %{content_type}\n' https://menger.sh/media/og-learns.jpg
 done
 curl -s 'https://api.microlink.io/?url=https%3A%2F%2Fmenger.sh%2F' | jq .data   # a fetch from another cloud
 echo | openssl s_client -connect menger.sh:443 -servername menger.sh -showcerts 2>/dev/null | grep -E '^ *[0-9] s:|^ *i:'
