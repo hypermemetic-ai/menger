@@ -22,7 +22,7 @@
 // The keys are FRAME-36's: a window listener the test adds before the page's
 // scripts (an init script) records each press and reads `defaultPrevented`
 // after the host had it; a document listener says whether it reached the page.
-import { makeKey, readToken, sessionCookies, writeSession } from "../../scripts/throwaway-login.mjs";
+import { browserSession, devPrincipal } from "../../scripts/throwaway-login.mjs";
 
 export default async (ctx) => {
   const { test, assert, eventually, sleep, openPage, marked, sameDocument, sy, main, section, boardUp, BOARDS, server, path, fs, ticketAt } = ctx;
@@ -116,6 +116,19 @@ export default async (ctx) => {
     assert((await help.locator("[data-chord]").count()) >= 8, "keys-help lists the board's chords at the nav's foot");
   });
 
+  // SHELL.176-9: the count is a link to the board (owner, 2026-11-17: "we need the ticket count to open the tickets").
+  await test("the_ticket_count_opens_the_board", async () => {
+    const { page } = await openPage("#/queue");
+    const health = page.locator("[data-surface=app-top] a[data-field=health]");
+    await eventually("the count is a link in the top", async () => (await health.count()) === 1, 5_000);
+    assert((await health.getAttribute("href")) === "#/board", "it names the board");
+    await health.click();
+    await eventually("the board opens", async () => (await hash(page)) === "#/board", 5_000);
+    // `#/board` is Recent (SHELL.176-3), which a throwaway's seed may leave empty: the board's frame is the proof.
+    await eventually("the board's frame is drawn", async () => (await main(page, B).count()) === 1, 5_000);
+    assert((await top(page).locator("[data-pages-here]").textContent()).trim() === "board", "the top says the board");
+  });
+
   // STUDIO-30: every argument-free page in one dropdown, read live from the routes.
   await test("the_top_lists_every_page_live", async () => {
     // What the live bundle routes (ui/routes.json, no row over it yet): no `:param`, no `#/rhx/` or `#/sv/`
@@ -123,10 +136,11 @@ export default async (ctx) => {
     const routes = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "../../ui/routes.json"), "utf8"));
     const FIRST = ["board", "queue", "ready", "waves", "filters", "search", "new", "bulk"];
     const nameOf = (p) => p.replace(/^#\//, "").replace(/\/$/, "") || "home";
-    const free = Object.entries(routes).filter(([p]) => !p.includes("/:") && !/^#\/(rhx|sv)\//.test(p));
+    // The permissions page also has the orgs address. The menu lists its first name.
+    const free = Object.entries(routes).filter(([p]) => !p.includes("/:") && !/^#\/(rhx|sv)\//.test(p) && p !== "#/permissions");
     const rest = free.map(([p]) => nameOf(p)).filter((n) => !FIRST.includes(n)).sort();
     const want = [...FIRST, ...rest];
-    assert(new Set(free.map(([, c]) => c)).size === free.length, `today's argument-free routes are one per component: ${JSON.stringify(free)}`);
+    assert(new Set(free.map(([, c]) => c)).size === free.length, `the non-alias routes are one per component: ${JSON.stringify(free)}`);
     const hrefOf = Object.fromEntries(free.map(([p]) => [nameOf(p), p]));
     const listed = (t) => t.locator("[data-page]").evaluateAll((els) => els.map((e) => [e.getAttribute("data-page"), e.getAttribute("href")]));
 
@@ -180,8 +194,9 @@ export default async (ctx) => {
     // ctrl+k is unchanged: the palette's button is still there.
     assert((await rt.locator('[data-action="palette.open"]').count()) === 1, "the palette's button stays");
 
-    // A route the studio sets appears in the open page's dropdown, no reload; cleared, it goes.
-    const set = sy("ui", "routes", "set", "--pattern", "#/kiln-log", "--component", "page-thread");
+    // A route the studio sets appears in the open page's dropdown, no reload; cleared, it goes. Its component is one no
+    // plain route names (page-t-key): the dropdown shows each component once (STUDIO-30).
+    const set = sy("ui", "routes", "set", "--pattern", "#/kiln-log", "--component", "page-t-key");
     assert(set.some((e) => e.type === "route_set"), `route set: ${JSON.stringify(set)}`);
     try {
       await rt.locator('[data-action="pages.open"]').click();
@@ -355,7 +370,7 @@ export default async (ctx) => {
     const { page } = await board("#/f/ready");
     const pencil = top(page).locator('[data-action="page.edit"]');
     await eventually("the pencil is lit for an editor", async () => (await pencil.count()) === 1, 5_000);
-    const want = "/studio/#/page/" + encodeURIComponent("#/f/ready");
+    const want = "#/studio/page/" + encodeURIComponent("#/f/ready");
     assert(((await pencil.getAttribute("href")) ?? "") === want, `the pencil goes to ${want}: ${await pencil.getAttribute("href")}`);
     assert(((await pencil.textContent()) ?? "").includes(want.replace("/studio/", "")) || ((await pencil.getAttribute("title")) ?? "").includes("#/f/ready"), "its tooltip names where it goes");
     // The host's overlay lists it under the global keys.
@@ -370,21 +385,24 @@ export default async (ctx) => {
     await page.keyboard.press("Control+e");
     await eventually(`ctrl+e goes to ${want}`, async () => {
       const u = new URL(page.url());
-      return u.pathname + u.hash === want;
+      return u.pathname === "/app/" && u.hash === want;
     }, 5_000);
+    const captured = await page.evaluate(() => JSON.parse(sessionStorage.getItem("menger.studio.page")));
+    assert(captured.route === "#/f/ready", "the selection belongs to the page just left");
+    const names = captured.items.map(item => item.name);
+    for (const name of ["app-top", "board-rows-sv", "keys-global"]) assert(names.includes(name), `${name} is on the canvas handoff`);
+    assert(names.length === new Set(names).size, "one entry per component definition");
   });
 
   await test("ctrl_e_does_nothing_for_a_viewer", async () => {
-    const keyFile = path.join(server.work, "viewer-edit.key");
-    const principal = makeKey(keyFile);
+    // KEEL-48: the viewer's page, a browser signed in for real as a dev user.
+    const principal = devPrincipal("viewer-edit");
     const g = sy("members", "grant", "--principal", principal, "--scope", "*", "--role", "viewer");
     assert(g.some((e) => e.type === "grant"), `viewer granted: ${JSON.stringify(g)}`);
-    const file = path.join(server.work, "viewer-edit.session");
-    await writeSession(`ws://127.0.0.1:${server.ws}`, keyFile, file, "viewer");
     const { context, page: first } = await openPage("");
     await first.close();
     await context.clearCookies();
-    await context.addCookies(sessionCookies(server.origin, readToken(file)));
+    await context.addCookies((await browserSession(server.origin, "viewer-edit")).cookies);
     await context.addInitScript(SPY);
     const page = await context.newPage();
     try {

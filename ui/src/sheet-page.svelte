@@ -37,6 +37,7 @@
   import JumpPaletteSv from "plexus-ui:jump-palette-sv";
   import KeysGlobal from "plexus-ui:keys-global";
   import ImageZoom from "plexus-ui:image-zoom";
+  import TicketMenu from "plexus-ui:ticket-menu";
   import KeysHelp from "plexus-ui:keys-help";
   import NoteQuick from "plexus-ui:note-quick";
   import NavChildrenSv from "plexus-ui:nav-children-sv";
@@ -56,6 +57,17 @@
   import PageFilters from "plexus-ui:page-filters";
   import PageNew from "plexus-ui:page-new";
   import PageOrgs from "plexus-ui:page-orgs";
+  // ACCESS-71: the users page, its list and the words for a member it shares with page-orgs.
+  import PageUsers from "plexus-ui:page-users";
+  import UsersList from "plexus-ui:users-list";
+  import MemberWords from "plexus-ui:member-words";
+  // ACCESS-74: the grant editor both member pages open.
+  import GrantEditor from "plexus-ui:grant-editor";
+  // ACCESS-67: asking an organization for a role, and an admin deciding on it.
+  import AccessRequests from "plexus-ui:access-requests";
+  import AccessAsk from "plexus-ui:access-ask";
+  import PageList from "plexus-ui:page-list";
+  import WaitingNote from "plexus-ui:waiting-note";
   // V2-31: the quota pages.
   import PageQuota from "plexus-ui:page-quota";
   import PageUsage from "plexus-ui:page-usage";
@@ -66,9 +78,18 @@
   // V2-70: consumption over time.
   import QuotaHistory from "plexus-ui:quota-history";
   import PageReady from "plexus-ui:page-ready";
+  // APP-118: the Gantt chart and its page.
+  import GanttChart from "plexus-ui:gantt-chart";
+  import PageGantt from "plexus-ui:page-gantt";
+  import PageComponents from "plexus-ui:page-components";
+  import AgentFollow from "plexus-ui:agent-follow";
+  import StudioOpen from "plexus-ui:studio-open";
+  import PageStudio from "plexus-ui:page-studio";
   import PageReleases from "plexus-ui:page-releases";
   // EDITOR-32: every kept file, and where it is used.
   import PageMedia from "plexus-ui:page-media";
+  import PageShared from "plexus-ui:page-shared";
+  import SharedThing from "plexus-ui:shared-thing";
   import PageSearch from "plexus-ui:page-search";
   import PageShell from "plexus-ui:page-shell";
   import PageTicket from "plexus-ui:page-ticket";
@@ -102,9 +123,12 @@
   import CodeIdeTabs from "plexus-ui:code-ide-tabs";
   import CodeIdeView from "plexus-ui:code-ide-view";
   import CodeIdeFollow from "plexus-ui:code-ide-follow";
+  import CodeIdeKept from "plexus-ui:code-ide-kept";
+  import FlowTrace from "plexus-ui:flow-trace";
   import PageCode from "plexus-ui:page-code";
   // LAYERS-20: the kiln in a worker — its component, and its generated part (a module with no view).
   import KilnLive from "plexus-ui:kiln-live";
+  import MengerTile from "plexus-ui:menger-tile";
   import HeldKinds from "plexus-ui:held-kinds";
   import KilnActivation from "plexus-ui:kiln-activation";
   import TicketChipSv from "plexus-ui:ticket-chip-sv";
@@ -126,20 +150,29 @@
   import NoteMargin from "plexus-ui:note-margin";
   import NoteSlot from "plexus-ui:note-slot";
   import MediaDraw from "plexus-ui:media-draw";
+  import MediaPicker from "plexus-ui:media-picker";
+  import TarExplorer from "plexus-ui:tar-explorer";
+  import ShareControl from "plexus-ui:share-control";
   import MediaIngest from "plexus-ui:media-ingest";
   import EditorScreen from "plexus-ui:editor-screen";
   import PageEditor from "plexus-ui:page-editor";
   import TicketHead from "plexus-ui:ticket-head";
   import TicketHistory from "plexus-ui:ticket-history";
+  import SearchSelect from "plexus-ui:search-select";
+  import ThemePicker from "plexus-ui:theme-picker";
   import TicketPicker from "plexus-ui:ticket-picker";
   import TicketRelations from "plexus-ui:ticket-relations";
   import TicketRevisions from "plexus-ui:ticket-revisions";
   import RevisionLabel from "plexus-ui:revision-label";
   import TicketQuestions from "plexus-ui:ticket-questions";
+  import EditorPlace from "plexus-ui:editor-place";
+  import NoteFoldMenu from "plexus-ui:note-fold-menu";
+  import TicketFamily from "plexus-ui:ticket-family";
   import QueuePage from "plexus-ui:queue-page";
   import PageQueue from "plexus-ui:page-queue";
   import TicketSubtasks from "plexus-ui:ticket-subtasks";
   import UiVersions from "plexus-ui:ui-versions";
+  import UiVariants from "plexus-ui:ui-variants";
   import WorkBlocker from "plexus-ui:work-blocker";
   import WorkBlockers from "plexus-ui:work-blockers";
   import WorkReady from "plexus-ui:work-ready";
@@ -164,6 +197,15 @@
     src: [{ path: "src/cones.rs", name: "cones.rs", kind: "file", bytes: 400 }, { path: "src/lib.rs", name: "lib.rs", kind: "file", bytes: 40 }, { path: "src/log.rs", name: "log.rs", kind: "file", bytes: 120 }],
     ui: [{ path: "ui/routes.json", name: "routes.json", kind: "file", bytes: 30 }],
   } };
+  // LAYERS-35: flow-trace's hops, as tag-source hands a tag's children: two lanes, one hop both reach.
+  const hop = (lane, at, label, ms, text, same) => ({ tag: "flow-step", attrs: [["lane", lane], ["at", at], ["label", label], ["ms", ms], ...(same ? [["same", same]] : [])], text });
+  const FLOW = [
+    hop("person", "person", "presses Fire", "0", "presses the button named Fire"),
+    hop("person", "component", "fire(6)", "1.5", "the panel calls fire\n\n{\"cone\":6}", "fire"),
+    hop("agent", "agent", "kiln.act", "0", "asks the server to fire it"),
+    hop("agent", "surface", "finds the button", "3", "the surface finds the button"),
+    hop("agent", "component", "fire(6)", "4", "the panel calls fire\n\n{\"cone\":6}", "fire"),
+  ];
   const HOLD = {
     hover: ["[data-id]", "a[href]", "button:not([disabled])", "input", "select", "[role=option]", "[role=button]", "li", "summary", "label"],
     focus: ["[data-id]", "a[href]", "button:not([disabled])", "input", "select", "textarea", "[role=option]", "[tabindex]", "summary"],
@@ -208,6 +250,21 @@
   ];
   const HOLD_Q = { hover: [".tq-opt"], focus: [".tq-opt"], selected: [".tq-opt"], checked: [".tq-opt"] };
   const HOLD_ROW = { hover: [".q-row"], focus: [".q-id"], selected: [".q-row"] };
+  const U = (member, name, scope, role, more = {}) => ({ type: "entry", member, names: [name], scope, role, operator: false, has_key: false, ...more });
+  const USERS = { entries: [
+    U("u-ada", "Ada Example", "*", "admin", { operator: true, identity: { username: "ada", email: "ada@example.com", provider: "workos", method: "githuboauth" } }),
+    U("u-ben", "Ben Example", "hypermemetic:", "editor", { identity: { email: "ben@example.com", provider: "workos", method: "magicauth" } }),
+    U("u-ben", "Ben Example", "hypermemetic:DOCS", "viewer", { identity: { email: "ben@example.com", provider: "workos", method: "magicauth" } }),
+    U("u-key", "deploy-bot", "*", "deployer", { has_key: true }),
+    U("u-team", "Team release-crew", "under SHEET-1", "editor"),
+    U("u-all", "Everyone signed in", "hypermemetic:DOCS", "viewer"),
+  ], waiting: [{ type: "waiting", principal: "oidc:workos/user_sheet", name: "Cleo Example", provider: "workos", since: AT, note: "I'm on the kiln team, I need the KILN tickets", noted_at: AT }] };
+  const GRANTING = { orgs: ["hypermemetic", "acme"], groups: [{ shortcode: "DOCS", address: "hypermemetic:DOCS" }, { shortcode: "KILN", address: "hypermemetic:KILN" }],
+    member: "u-ben", grant: { member: "u-ben", scope: "hypermemetic:DOCS", role: "viewer" } };
+  const R = (id, name, role, note, at, more = {}) => ({ id, member: "m-" + id, name, org: "hypermemetic", role, note, state: "open", asked_at: at, ...more });
+  const ASKED = [R(41, "Ada Example", "agent_user", "to attach my laptop", AT), R(38, "Ben Example", "agent_user", null, AT - 86400, { holds: "editor" })];
+  const ASKED_MINE = [R(41, null, "agent_user", "to attach my laptop", AT), R(29, null, "editor", "to fix the release notes", AT - 86400, { state: "declined", decided_at: AT - 3600, decided_by_name: "Cleo Example", decision_note: "Ask on DOCS instead." }),
+    R(17, null, "viewer", null, AT - 864000, { state: "granted", decided_at: AT - 860000, granted_scope: "hypermemetic:DOCS" }), R(12, null, "deployer", null, AT - 900000, { state: "withdrawn", decided_at: AT - 899000 })];
   const SHEET = [
     ["the board", [
       ["board-rows-sv", BoardRowsSv, F, ["hover", "focus", "selected", "checked"], fil],
@@ -221,9 +278,14 @@
       ["keys-global", KeysGlobal, (t) => ({ sheet: "list" }), [], {}],
       // EDITOR-31: an image in a body, opened large — the modal as a click on one draws it.
       ["image-zoom", ImageZoom, (t) => ({ sheet: "open" }), ["hover", "focus"], {}],
+      // SHELL.176-8: the right-click menu, open on a sample ticket with its status group and a section.
+      ["ticket-menu", TicketMenu, (t) => ({ sheet: "open" }), ["hover", "focus", "checked", "disabled"], {}, false, { hover: [".tm-item"], focus: [".tm-item"], checked: [".tm-opt"], disabled: [".tm-item"] }],
       ["ticket-chip-sv", TicketChipSv, ID, ["hover", "focus"], gone],
       // V2-42: a ticket's link, from the one helper (by name here: the sheet's id has no uid in hand).
       ["ticket-links", TicketLinks, ID, [], {}],
+      // UI-20: the loading tile at 128 px, never ready here — it draws after 200 ms and loops (the page's one
+      // WebGL context goes to the first; another is drawn flat).
+      ["menger-tile", MengerTile, () => ({ size: "128" }), [], {}],
     ]],
     ["the nav", [
       ["nav-tree-sv", NavTreeSv, F, ["hover", "focus", "checked"], fil, false, { checked: ["[data-nav-mode=flat]"] }],
@@ -257,6 +319,8 @@
       ["m-mockup", MMockup, (t) => ({ source: "<m-mockup label=\"a page\" widths=\"390,1440\"><!doctype html><title>a page</title><p>a page in a frame</p></m-mockup>" }), [], {}],
       // APP-110, COMPS-3: the test app at a route — here with no --live-origin, so it says so.
       ["m-live", MLive, (t) => ({ source: "<m-live route=\"#/\" label=\"the board on test\"></m-live>" }), [], {}],
+      // STUDIO-37: a component's drafts — the live hello-list framed at two widths; no draft is tagged `sheet`, so it says none.
+      ["ui-variants", UiVariants, (t) => ({ of: "hello-list", tag: "sheet", ticket: t, input: "sheet-say", widths: "800 390" }), ["hover", "focus", "disabled"], {}],
       // EDITOR-14, COMPS-3: a body of raw HTML, framed whole — its markdown and its HTML in one frame.
       ["m-page", MPage, (t) => ({ source: "## A raw body\n\n<div class=\"note\" style=\"padding:8px;border:1px solid\">raw HTML, framed</div>\n\nAnd **markdown** around it." }), [], {}],
       // COMPS-4: a tag's table (no markup of its own), and a ```component definition's line under its block.
@@ -280,6 +344,9 @@
       ["code-ide-tree", CodeIdeTree, () => ({ tree: CODE_TREE, open: ["src"], shown: "src/cones.rs", tabs: ["src/cones.rs", "src/log.rs"], crumb: "starts in src/" }), ["hover", "focus"], { loading: { sheet: "loading" }, empty: { query: "zzqq" } }, false, { hover: [".row"], focus: [".row"] }],
       ["code-ide-tabs", CodeIdeTabs, () => ({ tabs: [{ path: "src/cones.rs", mark: [5, 10] }, { path: "src/log.rs", mark: null }], shown: "src/cones.rs", gone: [] }), ["hover", "focus", "selected"], {}, false, { hover: [".tab"], focus: [".tab"], selected: ["[role=tab][aria-selected=false]"] }],
       ["code-ide-follow", CodeIdeFollow, () => ({ sheet: "sample" }), ["focus", "disabled"], {}, false, { focus: ["input[data-field=follow-who]"], disabled: ["input[data-action=follow]"] }],
+      // LAYERS-35: a project kept as one file (a module alone: it draws nothing), and a flow traced — the sheet's own hops, no call.
+      ["code-ide-kept", CodeIdeKept, F, [], {}],
+      ["flow-trace", FlowTrace, () => ({ intention: "Fire the kiln to cone 6", recorded: "kiln@abc1234", children: FLOW }), ["hover", "focus"], { empty: { children: [] } }, false, { hover: [".step"], focus: [".step"] }],
       // LAYERS-20: the kiln — the sheet's own firing, refusal and heat, no kiln started; its generated part draws nothing.
       ["kiln-live", KilnLive, () => ({ sheet: "sample" }), ["hover", "focus", "disabled"], { loading: { sheet: "loading" } }, false, { hover: ["[data-action=fire]"], focus: ["[data-action=fire]"], disabled: ["[data-action=heat]"] }],
       ["kiln-activation", KilnActivation, F, [], {}],
@@ -309,6 +376,9 @@
       ["tag-source", TagSource, (t) => ({}), [], {}],
       // V2-30: a note's margin, alone — its threads as a list (a ticket's id: none).
       ["note-margin", NoteMargin, ID, [], {}],
+      ["ticket-family", TicketFamily, ID, [], {}],
+      ["editor-place", EditorPlace, (t) => ({}), [], {}],
+      ["note-fold-menu", NoteFoldMenu, (t) => ({}), [], {}],
       // NOTES-4: a note's slot, alone — no note of that id here: empty, its ‹ › and its rows hovered when filled.
       ["note-slot", NoteSlot, (t) => ({ note: "zzqqxxjj" }), ["hover", "focus"], {}],
       // EDITOR-8: the rendering as the editor; hover and focus held on its revisions link (EDITOR-9: a block has no highlight).
@@ -316,6 +386,10 @@
       // EDITOR-10: what a doc absorbed, drawn — a file that is none here stays its link; the ingest draws nothing of its own.
       ["media-draw", MediaDraw, () => ({ body: `[deck.pdf](media:${"0".repeat(64)})\n\nA doc absorbs anything from outside.` }), [], {}],
       ["media-ingest", MediaIngest, F, [], {}],
+      // NOTES-21, NOTES-22: the picker drawn open, an archive closed, a public note's control open.
+      ["media-picker", MediaPicker, (t) => ({ sheet: "open" }), ["hover", "focus", "disabled", "checked"], {}, false, { hover: ["[data-action=close]"], focus: ["[data-action=close]"], disabled: ["[data-action=upload]"], checked: ["[data-kind-chip=all]"] }],
+      ["tar-explorer", TarExplorer, (t) => ({ href: "" }), [], {}],
+      ["share-control", ShareControl, (t) => ({ sheet: "open" }), ["hover", "focus", "disabled"], {}, false, { hover: [".b"], focus: [".b"], disabled: [".b"] }],
       // EDITOR-8: the writing screen, small; selected held on a note of the list, disabled on *new*.
       ["editor-screen", EditorScreen, ID, ["hover", "focus", "selected", "disabled"], { loading: { sheet: "loading" }, empty: { id: NONE } }, true, { hover: [".note"], focus: [".id"], selected: [".note"], disabled: ["[data-action=new]"] }],
       ["ticket-actions", TicketActions, ID, ["hover", "focus", "disabled", "checked"], { loading: { sheet: "loading" } }],
@@ -324,6 +398,7 @@
     ]],
     ["the writes", [
       ["ticket-create", TicketCreate, (t) => ({ parent: t }), ["hover", "focus", "disabled", "checked"], { loading: { sheet: "loading" } }, true, { checked: [".tab"], disabled: [".go"] }],
+      ["search-select", SearchSelect, () => ({ label: "Role", options: ["viewer", "editor", "admin"], value: "viewer" }), ["focus"], {}],
       ["ticket-picker", TicketPicker, (t) => ({ name: "sheet", label: "a ticket" }), ["hover", "focus"], {}],
     ]],
     ["the queue", [
@@ -333,10 +408,26 @@
     ["the order of work", [
       ["work-ready", WorkReady, F, ["hover", "focus"], { loading: { sheet: "loading" }, ...fil }],
       ["work-ready-row", WorkReadyRow, ID, ["hover", "focus"], {}],
+      ["gantt-chart", GanttChart, (t) => ({ filter: "status Ready" }), ["hover", "focus", "checked"], { loading: { sheet: "loading" }, ...fil }, false, { hover: [".g-seg", ".g-label"], focus: [".g-seg", ".g-label"], checked: ["[aria-pressed=false]"] }],
       ["work-waves", WorkWaves, ID, ["hover", "focus", "checked"], { loading: { id: t0(), sheet: "loading" } }, true],
     ]],
     ["the admin pages", [
       ["orgs-list", OrgsList, F, ["hover"], { loading: { sheet: "loading" } }],
+      // ACCESS-71: made-up members, as the directory answers them (an entry a grant), and one waiting.
+      // ACCESS-74: and a removal asked in a row, Add access open in one, a waiting person being given a role.
+      ["users-list", UsersList, () => ({ sample: JSON.stringify(USERS) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: "[]" },
+        confirm: { sheet: "confirm" }, adding: { sheet: "adding" }, granting: { sheet: "granting" } }, false, { hover: [".u-row"], focus: [".u-find"], disabled: [".u-side button"] }],
+      // ACCESS-74: a role on a member's shortcode being changed, made-up organizations; a new grant for them.
+      ["grant-editor", GrantEditor, () => ({ sample: JSON.stringify(GRANTING) }), ["focus", "disabled"], { loading: { sheet: "loading", sample: null },
+        adding: { sample: JSON.stringify({ ...GRANTING, grant: null }) } }, false, { focus: ["button"], disabled: ["button"] }],
+      // ACCESS-67: made-up requests — two to decide (the second already holds editor there), and one person's own in every state.
+      ["access-requests", AccessRequests, () => ({ sample: JSON.stringify(ASKED) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: "[]" } }, false, { hover: ["[data-action=approve]"], focus: ["[data-action=decline]"], disabled: ["[data-action=approve]"] }],
+      ["access-ask", AccessAsk, () => ({ sample: JSON.stringify({ orgs: ["hypermemetic"], mine: ASKED_MINE }) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: JSON.stringify({ orgs: ["hypermemetic"], mine: [] }) } }, false, { hover: ["[data-action=withdraw]"], focus: ["[data-field=ask-note]"], disabled: ["[data-action=ask]"] }],
+      ["member-words", MemberWords, () => ({ identity: JSON.stringify({ provider: "workos", method: "githuboauth" }) }), [], {}],
+      // ACCESS-73: someone who holds nothing, with the note they left; empty: none left yet.
+      ["waiting-note", WaitingNote, () => ({ sample: JSON.stringify({ note: "I'm on the kiln team, I need the KILN tickets", at: AT }) }), ["hover", "focus", "disabled"], { empty: { sample: "{}" } }, false, { hover: ["button"], focus: ["textarea"], disabled: ["button"] }],
+      // APP-119: the app's pages, the top bar's menu and the palette's `>` read from it.
+      ["page-list", PageList, F, ["hover", "focus"], {}],
       ["quota-usage", QuotaUsage, F, [], { loading: { sheet: "loading" } }],
       ["quota-total", QuotaTotal, F, ["hover", "focus"], { loading: { sheet: "loading" } }],
       ["quota-history", QuotaHistory, F, ["hover", "focus"], { loading: { sheet: "loading" } }],
@@ -355,12 +446,21 @@
       ["page-new", PageNew, (t) => ({ parent: t }), [], {}, true],
       ["page-search", PageSearch, (t) => ({ q: t }), [], { empty: { q: "zzqqxxjj" } }, true],
       ["page-ready", PageReady, F, [], fil, true],
+      ["page-gantt", PageGantt, (t) => ({ filter: "status Ready" }), [], fil, true],
       ["page-waves", PageWaves, ID, [], {}, true],
       ["page-filters", PageFilters, F, [], {}, true],
       ["page-orgs", PageOrgs, F, [], {}, true],
+      ["page-users", PageUsers, F, [], {}, true],
       ["page-usage", PageUsage, F, [], {}, true],
       ["page-quota", PageQuota, F, [], {}, true],
+      ["page-components", PageComponents, () => ({ sheet: "loading" }), [], {}, true],
+      ["agent-follow", AgentFollow, () => ({ sheet: "sample" }), [], {}],
+      ["theme-picker", ThemePicker, () => ({ sheet: "sample" }), ["hover", "focus"], {}],
+      ["studio-open", StudioOpen, F, [], {}],
+      ["page-studio", PageStudio, () => ({ sheet: "loading" }), [], {}, true],
       ["page-releases", PageReleases, F, [], {}, true],
+      ["shared-thing", SharedThing, (t) => ({ sheet: "loading" }), ["focus"], {}, false, { focus: [".in"] }],
+      ["page-shared", PageShared, () => ({ sheet: "loading" }), [], {}, true],
       ["page-media", PageMedia, F, [], { loading: { sheet: "loading" } }, true],
       ["page-code", PageCode, () => ({ owner: "hypermemetic-ai", name: "kiln", sheet: "sample" }), [], { loading: { sheet: "loading" } }, true],
       ["page-bulk", PageBulk, (t) => ({ ids: t }), [], {}, true],
@@ -392,6 +492,8 @@
     const out = [{ state: "plain", props, hold: null }];
     for (const s of held) out.push({ state: s, props: given[s] ? { ...props, ...fill(given[s], t) } : props, hold: s });
     for (const s of ["loading", "empty", "refused"]) if (given[s]) out.push({ state: s, props: { ...props, ...fill(given[s], t) }, hold: null });
+    // ACCESS-74: a member page's open states — a removal asked, an editor open — drawn by the props they give.
+    for (const s of ["confirm", "adding", "granting"]) if (given[s]) out.push({ state: s, props: { ...props, ...fill(given[s], t) }, hold: null });
     return out;
   }
 
@@ -466,12 +568,12 @@
   .scheme { min-width: 0; padding: 12px 14px 20px; background: var(--bg); color: var(--ink); }
   .scheme + .scheme { border-left: var(--border) solid var(--line); }
   .scheme-name { margin: 0 0 8px; font-size: 15px; font-weight: var(--weight-bold); }
-  .group { margin: 18px 0 4px; font-size: 11px; font-weight: var(--weight-medium); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .group { margin: 18px 0 4px; font-size: 13px; font-weight: var(--weight-medium); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
   .comp { padding: 8px 0 10px; border-top: var(--border) solid var(--line); }
-  .comp-name { margin: 0 0 6px; font-size: 12px; font-weight: var(--weight-strong); color: var(--accent); }
+  .comp-name { margin: 0 0 6px; font-size: 13px; font-weight: var(--weight-strong); color: var(--accent); }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
   .tile { margin: 0; min-width: 0; overflow: hidden; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); }
-  .tile figcaption { padding: 2px 8px; font-size: 10px; color: var(--muted); background: var(--card); border-bottom: var(--border) solid var(--line); }
+  .tile figcaption { padding: 2px 8px; font-size: 13px; color: var(--muted); background: var(--card); border-bottom: var(--border) solid var(--line); }
   .tile[data-sheet-state=loading] figcaption, .tile[data-sheet-state=empty] figcaption { color: var(--ink); }
   .tile[data-sheet-state=refused] figcaption { color: var(--warn); }
   .frame { position: relative; height: 200px; overflow: hidden; contain: layout paint; background: var(--bg); }

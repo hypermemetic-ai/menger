@@ -22,7 +22,7 @@ use std::fmt;
 use std::str::FromStr;
 
 lenient!(Status, Kind, Severity, InputState, AnswerSource, TransitionSource, Role, Urgency);
-lenient!(CallerSource, DeleteChildren, AmendedField, RevisionField);
+lenient!(CallerSource, DeleteChildren, AmendedField, RevisionField, FindOrder, SearchOrder);
 
 closed_schema!(Status, "A ticket's status — the canonical spellings; `active` (Coding) and `in review` are read too, any case", [
     Status::Pending, Status::Ready, Status::Coding, Status::InReview, Status::Blocked, Status::Complete,
@@ -36,11 +36,13 @@ closed_schema!(Kind, "What shape of work a ticket is — the owner's five, and d
     Kind::Scope, Kind::Execution, Kind::Build, Kind::Gap, Kind::Spike, Kind::Doc,
 ]);
 closed_schema!(Severity, "How bad a gap is (any case)", [Severity::Critical, Severity::High, Severity::Medium, Severity::Low]);
-closed_schema!(Role, "A role a grant gives (any case)", [Role::Chatter, Role::Viewer, Role::Deployer, Role::Editor, Role::Admin]);
+closed_schema!(Role, "A role a grant gives (any case)", [Role::Chatter, Role::AgentUser, Role::Viewer, Role::Deployer, Role::Editor, Role::Admin]);
 closed_schema!(CallerSource, "Where a write comes from: app, api (default) or pipeline (synapse is api, merge pipeline)", [
     CallerSource::App, CallerSource::Api, CallerSource::Pipeline,
 ]);
 closed_schema!(DeleteChildren, "What becomes of a deleted ticket's children: reparent or delete", [DeleteChildren::Reparent, DeleteChildren::Delete]);
+closed_schema!(FindOrder, "The order find answers in: id (the store's, paged by after; the default) or recent (the ticket named, then its number, then the rest; newest first)", [FindOrder::Id, FindOrder::Recent]);
+closed_schema!(SearchOrder, "The order search answers in: best (the best match first; the default) or recent (the most recently changed first)", [SearchOrder::Best, SearchOrder::Recent]);
 closed_schema!(RevisionField, "A field a restore puts back: title, body, status, kind, severity, parent, blocked_by or labels", [
     RevisionField::Title, RevisionField::Body, RevisionField::Status, RevisionField::Kind,
     RevisionField::Severity, RevisionField::Parent, RevisionField::BlockedBy, RevisionField::Labels,
@@ -238,6 +240,75 @@ impl FromStr for DeleteChildren {
             "reparent" => Ok(Self::Reparent),
             "delete" => Ok(Self::Delete),
             other => Err(format!("children '{other}': reparent (they move to its parent) or delete (they go too)")),
+        }
+    }
+}
+
+/// SHELL.176-6: the order `find` answers in. `id`, the default, is the
+/// store's — by shortcode, then number — and pages with `after`; `recent`
+/// ranks the matches: the ticket whose id the query is (`ui 20` and
+/// `ui-20` name UI-20), then, for a query of digits, the tickets of that
+/// number (what follows the id's last dash: KILN-2.1 is not numbered 2),
+/// then the rest, each group the most recently changed first. A ranked
+/// page has no cursor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindOrder {
+    #[default]
+    Id,
+    Recent,
+}
+
+impl FindOrder {
+    /// The wire spelling.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Id => "id",
+            Self::Recent => "recent",
+        }
+    }
+}
+
+impl FromStr for FindOrder {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "id" => Ok(Self::Id),
+            "recent" => Ok(Self::Recent),
+            other => Err(format!("order '{other}': id (the store's order, paged by after) or recent (the ticket named, then its number, then the rest; newest first)")),
+        }
+    }
+}
+
+/// SHELL.176-6: the order `search` answers in. `best`, the default, is the
+/// best match first (BM25); `recent` is the most recently changed first.
+/// Either way the matches of the words as typed come before the corrected
+/// ones, and the page is cut by `offset`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchOrder {
+    #[default]
+    Best,
+    Recent,
+}
+
+impl SearchOrder {
+    /// The wire spelling.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Best => "best",
+            Self::Recent => "recent",
+        }
+    }
+}
+
+impl FromStr for SearchOrder {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "best" => Ok(Self::Best),
+            "recent" => Ok(Self::Recent),
+            other => Err(format!("order '{other}': best (the best match first) or recent (the most recently changed first)")),
         }
     }
 }

@@ -11,9 +11,21 @@
 //! it (signed [`GrantedBy::Personal`]). A person is a principal of `idp`,
 //! `oidc` or `nostr`; an agent's key (`key`, `apikey`) gets none.
 //!
-//! **Its name** is the owner's principal, hashed: `u-` and the first 10 hex
-//! of its SHA-256 (`u-3f9a02c1d4`) — it names no one, and is the same at
-//! every start; longer when that is taken. An admin may rename it.
+//! **Its name** is the owner's email (ACCESS-72; owner, 2026-12-01: *"we
+//! want a users organization to be their email, users should be allowed to
+//! rename their org"*), lower case, as soon as the service knows it from
+//! their sign-in (ACCESS-69, [`super::member_identity`]); `-2`, `-3`, … after
+//! it when another organization has or had that name. Until then — a person
+//! whose sign-in carries no email, or one accepted before they signed in —
+//! it is the owner's principal, hashed: `u-` and the first 10 hex of its
+//! SHA-256 (`u-3f9a02c1d4`), longer when that is taken (60 hex at most), and `personal_orgs`
+//! marks it as the name the service made (`made`). The owner's next sign-in
+//! that carries an email renames it, once, as [`Store::rename_org`] does —
+//! the old name an alias that still resolves. Any rename clears the mark,
+//! so a name the owner or an admin gave is never replaced; an organization
+//! from before the mark is read as made while its name is a hash of its
+//! owner's. The owner may rename it (`orgs.rename`, ACCESS-72), as an
+//! admin may.
 //!
 //! **Always editor**: a grant to the owner on it below editor is refused; a
 //! revoke of their editor is refused, and of their admin puts editor back;
@@ -33,12 +45,41 @@ use sha2::{Digest, Sha256};
 
 /// Each personal organization's owner. Additive: an older build never reads
 /// it, and a file gains it at its first personal organization.
+/// ACCESS-72: `made` — 1 while the name is the one the service made, 0
+/// once renamed, NULL for a row from before the column (read by its name).
 const TABLE: &str = "
         CREATE TABLE IF NOT EXISTS personal_orgs (
             org       INTEGER PRIMARY KEY REFERENCES orgs (id),
-            principal TEXT NOT NULL UNIQUE
+            principal TEXT NOT NULL UNIQUE,
+            made      INTEGER
         );
     ";
+
+/// The table, and ACCESS-72's column on a file from before it.
+fn ensure_table(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(TABLE)?;
+    let has: i64 = conn.query_row("SELECT count(*) FROM pragma_table_info('personal_orgs') WHERE name = 'made'", [], |row| row.get(0))?;
+    if has == 0 {
+        conn.execute_batch("ALTER TABLE personal_orgs ADD COLUMN made INTEGER")?;
+    }
+    Ok(())
+}
+
+/// ACCESS-72: whether `name` is one [`personal_name`] makes of `principal`.
+fn made_of(principal: &str, name: &OrgId) -> bool {
+    (10..=64).step_by(2).any(|n| personal_name(principal, n) == *name)
+}
+
+/// ACCESS-72: the name an email gives an organization — the email, lower
+/// case, then `-2`, `-3`, … up to `-99` after it — the first `free` takes;
+/// `None` for an email no organization's name can be.
+pub(super) fn email_name(email: &str, free: impl Fn(&OrgId) -> bool) -> Option<OrgId> {
+    let email = email.trim().to_ascii_lowercase();
+    std::iter::once(email.clone())
+        .chain((2..=99).map(|n| format!("{email}-{n}")))
+        .filter_map(|n| OrgId::new(&n).ok())
+        .find(|o| free(o))
+}
 
 /// Whether `principal` is a person's (`idp`, `oidc`, `nostr`) — not an
 /// agent's key.
@@ -59,10 +100,15 @@ pub(super) fn load(conn: &rusqlite::Connection, r: &mut Registry) -> rusqlite::R
     if present == 0 {
         return Ok(());
     }
-    let mut stmt = conn.prepare("SELECT org, principal FROM personal_orgs")?;
-    let rows = stmt.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))?;
+    ensure_table(conn)?;
+    let mut stmt = conn.prepare("SELECT org, principal, made FROM personal_orgs")?;
+    let rows = stmt.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<i64>>(2)?)))?;
     for row in rows {
-        let (org, principal) = row?;
+        let (org, principal, made) = row?;
+        let made = made.map_or_else(|| r.orgs.get(&org).is_some_and(|name| made_of(&principal, name)), |m| m != 0);
+        if made {
+            r.made.insert(org);
+        }
         r.owners.insert(org, principal);
     }
     Ok(())
@@ -78,6 +124,12 @@ impl Registry {
     fn owns_one(&self, principal: &str) -> bool {
         self.owners.values().any(|p| p == principal)
     }
+
+    /// ACCESS-72: the row of `principal`'s own organization while its name
+    /// is still the one the service made.
+    fn made_for(&self, principal: &str) -> Option<i64> {
+        self.made.iter().copied().find(|row| self.owners.get(row).is_some_and(|p| p == principal))
+    }
 }
 
 /// One personal organization to make.
@@ -87,6 +139,8 @@ pub(super) struct Making {
     org: OrgId,
     owner: String,
     grant: Grant,
+    /// ACCESS-72: named by the service (`u-…`), not by an email.
+    made: bool,
 }
 
 /// What made each: its epic's row and when.
@@ -104,7 +158,12 @@ pub(super) fn plan(cache: &Cache, principals: impl IntoIterator<Item = String>, 
         }
         let Ok(principal) = owner.parse::<Principal>() else { continue };
         let free = |o: &OrgId| r.taken_name(o).is_none() && !taken.contains(o) && !out.iter().any(|m| m.org == *o);
-        let Some(org) = (10..=64).step_by(2).map(|n| personal_name(&owner, n)).find(free) else { continue };
+        // ACCESS-72: by the email, when a sign-in has said it already.
+        let email = member_identity::email_of(&cache.member_identities, &owner).and_then(|e| email_name(e, free));
+        let made = email.is_none();
+        // ACCESS-72: at most 60 hex, so `u-` and it stay a name every
+        // release opens a file by (`OrgId::is_plain`: 63 at most).
+        let Some(org) = email.or_else(|| (10..=60).step_by(2).map(|n| personal_name(&owner, n)).find(free)) else { continue };
         let grant = Grant {
             principal: Grantee::Principal(principal),
             scope: Scope::Org(org.clone()),
@@ -112,7 +171,7 @@ pub(super) fn plan(cache: &Cache, principals: impl IntoIterator<Item = String>, 
             granted_by: GrantedBy::Personal,
             at: chrono::Utc::now().timestamp(),
         };
-        out.push(Making { row: first_row + out.len() as i64, org, owner, grant });
+        out.push(Making { row: first_row + out.len() as i64, org, owner, grant, made });
     }
     out
 }
@@ -128,10 +187,10 @@ pub(super) fn keep(tx: &rusqlite::Transaction<'_>, making: &[Making]) -> rusqlit
     if making.is_empty() {
         return Ok(Vec::new());
     }
-    tx.execute_batch(TABLE)?;
+    ensure_table(tx)?;
     for m in making {
         tx.execute("INSERT INTO orgs (id, name) VALUES (?1, ?2)", params![m.row, m.org.as_str()])?;
-        tx.execute("INSERT INTO personal_orgs (org, principal) VALUES (?1, ?2)", params![m.row, m.owner])?;
+        tx.execute("INSERT INTO personal_orgs (org, principal, made) VALUES (?1, ?2, ?3)", params![m.row, m.owner, i64::from(m.made)])?;
         members::store(tx, &m.grant)?;
     }
     super::shortcodes::ensure_eras(tx)?;
@@ -146,9 +205,23 @@ pub(super) fn put(cache: &mut Cache, making: Vec<Making>, made: &Made) {
     for (m, (era, created)) in making.into_iter().zip(made) {
         cache.shortcodes.orgs.insert(m.row, m.org);
         cache.shortcodes.owners.insert(m.row, m.owner);
+        if m.made {
+            cache.shortcodes.made.insert(m.row);
+        }
         cache.shortcodes.eras.insert(*era, Era::new(m.row, EpicName::genesis(), *created));
         cache.members.put(m.grant);
     }
+}
+
+/// ACCESS-72: the organization of row `row` renamed, in the caller's
+/// transaction — no longer the name the service made, if it is a person's.
+pub(super) fn renamed(tx: &rusqlite::Transaction<'_>, row: i64) -> rusqlite::Result<()> {
+    let present: i64 = tx.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'personal_orgs'", [], |r| r.get(0))?;
+    if present > 0 {
+        ensure_table(tx)?;
+        tx.execute("UPDATE personal_orgs SET made = 0 WHERE org = ?1", [row])?;
+    }
+    Ok(())
 }
 
 /// Who a grant to `to` reaches: the principal, or a team's members.
@@ -191,6 +264,41 @@ impl Store {
     /// organization the caller holds a role in.
     pub fn is_personal(&self, org: &OrgId) -> bool {
         self.tickets.read().expect("store lock poisoned").shortcodes.owner_of(org).is_some()
+    }
+
+    /// ACCESS-72: whose own organization `org` (any name of it) is — the
+    /// principal it was made for; `None` for any other.
+    pub fn owner_of(&self, org: &OrgId) -> Option<String> {
+        self.tickets.read().expect("store lock poisoned").shortcodes.owner_of(org).map(str::to_string)
+    }
+
+    /// ACCESS-72: whether `principal` has an organization of their own
+    /// still named as the service made it — what a sign-in that carries an
+    /// email ([`Store::name_own_org`]) renames. From the cache.
+    pub(crate) fn names_unmade(&self, principal: &str) -> bool {
+        self.tickets.read().expect("store lock poisoned").shortcodes.made_for(principal).is_some()
+    }
+
+    /// ACCESS-72: `principal`'s own organization named by the email kept
+    /// of their sign-in, while its name is still the one the service made —
+    /// once: the rename clears the mark. As the store's own upkeep, at a
+    /// verified sign-in (never a caller's write). The organization renamed,
+    /// or `None`: no such organization, no email, no name the email can
+    /// give, or another call named it first.
+    pub(crate) async fn name_own_org(&self, principal: &str) -> Option<crate::orgs::Org> {
+        let (row, from, to) = {
+            let cache = self.tickets.read().expect("store lock poisoned");
+            let r = &cache.shortcodes;
+            let row = r.made_for(principal)?;
+            let email = member_identity::email_of(&cache.member_identities, principal)?;
+            let to = email_name(email, |o| r.taken_name(o).is_none() || r.aliases.get(o.as_str()) == Some(&row))?;
+            (row, r.orgs.get(&row)?.to_string(), to)
+        };
+        let still = move |r: &Registry, at: i64, _: &OrgId| match at == row && r.made.contains(&row) {
+            true => Ok(()),
+            false => Err(StoreError::Invalid("named already".into())),
+        };
+        self.rename_as(&from, to.as_str(), false, still).await.ok()
     }
 
     /// V2-41: each person who holds a grant — by name or through a team —

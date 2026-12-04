@@ -276,12 +276,12 @@
 <style>
   .tweet-writer { display: block; max-width: 640px; margin: 4px 0; padding: 4px 16px 12px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-lg); }
   .tw-head { display: flex; gap: 12px; align-items: center; padding: 8px 0; border-bottom: var(--border) solid var(--line); }
-  .tw-label { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; }
-  .tw-state { font-size: 12px; color: var(--muted); }
+  .tw-label { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .tw-state { font-size: 13px; color: var(--muted); }
   .tw-state[data-state="dirty"] { color: var(--sev-medium); }
   .tw-state[data-state="refused"], .tw-state[data-state="changed"] { color: var(--warn); }
   .tw-state[data-state="saved"] { color: var(--live); }
-  .tw-note { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+  .tw-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
   .tw-posts { margin: 0; padding: 12px 0 0; list-style: none; }
   .tw-post { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; }
   .tw-rail { display: flex; flex-direction: column; align-items: center; }
@@ -294,7 +294,7 @@
   .tw-text::placeholder { color: var(--muted); }
   .tw-text:focus, .tw-text:global([data-sheet~=focus]) { outline: none; border-bottom-color: var(--focus); }
   .tw-side { display: flex; flex: none; flex-direction: column; gap: 2px; align-items: flex-end; width: 92px; padding-top: 8px; }
-  .tw-count { display: inline-flex; gap: 6px; align-items: center; font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .tw-count { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); white-space: nowrap; }
   .ring { width: 22px; height: 22px; transform: rotate(-90deg); }
   .ring circle { fill: none; stroke-width: 2.5; }
   .ring-bg { stroke: var(--line); }
@@ -303,25 +303,25 @@
   .tw-count[data-level="near"] .ring-fg { stroke: var(--sev-medium); }
   .tw-count[data-level="over"] { color: var(--warn); }
   .tw-count[data-level="over"] .ring-fg { stroke: var(--warn); }
-  .tw-over { font-size: 11px; color: var(--warn); }
+  .tw-over { font-size: 13px; color: var(--warn); }
   .tw-video { margin: 10px 0 0; }
   .tw-video video { display: block; width: 100%; max-height: 420px; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); }
-  .tw-video figcaption { margin-top: 4px; font-size: 11px; color: var(--muted); }
+  .tw-video figcaption { margin-top: 4px; font-size: 13px; color: var(--muted); }
   .tw-tools { display: flex; gap: 4px; align-items: center; margin-top: 8px; }
-  .tw-num { margin-left: auto; font-size: 11px; color: var(--muted); }
-  .tool { padding: 0 8px; font-size: 12px; line-height: 20px; color: var(--muted); background: none; border: var(--border) solid transparent; border-radius: var(--radius); cursor: pointer; }
+  .tw-num { margin-left: auto; font-size: 13px; color: var(--muted); }
+  .tool { padding: 0 8px; font-size: 13px; line-height: 20px; color: var(--muted); background: none; border: var(--border) solid transparent; border-radius: var(--radius); cursor: pointer; }
   .tool:hover, .tool:global([data-sheet~=hover]) { color: var(--ink); background: var(--hover); }
   .tool:focus-visible, .tool:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .tool:disabled, .tool:global([data-sheet~=disabled]) { color: var(--disabled); background: none; cursor: not-allowed; }
   .add { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-top: 8px; padding: 0; font-size: 18px; line-height: 1; color: var(--accent); background: var(--card); border: var(--border) solid var(--line); border-radius: 50%; cursor: pointer; }
   .add:hover, .add:global([data-sheet~=hover]) { background: var(--hover); border-color: var(--accent); }
   .add:focus-visible, .add:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .btn { display: inline-flex; gap: 5px; align-items: center; padding: 1px 10px; font-size: 12px; line-height: 20px; white-space: nowrap; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
+  .btn { display: inline-flex; gap: 5px; align-items: center; padding: 1px 10px; font-size: 13px; line-height: 20px; white-space: nowrap; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
   .btn.primary { color: var(--bg); background: var(--accent); border-color: var(--accent); }
   .btn.primary:hover, .btn.primary:global([data-sheet~=hover]) { opacity: .88; }
   .btn:focus-visible, .btn:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .btn:disabled, .btn.primary:disabled, .btn:global([data-sheet~=disabled]) { color: var(--disabled); background: var(--card); border-color: var(--line); cursor: not-allowed; }
-  .btn kbd { padding: 0 3px; font-family: var(--font-text); font-size: 10px; line-height: 14px; color: inherit; border: var(--border) solid currentColor; border-radius: var(--radius-sm); opacity: .7; }
+  .btn kbd { padding: 0 3px; font-family: var(--font-text); font-size: 13px; line-height: 14px; color: inherit; border: var(--border) solid currentColor; border-radius: var(--radius-sm); opacity: .7; }
   @media (prefers-reduced-motion: reduce) {
     .ring-fg { transition: none; }
   }

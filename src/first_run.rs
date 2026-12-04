@@ -1,4 +1,4 @@
-//! DIST-14: `menger` with no flags — the first run, which just works.
+//! DIST-14: `menger start` with no flags — the first run, which just works.
 //!
 //! Still never open mode (ACCESS-24). With no login provider and every
 //! listener on loopback, menger signs its one person in by itself, the way
@@ -22,7 +22,15 @@
 //! `menger login` reads.
 //!
 //! Beyond loopback (`--bind`, a `--public-url` off this machine) with no
-//! provider, menger refuses, saying which flag to add ([`refusal`]).
+//! provider, menger refuses, saying which flag to add ([`mode`]).
+//!
+//! DIST-26: that is the build with login (`--features login`). The default
+//! build has none ([`Mode::Open`], [`open_mode`]): the same local admin key,
+//! but no link — every request on loopback that carries no credential is
+//! that admin ([`local_admin_context`]); the banner prints the app's address
+//! ([`open_url`]) and says who that lets in ([`OPEN_WHO`]); `menger login`
+//! prints the address ([`open_address`]). Every flag that needs a login or a
+//! reach beyond this machine is refused at start, naming the build that has it.
 
 use crate::login::Provider;
 use plexus_rpc::core::plexus::AuthContext;
@@ -58,6 +66,9 @@ pub enum Mode {
     Providers,
     /// None named, on loopback: the local admin and one-time links.
     Local,
+    /// DIST-26: built without login — on loopback alone, every caller with no
+    /// credential the local admin.
+    Open,
 }
 
 /// Whether a server bound at `bind`, reached at `public_url`, is reached
@@ -100,12 +111,70 @@ pub fn mode(providers: &[Provider], identity: bool, stdio: bool, bind: IpAddr, p
         return Err(format!(
             "can't be reached from other machines ({what}) without a way to sign in.\n\
              Add a login provider, for example:\n\
-             \x20 menger {what} --auth-provider workos=<client-id> --admin <your principal>\n\
+             \x20 menger start {what} --auth-provider workos=<client-id> --admin <your principal>\n\
              or leave out {} to run on this machine only (it then signs you in with a one-time link).",
             what.split(' ').next().unwrap_or("--bind")
         ));
     }
     Ok(Mode::Local)
+}
+
+/// DIST-26: how a menger built without login starts, or why it does not:
+/// `given` is the login flags the start was given ([`crate::cli::LOGIN_FLAGS`],
+/// by their long names), each refused; `--bind` beyond loopback and a
+/// `--public-url` off this machine are refused; `--stdio` as ever. Each
+/// refusal names the one fix — the build with login.
+pub fn open_mode(given: &[String], stdio: bool, bind: IpAddr, public_url: Option<&str>) -> Result<Mode, String> {
+    if stdio {
+        return mode(&[], false, true, bind, public_url);
+    }
+    let fix = crate::cli::WITH_LOGIN;
+    if !given.is_empty() {
+        let all = given.join(", ");
+        return Err(format!(
+            "{all}: needs login, and this menger is built without it — it has no sign-in and serves this machine alone.\n\
+             Build it with login:\n\
+             \x20 {fix}"
+        ));
+    }
+    if beyond_loopback(bind, public_url) {
+        let what = match public_url {
+            Some(u) if bind.is_loopback() => format!("--public-url {u}"),
+            _ => format!("--bind {bind}"),
+        };
+        return Err(format!(
+            "can't be reached from other machines ({what}): this menger is built without login, so anyone who reached it would be its admin.\n\
+             It serves this machine alone. To serve beyond it, with a way to sign in, build it with login:\n\
+             \x20 {fix}"
+        ));
+    }
+    Ok(Mode::Open)
+}
+
+/// DIST-26: the banner's line saying who reaches a menger without login.
+pub const OPEN_WHO: &str = "who:   anyone on this machine reaches this menger as its admin (it has no login)";
+
+/// DIST-26: the app's address without login — no token in it.
+pub fn open_url(shell_port: u16) -> String {
+    format!("http://127.0.0.1:{shell_port}/")
+}
+
+/// DIST-26: who a request without a credential is, without login — the
+/// local admin `principal` (`key:<hex>`), a sign-in that never ends.
+pub fn local_admin_context(principal: &str) -> AuthContext {
+    let meta = serde_json::json!({ "principal": principal, "name": "local admin", "provider": "local", "auth_method": "none" });
+    AuthContext::new(principal.to_string(), "local".into(), vec![], meta)
+}
+
+/// DIST-26: `menger login` without login — the address of the menger
+/// running on `data_dir`, or why there is none.
+pub fn open_address(data_dir: &Path) -> Result<String, String> {
+    let not_running = || format!("menger isn't running on {}. Start it with `menger start`.", shown(data_dir));
+    let running = Running::read(data_dir).ok_or_else(not_running)?;
+    if std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], running.shell_port).into(), std::time::Duration::from_secs(2)).is_err() {
+        return Err(not_running());
+    }
+    Ok(open_url(running.shell_port))
 }
 
 /// The data directory, made (0700) when missing.
@@ -231,14 +300,80 @@ impl plexus_login::once::OnceLinks for OnceLinks {
 }
 
 /// Where a running server listens, as `local.json` keeps it.
+///
+/// DIST-29: and, from 0.11, what `menger stop` and `menger status` need to
+/// know it again — when its process started (so a pid a later process took
+/// is never trusted, [`crate::background::live`]) and what its banner says
+/// ([`Serving`]). Both are absent in a file an earlier menger wrote.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Running {
     pub pid: u32,
     pub ws_port: u16,
     pub shell_port: u16,
+    /// When the process started, in the system's own clock ticks since boot
+    /// (`/proc/<pid>/stat`, field 22) — where the system says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started: Option<u64>,
+    /// How it serves: what its banner is made from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serving: Option<Serving>,
+}
+
+/// DIST-29: how a running server serves — what a banner printed by another
+/// command (a detached start, `menger status`) is made from.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Serving {
+    /// Its version.
+    pub version: String,
+    /// How it signs people in.
+    pub mode: ServingMode,
+    /// Its database file.
+    pub db: PathBuf,
+    /// Whether it serves the web app (`--no-shell`: not).
+    pub shell: bool,
+    /// Whether it serves `/mcp` (`--no-mcp`: not).
+    pub mcp: bool,
+    /// The address it is bound to (`--bind`).
+    pub bind: IpAddr,
+    /// Where people open it, with providers: `--public-url`'s, else the app's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// [`Mode`], as `local.json` keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServingMode {
+    Providers,
+    Local,
+    Open,
+}
+
+impl From<&Mode> for ServingMode {
+    fn from(m: &Mode) -> Self {
+        match m {
+            Mode::Providers => ServingMode::Providers,
+            Mode::Local => ServingMode::Local,
+            Mode::Open => ServingMode::Open,
+        }
+    }
 }
 
 impl Running {
+    /// Where a server listens, and nothing else said.
+    pub fn at(pid: u32, ws_port: u16, shell_port: u16) -> Running {
+        Running { pid, ws_port, shell_port, started: None, serving: None }
+    }
+
+    /// DIST-29: `dir/local.json` removed when it names `pid` — what a server
+    /// does as it ends (SIGTERM, Ctrl-C), so a file left there is a server's
+    /// that was killed.
+    pub fn remove_if(dir: &Path, pid: u32) {
+        if Running::read(dir).is_some_and(|r| r.pid == pid) {
+            let _ = std::fs::remove_file(dir.join(RUNNING_FILE));
+        }
+    }
+
     /// Written to `dir/local.json` when the server listens.
     pub fn write(&self, dir: &Path) -> anyhow::Result<()> {
         let tmp = dir.join(format!("{RUNNING_FILE}.tmp"));
@@ -261,20 +396,29 @@ pub fn link(shell_port: u16, token: &str) -> String {
 /// `menger login`: a fresh link for the server running on `data_dir`, or
 /// why there is none.
 pub fn login(data_dir: &Path) -> Result<String, String> {
-    let not_running = || format!("menger isn't running on {}. Start it with `menger`.", shown(data_dir));
+    let not_running = || format!("menger isn't running on {}. Start it with `menger start`.", shown(data_dir));
     let running = Running::read(data_dir).ok_or_else(not_running)?;
     if std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], running.shell_port).into(), std::time::Duration::from_secs(2)).is_err() {
         return Err(not_running());
     }
-    if !data_dir.join(KEY_FILE).exists() {
+    // DIST-29: a detached provider's server says so in `local.json`; a key
+    // left by an earlier local start is not its.
+    let providers = running.serving.as_ref().is_some_and(|s| s.mode == ServingMode::Providers);
+    if providers || !data_dir.join(KEY_FILE).exists() {
         return Err(format!(
             "the menger running on {} signs people in with a login provider, not a one-time link: open http://127.0.0.1:{}/",
             shown(data_dir),
             running.shell_port
         ));
     }
-    let token = mint_in(&data_dir.join("once")).map_err(|e| format!("can't make a sign-in link in {}: {e}", shown(data_dir)))?;
+    let token = mint(data_dir).map_err(|e| format!("can't make a sign-in link in {}: {e}", shown(data_dir)))?;
     Ok(link(running.shell_port, &token))
+}
+
+/// DIST-29: a fresh one-time token in `data_dir`'s links — what a start, a
+/// detached start's command and `menger login` hand a person.
+pub fn mint(data_dir: &Path) -> anyhow::Result<String> {
+    mint_in(&data_dir.join("once"))
 }
 
 /// A path as a person reads it: under the home directory, `~/…`.
@@ -365,7 +509,7 @@ pub fn agent_lines(handed: &Handed, data_dir: &Path, ws_port: u16) -> Vec<String
 /// `menger login --agent`: the agent line for the server running on
 /// `data_dir`, or why there is none.
 pub fn login_agent(data_dir: &Path) -> Result<String, String> {
-    let not_running = || format!("menger isn't running on {}. Start it with `menger`.", shown(data_dir));
+    let not_running = || format!("menger isn't running on {}. Start it with `menger start`.", shown(data_dir));
     let running = Running::read(data_dir).ok_or_else(not_running)?;
     if std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], running.ws_port).into(), std::time::Duration::from_secs(2)).is_err() {
         return Err(not_running());
@@ -385,12 +529,24 @@ pub fn login_agent(data_dir: &Path) -> Result<String, String> {
 /// then DIST-21's `mcp:` line), the data, how to stop it — and a port that
 /// moved, said.
 pub fn banner(version: &str, url: &str, once: bool, agents: &[String], db: &Path, moved: &[String]) -> String {
+    banner_with(version, url, once, agents, db, None, "Ctrl-C", moved)
+}
+
+/// DIST-29: [`banner`] with how it is stopped (`Ctrl-C` in the foreground,
+/// `menger stop` in the background) and, in the background, the log under
+/// the data.
+#[allow(clippy::too_many_arguments)]
+pub fn banner_with(version: &str, url: &str, once: bool, agents: &[String], db: &Path, log: Option<&Path>, stop: &str, moved: &[String]) -> String {
     let note = if once { "   (one-time; `menger login` for another)" } else { "" };
     let mut out = format!("menger {version} — running\n  open:  {url}{note}\n");
     for a in agents {
         out.push_str(&format!("  {a}\n"));
     }
-    out.push_str(&format!("  data:  {}\n  stop:  Ctrl-C\n", shown(db)));
+    out.push_str(&format!("  data:  {}\n", shown(db)));
+    if let Some(log) = log {
+        out.push_str(&format!("  log:   {}\n", shown(log)));
+    }
+    out.push_str(&format!("  stop:  {stop}\n"));
     for m in moved {
         out.push_str(&format!("  note:  {m}\n"));
     }
@@ -416,6 +572,8 @@ mod tests {
 
         let bound = mode(&[], false, false, "0.0.0.0".parse().unwrap(), None).unwrap_err();
         assert!(bound.contains("--bind 0.0.0.0") && bound.contains("--auth-provider"), "{bound}");
+        // DIST-29: the line it suggests starts menger the one way it starts.
+        assert!(bound.contains("menger start --bind 0.0.0.0 --auth-provider"), "{bound}");
         let public = mode(&[], false, false, lo(), Some("https://tickets.example")).unwrap_err();
         assert!(public.contains("--public-url https://tickets.example") && public.contains("--auth-provider"), "{public}");
         let stdio = mode(&key, false, true, lo(), None).unwrap_err();
@@ -423,6 +581,35 @@ mod tests {
         for m in [bound, public, stdio] {
             assert!(!["ACCESS-", "DIST-", "RUN-"].iter().any(|id| m.contains(id)), "no ticket ids: {m}");
         }
+    }
+
+    /// DIST-26: without login, loopback alone and no login flag: every one
+    /// given is refused, as is a reach beyond this machine — each naming the
+    /// build with login.
+    #[test]
+    fn without_login_every_login_flag_and_every_reach_beyond_loopback_is_refused() {
+        assert_eq!(open_mode(&[], false, lo(), None), Ok(Mode::Open));
+        assert_eq!(open_mode(&[], false, "::1".parse().unwrap(), Some("http://localhost:4456")), Ok(Mode::Open));
+        let flag = open_mode(&["--auth-provider".into(), "--trusted-proxy".into()], false, lo(), None).unwrap_err();
+        assert!(flag.contains("--auth-provider, --trusted-proxy") && flag.contains("--features login"), "{flag}");
+        let bound = open_mode(&[], false, "0.0.0.0".parse().unwrap(), None).unwrap_err();
+        assert!(bound.contains("--bind 0.0.0.0") && bound.contains("--features login"), "{bound}");
+        let public = open_mode(&[], false, lo(), Some("https://tickets.example")).unwrap_err();
+        assert!(public.contains("--public-url https://tickets.example") && public.contains("--features login"), "{public}");
+        assert!(open_mode(&[], true, lo(), None).unwrap_err().contains("--stdio"));
+        for m in [flag, bound, public] {
+            assert!(!["ACCESS-", "DIST-", "RUN-"].iter().any(|id| m.contains(id)), "no ticket ids: {m}");
+        }
+    }
+
+    /// DIST-26: the local admin as a caller — signed in, its principal the key's.
+    #[test]
+    fn the_local_admin_context_names_the_key_and_is_signed_in() {
+        let admin = format!("key:{}", "cd".repeat(32));
+        let ctx = local_admin_context(&admin);
+        assert!(ctx.is_authenticated());
+        assert_eq!(ctx.principal().map(|p| p.to_string()), Some(admin));
+        assert_eq!(open_url(4456), "http://127.0.0.1:4456/");
     }
 
     #[test]
@@ -466,7 +653,7 @@ mod tests {
         assert!(login(dir.path()).unwrap_err().contains("isn't running"));
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
-        Running { pid: 1, ws_port: 1, shell_port: port }.write(dir.path()).unwrap();
+        Running::at(1, 1, port).write(dir.path()).unwrap();
         assert!(login(dir.path()).unwrap_err().contains("login provider"), "no local key: a provider's server");
         local_admin(dir.path()).unwrap();
         let link = login(dir.path()).unwrap();

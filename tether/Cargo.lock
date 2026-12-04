@@ -2217,11 +2217,11 @@ dependencies = [
 
 [[package]]
 name = "menger-tickets-api"
-version = "0.8.0"
+version = "0.12.0"
 dependencies = [
  "futures",
- "plexus-client 0.8.0",
- "plexus-macros 0.8.0",
+ "plexus-client 0.11.0",
+ "plexus-macros 0.11.2",
  "pulldown-cmark",
  "schemars",
  "serde",
@@ -2675,9 +2675,9 @@ dependencies = [
 
 [[package]]
 name = "plexus-client"
-version = "0.8.0"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48817df33842f1ffb248275b2b05cb9aab52bd4d013501bdcf103f5c24304d63"
+checksum = "150a94986ca3647817fada7eae0b269313228798968f56af891bdb47404188d1"
 dependencies = [
  "futures-core",
  "futures-util",
@@ -2763,10 +2763,11 @@ dependencies = [
 
 [[package]]
 name = "plexus-macros"
-version = "0.8.0"
+version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0a9298423ad52ca15b4782057c08b1a6f37a06300b5a3d86d5bb50b9a58dbb16"
+checksum = "ac1c98f0c92bc14e96f9fc603c4f7c7506da75e72c8054e33ec4a085e9917eed"
 dependencies = [
+ "heck",
  "proc-macro-crate 3.5.0",
  "proc-macro2",
  "quote",

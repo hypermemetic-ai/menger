@@ -267,6 +267,10 @@ fn the_enums_read_every_alias_and_say_their_canonical_spelling() {
     assert_eq!(serde_json::to_value(SeverityChange::Clear).unwrap(), json!("none"));
     assert_eq!(de::<DeleteChildren>("Reparent"), Ok(DeleteChildren::Reparent));
     assert_eq!(de::<AmendedField>("title"), Ok(AmendedField::Title));
+    assert_eq!(de::<FindOrder>(" Recent "), Ok(FindOrder::Recent));
+    assert!(de::<FindOrder>("best").unwrap_err().contains("id (the store's order"));
+    assert_eq!(de::<SearchOrder>("BEST"), Ok(SearchOrder::Best));
+    assert!(de::<SearchOrder>("id").unwrap_err().contains("best (the best match first)"));
     // The schema stays the closed enum of the canonical spellings — an
     // `enum`, or (variants with docs) a `oneOf` of `enum`s and `const`s.
     let schema = serde_json::to_value(schemars::schema_for!(Status)).unwrap();
@@ -292,9 +296,11 @@ fn every_enum_a_method_takes_is_a_closed_enum_in_the_schema() {
     assert_eq!(closed::<Status>().len(), Status::ALL.len());
     assert_eq!(closed::<Kind>(), Kind::ALL.map(|k| k.as_str().to_string()));
     assert_eq!(closed::<Severity>(), ["Critical", "High", "Medium", "Low"]);
-    assert_eq!(closed::<crate::members::Role>(), ["chatter", "viewer", "deployer", "editor", "admin"]);
+    assert_eq!(closed::<crate::members::Role>(), ["chatter", "agent_user", "viewer", "deployer", "editor", "admin"]);
     assert_eq!(closed::<CallerSource>(), ["app", "api", "pipeline"]);
     assert_eq!(closed::<DeleteChildren>(), ["reparent", "delete"]);
+    assert_eq!(closed::<FindOrder>(), ["id", "recent"]);
+    assert_eq!(closed::<SearchOrder>(), ["best", "recent"]);
     assert_eq!(closed::<SeverityChange>(), ["Critical", "High", "Medium", "Low", "none"]);
 }
 
@@ -344,4 +350,22 @@ fn a_shortcode_may_hold_hyphens_and_a_ticket_splits_at_its_last() {
 fn a_saved_filter_is_named_and_its_source_is_kept_unread() {
     holds::<FilterName>(&["Open builds", " Plexus-Ready ", "Über"], &["", "  ", "--", &"a".repeat(crate::saved_filters::NAME_MAX + 1)]);
     holds::<FilterSource>(&["", "kind build", "kind wobbly", "status ("], &[&"a".repeat(crate::limits::FILTER_MAX + 1)]);
+}
+
+/// ACCESS-66: a request's note and state read as their text; its id is the
+/// number it is, 1 and up — refused at the wire, before the method runs.
+#[test]
+fn a_request_s_id_note_and_state_are_types() {
+    holds::<RequestNote>(&["to attach my laptop", "", "two\nlines", &"n".repeat(REQUEST_NOTE_MAX)], &["\u{7}bell", &"n".repeat(REQUEST_NOTE_MAX + 1)]);
+    assert_eq!("  why  ".parse::<RequestNote>().unwrap().given().as_deref(), Some("why"));
+    assert_eq!("   ".parse::<RequestNote>().unwrap().given(), None, "blank is no note");
+    holds::<RequestState>(&["open", "granted", "declined", "withdrawn"], &["", "closed", "approved"]);
+    assert_eq!("Open".parse::<RequestState>(), Ok(RequestState::Open));
+    let id: RequestId = serde_json::from_value(json!(12)).unwrap();
+    assert_eq!((id.get(), serde_json::to_value(id).unwrap()), (12, json!(12)), "an integer on the wire");
+    for bad in [json!(0), json!(-1), json!("12"), json!(1.5)] {
+        assert!(serde_json::from_value::<RequestId>(bad.clone()).is_err(), "{bad} accepted");
+    }
+    assert_eq!("7".parse::<RequestId>().map(RequestId::get), Ok(7));
+    assert!("0".parse::<RequestId>().is_err() && "x".parse::<RequestId>().is_err());
 }

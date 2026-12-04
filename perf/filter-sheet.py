@@ -44,7 +44,7 @@ def start(binary, db, tag):
     ws, = free(1)
     log = os.path.join(LOGS, f"{tag}.log")
     t = time.perf_counter()
-    p = subprocess.Popen([binary, "--db-path", db, "--port", str(ws), "--no-shell", *WHO.args()],
+    p = subprocess.Popen([binary, "start", "--foreground", "--db-path", db, "--port", str(ws), "--no-shell", *WHO.args()],
                          stdout=open(log, "w"), stderr=subprocess.STDOUT, env={**os.environ, "PLEXUS_NO_REGISTRY": "1", "NO_COLOR": "1"})
     wait_ready(p, ws, deadline_s=3600, log=log)
     serving = time.perf_counter() - t

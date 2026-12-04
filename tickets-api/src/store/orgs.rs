@@ -253,22 +253,41 @@ impl Store {
     /// (`group_changed`). Renaming to an alias it had takes the name back.
     ///
     /// ACCESS-11: by `by` — the system, or admin on the organization (as
-    /// it is called now) or on `*`.
+    /// it is called now) or on `*`. ACCESS-72: or, for a person's own
+    /// organization, its owner ([`crate::access::user::OwnerOf`]). Any
+    /// rename clears the mark that its name is the one the service made
+    /// ([`super::personal`]), so the service never names it again.
     pub async fn rename_org(&self, by: impl Into<Authority>, from: &str, to: &str) -> Result<Org, StoreError> {
         let by = by.into();
+        let veiled = by.is_owner();
+        self.rename_as(from, to, veiled, move |r, row, old| match by.owns(old) && r.owners.contains_key(&row) {
+            true => Ok(()),
+            false => org_admin(&by, old),
+        })
+        .await
+    }
+
+    /// [`Store::rename_org`] once `may` has said yes of the organization's
+    /// row and its name now, under the write's serial — ACCESS-72: the
+    /// sign-in's naming asks it there whether the name is still the made one.
+    /// `veiled`: a refusal for a taken name names no other organization.
+    pub(super) async fn rename_as(&self, from: &str, to: &str, veiled: bool, may: impl FnOnce(&Registry, i64, &OrgId) -> Result<(), StoreError>) -> Result<Org, StoreError> {
         let to = OrgId::new(to.trim()).map_err(StoreError::Invalid)?;
         let serial = self.serial().await;
         let (row, old, moved) = {
             let cache = self.tickets.read().expect("store lock poisoned");
             let r = &cache.shortcodes;
             let (row, old) = org_in(r, from)?;
-            org_admin(&by, old)?;
+            may(r, row, old)?;
             let old = old.clone();
             if old == to {
                 return Ok(org_card(&cache, row, &old));
             }
             let own_alias = r.aliases.get(to.as_str()) == Some(&row);
             if let Some(why) = r.taken_name(&to).filter(|_| !own_alias) {
+                // ACCESS-72: an owner who administers nothing is not told
+                // whose name it is or was.
+                let why = if veiled { format!("`{to}` is taken: an organization's name is unique, and a name one had still names it — pick another (nothing was changed)") } else { why };
                 return Err(StoreError::Invalid(why));
             }
             let moved: Vec<(Grant, Scope)> = cache
@@ -287,6 +306,7 @@ impl Store {
                 tx.execute("UPDATE orgs SET name = ?2 WHERE id = ?1", params![row, new.as_str()])?;
                 tx.execute("DELETE FROM org_aliases WHERE name = ?1", [new.as_str()])?;
                 tx.execute("INSERT OR REPLACE INTO org_aliases (name, org) VALUES (?1, ?2)", params![stored.as_str(), row])?;
+                personal::renamed(tx, row)?;
                 for (g, scope) in &tx_moved {
                     members::delete(tx, &g.principal, &g.scope)?;
                     members::store(tx, &Grant { scope: scope.clone(), ..g.clone() })?;
@@ -298,6 +318,7 @@ impl Store {
                 r.orgs.insert(row, to.clone());
                 r.aliases.remove(to.as_str());
                 r.aliases.insert(old.as_str().to_string(), row);
+                r.made.remove(&row);
                 let ids: Vec<ShortcodeId> = r.entries.values().filter(|e| e.org == row).map(|e| e.sc.id.clone()).collect();
                 for id in &ids {
                     if let Some(e) = r.entries.get_mut(id) {
@@ -327,7 +348,8 @@ impl Store {
     /// shortcode (a ticket, or a deleted ticket's tombstone, which
     /// `undelete` brings back), and for the first organization, which every
     /// shortcode nobody placed is in. Its grants and its old names go with
-    /// it. The organization's name, and how many grants went.
+    /// it — ACCESS-66: and every request made to it. The organization's
+    /// name, and how many grants went.
     ///
     /// ACCESS-11: by `by`, as [`Store::rename_org`].
     pub async fn delete_org(&self, by: impl Into<Authority>, name: &str) -> Result<(OrgId, u32), StoreError> {
@@ -379,6 +401,8 @@ impl Store {
                 // ORG-13: and its epics, and every choice of one.
                 tx.execute("DELETE FROM era_choices WHERE org = ?1", [row])?;
                 tx.execute("DELETE FROM eras WHERE org = ?1", [row])?;
+                // ACCESS-66: and every request made to it.
+                tx.execute("DELETE FROM access_requests WHERE org = ?1", [row])?;
                 tx.execute("DELETE FROM orgs WHERE id = ?1", [row])?;
                 Ok(())
             },
@@ -387,6 +411,7 @@ impl Store {
                 cache.shortcodes.aliases.retain(|_, r| *r != row);
                 cache.shortcodes.eras.retain(|_, e| e.org != row);
                 cache.shortcodes.choices.retain(|(_, o), _| *o != row);
+                cache.requests.by_id.retain(|_, r| r.org != row);
                 for g in gone {
                     cache.members.remove(&g.principal, &g.scope);
                 }

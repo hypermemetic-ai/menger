@@ -181,6 +181,8 @@ pub struct Authority(AuthorityBy);
 enum AuthorityBy {
     System,
     Admin(AdminOf),
+    /// ACCESS-72: the owner of a person's own organization, for it alone.
+    Owner(crate::access::user::OwnerOf),
 }
 
 impl From<&System> for Authority {
@@ -192,6 +194,12 @@ impl From<&System> for Authority {
 impl From<AdminOf> for Authority {
     fn from(a: AdminOf) -> Self {
         Self(AuthorityBy::Admin(a))
+    }
+}
+
+impl From<crate::access::user::OwnerOf> for Authority {
+    fn from(o: crate::access::user::OwnerOf) -> Self {
+        Self(AuthorityBy::Owner(o))
     }
 }
 
@@ -376,15 +384,6 @@ impl Authority {
         }
     }
 
-    /// ACCESS-22: whether it is admin on some scope, or the system — what
-    /// making a team takes.
-    pub(super) fn administers_somewhere(&self, what: &str) -> Result<(), StoreError> {
-        let _ = what;
-        match &self.0 {
-            AuthorityBy::System | AuthorityBy::Admin(_) => Ok(()),
-        }
-    }
-
     /// Whether it is admin on exactly `scope`, or the system.
     pub(super) fn admin_on(&self, scope: &Scope, what: &str) -> Result<(), StoreError> {
         match &self.0 {
@@ -394,7 +393,16 @@ impl Authority {
         }
     }
 
+    /// ACCESS-72: whether it is the owner's proof for the organization
+    /// named `org` now.
+    pub(super) fn owns(&self, org: &crate::address::OrgId) -> bool {
+        matches!(&self.0, AuthorityBy::Owner(o) if o.org() == org)
+    }
 
+    /// ACCESS-72: whether it is an owner's proof, of any organization.
+    pub(super) fn is_owner(&self) -> bool {
+        matches!(&self.0, AuthorityBy::Owner(_))
+    }
 }
 
 /// ACCESS-11: of many permits, whether they are for exactly the tickets of

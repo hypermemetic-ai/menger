@@ -339,6 +339,66 @@ fn breaks(pkgs: &[(String, String, Option<String>)], wanted: &[&str], together: 
     out
 }
 
+/// KEEL-48: the Plexus line menger is on — the fixed one, 0.11 — each crate
+/// with its floor (the security releases of 2026-11-10: KEEL-19, KEEL-29,
+/// KEEL-31, KEEL-32, KEEL-33; and of 2026-11-11: ONE-6's address scopes in
+/// plexus-auth-core 0.3.4, ONE-7 and KEEL-51 in plexus-core 0.11.3, with
+/// KEEL-54 and KEEL-59 — 0.11.4 was never published): (crate, the minor line
+/// `major.minor`, the least patch). The graph holds each once, on its line,
+/// at no less.
+const PLEXUS_LINE: &[(&str, &str, u64)] = &[
+    ("plexus-rpc", "0.11", 0),
+    ("plexus-core", "0.11", 3),
+    ("plexus-macros", "0.11", 2),
+    ("plexus-client", "0.11", 0),
+    ("plexus-transport", "0.10", 1),
+    ("plexus-auth-core", "0.3", 4),
+    ("plexus-login", "0.5", 0),
+    ("plexus-webapp", "0.4", 0),
+    ("plexus-ui-service", "0.4", 1),
+    ("plexus-ui-compiler", "0.4", 1),
+];
+
+/// What the graph `pkgs` breaks of [`PLEXUS_LINE`]: a crate missing, held
+/// twice, on another line or below its floor.
+fn line_breaks(pkgs: &[(String, String, Option<String>)], line: &[(&str, &str, u64)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (name, minor, floor) in line {
+        let found: Vec<&str> = pkgs.iter().filter(|(n, _, _)| n == name).map(|(_, v, _)| v.as_str()).collect();
+        match found.as_slice() {
+            [] => out.push(format!("{name}: not in the graph")),
+            [v] => {
+                let (at, patch) = v.rsplit_once('.').unwrap_or((v, ""));
+                match patch.parse::<u64>() {
+                    Ok(p) if at == *minor && p >= *floor => {}
+                    _ => out.push(format!("{name} {v}: not on the {minor} line at {minor}.{floor} or later")),
+                }
+            }
+            many => out.push(format!("{name}: {} versions in the graph ({}), one line holds one", many.len(), many.join(", "))),
+        }
+    }
+    out
+}
+
+#[test]
+fn the_plexus_line_is_the_fixed_one() {
+    let broken = line_breaks(&sources(&metadata()), PLEXUS_LINE);
+    assert!(broken.is_empty(), "KEEL-48: menger is on the Plexus 0.11 line, each crate once, at its floor:\n  {}", broken.join("\n  "));
+}
+
+#[test]
+fn the_line_check_reads_what_it_is_given() {
+    let src = |n: &str, v: &str| (n.to_string(), v.to_string(), None);
+    let line: &[(&str, &str, u64)] = &[("plexus-core", "0.11", 2)];
+    assert!(line_breaks(&[src("plexus-core", "0.11.2")], line).is_empty());
+    assert!(line_breaks(&[src("plexus-core", "0.11.9")], line).is_empty(), "a later patch is the line");
+    assert_eq!(line_breaks(&[src("plexus-core", "0.11.1")], line), ["plexus-core 0.11.1: not on the 0.11 line at 0.11.2 or later"]);
+    assert_eq!(line_breaks(&[src("plexus-core", "0.8.0")], line), ["plexus-core 0.8.0: not on the 0.11 line at 0.11.2 or later"]);
+    assert_eq!(line_breaks(&[src("plexus-core", "0.12.0")], line).len(), 1, "another minor is another line");
+    assert_eq!(line_breaks(&[src("plexus-core", "0.11.2"), src("plexus-core", "0.8.0")], line).len(), 1, "two in the graph");
+    assert_eq!(line_breaks(&[], line), ["plexus-core: not in the graph"]);
+}
+
 /// The line of `script` that builds the tool from the framework's checkout:
 /// cargo with `--manifest-path` and `-p plexus-ui-cli`, never into
 /// `../plexus-ui` (V2-47: the checkout `scripts/plexus-ui-src` names).
@@ -503,7 +563,7 @@ fn nothing_reads_the_moved_paths() {
 /// V2-24: the media service is menger's own crate, as the tickets service is.
 /// V2-29: and the notes service (NOTES-3: the docs service renamed). V2-31: and the quota service. CODE-2: and
 /// the code service. LOGS-2: and the logs service.
-const OWN: &[&str] = &["menger", "menger-code", "menger-logs", "menger-media", "menger-notes", "menger-quota", "menger-tickets-api"];
+const OWN: &[&str] = &["menger", "menger-code", "menger-logs", "menger-media", "menger-notes", "menger-quota", "menger-shares", "menger-tickets-api"];
 
 /// What the graph `pkgs` (with `members`, the workspace's member names)
 /// breaks of FRAME-7's first row: the members are exactly [`OWN`], no
@@ -787,17 +847,17 @@ fn the_checks_read_what_they_are_given() {
     assert!(moved_paths("../plexus-ui/compiler/ and dist/ui-compiler.wasm and ui-service.db").is_empty());
     assert!(moved_paths("plexus-ui-compiler/ build-ui-compiler/ my_ui-engine/ plexus-ui-service/").is_empty());
 
-    // FRAME-7: the tenant's graph — members exactly menger's own (V2-24: three; V2-29: four; V2-31: five; CODE-2: six; LOGS-2: seven), nothing
+    // FRAME-7: the tenant's graph — members exactly menger's own (V2-24: three; V2-29: four; V2-31: five; CODE-2: six; LOGS-2: seven; NOTES-22: eight), nothing
     // else under its root, no ui crate under menger's name anywhere.
     let m = Path::new("/w/menger");
-    let own = |n: &str| (n.to_string(), PathBuf::from(format!("/w/menger/{}", match n { "menger" => "", "menger-media" => "media", "menger-notes" => "notes", "menger-quota" => "quota", "menger-code" => "code", "menger-logs" => "logs", _ => "tickets-api" })));
-    let members = [String::from("menger-tickets-api"), String::from("menger"), String::from("menger-media"), String::from("menger-notes"), String::from("menger-quota"), String::from("menger-code"), String::from("menger-logs")];
-    assert!(tenant_breaks(&[own("menger"), own("menger-tickets-api"), own("menger-media"), own("menger-notes"), own("menger-quota"), own("menger-code"), own("menger-logs"), pkgs[2].clone()], &members, m).is_empty());
+    let own = |n: &str| (n.to_string(), PathBuf::from(format!("/w/menger/{}", match n { "menger" => "", "menger-media" => "media", "menger-notes" => "notes", "menger-quota" => "quota", "menger-code" => "code", "menger-logs" => "logs", "menger-shares" => "shares", _ => "tickets-api" })));
+    let members = [String::from("menger-tickets-api"), String::from("menger"), String::from("menger-media"), String::from("menger-notes"), String::from("menger-quota"), String::from("menger-code"), String::from("menger-logs"), String::from("menger-shares")];
+    assert!(tenant_breaks(&[own("menger"), own("menger-tickets-api"), own("menger-media"), own("menger-notes"), own("menger-quota"), own("menger-code"), own("menger-logs"), own("menger-shares"), pkgs[2].clone()], &members, m).is_empty());
     let extra = [own("menger"), ("menger-ui-kit".to_string(), PathBuf::from("/w/elsewhere/kit")), ("plexus-ui-service".to_string(), PathBuf::from("/w/menger/vendor/s"))];
     assert_eq!(
         tenant_breaks(&extra, &members[..1], m),
         [
-            "the workspace's members are [\"menger-tickets-api\"], not [\"menger\", \"menger-code\", \"menger-logs\", \"menger-media\", \"menger-notes\", \"menger-quota\", \"menger-tickets-api\"]".to_string(),
+            "the workspace's members are [\"menger-tickets-api\"], not [\"menger\", \"menger-code\", \"menger-logs\", \"menger-media\", \"menger-notes\", \"menger-quota\", \"menger-shares\", \"menger-tickets-api\"]".to_string(),
             "menger-ui-kit: a ui crate under menger's name (/w/elsewhere/kit)".to_string(),
             "plexus-ui-service: a package of menger's own (/w/menger/vendor/s)".to_string(),
         ]
@@ -1134,6 +1194,15 @@ fn svelte_imports(src: &str) -> Vec<String> {
         .collect()
 }
 
+/// The components a real Svelte source places by a mark in its markup,
+/// `<div data-component="<name>">` — the contract's bound mark, which the
+/// host fills as it fills an imported one. A page places its one screen so
+/// (page-editor's editor-screen, page-sheet's sheet-page), and the part every
+/// page carries (agent-follow).
+fn svelte_marks(src: &str) -> Vec<String> {
+    src.split("data-component=\"").skip(1).filter_map(|rest| rest.split_once('"').map(|(name, _)| name.to_string())).collect()
+}
+
 /// What FRAME-11 finds wrong with a UI — its sources (a file name in
 /// `ui/src`, `<name>.rhx` or `<name>.svelte`, and its text), `routes.json`
 /// and `slots.json` as text: a name the routes or slots give that is no
@@ -1141,7 +1210,8 @@ fn svelte_imports(src: &str) -> Vec<String> {
 /// and a component nothing reaches (a route, a slot's layout or default, or
 /// a `<name` tag in a reached rhx source, or a sibling a reached svelte/1
 /// source imports, `import X from "./<name>.svelte"` — FRAME-19, FRAME-25 —
-/// or places by its bound mark, `import X from "plexus-ui:<name>"` — FRAME-29).
+/// or places by its bound mark, `import X from "plexus-ui:<name>"` — FRAME-29 —
+/// or by a mark in its markup, `data-component="<name>"`, ACCESS-69).
 fn ui_breaks(sources: &[(String, String)], routes: &str, slots: &str) -> Vec<String> {
     let mut out = Vec::new();
     let routes: Value = serde_json::from_str(routes).unwrap_or_else(|e| panic!("routes.json: {e}"));
@@ -1178,7 +1248,7 @@ fn ui_breaks(sources: &[(String, String)], routes: &str, slots: &str) -> Vec<Str
         let here = reached[at].clone();
         for (_, f, src) in components.iter().filter(|(c, _, _)| *c == here) {
             for (c, _, _) in &components {
-                let uses = if f.ends_with(".rhx") { draws_tag(src, c) } else { svelte_imports(src).iter().any(|i| i == c) };
+                let uses = if f.ends_with(".rhx") { draws_tag(src, c) } else { svelte_imports(src).iter().chain(&svelte_marks(src)).any(|i| i == c) };
                 if !reached.contains(c) && uses {
                     reached.push(c.clone());
                 }
@@ -1307,6 +1377,10 @@ fn the_dialect_is_svelte() {
     let importer = "<script module>\n  export const uses = [];\n</script>\n<script>\n  import Chip from \"./c-chip.svelte\";\n  import { live } from \"plexus-ui/host\";\n</script>\n<Chip/>\n";
     assert_eq!(svelte_imports(importer), ["c-chip"]);
     assert!(ui_breaks(&given(&[("a-layout.rhx", "<p/>"), ("b-rows.svelte", importer), ("c-chip.svelte", sv), ("x-page.rhx", "<p/>")]), routes, slots).is_empty());
+    // ACCESS-69: and so is one a reached svelte/1 source places by a mark in its markup.
+    let marker = "<script module>\n  export const uses = [];\n</script>\n<div data-slot=\"chip\" data-component=\"c-chip\" data-id={id}></div>\n";
+    assert_eq!(svelte_marks(marker), ["c-chip"]);
+    assert!(ui_breaks(&given(&[("a-layout.rhx", "<p/>"), ("b-rows.svelte", marker), ("c-chip.svelte", sv), ("x-page.rhx", "<p/>")]), routes, slots).is_empty());
     assert!(real_svelte(sv) && !real_svelte("<script>\n  prop(\"id\");\n</script>\n<p/>\n"));
     let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     assert!(retired_breaks(&names(&["a-page.svelte", "b-rows-sv.svelte", "page-ticket.svelte"]), &names(&["a-page.rhx", "b-rows.rhx", "ticket-page.rhx"])).is_empty());
@@ -1564,6 +1638,35 @@ const OWN_TIMERS: [&str; 6] = ["setTimeout(", "setInterval(", "requestAnimationF
 /// once the arrow keys rest 500 ms — one answer for a run of keys.
 const WRITE_PAUSE: [&str; 2] = ["editor-body.svelte", "image-pick.svelte"];
 
+/// FRAME-73: a component whose timer is a pointer's or a load's wait, not a
+/// read's debounce — note-margin closes a passage's preview card 160 ms
+/// after the pointer leaves it and swallows a tap's synthesized click for
+/// 500 ms; tag-components says a pinned component is unavailable once it
+/// has not drawn in 10 s. No `live` spec keeps either. Named here, reviewed
+/// here, as a write's pause is.
+const POINTER_WAIT: [&str; 2] = ["note-margin.svelte", "tag-components.svelte"];
+
+/// ACCESS-69: agent-follow as prod runs it — it tells the server where the
+/// page is (`ui.here`, a write) 50 ms after the address rests, asks again a
+/// few times when the server has not heard, and waits a frame for its host to
+/// be in the page before it looks at where it is placed. A write's pause and
+/// a mount's wait, neither a read's debounce. Named here, reviewed here.
+const HERE_PAUSE: [&str; 1] = ["agent-follow.svelte"];
+
+/// FRAME-73: a component that follows `tickets.watch` by hand and waits
+/// 100 ms before it asks a snapshot again. That is a read's debounce, the
+/// bus's to keep, and the bus cannot yet say it: FRAME-1 › bus's `refetch`
+/// rule is not built. Named until it is — a name leaves this list with the
+/// timer it excuses, and no name joins it.
+const REFETCH_WAIT: [&str; 2] = ["nav-tree-sv.svelte", "ticket-family.svelte"];
+
+/// FRAME-73: a source that says `"script"` as a grammar's tag, not as an
+/// allow-list's — code-html is Lezer's HTML grammar, which tokenizes a
+/// script's text to colour it. It calls nothing (`uses` is empty) and puts
+/// no HTML on the page. Every other mark of a sanitizer is still refused
+/// there.
+const GRAMMAR_TAGS: [&str; 1] = ["code-html.svelte"];
+
 /// Whether `code` draws a `<svelte:element …>` that spreads attributes
 /// (`{...`) — elements and attributes taken from data, the copied
 /// allow-list's way of drawing a body.
@@ -1609,8 +1712,10 @@ const BUS_WANTS: [Wants; 6] = [
     // SURFACE-16: the rendering is ticket-view's, from props alone; ticket-body keeps the live spec and places it.
     ("ticket-body.svelte", &[], &["markdown(", "$derived(b.live(", "$derived(live("], &["ticket-view"]),
     ("ticket-view.svelte", &[("{@html markdown(", 1), ("export const uses = [];", 1)], &["live(", "bus(", "call("], &[]),
-    ("ticket-head.svelte", &[], &["data-chip-id", "{#snippet chip", "$derived(b.live(", "$derived(live("], &["ticket-chip-sv"]),
-    ("nav-tree-sv.svelte", &[], &["data-nav-flat-row", "data-nav-row", "\"tickets.list\""], &["nav-flat-sv", "nav-children-sv"]),
+    // FRAME-73: ticket-family took the parent chip's place in the head (0ebfd90a).
+    ("ticket-head.svelte", &[], &["data-chip-id", "{#snippet chip", "$derived(b.live(", "$derived(live("], &["ticket-family"]),
+    // FRAME-73: it asks `tickets.list` to rank its groups by their latest change (7f8d8d03), and still draws no row.
+    ("nav-tree-sv.svelte", &[], &["data-nav-flat-row", "data-nav-row"], &["nav-flat-sv", "nav-children-sv"]),
 ];
 
 /// What FRAME-25 finds of the old road in menger's svelte/1 sources (file
@@ -1625,12 +1730,12 @@ fn bus_breaks(sources: &[(String, String)]) -> Vec<String> {
     let mut out = Vec::new();
     for (f, text) in sources.iter().filter(|(f, _)| f.ends_with(".svelte")) {
         let code = svelte_code(text);
-        if code.contains("live(") && !WRITE_PAUSE.contains(&f.as_str()) {
+        if code.contains("live(") && ![&WRITE_PAUSE[..], &POINTER_WAIT[..], &REFETCH_WAIT[..], &HERE_PAUSE[..]].concat().contains(&f.as_str()) {
             for t in OWN_TIMERS.iter().filter(|t| code.contains(*t)) {
                 out.push(format!("ui/src/{f}: keeps time by hand (`{t}`) beside a live(: the bus's debounce_ms keeps the time (a focus or a scroll is Svelte's tick() or an action)"));
             }
         }
-        for m in OWN_SANITIZER.iter().filter(|m| code.contains(*m)) {
+        for m in OWN_SANITIZER.iter().filter(|m| code.contains(*m) && !(**m == "\"script\"" && GRAMMAR_TAGS.contains(&f.as_str()))) {
             out.push(format!("ui/src/{f}: a sanitizer, markdown or HTML of its own (`{m}`): the body goes through markdown from plexus-ui/host"));
         }
         if spreads_element(&code) {
@@ -1699,7 +1804,7 @@ fn the_svelte_board_rides_the_bus() {
     let page = format!("{head}<script>\n  import {{ live }} from \"plexus-ui/host\";\n  import Head from \"plexus-ui:ticket-head\";\n  import Body from \"plexus-ui:ticket-body\";\n</script>\n<!-- no DOMParser, no allow-list, no data-chip-id -->\n<Head id={{id}}/><Body id={{id}}/><svelte:element this={{\"h\" + n}}>x</svelte:element>\n");
     let body = format!("{head}<script>\n  import {{ live }} from \"plexus-ui/host\";\n  import View from \"./ticket-view.svelte\";\n</script>\n<View body={{t.body}}/>\n");
     let view = format!("{head}<script>\n  import {{ markdown }} from \"plexus-ui/host\";\n</script>\n<div>{{@html markdown(body)}}</div>\n");
-    let chips = format!("{head}<script>\n  import Chip from \"./ticket-chip-sv.svelte\";\n</script>\n<Chip id={{p}}/>\n");
+    let chips = format!("{head}<script>\n  import Family from \"./ticket-family.svelte\";\n</script>\n<Family id={{p}}/>\n");
     let nav = format!("{head}<script>\n  import NavFlat from \"./nav-flat-sv.svelte\";\n  import NavChildren from \"./nav-children-sv.svelte\";\n</script>\n");
     let good = given(&[("jump-palette-sv.svelte", &palette), ("board-rows-sv.svelte", &rows), ("ticket-page-sv.svelte", &page), ("ticket-body.svelte", &body), ("ticket-view.svelte", &view), ("ticket-head.svelte", &chips), ("nav-tree-sv.svelte", &nav), ("x.rhx", "{#each $x as y}DOMParser")]);
     assert_eq!(bus_breaks(&good), Vec::<String>::new());
@@ -1719,7 +1824,6 @@ fn the_svelte_board_rides_the_bus() {
         "ui/src/jump-palette-sv.svelte: says `when:` 0 time(s), not 2",
         "ui/src/nav-tree-sv.svelte: says `data-nav-flat-row`, which the bus or a sibling now does",
         "ui/src/nav-tree-sv.svelte: says `data-nav-row`, which the bus or a sibling now does",
-        "ui/src/nav-tree-sv.svelte: says `\"tickets.list\"`, which the bus or a sibling now does",
         "ui/src/ticket-page-sv.svelte: a sanitizer, markdown or HTML of its own (`DOMParser`): the body goes through markdown from plexus-ui/host",
         "ui/src/ticket-page-sv.svelte: a sanitizer, markdown or HTML of its own (`parseFromString`): the body goes through markdown from plexus-ui/host",
         "ui/src/ticket-page-sv.svelte: a sanitizer, markdown or HTML of its own (`\"script\"`): the body goes through markdown from plexus-ui/host",
@@ -1932,10 +2036,13 @@ fn the_look_is_the_components_and_the_themes() {
 /// import as `plexus-ui:<name>`, and the route that is not `#/sheet`'s.
 /// STUDIO-12: `#/sheet` draws `page-sheet`, the page that places the
 /// sheet — the one component the sheet does not place (it would hold itself).
-fn sheet_breaks(names: &[String], sheet: &str, routes: &str) -> Vec<String> {
+fn sheet_breaks(names: &[String], sheet: &str, routes: &str, slots: &Value) -> Vec<String> {
     let mut out = Vec::new();
     for n in names.iter().filter(|n| *n != "sheet-page" && *n != "page-sheet") {
-        if !sheet.contains(&format!("\"plexus-ui:{n}\"")) {
+        let placed_by_slot = slots["sheet-page"][n].as_str() == Some(n.as_str())
+            && sheet.contains(&format!("[\"{n}\", null,"))
+            && sheet.contains("data-slot={entry[0]}");
+        if !placed_by_slot && !sheet.contains(&format!("\"plexus-ui:{n}\"")) {
             out.push(format!("ui/src/sheet-page.svelte places no {n} (import … from \"plexus-ui:{n}\")"));
         }
     }
@@ -1962,16 +2069,17 @@ fn every_component_is_on_the_sheet() {
     // The check reads what it is given.
     let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     let sheet = "<script>\n  import Rows from \"plexus-ui:board-rows\";\n</script>\n";
-    assert_eq!(sheet_breaks(&names(&["board-rows", "sheet-page"]), sheet, r##"{"#/sheet":"page-sheet"}"##), Vec::<String>::new());
+    assert_eq!(sheet_breaks(&names(&["board-rows", "sheet-page"]), sheet, r##"{"#/sheet":"page-sheet"}"##, &Value::Null), Vec::<String>::new());
     assert_eq!(
-        sheet_breaks(&names(&["board-rows", "nav-tree"]), sheet, "{}"),
+        sheet_breaks(&names(&["board-rows", "nav-tree"]), sheet, "{}", &Value::Null),
         ["ui/src/sheet-page.svelte places no nav-tree (import … from \"plexus-ui:nav-tree\")", "ui/routes.json: #/sheet is not page-sheet"]
     );
     // Then the real sheet: every component and every layout.
     let root = root();
     let sheet = std::fs::read_to_string(root.join("ui/src/sheet-page.svelte")).expect("ui/src/sheet-page.svelte: the sheet (SURFACE-10)");
     let routes = std::fs::read_to_string(root.join("ui/routes.json")).unwrap();
-    let broken = sheet_breaks(&component_names(&root), &sheet, &routes);
+    let slots = serde_json::from_slice(&std::fs::read(root.join("ui/slots.json")).unwrap()).unwrap();
+    let broken = sheet_breaks(&component_names(&root), &sheet, &routes, &slots);
     assert!(broken.is_empty(), "SURFACE-10: a component missing from the sheet:\n  {}", broken.join("\n  "));
 }
 
@@ -2162,17 +2270,20 @@ fn the_tokens_are_whole() {
 /// alone for its browser cases. V2-25: `page-epics` (`#/epics`) and
 /// `page-me` (`#/me`) went with the `epics` activation and the owner's call
 /// on `session`'s page.
-const PAGES: [(&str, &[&str], &[&str]); 16] = [
+const PAGES: [(&str, &[&str], &[&str]); 18] = [
     ("page-editor", &["#/", "#/edit/:id", "#/note/:note", "#/doc/:doc"], &["editor-screen"]),
     ("page-ticket", &["#/ticket/:id", "#/sv/ticket/:id"], &["ticket-head", "ticket-body", "ticket-edit", "ticket-relations", "ticket-actions", "ticket-commits", "ticket-history", "ticket-revisions"]),
     ("page-new", &["#/new", "#/new/:parent"], &["ticket-create"]),
-    ("page-search", &["#/search", "#/search/:q", "#/search/:q/f/:filter"], &["search-page"]),
+    // APP-130: the search page is the app's one search, drawn in its `palette` section; it places nothing else.
+    ("page-search", &["#/search", "#/search/:q", "#/search/:q/f/:filter"], &[]),
     ("page-ready", &["#/ready", "#/ready/:filter"], &["work-ready"]),
     ("page-waves", &["#/waves", "#/waves/in/:epics", "#/waves/:id", "#/waves/to/:to"], &["work-waves"]),
     ("page-filters", &["#/filters", "#/filters/:filter"], &["filters-saved"]),
     ("page-orgs", &["#/orgs"], &["orgs-list"]),
+    ("page-users", &["#/users"], &["users-list"]),
     ("page-releases", &["#/releases"], &["ui-versions"]),
     ("page-sheet", &["#/sheet", "#/sheet/:id"], &["sheet-page"]),
+    ("page-gantt", &["#/gantt", "#/gantt/:filter"], &["gantt-chart"]),
     ("page-bulk", &["#/bulk", "#/bulk/:ids"], &["bulk-bar"]),
     ("page-blockers", &["#/blockers/:id"], &["work-blockers"]),
     ("page-edit", &["#/form/:id"], &["ticket-edit"]),
@@ -2182,7 +2293,7 @@ const PAGES: [(&str, &[&str], &[&str]); 16] = [
 ];
 
 /// The app's pages: [`PAGES`]' first nine, each with the top.
-const APP_PAGES: usize = 10;
+const APP_PAGES: usize = 12;
 
 /// The components a svelte/1 source places by their bound marks
 /// (FRAME-29: `import X from "plexus-ui:<name>"`), by name.
@@ -2237,7 +2348,8 @@ fn page_breaks(sources: &[(String, String)], routes: &str, slots: &str) -> Vec<S
         }
         let placed = bound_imports(&code);
         for c in *places {
-            if !placed.iter().any(|p| p == c) {
+            let literal_mark = format!("data-slot=\"{c}\" data-component=\"{c}\"");
+            if !placed.iter().any(|p| p == c) && !code.contains(&literal_mark) {
                 out.push(format!("ui/src/{page}.svelte places no {c} (import … from \"plexus-ui:{c}\")"));
             }
             match text(&format!("{c}.svelte")) {
@@ -2306,7 +2418,7 @@ fn every_route_is_a_page() {
         match f.as_str() {
             "page-ticket.svelte" => *t = t.replace("  import C5 from \"plexus-ui:ticket-commits\";\n", "").replace("<div data-slot=\"top\"></div>", ""),
             "page-releases.svelte" => *t = t.replace("class=\"page page-releases\"", "class=\"releases\""),
-            "search-page.svelte" => *t = sv(" data-back").replace("[]", "[]; // \"plexus-ui:jump-palette-sv\""),
+            "work-ready.svelte" => *t = sv(" data-back").replace("[]", "[]; // \"plexus-ui:jump-palette-sv\""),
             "page-counts.svelte" => *t = format!("{head}<section class=\"page page-counts\"><p/></section>"),
             _ => {}
         }
@@ -2331,8 +2443,8 @@ fn every_route_is_a_page() {
         "slots.json: page-ready's top defaults to board-layout-sv, not app-top",
         "slots.json: page-ready's palette defaults to nothing, not jump-palette-sv",
         "slots.json: page-releases's palette defaults to nothing, not jump-palette-sv",
-        "ui/src/search-page.svelte keeps the page's chrome (`data-back`): it is page-search's",
-        "ui/src/search-page.svelte keeps the page's chrome (`\"plexus-ui:jump-palette`): it is page-search's",
+        "ui/src/work-ready.svelte keeps the page's chrome (`data-back`): it is page-ready's",
+        "ui/src/work-ready.svelte keeps the page's chrome (`\"plexus-ui:jump-palette`): it is page-ready's",
     ];
     want.sort();
     assert_eq!(got, want);

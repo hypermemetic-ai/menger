@@ -30,6 +30,10 @@ fn admin_on(store: &Store, user: &VerifiedUser, scope: &Scope) -> Result<AdminOf
 pub(super) fn mine_stream(access: Access, user: VerifiedUser) -> impl Stream<Item = MembersEvent> + Send + 'static {
     stream! {
         yield MembersEvent::Me { principal: Some(user.principal_text()), name: user.name().map(str::to_string), admin_everywhere: user.administers("*") };
+        // ACCESS-73: the note they left for the admins, while they wait.
+        if let Some(n) = access.note_of(user.principal().as_str()) {
+            yield MembersEvent::Note { note: n.note, at: n.at };
+        }
         // ACCESS-22: the teams it is in, before the grants each holds.
         for team in access.teams_of(user.principal().as_str()) {
             yield MembersEvent::Team { team };
@@ -129,28 +133,37 @@ pub(super) async fn revoke(store: Arc<Store>, user: VerifiedUser, named: Named, 
 
 /// `members.requests`: ACCESS-19 (ACCESS-3 #10; ACCESS-1's second question,
 /// as proposed) — the waiting list is every sign-in, whatever it came for,
-/// so only an admin of `*` reads it; anyone else holding `members.requests`
-/// (an admin of a shortcode, a role an admin edited) is refused.
-pub(super) fn requests_stream(access: Access, user: VerifiedUser) -> impl Stream<Item = MembersEvent> + Send + 'static {
+/// so only a holder on `*` reads it. KEEL-48: the method is `everywhere`,
+/// so the gate refuses anyone else (an admin of a shortcode, a role an admin
+/// edited) before this runs.
+pub(super) fn requests_stream(access: Access) -> impl Stream<Item = MembersEvent> + Send + 'static {
     stream! {
-        if !user.administers("*") {
-            yield MembersEvent::Error { message: "the waiting list needs admin on *".into() };
-            return;
-        }
-        for w in access.waiting() {
-            yield MembersEvent::Waiting { principal: w.principal, name: w.name, provider: w.provider, since: w.since };
+        // ACCESS-73: each with the note they left, and those whose note outlived the list.
+        for (w, n) in access.waiting_noted() {
+            let (note, noted_at) = n.map_or((None, None), |n| (Some(n.note), Some(n.at)));
+            yield MembersEvent::Waiting { principal: w.principal, name: w.name, provider: w.provider, since: w.since, note, noted_at };
         }
     }
 }
 
-/// TETHER-12: `members.pairing` — the gate admitted it held somewhere (admin
-/// on a shortcode); the waiting keys whose pairing code is `code`, and none
-/// of the rest of the list. A code is 40 bits of the key's hash: naming one
+/// ACCESS-73: `members.note` — the caller's note for the admins, kept over
+/// the one before; refused in words to a caller who holds a grant of their
+/// own, and for a blank one (the parameter's type refuses one over 1 KiB).
+pub(super) async fn note_stream(access: Access, user: VerifiedUser, note: Option<String>) -> MembersEvent {
+    match access.leave_note(&user, note).await {
+        Ok(n) => MembersEvent::Note { note: n.note, at: n.at },
+        Err(message) => MembersEvent::Error { message },
+    }
+}
+
+/// TETHER-12: `members.pairing` — the gate admitted it held admin on `*`
+/// (KEEL-48: `everywhere`); the waiting keys whose pairing code is `code`,
+/// and none of the rest of the list. A code is 40 bits of the key's hash: naming one
 /// tells only who shows it, as the terminal beside the person does.
 pub(super) fn pairing_stream(access: Access, code: crate::vocab::PairingCode) -> impl Stream<Item = MembersEvent> + Send + 'static {
     stream! {
         for w in access.waiting().into_iter().filter(|w| crate::pairing::code(&w.principal).as_deref() == Some(code.as_str())) {
-            yield MembersEvent::Waiting { principal: w.principal, name: w.name, provider: w.provider, since: w.since };
+            yield MembersEvent::Waiting { principal: w.principal, name: w.name, provider: w.provider, since: w.since, note: None, noted_at: None };
         }
     }
 }

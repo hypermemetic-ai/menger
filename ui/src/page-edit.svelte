@@ -13,8 +13,11 @@
 </script>
 
 <section class="page page-edit">
+  <span data-slot="studio" data-component="studio-open" data-standalone="true"></span>
   <TicketEdit id={id}/>
 </section>
+
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
 
 <style>
   .page-edit { color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }

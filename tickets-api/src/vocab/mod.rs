@@ -253,12 +253,15 @@ macro_rules! closed_schema {
 mod choices;
 mod names;
 mod prose;
+// ACCESS-66: a request for a role.
+mod requests;
 mod uid;
 mod who;
 
 pub use choices::*;
 pub use names::*;
 pub use prose::*;
+pub use requests::*;
 pub use uid::*;
 pub use who::*;
 

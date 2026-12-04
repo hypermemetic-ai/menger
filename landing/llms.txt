@@ -11,6 +11,10 @@ menger is an MCP server (Streamable HTTP) at https://app.menger.sh/mcp. Sign-in 
 - [AI catalog](https://menger.sh/.well-known/ai-catalog.json): `application/ai-catalog+json`
 - [Source](https://github.com/hypermemetic-ai/menger)
 
+## Agent setup
+
+- [Connect this machine to Menger Agents](https://menger.sh/guide/connect-an-agent.md) — attach a local ACP agent to Menger test with Axon and find it in the signed-in Agents page. Readable without an account.
+
 ## Optional
 
 - [The guide](https://menger.sh/guide/): menger's reference for people

@@ -22,11 +22,15 @@
 //!
 //! ACCESS-22: `teams` is its child, `members_activation/teams.rs` —
 //! `members.teams.<method>` on the wire — and `grant` / `revoke` take a
-//! `team` in place of a `principal`.
+//! `team` in place of a `principal`. ACCESS-66: `access`, its other child —
+//! a principal asks an organization for a role.
+//! ACCESS-73: `note`, any signed-in caller's — someone who holds nothing
+//! leaves the admins a note, read on `requests`.
 
-use crate::members::{MembersEvent, Role};
+use crate::members::{DirectoryEvent, DirectorySubject, MembersEvent, Role};
+use crate::vocab::MemberId;
 // ACCESS-8: every parameter a type (MACRO-12's `typed_params` holds it).
-use crate::vocab::{PairingCode, Principal, ScopeRef, TeamName};
+use crate::vocab::{PairingCode, Principal, RequestNote, ScopeRef, TeamName};
 #[cfg(feature = "server")]
 use crate::access::{Access, MengerRequest, VerifiedUser};
 #[cfg(feature = "server")]
@@ -42,11 +46,17 @@ use std::sync::Arc;
 #[cfg(feature = "server")]
 mod streams;
 #[cfg(feature = "server")]
+mod directory;
+#[cfg(feature = "server")]
 use streams::*;
 mod teams;
 pub use teams::TeamsClient;
 #[cfg(feature = "server")]
 mod team_streams;
+mod access;
+pub use access::AccessClient;
+#[cfg(feature = "server")]
+mod access_streams;
 
 /// The activation. Server-only: it holds the store and the rule.
 #[cfg(feature = "server")]
@@ -97,6 +107,26 @@ impl MembersActivation {
         list_stream(self.store.clone(), self.access.clone(), user, scope.map(String::from))
     }
 
+    /// Grants this admin can manage, with display names, opaque member IDs and how each person signs in.
+    #[plexus_macros::method(group = "admin")]
+    pub async fn directory(&self, #[from_auth(self.access.verify)] user: VerifiedUser) -> impl Stream<Item = DirectoryEvent> + Send + 'static {
+        futures::stream::iter(directory::entries(&self.store, &self.access, &user))
+    }
+
+    /// Reveal the public key of one member visible to this admin.
+    #[plexus_macros::method(group = "admin")]
+    pub async fn public_key(&self, #[from_auth(self.access.verify)] user: VerifiedUser, member: MemberId) -> impl Stream<Item = DirectoryEvent> + Send + 'static {
+        futures::stream::iter([directory::reveal(&self.store, &self.access, &user, &member)])
+    }
+
+    /// Set a member’s grant, or remove it when role is omitted.
+    #[plexus_macros::method(group = "admin", target = "scope")]
+    pub async fn set_access(&self, #[from_auth(self.access.verify)] user: VerifiedUser,
+        subject: DirectorySubject, scope: ScopeRef, role: Option<Role>) -> impl Stream<Item = DirectoryEvent> + Send + 'static {
+        let (store, access) = (self.store.clone(), self.access.clone());
+        futures::stream::once(async move { directory::change(store, access, user, subject, scope, role).await })
+    }
+
     /// Give a principal, a team or everyone signed in a role (viewer, editor, admin; deployer for a CI's key) on an organization, a shortcode in one, a ticket, a ticket's subtree, or *.
     ///
     /// Gives `principal` `role` on `scope` (a shortcode, `*`; ACCESS-21: a
@@ -111,7 +141,7 @@ impl MembersActivation {
     #[plexus_macros::method(
         group = "admin",
         target = "scope",
-        values(role = ["viewer", "editor", "admin", "deployer", "chatter"]),
+        values(role = ["viewer", "editor", "admin", "deployer", "chatter", "agent_user"]),
         example(note = "make a person an editor on IDENTITY", params = r#"{"principal": "oidc:workos/user_01M4", "scope": "IDENTITY", "role": "editor"}"#),
         example(note = "make a team viewers of a ticket's subtree", params = r#"{"team": "release-crew", "scope": "under IDENTITY-12", "role": "viewer"}"#)
     )]
@@ -161,21 +191,36 @@ impl MembersActivation {
     /// Everyone who signed in and holds no grant yet, oldest first: one
     /// `waiting { principal, name, provider, since }` each. ACCESS-19: only
     /// an admin of `*` — the list is every sign-in, whatever shortcode it
-    /// came for; anyone else is refused in band. Kept in memory, at most
-    /// [`crate::access::WAITING_MAX`]: a restart forgets them until they
-    /// come back.
-    #[plexus_macros::method(group = "admin")]
-    pub async fn requests(&self, #[from_auth(self.access.verify)] user: VerifiedUser) -> impl Stream<Item = MembersEvent> + Send + 'static {
-        requests_stream(self.access.clone(), user)
+    /// came for; KEEL-48: `everywhere` (plexus-macros 0.11.1), so the gate
+    /// refuses anyone else before it runs — `forbidden` on `*`. Kept in
+    /// memory, at most [`crate::access::WAITING_MAX`]: a restart forgets
+    /// them until they come back.
+    #[plexus_macros::method(group = "admin", everywhere)]
+    pub async fn requests(&self, #[from_auth(self.access.verify)] _user: VerifiedUser) -> impl Stream<Item = MembersEvent> + Send + 'static {
+        requests_stream(self.access.clone())
+    }
+
+    /// Leave the admins a note while you hold nothing yet: what you are asking for, at most 1 KiB; sent again, it replaces the one before.
+    ///
+    /// ACCESS-73: any signed-in caller's (`SIGNED_IN_GRANTS`); refused in
+    /// band to one who holds a grant of their own (they ask with `access
+    /// request`). Kept through a restart, read by an admin of `*` on
+    /// `requests` and by its writer on `mine`, gone at their first grant.
+    #[plexus_macros::method(group = "write")]
+    pub async fn note(&self, #[from_auth(self.access.verify)] user: VerifiedUser,
+        /// What you are asking for, in your own words (at most 1 KiB).
+        note: RequestNote) -> impl Stream<Item = MembersEvent> + Send + 'static {
+        futures::stream::once(note_stream(self.access.clone(), user, note.given()))
     }
 
     /// The machines waiting whose pairing code is this one (TETHER-12: a code typed on #/pair).
     ///
     /// One `waiting { principal, name, provider, since }` per key on the
     /// waiting list whose code ([`crate::pairing`]) is `code` — none, one,
-    /// or (at 40 bits, rarely) several; nothing else of the list. Needs
-    /// admin somewhere: whoever can grant a machine anything.
-    #[plexus_macros::method(group = "admin")]
+    /// or (at 40 bits, rarely) several; nothing else of the list. KEEL-48:
+    /// `everywhere`, as `requests` is — it reads the whole waiting list, by
+    /// code — so the gate admits only an admin of `*` (`forbidden` on `*`).
+    #[plexus_macros::method(group = "admin", everywhere)]
     pub async fn pairing(
         &self,
         #[from_auth(self.access.verify)] _user: VerifiedUser,
@@ -189,5 +234,11 @@ impl MembersActivation {
     #[plexus_macros::child]
     fn teams(&self) -> teams::TeamsActivation {
         teams::TeamsActivation { store: Arc::clone(&self.store), access: self.access.clone() }
+    }
+
+    /// Requests for a role in an organization (ACCESS-66): `members.access.*`.
+    #[plexus_macros::child]
+    fn access(&self) -> access::AccessActivation {
+        access::AccessActivation { store: Arc::clone(&self.store), access: self.access.clone() }
     }
 }

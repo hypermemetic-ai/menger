@@ -98,7 +98,7 @@ impl MediaActivation {
     typed_params,
     roles(
         viewer = ["get", "info", "list", "usage", "unfurl"],
-        editor = [viewer, "put", "begin", "chunk", "finish", "fetch"],
+        editor = [viewer, "put", "attach", "begin", "chunk", "finish", "fetch"],
     )
 )]
 impl MediaActivation {
@@ -144,6 +144,29 @@ impl MediaActivation {
     ) -> impl Stream<Item = MediaEvent> + Send + 'static {
         let _ = mime;
         futures::stream::once(crate::streams::put(self.clone(), user, ticket, note, data, name))
+    }
+
+    /// Attach a kept file to a ticket or a note, sending no bytes; yields stored { hash, mime, kind, name, bytes, width, height, duplicate }.
+    ///
+    /// NOTES-21: a file you can see becomes that ticket's or note's too, so
+    /// whoever reads it sees the file. `not_found { hash }` for a file you
+    /// cannot see; `not_found { ticket }` or `{ note }` for one you may not
+    /// edit. Nothing changes on a refusal. Editor.
+    #[plexus_rpc::macros::method(
+        group = "write",
+        example(note = "a file used again in a note", params = r#"{"hash": "9f2c6ae2b4d1e1a8f7c3b0d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718", "note": "7k3mq2xa"}"#)
+    )]
+    pub async fn attach(
+        &self,
+        #[from_auth(self.callers.verify)] user: Caller,
+        /// The file's hash (a `media:` before it is read past).
+        hash: MediaHash,
+        /// The ticket it is for (this or a note).
+        ticket: Option<TicketRef>,
+        /// The note it is for (this or a ticket).
+        note: Option<NoteId>,
+    ) -> impl Stream<Item = MediaEvent> + Send + 'static {
+        futures::stream::once(crate::streams::attach(self.clone(), user, hash, ticket, note))
     }
 
     /// A file's bytes by its hash, up to 7 MiB; yields media { hash, mime, kind, name, bytes, width, height, data } (data base64), or not_found.
@@ -192,9 +215,8 @@ impl MediaActivation {
     /// tickets (`tickets`, by their ids now) and notes (`notes`) it is
     /// kept for among those you read — asked of `tickets.may` and
     /// `notes.may` as you. A file kept only for tickets and notes you
-    /// cannot read is not listed; a file kept with no ticket or note
-    /// (yours before a ticket existed, a link's preview) is used nowhere
-    /// and not listed either. `at` is when it was first kept (unix
+    /// cannot read is not listed; a file kept with no ticket or note is
+    /// listed to whoever put it (NOTES-21), a link's preview to no one. `at` is when it was first kept (unix
     /// seconds). A page holds `limit` files (60; at most 500), and the last
     /// event is `page { next }`: `--after <next>` asks the page after it,
     /// none when there is no more (a page may hold fewer when most of the

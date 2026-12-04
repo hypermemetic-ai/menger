@@ -25,7 +25,7 @@
 // `[data-heading]`, `li[data-choice]` with `[data-field=hosts|id|kind|status|
 // title|parent|place|link]`, `[data-action=copy-link]`, `[data-said]`).
 import path from "node:path";
-import { makeKey, sessionCookies, writeSession } from "../../scripts/throwaway-login.mjs";
+import { browserSession, devPrincipal } from "../../scripts/throwaway-login.mjs";
 
 export default async (ctx) => {
   const { test, assert, eventually, openPage, sy, server, session } = ctx;
@@ -235,17 +235,14 @@ export default async (ctx) => {
   });
 
   await test("a_reader_of_one_namespace_is_taken_to_its_ticket", async () => {
-    const work = path.dirname(session);
-    const keyFile = path.join(work, "clx-reader.key");
-    const principal = makeKey(keyFile);
+    // KEEL-48: a dev user, its browser signed in for real.
+    const principal = devPrincipal("clx-reader");
     const g = sy("members", "grant", "--principal", principal, "--scope", `under ${cla.id}`, "--role", "viewer");
     assert(g.some((e) => e.type === "grant"), `granted under ${cla.id}: ${JSON.stringify(g)}`);
-    const file = path.join(work, "clx-reader.session");
-    const s = await writeSession(`ws://127.0.0.1:${server.ws}`, keyFile, file, "clx-reader");
     const { context, page } = await openPage("", { signedIn: false });
     try {
       await context.clearCookies();
-      await context.addCookies(sessionCookies(server.origin, s.token));
+      await context.addCookies((await browserSession(server.origin, "clx-reader")).cookies);
       await page.goto(`${server.origin}/app/#/ticket/CLX-2`);
       await eventually(`the name fits one ticket for them: ${ORIG}`, async () => (await hash(page)) === ORIG, 15_000);
       assert((await rows(page).count()) === 0, "no collision page");

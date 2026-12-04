@@ -13,7 +13,13 @@
      under `(archived or not archived) and <the route's filter>` — a filter
      that names `archived` lifts the default that admits no archived ticket
      (Filter::names_archived), and this one admits every ticket either way —
-     and an archived row says so; off, the route's filter alone, as before. -->
+     and an archived row says so; off, the route's filter alone, as before.
+     SHELL.176-6 (the owner, 2026-11-17: "I also want the search to
+     prioritize number entries and recency"): `search` asks `order:
+     recent`, newest first; and above its hits, when the query is digits or
+     an id (`20`, `ui-20`, `ui 20`), the tickets it names that way — `find
+     { order: recent, limit: 5 }`, its named rows alone, newest first
+     (`[data-named]`, each `[data-result=named]`). -->
 <script module>
   // PERF-15: a row is the four fields drawn, not the whole summary row.
   // ARCHIVE-8: and `archived`, the mark — a live row carries none, so
@@ -23,6 +29,15 @@
   const EITHER = "archived or not archived";
   const LIMIT = 8;
   export const uses = ["tickets.find", "tickets.search"];
+  /** SHELL.176-6: a query that names tickets — digits (a number), or an id, its dash a space or not. */
+  const NUMBER = /^\d+$/;
+  const ID = /^[a-z][a-z0-9._-]*[\s-]+\d+(\.\d+)*$/i;
+  const names = (q) => NUMBER.test(q) || ID.test(q);
+  /** Whether `id` is the ticket q names: that id (any case, a space for the dash), or, for digits, of that number. */
+  function named(id, q) {
+    if (NUMBER.test(q)) return id.slice(id.lastIndexOf("-") + 1) === q;
+    return id.toLowerCase() === q.split(/\s+/).join("-").toLowerCase();
+  }
 
   /** A title cut around the first case-blind match of q: [{ text, hit }]. */
   function marked(text, q) {
@@ -34,14 +49,15 @@
 
 <script>
   import { bus, live } from "plexus-ui/host";
-  import { ticketHref } from "./ticket-links.svelte";
+  import { ticketHref, inOrg, activeOrg } from "./ticket-links.svelte";
 
   let { q = null, filter = null, include = null, sheet = null } = $props();
   const b = bus();
+  const organization = activeOrg(b);
   // ARCHIVE-8: the archive switch, from the route; the filter both lists
   // ask under — first, so a display part (`· flat`) stays the text's last.
   const archived = $derived(include === "archived");
-  const asks = $derived(archived ? (filter ? `(${EITHER}) and ${filter}` : EITHER) : filter);
+  const asks = $derived(inOrg(archived ? (filter ? `(${EITHER}) and ${filter}` : EITHER) : filter, organization.name));
 
   // The page's offset belongs to its query and filter: a route to another
   // (an update in place, no remount) starts at page one.
@@ -54,8 +70,13 @@
   // folds nothing by key. Each row is a whole event (`upsert:.`): a `hit`
   // (its id at `summary.id`, its title and passage marked) or the one
   // `searched` (matched, next, words), which has no id — the pager's.
-  const hits = live({ snapshot: "tickets.search", params: () => ({ query: q ?? "", filter: asks, limit: LIMIT, offset }), key: "id",
+  const hits = live({ snapshot: "tickets.search", params: () => ({ query: q ?? "", filter: asks, limit: LIMIT, offset, order: "recent" }), key: "id",
                       on: { hit: "upsert:.", searched: "upsert:." }, when: () => !!q });
+  // SHELL.176-6: the tickets the query names by number or id, newest first.
+  const nq = $derived((q ?? "").trim());
+  const naming = live({ snapshot: "tickets.find", params: () => ({ query: nq, filter: asks, order: "recent", limit: 5, fields: FIELDS }), key: "id",
+                        when: () => names(nq) });
+  const namedRows = $derived(names(nq) ? naming.rows.filter((f) => named(f.id, nq)) : []);
   const rows = $derived(hits.rows.filter((h) => h.summary));
   const page = $derived(hits.rows.find((h) => h.matched !== undefined));
   // SEARCH-2: a word the index does not know also matched the words a typo
@@ -98,7 +119,7 @@
         <h2>ids and titles <b data-count="find">{found.rows.length}</b></h2>
         {#if sheet === "loading" || found.status === "pending"}<div class="sp-loading" data-loading><i></i><i></i><i></i></div>{/if}
         {#each found.rows as f (f.id)}
-          <a class="res" data-result="find" data-id={f.id} data-status={f.status} data-archived={f.archived ? "" : undefined} href={ticketHref(f)}>
+          <a class="res" data-result="find" data-id={f.id} data-menu-ticket={f.id} data-status={f.status} data-archived={f.archived ? "" : undefined} href={ticketHref(f)}>
             <i class="kmark" data-kind={f.kind}></i>
             <span class="row-id" data-field="id">{f.id}</span>
             <span class="row-title" data-field="title">{#each marked(f.title, q) as m, i (i)}{#if m.hit}<mark>{m.text}</mark>{:else}{m.text}{/if}{/each}</span>
@@ -108,10 +129,23 @@
         {#if found.status === "live" && found.rows.length === 0}<p class="sp-empty" data-empty>No id or title says “{q}”.</p>{/if}
       </section>
       <section class="panel sp-sec" data-method="tickets.search">
-        <h2>in bodies {#if page}<b data-count="search">{page.matched}</b>{/if}<span class="m">best first</span></h2>
+        <h2>in bodies {#if page}<b data-count="search">{page.matched}</b>{/if}<span class="m">newest first</span></h2>
+        {#if namedRows.length}
+          <div class="sp-named" data-named>
+            {#each namedRows as f (f.id)}
+              <a class="res" data-result="named" data-id={f.id} data-menu-ticket={f.id} data-status={f.status} data-archived={f.archived ? "" : undefined} href={ticketHref(f)}>
+                <i class="kmark" data-kind={f.kind}></i>
+                <span class="row-id" data-field="id">{f.id}</span>
+                <span class="row-title" data-field="title">{f.title}</span>
+                {#if f.archived}<span class="arch" data-field="archived">archived</span>{/if}
+                <span class="row-status" data-field="status">{f.status}</span>
+              </a>
+            {/each}
+          </div>
+        {/if}
         {#if hits.status === "pending"}<div class="sp-loading" data-loading><i></i><i></i><i></i></div>{/if}
         {#each rows as h (h.summary.id)}
-          <a class="res" data-result="search" data-id={h.summary.id} data-status={h.summary.status} data-corrected={h.corrected ? "" : undefined} data-archived={h.summary.archived ? "" : undefined} href={ticketHref(h.summary)}>
+          <a class="res" data-result="search" data-id={h.summary.id} data-menu-ticket={h.summary.id} data-status={h.summary.status} data-corrected={h.corrected ? "" : undefined} data-archived={h.summary.archived ? "" : undefined} href={ticketHref(h.summary)}>
             <i class="kmark" data-kind={h.summary.kind}></i>
             <span class="row-id" data-field="id">{h.summary.id}</span>
             <span class="row-title" data-field="title">{#each h.title as m, i (i)}{#if m.hit}<mark>{m.text}</mark>{:else}{m.text}{/if}{/each}</span>
@@ -136,7 +170,7 @@
 
 <style>
   .search-page { display: block; max-width: 1180px; margin: 0 auto; padding: 16px 20px 40px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
-  .search-page .btn { padding: 3px 10px; font: inherit; font-size: 12px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: border-color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease); }
+  .search-page .btn { padding: 3px 10px; font: inherit; font-size: 13px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: border-color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease); }
   .search-page .btn:hover:not(:disabled), .search-page .btn:global([data-sheet~=hover]):not(:disabled) { border-color: var(--muted); background: var(--hover); }
   .search-page .btn:focus-visible, .search-page .btn:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .search-page .btn:disabled, .search-page .btn:global([data-sheet~=disabled]) { color: var(--disabled); cursor: default; }
@@ -144,24 +178,24 @@
   .search-page .sp-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 0 0 4px; }
   .search-page .sp-head h1 { margin: 0; font-family: var(--font-display); font-size: 20px; font-weight: var(--weight-strong); }
   .search-page .sp-head h1 q { color: var(--accent); }
-  .search-page .sp-filter { display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--muted); }
+  .search-page .sp-filter { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
   .search-page .sp-filter code { padding: 0 6px; color: var(--ink); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
-  .search-page .sp-filter button { padding: 0 6px; font: inherit; font-size: 11px; color: var(--muted); background: none; border: 0; cursor: pointer; text-decoration: underline; }
+  .search-page .sp-filter button { padding: 0 6px; font: inherit; font-size: 13px; color: var(--muted); background: none; border: 0; cursor: pointer; text-decoration: underline; }
   .search-page .sp-filter button:hover, .search-page .sp-filter button:global([data-sheet~=hover]) { color: var(--ink); }
   .search-page .sp-filter button:focus-visible, .search-page .sp-filter button:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .search-page .sp-arch { display: inline-flex; gap: 5px; align-items: center; margin-left: auto; font-size: 12px; color: var(--muted); cursor: pointer; }
+  .search-page .sp-arch { display: inline-flex; gap: 5px; align-items: center; margin-left: auto; font-size: 13px; color: var(--muted); cursor: pointer; }
   .search-page .sp-arch input { margin: 0; accent-color: var(--accent); cursor: pointer; }
   .search-page .sp-arch input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .search-page .sp-arch:hover { color: var(--ink); }
   /* ARCHIVE-8: the archived mark, a column of its own before the status (search) or after the title (find). */
-  .search-page .arch { grid-column: 4; padding: 0 6px; font-size: 10px; line-height: 16px; color: var(--muted); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); white-space: nowrap; }
+  .search-page .arch { grid-column: 4; padding: 0 6px; font-size: 13px; line-height: 16px; color: var(--muted); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); white-space: nowrap; }
   .search-page .res[data-archived] .row-title { color: var(--muted); }
-  .search-page .sp-refused { margin: 8px 0 0; font-size: 12px; color: var(--warn); }
-  .search-page .sp-corrected { margin: 6px 0 0; font-size: 11px; color: var(--muted); }
+  .search-page .sp-refused { margin: 8px 0 0; font-size: 13px; color: var(--warn); }
+  .search-page .sp-corrected { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
   .search-page .sp-grid { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 12px; }
   @media (max-width: 860px) { .search-page .sp-grid { grid-template-columns: minmax(0, 1fr); } }
   .search-page .sp-sec { overflow: hidden; }
-  .search-page .sp-sec h2 { display: flex; gap: 8px; align-items: baseline; margin: 0; padding: 8px 12px; font-size: 11px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; border-bottom: var(--border) solid var(--line); }
+  .search-page .sp-sec h2 { display: flex; gap: 8px; align-items: baseline; margin: 0; padding: 8px 12px; font-size: 13px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; border-bottom: var(--border) solid var(--line); }
   .search-page .sp-sec h2 b { color: var(--ink); letter-spacing: 0; }
   .search-page .sp-sec h2 .m { margin-left: auto; text-transform: none; letter-spacing: 0; }
   .search-page .res { display: grid; grid-template-columns: 10px 92px minmax(0, 1fr) auto auto; gap: 4px 10px; align-items: center; padding: 7px 12px; color: var(--ink); text-decoration: none; border-bottom: var(--border) solid var(--line); transition: background-color var(--motion-fast) var(--ease); }
@@ -172,7 +206,7 @@
   .search-page .find .res { grid-template-columns: 10px 84px minmax(0, 1fr) auto; }
   .search-page .row-id { color: var(--accent); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
   .search-page .row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .search-page .row-status { grid-column: 5; display: inline-block; padding: 0 7px; font-size: 11px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
+  .search-page .row-status { grid-column: 5; display: inline-block; padding: 0 7px; font-size: 13px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .search-page [data-status=Pending] .row-status { background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .search-page [data-status=Ready] .row-status { background: var(--st-ready-bg); color: var(--st-ready-fg); }
   .search-page [data-status=Coding] .row-status { background: var(--st-coding-bg); color: var(--st-coding-fg); }
@@ -193,9 +227,11 @@
   .search-page .snip { grid-column: 3 / -1; color: var(--muted); font-family: var(--sans); line-height: 1.5; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .search-page mark { color: var(--ink); background: var(--sel); box-shadow: inset 0 -2px 0 var(--accent); border-radius: var(--radius-xs); padding: 0 1px; }
   .search-page mark:empty { display: none; }
-  .search-page .pager { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: var(--border) solid var(--line); font-size: 12px; color: var(--muted); }
+  .search-page .pager { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: var(--border) solid var(--line); font-size: 13px; color: var(--muted); }
   .search-page .pager b { color: var(--ink); font-variant-numeric: tabular-nums; }
   .search-page .pager .btn:first-of-type { margin-left: auto; }
+  .search-page .sp-named { border-bottom: var(--border) solid var(--line); background: var(--card); }
+  .search-page .sp-named .res:last-of-type { border-bottom: 0; }
   .search-page .sp-empty { padding: 14px 12px; margin: 0; color: var(--muted); }
   .search-page .sp-loading { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
   .search-page .sp-loading i { display: block; height: 14px; border-radius: var(--radius-sm); background: var(--skeleton); }

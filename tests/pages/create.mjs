@@ -18,7 +18,7 @@
 //
 // V2-25: the epic menu went with the `epics` activation; a ticket is born in its shortcode's epic
 // (`genesis` on the throwaway), and `create_in_another_epic` went with `epics create`.
-import { bundle, push, sentCalls } from "../../scripts/ui-throwaway.mjs";
+import { chooseOption, bundle, push, sentCalls } from "../../scripts/ui-throwaway.mjs";
 
 const STUB = `<script module>
   export const uses = [];
@@ -81,8 +81,8 @@ export default async (ctx) => {
       assert(await f.locator('[data-action="tickets.create"]').isDisabled(), "Create waits for a title and a shortcode");
       await f.locator("[data-field=shortcode]").fill("CRTA");
       await f.locator("[data-field=title]").fill("a firing log, made from the form");
-      await f.locator("[data-field=kind]").selectOption("gap");
-      await f.locator("[data-field=severity]").selectOption("High");
+      await chooseOption(f.locator("[data-field=kind]"), "gap");
+      await chooseOption(f.locator("[data-field=severity]"), "High");
       await f.locator("[data-field=body]").fill("the **kiln** log");
       await f.locator("[data-preview-toggle]").click();
       await eventually("the preview draws the body's markdown", async () => (await f.locator("[data-preview] strong").textContent({ timeout: 500 })) === "kiln");
@@ -280,7 +280,7 @@ export default async (ctx) => {
       assert((await bar.locator("[data-bulk-count]").textContent()) === "0", "nothing selected yet");
       await page.locator("[data-stub-select]").click();
       await eventually("board.selected { ids } heard: the count", async () => (await bar.locator("[data-bulk-count]").textContent()) === "2");
-      await bar.locator("[data-field=value]").selectOption("Ready");
+      await chooseOption(bar.locator("[data-field=value]"), "Ready");
       await bar.locator("[data-action=dry-run]").click();
       await eventually("the dry run's count first", async () => (await bar.locator('[data-dry-count="2"]').count()) === 1);
       assert(ticket(bulk[0].id).status === "Draft", "the dry run wrote nothing");
@@ -294,7 +294,7 @@ export default async (ctx) => {
       // Past max, the bar refuses before anything is sent.
       const sentBefore = (await sentCalls(page)).filter((c) => c.method === "tickets.update_many").length;
       await page.locator("[data-stub-select]").click();
-      await bar.locator("[data-field=value]").selectOption("Pending");
+      await chooseOption(bar.locator("[data-field=value]"), "Pending");
       await bar.locator("[data-field=max]").fill("1");
       await bar.locator("[data-field=max]").dispatchEvent("change");
       await bar.locator("[data-action=dry-run]").click();
@@ -307,8 +307,8 @@ export default async (ctx) => {
       await bar.locator("[data-field=max]").dispatchEvent("change");
       // A refusal said: a doc never waits nor is waited on, so a kind of doc for two that block each other is refused.
       await page.locator("[data-stub-select]").click();
-      await bar.locator("[data-field=action]").selectOption("kind");
-      await bar.locator("[data-field=value]").selectOption("doc");
+      await chooseOption(bar.locator("[data-field=action]"), "kind");
+      await chooseOption(bar.locator("[data-field=value]"), "doc");
       await sy("tickets", "update", "--id", bulk[1].id, "--block", bulk[0].id);
       await bar.locator("[data-action=dry-run]").click();
       await bar.locator('[data-action="tickets.update_many"]').click();
@@ -332,7 +332,7 @@ export default async (ctx) => {
       assert(n >= 1, `the filter admits some: ${n}`);
       await bar.locator("[data-field=filter]").fill(filter);
       await eventually(`nav.counts says ${n}`, async () => (await bar.locator("[data-bulk-count]").textContent()) === String(n));
-      await bar.locator("[data-field=action]").selectOption("label");
+      await chooseOption(bar.locator("[data-field=action]"), "label");
       await bar.locator("[data-field=value]").fill("kilned");
       await bar.locator("[data-action=dry-run]").click();
       await eventually("the dry run's count", async () => (await bar.locator(`[data-dry-count="${n}"]`).count()) === 1);
@@ -342,7 +342,7 @@ export default async (ctx) => {
       await eventually(`changed ${n}`, async () => (await bar.locator(`[data-changed="${n}"]`).count()) === 1);
       assert(labelled() === n, `labelled ${n}`);
       // Archive: max refused by the service's own dry run, then the dry run, then the write.
-      await bar.locator("[data-field=action]").selectOption("archive");
+      await chooseOption(bar.locator("[data-field=action]"), "archive");
       if (n > 1) {
         await bar.locator("[data-field=max]").fill("1");
         await bar.locator("[data-field=max]").dispatchEvent("change");

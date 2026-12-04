@@ -41,6 +41,45 @@ pub fn mcp_argv(menger: &str, data_dir: Option<&Path>) -> Vec<String> {
     argv
 }
 
+/// DIST-26: the command that adds a menger built without login to Claude
+/// Code — by URL, since `/mcp` answers with no credential there:
+/// `claude mcp add --transport http menger http://127.0.0.1:<shell>/mcp`.
+pub fn mcp_url_argv(shell_port: u16) -> Vec<String> {
+    [AGENT_CLI, "mcp", "add", "--transport", "http", "menger"].map(String::from).into_iter().chain([format!("http://127.0.0.1:{shell_port}/mcp")]).collect()
+}
+
+/// DIST-26: `/mcp` without login — the service in this process, a request
+/// with no credential as the local admin; a Bearer presented is the inner
+/// upstream's to check (a session or a key proof of this server), and a bad
+/// one refused 401 as before.
+pub struct OpenUpstream {
+    service: Arc<plexus_rpc::core::plexus::DynamicHub>,
+    checked: plexus_rpc::transport::ServiceUpstream,
+    admin: plexus_rpc::core::plexus::AuthContext,
+}
+
+impl OpenUpstream {
+    pub fn new(service: Arc<plexus_rpc::core::plexus::DynamicHub>, checked: plexus_rpc::transport::ServiceUpstream, admin: plexus_rpc::core::plexus::AuthContext) -> Self {
+        Self { service, checked, admin }
+    }
+}
+
+impl Upstream for OpenUpstream {
+    fn service(&self) -> &str {
+        self.service.runtime_namespace()
+    }
+
+    fn transport_for(&self, credential: &Credential) -> BoxFuture<'_, Result<DynTransport, UpstreamError>> {
+        match credential {
+            Credential::Anonymous => {
+                let t = plexus_rpc::core::plexus::HubTransport::as_(self.service.clone(), self.admin.clone());
+                Box::pin(async move { Ok(Arc::new(t) as DynTransport) })
+            }
+            bearer => self.checked.transport_for(bearer),
+        }
+    }
+}
+
 /// An argv as one shell line: a word of anything but plain characters in
 /// single quotes.
 pub fn shell_line(argv: &[String]) -> String {
@@ -285,7 +324,7 @@ mod tests {
         let why = running(dir.path()).unwrap_err();
         assert!(why.contains("isn't running") && why.contains("`menger start`"), "{why}");
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        Running { pid: 1, ws_port: l.local_addr().unwrap().port(), shell_port: 1 }.write(dir.path()).unwrap();
+        Running::at(1, l.local_addr().unwrap().port(), 1).write(dir.path()).unwrap();
         assert!(running(dir.path()).unwrap_err().contains("login provider"), "no local key: a provider's server");
         first_run::local_admin(dir.path()).unwrap();
         assert!(running(dir.path()).is_ok());

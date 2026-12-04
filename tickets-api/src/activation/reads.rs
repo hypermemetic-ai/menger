@@ -55,6 +55,8 @@ pub(super) fn may_stream(store: Arc<Store>, caller: VerifiedUser, id: String, ro
         }
         let held = match role {
             Role::Viewer => true,
+            // The agent role has no ticket operations.
+            Role::AgentUser => false,
             Role::Chatter => caller.permit::<Chatter>(&k, &store).is_ok(),
             Role::Deployer => caller.permit::<Deployer>(&k, &store).is_ok(),
             Role::Editor => caller.permit::<Editor>(&k, &store).is_ok(),
@@ -294,16 +296,15 @@ pub(super) fn find_stream(
     caller: VerifiedUser,
     query: Query,
     after: Option<Cursor>,
-    limit: Option<u32>,
-    filter: Option<FilterText>,
-    tz: Option<Zone>,
+    (limit, filter, tz, order): (Option<u32>, Option<FilterText>, Option<Zone>, FindOrder),
     fields: Option<Vec<SummaryField>>,
 ) -> impl Stream<Item = TicketsEvent> + Send + 'static {
     let limit = Some(limit.unwrap_or(FIND_LIMIT));
-    let page = asked(filter.as_deref()).map_err(StoreError::Filter).and_then(|filter| match zoned_lens(&store, &caller, filter.as_ref(), tz.as_deref())? {
-        // FILTER-15: the candidates the cells admit.
-        Some(lens) => store.find_filtered(&caller, &query, &lens, after.as_deref(), limit),
-        None => store.find_page(&caller, &query, after.as_deref(), limit),
+    // FILTER-15: under a filter, the candidates the cells admit;
+    // SHELL.176-6: in `order`.
+    let page = asked(filter.as_deref()).map_err(StoreError::Filter).and_then(|filter| {
+        let lens = zoned_lens(&store, &caller, filter.as_ref(), tz.as_deref())?;
+        store.find_ordered(&caller, &query, lens.as_ref(), after.as_deref(), limit, order)
     });
     futures::stream::iter(page_events(&store, page, fields.as_deref()))
 }
@@ -315,9 +316,7 @@ pub(super) fn search_stream(
     access: Access,
     caller: VerifiedUser,
     query: Query,
-    filter: Option<FilterText>,
-    limit: Option<u32>,
-    offset: Option<u32>,
+    (filter, limit, offset, order): (Option<FilterText>, Option<u32>, Option<u32>, SearchOrder),
     tz: Option<Zone>,
     frame: Option<TicketRef>,
 ) -> impl Stream<Item = TicketsEvent> + Send + 'static {
@@ -347,7 +346,7 @@ pub(super) fn search_stream(
             }
         };
         let limit = Some(limit.unwrap_or(SEARCH_LIMIT).min(SEARCH_MAX));
-        match store.search(&reader, &query, lens, limit, offset).await {
+        match store.search_ordered(&reader, &query, lens, limit, offset, order).await {
             Ok(SearchPage { hits, matched, next, words }) => {
                 // PERF-15: the page's hits one `rows` event.
                 for ev in rows_events(hits.into_iter().map(|hit| Row::Hit { summary: hit.summary, title: hit.title, snippet: hit.snippet, corrected: hit.corrected }).collect()) {
@@ -464,5 +463,49 @@ pub(super) fn inputs_events(store: &Store, caller: &VerifiedUser, ask: InputsLis
         // ACCESS-10: a ticket out of reach is not found, as one not there.
         Err(StoreError::NotFound(id)) => vec![TicketsEvent::NotFound { id: ticket.map_or_else(|| Asked::stored(id), Asked::from) }],
         Err(e) => vec![veiled(store, caller, e)],
+    }
+}
+
+/// Subscribe before the snapshot. Re-check the caller on every wake, including
+/// grant changes without a ticket write and clock-relative filter boundaries.
+pub(super) fn component_stream(store: Arc<Store>, access: Access, caller: VerifiedUser, id: String, watch: bool) -> impl Stream<Item = TicketsEvent> + Send + 'static {
+    let mut rx = store.subscribe();
+    let opened = Sight::open(&store, &access, caller);
+    stream! {
+        let mut sight = match opened {
+            Ok(s) => s,
+            Err(message) => { yield TicketsEvent::Error { message }; return; }
+        };
+        let mut last = None;
+        loop {
+            if let Err(closed) = sight.again(&store) {
+                yield TicketsEvent::WatchClosed { reason: closed.reason, message: closed.message };
+                break;
+            }
+            let caller = sight.caller();
+            let key = named_in(&store, caller, id.clone());
+            let result = store.scoped_components(caller, &key).await;
+            // A grant may move while the database reader waits.
+            match sight.again(&store) {
+                Ok(Some(_)) => continue,
+                Ok(None) => {}
+                Err(closed) => { yield TicketsEvent::WatchClosed { reason: closed.reason, message: closed.message }; break; }
+            }
+            match result {
+                Ok(set) if last.as_ref() != Some(&set) => {
+                    let (components, ambiguous) = set.clone();
+                    last = Some(set);
+                    yield TicketsEvent::Components { components, ambiguous };
+                }
+                Ok(_) => {}
+                Err(e) => { yield veiled(&store, sight.caller(), e); break; }
+            }
+            if !watch { break; }
+            tokio::select! {
+                _ = sight.changed() => {},
+                event = rx.recv() => if matches!(event, Err(tokio::sync::broadcast::error::RecvError::Closed)) { break; },
+                _ = tokio::time::sleep(std::time::Duration::from_secs(60)) => {},
+            }
+        }
     }
 }

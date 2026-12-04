@@ -43,7 +43,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use jsonrpsee::RpcModule;
-use plexus_rpc::core::plexus::{error_item, AuthContext, DynamicHub, PlexusContext, PlexusStreamItem, RemoteError, StreamMetadata};
+use plexus_rpc::core::plexus::{AuthContext, DynamicHub, PlexusContext, PlexusStreamItem, RemoteError, StreamMetadata};
 use plexus_rpc::transport::websocket::Connection;
 use serde_json::Value;
 
@@ -110,6 +110,16 @@ pub const TOO_MANY_CALLS: &str = "too_many_calls";
 /// The service's RPC module, `menger.call` held to `limits` (the module docs).
 /// Needs a Tokio runtime when `limits.idle` is set: the idle sweep runs on it.
 pub fn rpc_module(service: Arc<DynamicHub>, limits: CallLimits) -> anyhow::Result<RpcModule<()>> {
+    rpc_module_as(service, limits, None)
+}
+
+/// DIST-26: [`rpc_module`], with `unproved` the caller of a connection whose
+/// upgrade proved no one — the local admin of a menger built without login
+/// (`menger::cli::Build::Open`); `None`, the menger with login: as before.
+/// A credential presented is checked at the upgrade either way, and a bad
+/// one refused there.
+pub fn rpc_module_as(service: Arc<DynamicHub>, limits: CallLimits, unproved: Option<AuthContext>) -> anyhow::Result<RpcModule<()>> {
+    let unproved: Option<Arc<AuthContext>> = unproved.map(Arc::new);
     let mut module = plexus_webapp::rpc_module(service.clone())?;
     let ns: &'static str = Box::leak(service.runtime_namespace().to_string().into_boxed_str());
     let call: &'static str = Box::leak(format!("{ns}.call").into_boxed_str());
@@ -127,7 +137,7 @@ pub fn rpc_module(service: Arc<DynamicHub>, limits: CallLimits) -> anyhow::Resul
     }
     module
         .register_subscription(call, call, unsub, move |params, pending, _ctx, ext| {
-            let (service, open, buckets, writes) = (service.clone(), open.clone(), buckets.clone(), writes.clone());
+            let (service, open, buckets, writes, unproved) = (service.clone(), open.clone(), buckets.clone(), writes.clone(), unproved.clone());
             async move {
                 let place = match ext.get::<Arc<Connection>>() {
                     Some(conn) => match open.admit(conn) {
@@ -145,7 +155,8 @@ pub fn rpc_module(service: Arc<DynamicHub>, limits: CallLimits) -> anyhow::Resul
                 let p: CallParams = params.parse()?;
                 // ACCESS-13: with login off, the anonymous caller.
                 let anonymous = AuthContext::anonymous();
-                let auth = caller(&service, ext.get::<Arc<AuthContext>>().map(|a| a.as_ref()), &anonymous);
+                let proved = ext.get::<Arc<AuthContext>>().map(|a| a.as_ref()).or(unproved.as_deref());
+                let auth = caller(&service, proved, &anonymous);
                 // V2-31: a connection past its principal's limit is answered
                 // and closed — a person's 4, an agent key's 64, an admin of
                 // `*` none (the transport's own per-principal quota is one
@@ -180,20 +191,14 @@ pub fn rpc_module(service: Arc<DynamicHub>, limits: CallLimits) -> anyhow::Resul
                         }
                     }
                 }
-                let result = service.route(&p.method, p.params.unwrap_or_default(), auth).await;
-                let sink = pending.accept().await?;
-                let piped = match result {
-                    // PERF-7: plexus-core's pipe, as its own `{ns}.call`
-                    // pipes — each item encoded once, straight into the frame
-                    // the socket writes. Until the stream ends or the caller
-                    // lets go (an unsubscribe, the socket closed): a watch let
-                    // go of gives its place back at once, not at its next event.
-                    Ok(stream) => plexus_rpc::core::plexus::wire::pipe(sink, stream, &ext).await,
-                    Err(e) => {
-                        let _ = sink.send(serde_json::value::to_raw_value(&error_item(ns, &e))?).await;
-                        Ok(())
-                    }
-                };
+                // Carry the identity admitted above into the framework's subscription
+                // handler, which owns the input table, per-item gate and cancellation.
+                let fallback = if ext.get::<Arc<AuthContext>>().is_none() { auth.cloned() } else { None };
+                let mut ext = ext;
+                if let Some(auth) = fallback {
+                    ext.insert(Arc::new(auth));
+                }
+                let piped = service.serve_call(params, pending, ext, ns).await;
                 drop(place);
                 piped
             }
@@ -219,8 +224,6 @@ pub fn caller<'a>(service: &DynamicHub, proved: Option<&'a AuthContext>, anonymo
 #[derive(serde::Deserialize)]
 struct CallParams {
     method: String,
-    #[serde(default)]
-    params: Option<Value>,
 }
 
 /// The refusal past the limit: an error item, typed.
@@ -245,8 +248,10 @@ fn too_many(ns: &str, max: usize) -> Value {
 
 /// V2-31: an admin of `*` (the operator among them) writes at any rate, as
 /// it stores past any cap — asked of the gate only once its bucket is empty.
+/// KEEL-48: the gate's own rule (`Gate::check_everywhere`), not a copy; a
+/// service with no gate (ACCESS-24: none serves without one) exempts no one.
 fn admin_everywhere(service: &DynamicHub, caller: &AuthContext) -> bool {
-    service.gate().is_none_or(|g| g.held_on(caller, &plexus_rpc::auth_core::grants::Grant::new(menger_quota::seam::ADMIN_GRANT)).iter().any(|s| s.is_everywhere()))
+    service.gate().is_some_and(|g| g.check_everywhere(Some(caller), &plexus_rpc::auth_core::grants::Grant::new(menger_quota::seam::ADMIN_GRANT)).is_ok())
 }
 
 /// V2-31: the connections `principal` may hold: an agent's key (a `key:`

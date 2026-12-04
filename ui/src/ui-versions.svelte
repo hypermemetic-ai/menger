@@ -52,6 +52,30 @@
     }
   }
 
+  // KEEL-48 (plexus-ui 0.4, KEEL-31): the whole-UI writes are `everywhere` — a caller holding
+  // the grant on a narrower scope is refused by the gate before the method runs, out of band
+  // (`forbidden`, the grant, its `scope` `*`), no longer `refused` in band. `bus.call` hands a
+  // component the refusal's words alone ("needs ui.rollback"); the stream's end carries the typed
+  // refusal, so a write goes through it and the row says where the grant is needed ("… on *").
+  // `open(on)` is the write's `b.stream("ui.…", params, on)`, its method named where it is called.
+  function write(open) {
+    return new Promise((resolve) => {
+      const events = [];
+      try {
+        open((item) => {
+          if (item?.type === "data") return void events.push(item.content);
+          if (item?.type === "done" || item?.type === "stopped") return resolve(events);
+          const e = item?.error ?? {};
+          const where = e.scope ?? e.error?.scope ?? null;
+          const words = String(item?.message ?? item?.type ?? "refused");
+          resolve({ ok: false, events, message: where && !words.includes(` on ${where}`) ? `${words} on ${where}` : words });
+        });
+      } catch (e) {
+        resolve({ ok: false, events, message: e?.message ?? String(e) });
+      }
+    });
+  }
+
   // RELEASES-FAST: the newest NEWEST rows are drawn (and the live one).
   const NEWEST = 20;
   const isVersion = (e) => e?.type === "version";
@@ -166,7 +190,7 @@
     const seq = (which === "redo" ? redoable : undoable)?.seq;
     const params = seq != null ? { seq } : {};
     stepped = { asked: which };
-    const a = await answer(which === "redo" ? b.call("ui.redo", params) : b.call("ui.undo", params));
+    const a = await answer(which === "redo" ? write((on) => b.stream("ui.redo", params, on)) : write((on) => b.stream("ui.undo", params, on)));
     const l = a.events.find((e) => e?.type === "live");
     stepped = a.ok && l ? { which, was, live: l.version, label: l.label ?? null } : { which, refused: a.message };
     if (a.ok && l) pointer = l.version;
@@ -181,7 +205,7 @@
     const had = v.tags ?? [];
     const params = { version: v.hash, tags: want.filter((x) => !had.includes(x)), untag: had.filter((x) => !want.includes(x)) };
     if (label && label !== v.label) params.label = label;
-    const a = await answer(b.call("ui.tag", params));
+    const a = await answer(write((on) => b.stream("ui.tag", params, on)));
     const t = a.events.find((e) => e?.type === "tagged");
     if (a.ok && t) {
       // A label names one version: moved here, it leaves any other.
@@ -217,17 +241,17 @@
     const was = cur;
     confirm = null;
     answers = { ...answers, [v.hash]: { asked: true } };
-    const a = await answer(b.call("ui.rollback", { to: v.hash }));
+    const a = await answer(write((on) => b.stream("ui.rollback", { to: v.hash }, on)));
     const moved = a.events.find((e) => e?.type === "live");
     answers = { ...answers, [v.hash]: a.ok ? { live: moved?.version ?? v.hash, was } : { refused: a.message } };
     if (a.ok) pointer = moved?.version ?? v.hash;
   }
   async function preview(v) {
-    const a = await answer(b.call("ui.preview", { version: v.hash }));
+    const a = await answer(write((on) => b.stream("ui.preview", { version: v.hash }, on)));
     answers = { ...answers, [v.hash]: a.ok ? { preview: true } : { refused: a.message } };
   }
   async function clearPreview(v) {
-    const a = await answer(b.call("ui.preview", {}));
+    const a = await answer(write((on) => b.stream("ui.preview", {}, on)));
     answers = { ...answers, [v.hash]: a.ok ? {} : { refused: a.message } };
   }
 </script>
@@ -330,16 +354,16 @@
 <style>
   .ui-versions { max-width: 1340px; margin: 0 auto; padding: 18px 24px 40px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
   .page-head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 14px; }
-  .sub { color: var(--muted); font-size: 12px; }
-  .head-live { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+  .sub { color: var(--muted); font-size: 13px; }
+  .head-live { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
   .head-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--live); }
-  .state { margin-left: auto; font-size: 11px; color: var(--muted); }
-  .note { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
+  .state { margin-left: auto; font-size: 13px; color: var(--muted); }
+  .note { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
   .rv { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 20px; align-items: start; }
   .panel { overflow: hidden; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); }
   .side .panel { margin-bottom: 14px; }
   .th, .tr { display: grid; grid-template-columns: minmax(96px, 1.2fr) minmax(80px, .8fr) minmax(0, 1.6fr) minmax(0, 1fr) 52px 216px; gap: 0 10px; align-items: center; padding: 0 10px; }
-  .th { padding-top: 6px; padding-bottom: 6px; font-size: 11px; font-weight: var(--weight-medium); color: var(--muted); border-bottom: var(--border) solid var(--line); }
+  .th { padding-top: 6px; padding-bottom: 6px; font-size: 13px; font-weight: var(--weight-medium); color: var(--muted); border-bottom: var(--border) solid var(--line); }
   .tr { min-height: 34px; border-bottom: var(--border) solid var(--line); transition: background-color var(--motion-fast) var(--ease); }
   .tr:last-child { border-bottom: 0; }
   .tr:hover, .tr:global([data-sheet~=hover]) { background: var(--hover); }
@@ -349,15 +373,15 @@
   .ver { display: inline-flex; gap: 6px; align-items: baseline; min-width: 0; }
   .label { font-weight: var(--weight-medium); color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
   .pill.tag { margin: 0; }
-  .in { padding: 3px 8px; font-size: 12px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); }
+  .in { padding: 3px 8px; font-size: 13px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .who { color: var(--muted); }
   .who b { color: var(--ink); font-weight: var(--weight-medium); }
   .muted { color: var(--muted); }
   .acts { display: flex; gap: 4px; justify-content: flex-end; }
-  .pill { display: inline-block; margin-left: 4px; padding: 0 7px; font-size: 11px; line-height: 18px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
+  .pill { display: inline-block; margin-left: 4px; padding: 0 7px; font-size: 13px; line-height: 18px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
   .who .pill { margin: 0 2px 0 0; }
   .pill.live { margin: 0; color: var(--live); border-color: var(--live); background: transparent; }
-  .btn { padding: 3px 10px; font-size: 12px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: border-color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease); }
+  .btn { padding: 3px 10px; font-size: 13px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: border-color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease); }
   .btn:hover:not(:disabled), .btn:global([data-sheet~=hover]):not(:disabled) { border-color: var(--muted); background: var(--hover); }
   .btn:focus-visible, .btn:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .btn:disabled, .btn:global([data-sheet~=disabled]) { color: var(--disabled); cursor: default; }
@@ -365,22 +389,22 @@
   .btn.primary:hover:not(:disabled), .btn.primary:global([data-sheet~=hover]):not(:disabled) { background: var(--accent); opacity: .9; }
   .ans { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 -10px; padding: 6px 10px 10px; background: var(--panel); }
   .q { color: var(--ink); }
-  .landed { display: inline-flex; gap: 6px; align-items: center; font-size: 11px; color: var(--live); }
+  .landed { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--live); }
   .landed::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--live); }
   .pv a { color: var(--accent); text-decoration: underline; }
-  [data-refused] { margin: 4px 0 0; font-size: 11px; color: var(--warn); }
+  [data-refused] { margin: 4px 0 0; font-size: 13px; color: var(--warn); }
   [data-loading] { color: transparent; background: var(--skeleton); border-radius: var(--radius-sm); }
-  .more { display: flex; gap: 10px; align-items: center; padding: 8px 10px; font-size: 12px; border-top: var(--border) solid var(--line); }
+  .more { display: flex; gap: 10px; align-items: center; padding: 8px 10px; font-size: 13px; border-top: var(--border) solid var(--line); }
   .pad { margin: 8px 10px; }
   .empty { margin: 8px 10px; color: var(--muted); }
-  .side h2 { display: flex; gap: 8px; align-items: baseline; margin: 0; padding: 8px 10px; font-size: 11px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; border-bottom: var(--border) solid var(--line); }
+  .side h2 { display: flex; gap: 8px; align-items: baseline; margin: 0; padding: 8px 10px; font-size: 13px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; border-bottom: var(--border) solid var(--line); }
   .side h2 .m { margin-left: auto; text-transform: none; letter-spacing: 0; }
-  .st { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 26px; padding: 0 8px; font-size: 12px; border-bottom: var(--border) solid var(--line); transition: background-color var(--motion-fast) var(--ease); }
+  .st { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 26px; padding: 0 8px; font-size: 13px; border-bottom: var(--border) solid var(--line); transition: background-color var(--motion-fast) var(--ease); }
   .st.four { grid-template-columns: minmax(0, 1fr) 60px minmax(0, 1fr) auto; }
   .st:last-child { border-bottom: 0; }
   .st:hover, .st:global([data-sheet~=hover]) { background: var(--hover); }
   .st > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .src { font-size: 11px; color: var(--muted); }
+  .src { font-size: 13px; color: var(--muted); }
   .src[data-src=set] { color: var(--accent); }
   @keyframes flash { from { background: var(--sel); } to { background: transparent; } }
   .flash { animation: flash var(--motion-flash) var(--ease); }

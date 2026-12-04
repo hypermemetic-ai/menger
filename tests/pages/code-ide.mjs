@@ -11,11 +11,11 @@
 // code-ide-tree's `input[data-finder]`, `[data-dir][aria-expanded]`, `[data-file]`; code-ide-tabs'
 // `[data-tab][aria-selected]`, `[data-close]`; code-ide-view's `[data-surface=code-ide-view]` and
 // CodeMirror's `.cm-line` (`.cm-marked`) and `.cm-gutterElement`.
-import { INIT, sentCalls, synapse } from "../../scripts/ui-throwaway.mjs";
-import { makeKey, readToken, sessionCookies, writeSession } from "../../scripts/throwaway-login.mjs";
+import { chooseOption, INIT, sentCalls, synapse } from "../../scripts/ui-throwaway.mjs";
+import { browserSession, devPrincipal, makeKey, writeSession } from "../../scripts/throwaway-login.mjs";
 
 export default async (ctx) => {
-  const { test, assert, eventually, sleep, openPage, sy, server, path, fs, github, token, sameDocument, marked: markPage } = ctx;
+  const { test, assert, eventually, sleep, openPage, sy, server, path, fs, github, sameDocument, marked: markPage } = ctx;
   const EPIC = "CODEIDE";
   const KILN = "hypermemetic-ai/kiln";
   const MAIN = github.hashOf("kiln main"), MOVED = github.hashOf("kiln main moved"), V120 = github.hashOf("kiln v1.2.0");
@@ -58,16 +58,47 @@ export default async (ctx) => {
   const clip = (page) => page.evaluate(() => navigator.clipboard.readText());
   const grantClip = (context) => context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: server.origin });
 
+  await test("code_ide_reveals_the_displayed_file_in_the_tree", async () => {
+    const nested = "ui/src/firing-log.svelte";
+    const id = withTag("a file inside two directories", `<code-ide repo="${KILN}" open="${nested},src/log.rs"></code-ide>`);
+    const { context, page, seen } = await openPage(`#/ticket/${id}`);
+    try {
+      const c = ide(page);
+      await ready(page, c, seen);
+      const revealed = (path) => eventually(`tree reveals ${path}`, async () =>
+        c.locator(`[data-file="${path}"][aria-current=true]:not([data-match])`).evaluate((row) => {
+          const list = row.closest("[role=group]").getBoundingClientRect(), file = row.getBoundingClientRect();
+          return file.top >= list.top - 1 && file.bottom <= list.bottom + 1;
+        }, undefined, { timeout: 300 }).catch(() => false));
+      await revealed(nested);
+      await c.locator("[data-dir=ui]").click();
+      const tab = c.locator(`[data-tab="${nested}"]`);
+      await tab.press("Enter");
+      await revealed(nested);
+
+      await c.locator("[data-surface=code-ide-tree] [role=group]").evaluate((el) => { el.style.height = "60px"; });
+      await c.locator("[data-tab='src/log.rs']").click();
+      await revealed("src/log.rs");
+      await c.locator("[data-dir=ui]").click();
+      await c.locator("[data-close='src/log.rs']").click();
+      await revealed(nested);
+
+      await c.locator("[data-dir=src]").click();
+      const finder = c.locator("[data-finder]");
+      await finder.fill("store.rs");
+      await finder.press("Enter");
+      await revealed("src/store.rs");
+    } finally { await context.close(); }
+  });
+
   // ── a viewer, and a commit nobody fetched ───────────────────────────────
   await test("code_ide_a_viewer_is_told_someone_must_fetch_it", async () => {
     const id = withTag("menger's main, read by a viewer", `<code-ide repo="hypermemetic-ai/menger" ref="main" open="README.md"></code-ide>`);
-    const keyFile = path.join(server.work, "code-viewer.key");
-    const principal = makeKey(keyFile);
+    // KEEL-48: a dev user, its browser signed in for real (openPage's `as`).
+    const principal = devPrincipal("code-viewer");
     const g = sy("members", "grant", "--principal", principal, "--scope", "*", "--role", "viewer");
     assert(g.some((e) => e.type === "grant"), `viewer granted: ${JSON.stringify(g)}`);
-    const file = path.join(server.work, "code-viewer.session");
-    await writeSession(`ws://127.0.0.1:${server.ws}`, keyFile, file, "viewer");
-    const { context, page, seen } = await openPage(`#/ticket/${id}`, { as: readToken(file) });
+    const { context, page, seen } = await openPage(`#/ticket/${id}`, { as: "code-viewer" });
     try {
       const c = ide(page);
       await eventually("the view says nobody fetched it", async () => (await state(c)) === "unfetched", 30_000);
@@ -242,24 +273,25 @@ export default async (ctx) => {
       const c = ide(page);
       await ready(page, c, seen);
       assert((await c.getAttribute("data-commit")) === MAIN, "no ref: the default branch");
-      const sel = c.locator("select[data-field=ref]");
+      const sel = c.locator("input[data-field=ref]");
+      await sel.click();
       await eventually("the branches and tags listed", async () => {
-        const opts = await sel.locator("option").evaluateAll((os) => os.map((o) => o.value));
+        const opts = await sel.locator("..").getByRole("option").evaluateAll(os => os.map(o => o.dataset.value));
         return ["b:main", "b:glazes", "b:feature/slash-name", "t:v1.2.0", "other"].every((v) => opts.includes(v));
       });
-      await sel.selectOption("b:glazes");
+      await chooseOption(sel, "b:glazes");
       await eventually("glazes' tip", async () => (await c.getAttribute("data-commit")) === github.hashOf("kiln glazes") && (await state(c)) === "ready", 20_000);
       assert(JSON.stringify(await tabsOf(c)) === JSON.stringify(["src/cones.rs*", "README.md"]), `the tabs kept: ${await tabsOf(c)}`);
-      await sel.selectOption("t:v1.2.0");
+      await chooseOption(sel, "t:v1.2.0");
       await eventually("the tag's commit", async () => (await c.getAttribute("data-commit")) === V120 && (await state(c)) === "ready", 20_000);
       assert((await c.locator("[data-action=refresh]").count()) === 0, "a tag: no refresh");
       // A commit by its hash, and pin.
-      await sel.selectOption("other");
+      await chooseOption(sel, "other");
       const hash = c.locator("[data-field=commit-input]");
       await hash.fill(MAIN.slice(0, 10));
       await hash.press("Enter");
       await eventually("pinned at the hash", async () => (await c.getAttribute("data-commit")) === MAIN && (await c.getAttribute("data-pinned")) === "true", 20_000);
-      await sel.selectOption("b:main");
+      await chooseOption(sel, "b:main");
       await eventually("main again", async () => (await c.getAttribute("data-pinned")) === "false" && (await state(c)) === "ready", 20_000);
       await c.locator("[data-action=pin]").click();
       assert((await c.getAttribute("data-pinned")) === "true" && (await c.locator("[data-action=refresh]").count()) === 0, "pinned: no refresh");
@@ -326,7 +358,7 @@ export default async (ctx) => {
    *  it) and whose first line is stamped when it is in the document, and at the next frame. */
   async function openTimed(route) {
     const context = await ctx.browser.newContext({ viewport: { width: 1440, height: 900 } });
-    await context.addCookies(sessionCookies(server.origin, token));
+    await context.addCookies((await browserSession(server.origin, "owner")).cookies); // KEEL-48: the owner's browser
     await context.addInitScript(INIT);
     await context.addInitScript(() => {
       window.__code = { answered: null, drawn: null, framed: null };
@@ -371,7 +403,7 @@ export default async (ctx) => {
       // The address follows: README.md opened, three files named; no history entry for it.
       const length = await page.evaluate(() => history.length);
       await c.locator("[data-file='README.md']").click();
-      const want = `#/code/hypermemetic-ai/menger/v2/dir=ui/src;open=ui%2Froutes.json,src%2Fshell.rs%23L183-L187,README.md`;
+      const want = `#/code/hypermemetic-ai/menger/v2/dir=ui/src,src;open=ui%2Froutes.json,src%2Fshell.rs%23L183-L187,README.md`;
       await eventually("the address names three files", async () => decodeURIComponent(new URL(page.url()).hash) === decodeURIComponent(want), 3_000).catch(() => { throw new Error(`the address: ${page.url()}`); });
       assert((await page.evaluate(() => history.length)) === length, "replaced, not pushed");
       await page.reload();
@@ -399,6 +431,56 @@ export default async (ctx) => {
   const agent = (...a) => synapse(server, agentSession, ...a);
   const sessionsOf = () => agent("ui", "sessions").filter((e) => e.type === "session");
   const show = (to, ...more) => agent("ui", "show", "--to", to, ...more);
+  await test("bottom_dock_navigates_at_phone_and_desktop_sizes", async () => {
+    const { context, page } = await openPage("#/hello");
+    try {
+      for (const width of [320, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        const nav = page.getByRole("navigation", { name: "Menger", exact: true });
+        for (const name of ["Tickets", "Search", "Notes"]) {
+          const link = nav.getByRole("link", { name, exact: true });
+          await link.click();
+          await eventually("current destination " + name, async () => await link.getAttribute("aria-current") === "location");
+          const bounds = await link.boundingBox();
+          assert(bounds && bounds.width >= 44 && bounds.height >= 44 && bounds.x >= 0 &&
+            bounds.x + bounds.width <= width && bounds.y + bounds.height <= 800, name + " has a visible touch target");
+        }
+        const editor = await page.locator(".page-editor").boundingBox();
+        const dock = await nav.boundingBox();
+        assert(editor && dock && editor.y + editor.height <= dock.y, "the editor ends above the dock");
+      }
+    } finally { await context.close(); }
+  });
+
+  await test("follow_an_agent_across_menger", async () => {
+    const id = make("A ticket the agent opens");
+    const [{ note }] = sy("notes", "create", "--title", "A note the agent opens", "--body", "Sketch here.");
+    const { context, page } = await openPage("#/hello");
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const control = page.locator("[data-surface=agent-follow]:visible");
+      const origin = await markPage(page);
+      await control.getByRole("button", { name: "Follow agent" }).click();
+      await control.getByRole("button", { name: "Follow", exact: true }).click();
+      await eventually("builder sees the current page", () => sessionsOf().some(s => s.route === "/app/#/hello"));
+      const shown = show("/app/#/ticket/" + id, "--say", "Open the ticket");
+      assert(shown.some(e => e.type === "shown" && e.sessions === 1), JSON.stringify(shown));
+      await page.locator(".page-ticket").first().waitFor();
+      await eventually("the uid address reaches the agent", () => sessionsOf().some(s => s.route?.includes("/#/t/")));
+      show("/app/#/note/" + note.id);
+      await eventually("the note is open", () => page.evaluate(id => location.hash === "#/note/" + id, note.id));
+      await page.locator("[data-surface=editor-body] .cm-content").waitFor();
+      await sameDocument(page, origin, "ticket and note follow in the same document");
+      await page.reload();
+      await control.getByRole("button", { name: "Following builder" }).click();
+      await control.getByRole("button", { name: "Stop following" }).click();
+      await eventually("stopping releases the session", () => !sessionsOf().length);
+      const refused = show("/app/#/ticket/" + id);
+      assert(refused.some(e => e.reason === "nobody_follows"), JSON.stringify(refused));
+      assert(await page.evaluate(id => location.hash === "#/note/" + id, note.id), "the note stays open");
+    } finally { await context.close(); }
+  });
+
   const kilnAt = (ref, view) => `/app/#/code/${KILN}/${encodeURIComponent(ref)}/${encodeURIComponent(view).replace(/%3D/g, "=").replace(/%2C/g, ",").replace(/%3B/g, ";")}`;
   const followBox = (c) => c.locator("input[data-action=follow]");
   const watchesWithSession = async (page) => (await sentCalls(page)).filter((x) => x.method === "ui.watch" && x.params?.session);
@@ -490,7 +572,7 @@ export default async (ctx) => {
       await followOn(page, c);
       show(kilnAt("glazes", "dir=src;open=src/glaze.rs#L1-L2"), "--say", "the celadon");
       await eventually("glazes' tip", async () => (await c.getAttribute("data-commit")) === github.hashOf("kiln glazes") && (await state(c)) === "ready", 20_000);
-      assert((await c.locator("select[data-field=ref]").inputValue()) === "b:glazes" && (await c.getAttribute("data-pinned")) === "false", "the head shows glazes, at its tip");
+      assert((await c.locator("input[data-field=ref]").getAttribute("data-selected")) === "b:glazes" && (await c.getAttribute("data-pinned")) === "false", "the head shows glazes, at its tip");
       await eventually("glaze.rs drawn at that commit, its lines marked", async () => (await shownText(c)).includes("celadon") && (await marked(c)) === 2, 10_000);
       assert(JSON.stringify(await tabsOf(c)) === JSON.stringify(["src/cones.rs", "src/log.rs", "src/glaze.rs*"]), `the reader's tabs kept: ${await tabsOf(c)}`);
     } finally {

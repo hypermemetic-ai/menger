@@ -18,6 +18,18 @@ One archive per target, each an asset of the GitHub release tagged
 minutes, and the UI only if the crate was published after
 `scripts/embed-ui`).
 
+## Which menger it is
+
+**The default build: no login** (DIST-26; owner, 2026-11-18: "we need the
+default menger binary to not be built with login"). The archive, `cargo
+install menger` and a crate built from crates.io are that build: this
+machine alone, a request with no credential its local admin, every
+provider flag refused naming `cargo install menger --features login` — the
+build a person who wants providers installs. Nothing here names a feature,
+and the published crate turns none on by default. The pipeline's releases
+(test, prod) are the other build, `--features login`, and say so in
+`RELEASE`.
+
 ## Make the archive
 
 ```sh
@@ -34,8 +46,11 @@ scripts/package --container rust:1-bullseye --check --binstall
 - The profile is `dist`: release, thin LTO, stripped — 85 MB, 31 MB packed
   (the pipeline's perf build is 260 MB, most of it line tables).
 - **`--check`** runs the packed binary on a HOME that has never seen
-  menger: `--version`, a start on free ports, its sign-in link, and `/app/`
-  serving the UI it carries rather than the placeholder.
+  menger: `--version` (DIST-26: `menger <version> (no login: this machine
+  only)` — the archive is the default build, held), a start on free ports,
+  the address it prints with the `who:` line, and `/app/` serving the UI it
+  carries rather than the placeholder, with no sign-in. A tree from before
+  DIST-26 (`--at v0.9.0`) is checked as it was: its sign-in link.
 - **`--binstall`** serves the archive on loopback at the release's own
   path and has `cargo-binstall` install it by the manifest's URL template
   into a scratch directory — the names proven, with nothing published.
@@ -56,13 +71,15 @@ scripts/package --container rust:1-bullseye --check --binstall
    `menger-tickets-api`, `menger-notes`, `menger-media`, `menger-code`, `menger-logs`, then, after
    `scripts/embed-ui`, `cargo publish -p menger --allow-dirty` (the bundle
    is ignored by git, which cargo calls dirty). `cargo install menger`
-   then serves the app.
+   then serves the app, with no login; `cargo install menger --features
+   login` the build with it (DIST-26).
 3. **The tag**, `v<version>`, on the commit that was published, pushed.
 4. **The GitHub release** for that tag, with the archives and their
    `.sha256` files as assets:
    `gh release create v<version> dist/release/menger-*-v<version>.tar.gz*`.
 5. **Check it from nothing**: on a machine (or container) with only
-   cargo-binstall, `cargo binstall menger && menger start`.
+   cargo-binstall, `cargo binstall menger && menger start` — the address
+   opens the app with no sign-in.
 
 ## From hyperforge: the `menger-release` pipeline
 

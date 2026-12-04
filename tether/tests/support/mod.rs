@@ -68,7 +68,9 @@ pub fn menger_bin() -> PathBuf {
         }
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("Cargo.toml");
         let out = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-            .args(["build", "--bin", "menger", "--message-format=json", "--manifest-path"])
+            // DIST-26: the build with login — this server starts under `--auth-provider key`,
+            // which the default build refuses.
+            .args(["build", "--bin", "menger", "--features", "login", "--message-format=json", "--manifest-path"])
             .arg(&manifest)
             .stderr(Stdio::inherit())
             .output()
@@ -109,7 +111,8 @@ pub async fn menger(dir: &Path) -> (Proc, u16) {
     let port = free_port();
     let child = Command::new(menger_bin())
         .env("PLEXUS_NO_REGISTRY", "1")
-        .args(["--auth-provider", "key", "--admin", &principal_of(&OWNER), "--admin", &principal_of(&AGENT), "--no-shell", "--port"])
+        // DIST-29: `menger start --foreground` — the server is this child.
+        .args(["start", "--foreground", "--auth-provider", "key", "--admin", &principal_of(&OWNER), "--admin", &principal_of(&AGENT), "--no-shell", "--port"])
         .arg(port.to_string())
         .arg("--db-path")
         .arg(dir.join("menger.db"))

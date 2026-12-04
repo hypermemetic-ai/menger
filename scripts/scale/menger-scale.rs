@@ -6,6 +6,7 @@
 //! cargo build --release --features scale --bin menger-scale
 //! menger-scale gen   --db D/tickets.db --to 1000000 --templates T.json   # extend D's file to 10⁶
 //! menger-scale bench --db D/tickets.db --bin perf/menger --out D/bench.json
+//!   (`--bin`: the build with login, DIST-26 — `--auth-provider key` below)
 //! menger-scale sizes --db D/tickets.db                                  # bytes by table and index
 //! ```
 //!
@@ -531,7 +532,8 @@ async fn bench(o: BenchOpts) -> anyhow::Result<()> {
     for start in 0..2 {
         let log = dir.join(format!("server-{start}.log"));
         let mut cmd = Command::new(&o.bin);
-        cmd.args(["--auth-provider", "key", "--admin", &admin_principal()])
+        // DIST-29: the server is this child, in the foreground.
+        cmd.args(["start", "--foreground"]).args(["--auth-provider", "key", "--admin", &admin_principal()])
             .args(["--no-shell", "--no-rest", "--no-mcp", "--port", &o.port.to_string()])
             .arg("--db-path")
             .arg(&o.db)

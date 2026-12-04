@@ -24,6 +24,7 @@
 // where the one before did: the last round's RSS within --tolerance (10%)
 // of the round at --settle (4). Exit 0 when flat, 1 when it grew.
 //
+//   (the build with login, DIST-26: cargo build --release -p menger --features login)
 //   node flood.mjs --bin ../target/release/menger          # 6 rounds
 //   node flood.mjs --bin $CARGO_TARGET_DIR/debug/menger --rounds 4 --logins 20000
 //
@@ -80,6 +81,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "menger-flood-"));
 const server = spawn(
   BIN,
   [
+    "start", "--foreground", // DIST-29: the server is this child
     "--port", String(WS), "--shell-port", String(SHELL), "--no-rest", "--db-path", path.join(dir, "t.db"),
     "--auth-provider", `idp=${base},flood:menger`,
     "--auth-provider", `auth0=${base},https://menger.flood,client=flood`,

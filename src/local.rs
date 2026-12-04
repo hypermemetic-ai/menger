@@ -4,7 +4,7 @@
 //! missing), every activation on the `menger` service, the Plexus WebSocket and
 //! the web shell (the app, `/vanilla`) on loopback — and nothing else: no
 //! login page, no REST bridge, no registry announcement. A host (DIST-1's
-//! desktop app) runs menger without copying `main.rs`.
+//! desktop app) runs menger without copying `cli.rs`.
 //!
 //! ACCESS-24: **behind the gate, as every menger is** — there is no open
 //! mode. The server has one owner, [`LocalConfig::owner`] (a principal, or

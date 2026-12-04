@@ -46,6 +46,10 @@ async fn start_with(shell: bool) -> Server {
         None => vec!["--no-shell".to_string()],
     };
     extra.extend(ui_args(&dir.path().join("ui.db")));
+    // KEEL-48: with a shell, a browser signs in through the dev sign-in (support::browser).
+    if shell_port.is_some() {
+        extra.extend(support::browser::DevIdp::start().await.args(&["owner"]));
+    }
     let s = spawn_menger(free_port().await, &dir.path().join("t.db"), &extra).await;
     if let Some(p) = shell_port {
         for _ in 0..100 {
@@ -239,8 +243,7 @@ async fn a_rollback_keeps_an_assignment_to_a_kept_version() {
 
     // And it still draws: v2's component is served at its hashed path.
     let shell = m.shell.unwrap();
-    let token = support::mint_session(m.s.port).await;
-    let cookie = format!("{}={token}", menger::login_names().session_cookie_for(&format!("http://127.0.0.1:{shell}")));
+    let cookie = support::browser::cookie(shell, &support::browser::session(shell, "owner").await);
     let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
     let file = http.get(format!("http://127.0.0.1:{shell}/app/{v2}/components/ticket-grid.js")).header("cookie", cookie).send().await.unwrap();
     assert_eq!(file.status(), 200, "v2's ticket-grid is served");

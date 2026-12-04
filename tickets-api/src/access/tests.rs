@@ -126,6 +126,38 @@ async fn no_grant_waits() {
     assert_eq!(a.waiting()[0].principal, ALICE);
 }
 
+/// ACCESS-73: someone waiting leaves the admins a note; the waiting list
+/// carries it; their first grant takes it away, and then a note is refused.
+#[tokio::test]
+async fn a_waiting_note_rides_the_list_and_goes_with_the_first_grant() {
+    let a = login(vec![]);
+    let s = store().await;
+    a.attach(s.clone());
+    let c = a.verify_call(Some(&ctx(json!({ "name": "alice", "provider": "plexus-idp" }))), &GateReach::everywhere()).unwrap();
+    assert!(a.leave_note(&c, None).await.unwrap_err().contains("blank"), "a blank note is refused in words");
+    let said = "I'm on the kiln team, I need the KILN tickets";
+    let n = a.leave_note(&c, Some(said.into())).await.unwrap();
+    assert_eq!((n.note.as_str(), n.name.as_deref(), n.provider.as_deref()), (said, Some("alice"), Some("plexus-idp")));
+    assert_eq!(a.note_of(ALICE).map(|n| n.note).as_deref(), Some(said));
+    let listed = a.waiting_noted();
+    assert_eq!(listed.len(), 1, "one waiting");
+    assert_eq!((listed[0].0.principal.as_str(), listed[0].1.as_ref().map(|n| n.note.as_str())), (ALICE, Some(said)));
+    assert_eq!(listed[0].1.as_ref().unwrap().since, listed[0].0.since, "kept with her place on the list");
+    // Her first grant, as `members.grant` says it: off the list, and the note goes.
+    s.grant(SYS, grant(ALICE, "IDENTITY", Role::Viewer)).await.unwrap();
+    a.granted(ALICE);
+    for _ in 0..200 {
+        if a.note_of(ALICE).is_none() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(a.note_of(ALICE), None, "her note went with her first grant");
+    assert!(a.waiting_noted().is_empty(), "nobody waits");
+    let c = a.verify_call(Some(&ctx(json!({}))), &GateReach::everywhere()).unwrap();
+    assert!(a.leave_note(&c, Some("more".into())).await.unwrap_err().contains("hold a role"), "a holder asks with members.access");
+}
+
 #[tokio::test]
 async fn reads_are_anded_with_where_the_grant_is_held() {
     let a = login(vec![]);
@@ -269,6 +301,43 @@ async fn every_check_needs_the_memberships_and_the_ceiling() {
     // `*` in the ceiling is no ceiling at that role.
     let me = ctx(json!({ CEILING_KEY: ceiling(&[&["admin@*"]]) }));
     assert!(a.verify_call(Some(&me), &GateReach::everywhere()).unwrap().administers("*"));
+}
+
+// ── KEEL-48 (ONE-6): a ceiling at an address holds no ticket ─────
+
+#[test]
+fn a_session_is_capped_at_no_address_and_no_self() {
+    let a = login(vec![]);
+    for platform in ["viewer@/tickets.*", "admin@/members", "tickets.get@/tickets.get", "viewer@self"] {
+        assert!(a.ceiling_entry(platform).is_err_and(|why| why.contains("platform")), "{platform}");
+    }
+}
+
+/// An operator's admin on `*`, its session capped by `cap` (the platform's
+/// minting, which menger's own refuses: a key's `_login --scope`).
+fn the_admin_capped_at(cap: &str) -> AuthContext {
+    ctx(json!({ CEILING_KEY: ceiling(&[&[cap]]) }))
+}
+
+#[tokio::test]
+async fn an_admin_capped_at_an_address_reads_no_ticket() {
+    let a = login(vec![ALICE.into()]);
+    a.attach(store().await);
+    let (g, get, list) = (a.gate(), GateGrant::new("tickets.get"), GateGrant::new("tickets.list"));
+    for cap in ["viewer@/tickets.*", "admin@/tickets", "admin@/*", "viewer@self"] {
+        let me = the_admin_capped_at(cap);
+        assert!(g.check(Some(&me), &get, Some("IDENTITY-2")).is_err(), "{cap}: no ticket by id");
+        assert!(g.check(Some(&me), &list, None).is_err(), "{cap}: no list, held nowhere on data");
+        // menger's own reach, behind the gate: it sees nothing, lists nothing.
+        let reach = a.verify_call(Some(&me), &GateReach::everywhere()).unwrap();
+        assert!(reach.sight_filter().is_err(), "{cap}: sees no ticket");
+        assert!(reach.filter_for(&list).is_err(), "{cap}: a list narrows to nothing it may answer");
+        assert!(!reach.administers("*") && !reach.administers("IDENTITY"), "{cap}: administers nothing");
+    }
+    // Beside a ticket scope, an address adds nothing to it.
+    let me = ctx(json!({ CEILING_KEY: ceiling(&[&["viewer@/tickets.*", "viewer@OUGHT"]]) }));
+    assert!(g.check(Some(&me), &get, Some("OUGHT-2")).is_ok());
+    assert!(g.check(Some(&me), &get, Some("IDENTITY-2")).is_err());
 }
 
 #[tokio::test]
@@ -478,6 +547,7 @@ async fn a_permit_needs_a_role_its_mark_admits() {
     for (role, viewer, editor, admin) in [
         (Role::Viewer, true, false, false),
         (Role::Deployer, true, false, false),
+        (Role::AgentUser, false, false, false),
         (Role::Editor, true, true, false),
         (Role::Admin, true, true, true),
     ] {
@@ -625,17 +695,24 @@ async fn the_frames_resolver_answers_typed_and_keeps_the_calls_reach() {
     use plexus_rpc::core::plexus::PlexusError;
     let a = login(vec![]);
     a.attach(store().await);
-    match a.verify(&AuthContext::anonymous()).await {
+    // KEEL-48 (plexus-core 0.9, RETURNS-47): the call's reach fails closed
+    // outside a call — `verify` called straight, with no dispatch around
+    // it, is refused, never answered with a reach of everywhere.
+    let alice = ctx(json!({ "name": "alice" }));
+    assert!(matches!(a.verify(&alice).await, Err(PlexusError::Unauthenticated(_))), "outside a call: no reach");
+    // Inside one, with the reach the dispatch read (`verify_in`).
+    let reach = || GateReach::everywhere();
+    match a.verify_in(&AuthContext::anonymous(), reach()) {
         Err(PlexusError::Unauthenticated(m)) => assert!(m.contains("sign in first"), "{m}"),
         other => panic!("anonymous, login on: {other:?}"),
     }
     let bare = AuthContext::new("user-1".into(), "s".into(), vec![], json!({}));
-    assert!(matches!(a.verify(&bare).await, Err(PlexusError::Unauthenticated(_))), "no principal is no sign-in");
-    let u = a.verify(&ctx(json!({ "name": "alice" }))).await.expect("alice signs in");
+    assert!(matches!(a.verify_in(&bare, reach()), Err(PlexusError::Unauthenticated(_))), "no principal is no sign-in");
+    let u = a.verify_in(&alice, reach()).expect("alice signs in");
     assert_eq!(u.principal().as_str(), ALICE);
     assert!(u.context().is_some() && u.gate_reach().is_some(), "the identity and the call's reach, kept");
     // ACCESS-24: no open mode — whatever rule, anonymous is refused.
-    assert!(matches!(Access::for_tests().verify(&AuthContext::anonymous()).await, Err(PlexusError::Unauthenticated(_))));
+    assert!(matches!(Access::for_tests().verify_in(&AuthContext::anonymous(), reach()), Err(PlexusError::Unauthenticated(_))));
     // Every other refusal is `forbidden`.
     let e: PlexusError = Refusal::Lacks("no".into()).into();
     assert!(matches!(e, PlexusError::Forbidden { .. }), "{e:?}");
@@ -953,4 +1030,87 @@ async fn everyone_s_grant_moves_the_generation_is_revoked_and_is_never_admin() {
     assert_eq!(s.grants_of(SYS, "everyone").len(), 1, "kept as the grantee everyone");
     assert!(s.revoke(SYS, crate::vocab::Grantee::Everyone, kept_scope("OUGHT")).await.unwrap());
     assert!(permitted(&a.verify_now(&me).unwrap(), &s).is_empty(), "revoked");
+}
+
+// ── LCLIENT-10: a grant held on an organization, or wider ─────────
+
+/// Owner, 2026-11-22: "agent user is bound to the org". A method bound to
+/// an organization asks, after the gate admitted it as held somewhere,
+/// whether its grant is held on `*` or on an organization itself: a role on
+/// a shortcode, a ticket or a subtree does not answer, and a session capped
+/// below its organization does not either. The refusal is the gate's, typed,
+/// and names the organization the role is in — never the caller's personal
+/// one, where everyone is an editor (V2-41) and an admin's grant is not held.
+#[tokio::test]
+async fn a_grant_on_a_shortcode_or_a_ticket_is_not_one_on_its_organization() {
+    use crate::members::Scope;
+    use plexus_rpc::core::plexus::{AuthzDenyReason, PlexusError};
+    const BOB: &str = "idp:0b0b0b0b-60aa-4534-b2e3-83634591fee1";
+    let a = login(vec![]);
+    let s = store().await;
+    a.attach(s.clone());
+    // A grant no declared role lists: an admin's alone, as `agent.*` is
+    // beside `agent_user`.
+    let only_admin = "members.grant";
+    let asked = |who: &str, meta: serde_json::Value| {
+        let me = ctx_of(who, meta);
+        let admitted = a.gate().check(Some(&me), &GateGrant::new(only_admin), None).expect("held somewhere: the gate admits the call");
+        a.verify_call(Some(&me), &admitted).unwrap().on_an_org()
+    };
+    let admin_on = |who: &str, scope: &str| Grant { scope: Scope::stored(scope).unwrap(), ..grant(who, "*", Role::Admin) };
+    // Narrower than the organization, each kind of scope.
+    for narrow in ["hypermemetic:IDENTITY", "under IDENTITY-1", "IDENTITY-2"] {
+        s.grant(SYS, admin_on(BOB, narrow)).await.unwrap();
+        match asked(BOB, json!({})) {
+            Err(PlexusError::Forbidden { reason: AuthzDenyReason::MissingGrant { grant: g, scope, held_on, .. } }) => {
+                assert_eq!((g.as_str(), scope.to_string().as_str()), (only_admin, "hypermemetic:"), "{narrow}: needed on the organization it is in");
+                assert_eq!(held_on.iter().map(ToString::to_string).collect::<Vec<_>>(), [narrow], "{narrow}: and says where it is held");
+            }
+            other => panic!("{narrow}: refused by the gate, typed: {other:?}"),
+        }
+        assert!(s.revoke(SYS, BOB.parse().unwrap(), Scope::stored(narrow).unwrap()).await.unwrap());
+    }
+    // On the organization itself.
+    s.grant(SYS, admin_on(BOB, "hypermemetic:")).await.unwrap();
+    assert!(asked(BOB, json!({})).is_ok(), "held on the organization");
+    // A session capped below its organization holds it on none.
+    assert!(asked(BOB, json!({ CEILING_KEY: ceiling(&[&["admin@IDENTITY"]]) })).is_err(), "capped at a shortcode");
+    assert!(asked(BOB, json!({ CEILING_KEY: ceiling(&[&["admin@hypermemetic:"]]) })).is_ok(), "capped at the organization");
+    // On `*`, beside a role on the organization that does not list the grant.
+    s.grant(SYS, grant(ALICE, "hypermemetic:", Role::Viewer)).await.unwrap();
+    s.grant(SYS, grant(ALICE, "*", Role::Admin)).await.unwrap();
+    assert!(asked(ALICE, json!({})).is_ok(), "held on `*`");
+    // No grant known for the call: nothing to ask, so nothing admitted.
+    let me = ctx(json!({}));
+    assert!(a.verify_call(Some(&me), &GateReach::everywhere()).unwrap().on_an_org().is_err(), "fails closed");
+}
+
+/// ACCESS-69: a granted person's verified call notes how they signed in —
+/// the session's username, email, provider and sign-in method, never the
+/// token's kind — and someone still waiting for a grant is not noted.
+#[tokio::test]
+async fn a_granted_callers_sign_in_is_noted_and_a_waiting_ones_is_not() {
+    const BOB: &str = "idp:7d9f2c7e-1f0a-4b6e-9a51-3c2d8e4f6a10";
+    let a = login(vec![]);
+    let s = store().await;
+    s.grant(SYS, grant(ALICE, "IDENTITY", Role::Viewer)).await.unwrap();
+    a.attach(s.clone());
+    let said = json!({ "name": "Alice", "username": "alice", "email": "alice@example.com", "provider": "workos",
+        "sign_in_method": "githuboauth", "auth_method": "bearer", "auth_time": 1_800_000_000 });
+    let me = ctx(said.clone());
+    a.verify_call(Some(&me), &reach_of(&a, &me, "tickets.list")).unwrap();
+    a.verify_call(Some(&ctx_of(BOB, said)), &GateReach::everywhere()).unwrap();
+    for _ in 0..200 {
+        if s.member_identity(ALICE).is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let kept = s.member_identity(ALICE).expect("kept behind the call");
+    assert_eq!(
+        (kept.username.as_deref(), kept.email.as_deref(), kept.provider.as_deref(), kept.method.as_deref()),
+        (Some("alice"), Some("alice@example.com"), Some("workos"), Some("githuboauth"))
+    );
+    assert_eq!(a.waiting()[0].principal, BOB);
+    assert_eq!(s.member_identity(BOB), None, "someone waiting holds no grant: nothing is kept");
 }

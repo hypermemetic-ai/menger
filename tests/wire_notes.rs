@@ -209,6 +209,9 @@ async fn the_roles_are_held_on_the_organization() {
     assert_eq!(one(&stranger, "notes.create", json!({"title": "x"})).await["reason"], "forbidden", "it writes notes nowhere");
     let theirs = all(&stranger, "notes.list", json!({})).await;
     assert_eq!(theirs[0], json!({"type": "rows", "items": []}), "{theirs:?}");
+    assert_eq!(one(&viewer, "notes.search", json!({"query":"kiln fire"})).await["id"], id);
+    assert!(all(&stranger, "notes.search", json!({"query":"fire"})).await.is_empty());
+    assert!(all(&viewer, "notes.search", json!({"query":"fire", "org":"other"})).await.is_empty());
     // The editor saves and renames; an editor cannot delete — admin's.
     let saved = one(&editor, "notes.save", json!({"id": id, "body": "# Fire twice\n", "base": 1})).await;
     assert_eq!((saved["type"].as_str(), saved["revision"].as_u64(), saved.get("stale")), (Some("saved"), Some(2), None), "{saved}");

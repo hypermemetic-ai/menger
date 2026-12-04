@@ -58,7 +58,7 @@ fn key_file(dir: &std::path::Path) -> PathBuf {
 }
 
 /// v2's services: what the kit's service must be (V2-1, V2-24, V2-29, V2-31, CODE-2, LOGS-2).
-const V2_SERVICES: &[&str] = &["tickets", "ui", "media", "notes", "quota", "code", "logs", "orgs", "members", "session"];
+const V2_SERVICES: &[&str] = &["tickets", "ui", "media", "notes", "quota", "code", "logs", "shares", "orgs", "members", "session"];
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn kit_green_on_menger() {
@@ -67,6 +67,7 @@ async fn kit_green_on_menger() {
     let bin = std::env::var_os("MENGER_BIN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_menger")));
     let _menger = Kill(
         Command::new(bin)
+            .args(["start", "--foreground"])
             .args(support::login_args())
             .args(["--port", &port.to_string(), "--shell-port", &shell.to_string(), "--no-rest"])
             .arg("--db-path")

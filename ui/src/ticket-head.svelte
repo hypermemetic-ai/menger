@@ -13,9 +13,10 @@
 </script>
 
 <script>
+  import SearchSelect from "./search-select.svelte";
   import { bus, live } from "plexus-ui/host";
   import { ticketHref, settle, permalink, copyText } from "./ticket-links.svelte";
-  import Chip from "./ticket-chip-sv.svelte";
+  import TicketFamily from "./ticket-family.svelte";
 
   let { id } = $props();
   const b = bus();
@@ -61,14 +62,13 @@
     copied = (await copyText(link)) ? "Copied" : link;
   }
 
-  function setStatus(ev) {
-    const status = ev.currentTarget.value;
+  function setStatus(status) {
     // FRAME-37: the answer's `ok` (undefined before it lands); the chip moves on the watch.
     if (status !== "") b.call("tickets.set_status", { id, status }).then((r) => r?.ok === false && console.warn(`set_status: ${r.message}`), (e) => console.error(`set_status: ${e?.message ?? e}`));
   }
 </script>
 
-<header class="ticket-head" data-surface="ticket-head">
+<header class="ticket-head" data-surface="ticket-head" data-menu-ticket={t?.id}>
   {#if t}
     <div class="top">
       <i class="kmark" data-kind={t.kind} aria-hidden="true"></i>
@@ -95,28 +95,23 @@
       <span class="labels" data-field="labels">
         {#each t.labels ?? [] as l (l)}<span class="label" data-label={l}>{l}</span>{/each}
       </span>
-      <span data-field="parent">
-        {#if t.parent != null}<Chip id={t.parent} kind="parent"/>{:else}<span class="none">a root</span>{/if}
-      </span>
-      <label class="status-menu">set status
-        <select data-status-menu onchange={setStatus}>
-          <option value="">…</option>
-          {#each STATUSES as s}<option value={s}>{s}</option>{/each}
-        </select>
-      </label>
+      <div class="status-menu">set status
+        <SearchSelect label="Set status" options={STATUSES} value={t.status} onpick={setStatus}/>
+      </div>
     </div>
+    {#key JSON.stringify([t.uid, t.parent])}<TicketFamily id={t.id} parent={t.parent} parentuid={t.uid_of?.[t.parent]}/>{/key}
   {/if}
 </header>
 
 <style>
   .ticket-head { padding-bottom: 12px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
-  .ticket-head .top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+  .ticket-head .top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
   .ticket-head .code { color: var(--accent); font-weight: var(--weight-medium); }
   .ticket-head .address { color: var(--muted); }
   .ticket-head .address::before { content: "·"; margin-right: 8px; }
-  .ticket-head .title { margin: 6px 0 10px; font-family: var(--font-display); font-size: 24px; line-height: 1.25; font-weight: var(--weight-strong); overflow-wrap: anywhere; }
-  .ticket-head .meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
-  .ticket-head .status { display: inline-block; padding: 0 7px; font-size: 11px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
+  .ticket-head .title { margin: 14px 0 22px; font-family: var(--font-display); font-size: clamp(28px, 3vw, 44px); line-height: 1.06; view-transition-name: subject; font-family: var(--font-display); font-stretch: var(--title-stretch); font-weight: var(--title-weight); letter-spacing: var(--title-track); max-width: 30ch; text-wrap: balance; overflow-wrap: anywhere; }
+  .ticket-head .meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+  .ticket-head .status { display: inline-block; padding: 0 7px; font-size: 13px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .ticket-head .status[data-status=Pending] { background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .ticket-head .status[data-status=Ready] { background: var(--st-ready-bg); color: var(--st-ready-fg); }
   .ticket-head .status[data-status=Coding] { background: var(--st-coding-bg); color: var(--st-coding-fg); }
@@ -144,22 +139,19 @@
   .ticket-head .sev[data-severity=Medium] .bars i:nth-child(-n+2) { background: var(--sev-medium); }
   .ticket-head .sev[data-severity=High] .bars i { background: var(--sev-high); }
   .ticket-head .sev[data-severity=Critical] .bars i { background: var(--sev-critical); }
-  .ticket-head .badge { padding: 0 6px; font-size: 10px; line-height: 16px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border: var(--border) dashed var(--muted); border-radius: var(--radius-sm); }
+  .ticket-head .badge { padding: 0 6px; font-size: 13px; line-height: 16px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border: var(--border) dashed var(--muted); border-radius: var(--radius-sm); }
   .ticket-head .sib { display: flex; gap: 10px; margin-left: auto; }
   .ticket-head .sib a { color: var(--muted); text-decoration: none; border-radius: var(--radius-sm); transition: color var(--motion-fast) var(--ease); }
   .ticket-head .sib a:hover, .ticket-head .sib a:global([data-sheet~=hover]) { color: var(--accent); }
   .ticket-head .sib a:focus-visible, .ticket-head .sib a:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .ticket-head .copylink { padding: 0 7px; color: var(--muted); font: inherit; font-size: 11px; line-height: 16px; background: none; border: var(--border) solid var(--line); border-radius: var(--radius-sm); cursor: pointer; overflow-wrap: anywhere; transition: color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
+  .ticket-head .copylink { padding: 0 7px; color: var(--muted); font: inherit; font-size: 13px; line-height: 16px; background: none; border: var(--border) solid var(--line); border-radius: var(--radius-sm); cursor: pointer; overflow-wrap: anywhere; transition: color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
   .ticket-head .copylink:hover, .ticket-head .copylink:global([data-sheet~=hover]) { color: var(--accent); border-color: var(--muted); }
   .ticket-head .copylink:focus-visible, .ticket-head .copylink:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .ticket-head .labels { display: inline-flex; flex-wrap: wrap; gap: 5px; }
-  .ticket-head .label { display: inline-flex; align-items: center; padding: 0 8px; font-size: 11px; line-height: 18px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
-  .ticket-head .none { font-size: 11px; color: var(--disabled); }
-  .ticket-head .status-menu { display: flex; gap: 6px; align-items: center; margin-left: auto; font-size: 11px; }
-  .ticket-head .status-menu select { padding: 1px 4px; color: var(--ink); font: inherit; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); transition: border-color var(--motion-fast) var(--ease); }
-  .ticket-head .status-menu select:hover, .ticket-head .status-menu select:global([data-sheet~=hover]) { border-color: var(--muted); }
-  .ticket-head .status-menu select:focus-visible, .ticket-head .status-menu select:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .ticket-head .label { display: inline-flex; align-items: center; padding: 0 8px; font-size: 13px; line-height: 18px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
+  .ticket-head .none { font-size: 13px; color: var(--disabled); }
+  .ticket-head .status-menu { display: flex; gap: 6px; align-items: center; margin-left: auto; font-size: 13px; }
   @media (prefers-reduced-motion: reduce) {
-    .ticket-head .sib a, .ticket-head .status-menu select, .ticket-head .copylink { transition: none; }
+    .ticket-head .sib a, .ticket-head .copylink { transition: none; }
   }
 </style>

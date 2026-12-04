@@ -94,13 +94,13 @@ fn is_tag(name: &str) -> bool {
 }
 
 /// A definition's head: its name and whether the word after it is `html`.
-fn head(info: &str) -> Option<(String, bool)> {
+fn head(info: &str) -> Option<(&str, &str)> {
     let mut words = info.split_whitespace();
     if words.next()? != "component" {
         return None;
     }
     let name = words.next()?;
-    is_tag(name).then(|| (name.to_string(), words.next() == Some("html")))
+    is_tag(name).then(|| (name, info.trim_start().strip_prefix("component").unwrap().trim_start()[name.len()..].trim()))
 }
 
 /// Whether `source` is v1's custom element.
@@ -118,8 +118,18 @@ pub fn is_v1(source: &str) -> bool {
 
 /// The definitions in `body`, in order: `(name, profile, source)`.
 pub fn read(body: &str) -> Vec<(String, &'static str, String)> {
+    let mut defs = Vec::new();
+    visit(body, |name, options, profile, source| {
+        // A scoped definition belongs to its ticket, including during startup backfill.
+        if super::component_scope::scope(options).is_ok_and(|s| s.is_none()) {
+            defs.push((name.to_owned(), profile, source));
+        }
+    });
+    defs
+}
+
+pub(super) fn visit(body: &str, mut take: impl FnMut(&str, &str, &'static str, String)) {
     let lines: Vec<&str> = body.split('\n').collect();
-    let mut out = Vec::new();
     let mut i = 0;
     while i < lines.len() {
         let Some((ch, len, info)) = fence_open(lines[i]) else {
@@ -130,20 +140,19 @@ pub fn read(body: &str) -> Vec<(String, &'static str, String)> {
         while k < lines.len() && !fence_close(lines[k], ch, len) {
             k += 1;
         }
-        if let Some((name, html)) = head(info) {
+        if let Some((name, options)) = head(info) {
             let source = format!("{}\n", lines[i + 1..k.min(lines.len())].join("\n"));
-            let profile = if html {
+            let profile = if options.split_whitespace().next() == Some("html") {
                 PROFILE_HTML
             } else if is_v1(&source) {
                 PROFILE_ELEMENT
             } else {
                 PROFILE_RHX
             };
-            out.push((name, profile, source));
+            take(name, options, profile, source);
         }
         i = k + 1;
     }
-    out
 }
 
 impl Store {

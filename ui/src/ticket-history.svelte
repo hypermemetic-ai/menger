@@ -50,21 +50,21 @@
 
 <style>
   .ticket-history { color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
-  .ticket-history .sec { display: flex; gap: 7px; align-items: baseline; margin: 22px 0 6px; font-size: 11px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .ticket-history .sec { display: flex; gap: 7px; align-items: baseline; margin: 22px 0 6px; font-size: 13px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
   .ticket-history .n { color: var(--ink); font-variant-numeric: tabular-nums; text-transform: none; letter-spacing: 0; }
   .ticket-history .aside { margin-left: auto; text-transform: none; letter-spacing: 0; }
   .ticket-history .hist { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: var(--border) solid var(--tree-line); }
-  .ticket-history .item { position: relative; display: grid; grid-template-columns: 76px 58px minmax(0, 1fr); gap: 6px; align-items: baseline; padding: 4px; font-size: 12px; border-radius: var(--radius); transition: background-color var(--motion-fast) var(--ease); }
+  .ticket-history .item { position: relative; display: grid; grid-template-columns: 76px 58px minmax(0, 1fr); gap: 6px; align-items: baseline; padding: 4px; font-size: 13px; border-radius: var(--radius); transition: background-color var(--motion-fast) var(--ease); }
   .ticket-history .item:hover, .ticket-history .item:global([data-sheet~=hover]) { background: var(--hover); }
   .ticket-history .item::before { content: ""; position: absolute; left: -18px; top: 10px; width: 7px; height: 7px; border-radius: 50%; background: var(--bg); border: var(--border) solid var(--tree-line); }
   .ticket-history .item[data-transition=status]::before { background: var(--accent); border-color: var(--accent); }
-  .ticket-history .at { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .ticket-history .at { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .ticket-history .by { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
   .ticket-history .what { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--muted); }
-  .ticket-history code { font-family: var(--font-text); color: var(--accent); }
-  .ticket-history .src { padding: 0 5px; font-size: 10px; line-height: 15px; color: var(--chip-fg); background: var(--chip-bg); border-radius: var(--radius-sm); }
+  .ticket-history code { font-family: var(--mono); color: var(--accent); }
+  .ticket-history .src { padding: 0 5px; font-size: 13px; line-height: 15px; color: var(--chip-fg); background: var(--chip-bg); border-radius: var(--radius-sm); }
   .ticket-history .why { flex-basis: 100%; color: var(--ink); font-family: var(--sans); }
-  .ticket-history .st { display: inline-block; padding: 0 7px; font-size: 11px; line-height: 18px; white-space: nowrap; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
+  .ticket-history .st { display: inline-block; padding: 0 7px; font-size: 13px; line-height: 18px; white-space: nowrap; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .ticket-history .st[data-status=Pending] { background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .ticket-history .st[data-status=Ready] { background: var(--st-ready-bg); color: var(--st-ready-fg); }
   .ticket-history .st[data-status=Coding] { background: var(--st-coding-bg); color: var(--st-coding-fg); }
@@ -76,8 +76,8 @@
   .ticket-history .st[data-status="Draft"] { background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .ticket-history .st[data-status="Epic"] { background: var(--st-epic-bg); color: var(--st-epic-fg); }
   .ticket-history .st[data-status="Doc"] { background: var(--st-doc-bg); color: var(--st-doc-fg); }
-  .ticket-history .empty { margin: 0; padding: 8px 6px; font-size: 12px; color: var(--muted); }
-  .ticket-history .refused { margin: 4px 0; font-size: 11px; color: var(--warn); }
+  .ticket-history .empty { margin: 0; padding: 8px 6px; font-size: 13px; color: var(--muted); }
+  .ticket-history .refused { margin: 4px 0; font-size: 13px; color: var(--warn); }
   .ticket-history .bone { display: block; height: 10px; margin: 6px 0; background: var(--skeleton); border-radius: var(--radius-sm); }
   @media (prefers-reduced-motion: reduce) {
     .ticket-history .item { transition: none; }

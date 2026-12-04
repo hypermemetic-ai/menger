@@ -63,7 +63,7 @@ async fn spawn_server(db: &Path, log_dir: &Path, tag: &str) -> Server {
 async fn spawn_with(db: &Path, log_dir: &Path, tag: &str, extra: &[&str]) -> Server {
     let port = free_port().await;
     let stderr_path = log_dir.join(format!("stderr-{tag}.log"));
-    let child = Command::new(env!("CARGO_BIN_EXE_menger")).args(support::login_args())
+    let child = Command::new(env!("CARGO_BIN_EXE_menger")).args(["start", "--foreground"]).args(support::login_args())
         .args(["--no-shell", "--no-rest", "--port", &port.to_string()])
         .args(extra)
         .arg("--db-path")
@@ -456,7 +456,7 @@ async fn verify_derived_names_an_altered_tally_and_holder_and_a_form_4_file_is_b
     let db = dir.path().join("tickets.db");
     let port = free_port().await;
     let stderr_path = dir.path().join("stderr-seed.log");
-    let child = Command::new(env!("CARGO_BIN_EXE_menger")).args(support::login_args())
+    let child = Command::new(env!("CARGO_BIN_EXE_menger")).args(["start", "--foreground"]).args(support::login_args())
         .args(["--no-shell", "--no-rest", "--port", &port.to_string(), "--seed-synthetic", "6000", "--seed-shape", "nested", "--db-path"])
         .arg(&db)
         .env_remove("MENGER_DB_PATH")

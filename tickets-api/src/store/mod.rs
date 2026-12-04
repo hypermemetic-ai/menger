@@ -1185,6 +1185,9 @@ pub enum StoreError {
     /// to resume from. Distinct from `NotFound`: the miss is the cursor,
     /// not the thing asked for, and the message says so.
     CursorNotFound(String),
+    /// SHELL.176-6: `find { after, order: recent }` — a ranked page has no
+    /// position to resume from. Nothing was read.
+    RankedCursor,
     /// WAVE-10: `create { path }` with a path outside `_MENGER/` (or
     /// `_MENGER/` and nothing after it) — the one prefix menger accepts.
     /// Nothing was stored.
@@ -1442,6 +1445,11 @@ impl std::fmt::Display for StoreError {
                  and seeding into an existing database was not explicitly allowed"
             ),
             Self::CursorNotFound(id) => write!(f, "after: no ticket {id}"),
+            Self::RankedCursor => write!(
+                f,
+                "after pages the store's order, and order recent ranks the matches, which has no position to resume from: \
+                 leave out after (and ask a larger limit), or leave out order"
+            ),
             Self::PathNotReserved { path } => write!(
                 f,
                 "a path must start with {MENGER_PATH_PREFIX} — the prefix menger reserves for its own \
@@ -1732,6 +1740,11 @@ impl Needle {
 /// of each status — which is what `ready_set` and `list { status }` page
 /// and count from; moved and stored the same way.
 struct Cache {
+    member_names: member_names::Names,
+    /// ACCESS-69: how each member signs in ([`member_identity::Identity`]).
+    member_identities: member_identity::Identities,
+    /// ACCESS-73: the notes people who hold nothing left for the admins.
+    waiting_notes: waiting_notes::WaitingNotes,
     order: BTreeMap<OrderKey, Row>,
     at: HashMap<String, OrderKey>,
     /// WAVE-10: the path addresses ([`Paths`]).
@@ -1773,6 +1786,9 @@ struct Cache {
     /// TICKETS-35: each uid → its ticket's key, live or deleted
     /// ([`uids::Uids`]) — built at open, a birth adds one.
     uids: uids::Uids,
+    /// ACCESS-66: every request for a role ([`requests::Requests`]) — read
+    /// from its table at open, moved by `members.access`' writes.
+    requests: requests::Requests,
     written: u64,
 }
 
@@ -2122,6 +2138,9 @@ impl Cache {
             queue: Default::default(),
             // IDENTITY-21: and the members.
             members: members::Members::default(),
+            member_names: Default::default(),
+            member_identities: Default::default(),
+            waiting_notes: Default::default(),
             // AUTH-7: and the edited roles.
             roles: roles::RoleEdits::new(),
             // MENGER-13: and the transition log.
@@ -2133,6 +2152,7 @@ impl Cache {
             saved: Default::default(),
             // TICKETS-35: indexed beside the tombstones ([`Store::load_cache`]).
             uids: Default::default(),
+            requests: Default::default(),
             written: 0,
         }
     }
@@ -2198,6 +2218,9 @@ impl Cache {
             queue: Default::default(),
             // IDENTITY-21: and the members.
             members: members::Members::default(),
+            member_names: Default::default(),
+            member_identities: Default::default(),
+            waiting_notes: Default::default(),
             // AUTH-7: and the edited roles.
             roles: roles::RoleEdits::new(),
             // MENGER-13: and the transition log.
@@ -2209,6 +2232,7 @@ impl Cache {
             saved: Default::default(),
             // TICKETS-35: indexed beside the tombstones ([`Store::load_cache`]).
             uids: Default::default(),
+            requests: Default::default(),
             written: 0,
         }
     }
@@ -2989,6 +3013,7 @@ impl Store {
         // MENGER-12: a database written before MENGER-12 gains `labels` here,
         // once, durably — every ticket with none. No row is rewritten.
         db::migrate_add_labels(&mut conn)?;
+        component_scope::index(&conn)?;
         // ARCHIVE-2: and `archived` — every ticket live. No row is rewritten.
         db::migrate_add_archived(&mut conn)?;
         // TICKETS-9: and the assignees beside them, `[]` for every ticket.
@@ -3003,6 +3028,8 @@ impl Store {
         search::migrate(&mut conn)?;
         // FILTER-46: and the saved filters' table.
         filters::migrate(&mut conn)?;
+        // ACCESS-66: and the requests for a role.
+        requests::migrate(&mut conn)?;
         // MENGER-13: and one without the transition log gains it, empty,
         // with the moment it began — no ticket gets a history it never had.
         history::migrate(&mut conn)?;
@@ -3066,6 +3093,13 @@ impl Store {
         if body.len() > self.body_max {
             return Err(StoreError::BodyTooLarge { id: id.map(str::to_string), bytes: body.len(), max: self.body_max });
         }
+        // A create validates once its new shortcode's organization is known.
+        if let Some(id) = id.filter(|_| body.contains("local-only") || body.contains("needed-by")) {
+            let cache = self.tickets.read().expect("store lock poisoned");
+            let key = cache.resolve(id)?;
+            let org = cache.get(&key).and_then(|row| cache.shortcodes.org(&row.shortcode));
+            component_scope::validate(&cache, org, body)?;
+        }
         Ok(())
     }
 
@@ -3124,11 +3158,16 @@ impl Store {
         // root hangs; every row given its letters and its full address.
         shortcodes::settle(conn, &mut cache)?;
         // ORG-4: every grant from before organizations moved into its own.
+        cache.member_names = member_names::load(conn)?;
+        cache.member_identities = member_identity::load(conn)?;
+        cache.waiting_notes = waiting_notes::load(conn, waiting_notes::NOTES_MAX)?;
         cache.members = orgs::settle(conn, &cache, grant_rows)?;
         // V2-41: whose own each personal organization is.
         personal::load(conn, &mut cache.shortcodes)?;
         // ACCESS-22: the teams and who is in each, beside the grants.
         teams::load(conn, &mut cache.members)?;
+        // ACCESS-66: the requests for a role, as stored.
+        cache.requests = requests::load(conn)?;
         // FILTER-46: the saved filters, as stored.
         cache.saved = filters::load(conn)?;
         // INPUT-3: the inputs and their histories, as stored — ACT-5: of the
@@ -4973,9 +5012,24 @@ mod ask;
 /// IDENTITY-21: the members store — every grant of a role on a scope, kept
 /// beside the tickets, behind the cache.
 mod members;
+mod member_names;
+/// ACCESS-69: how each member signs in, for the permissions page.
+mod member_identity;
+#[cfg(test)]
+mod tests_member_identity;
+/// ACCESS-73: the notes people who hold nothing leave for the admins.
+mod waiting_notes;
+pub use waiting_notes::WaitingNote;
+#[cfg(test)]
+mod tests_waiting_notes;
 /// ACCESS-22: the teams — a named set of principals holding grants as one.
 mod teams;
 pub use teams::OnTeam;
+/// ACCESS-66: the requests for a role in an organization.
+mod requests;
+pub use requests::{no_request, Approval, OPEN_MAX};
+#[cfg(test)]
+mod tests_requests;
 /// ACCESS-24: what open mode planted, purged once.
 mod open_purge;
 mod personal;
@@ -5103,6 +5157,8 @@ pub use wrote::{Writer, Wrote};
 mod tests_wrote;
 mod reads;
 mod lensed;
+// SHELL.176-6: `find` and `search` with `order: recent`.
+mod recent;
 pub use lensed::{narrowing, narrowing_lens, narrowing_of, ready_and, MEMBER_MAX};
 
 /// FILTER-36: `saved "Name"` — the saved filters' texts kept in the cache,
@@ -5153,6 +5209,7 @@ mod tests_uid;
 mod stored;
 // COMPS-5: every ```component definition the store holds, for the backfill into plexus-ui.
 pub mod carried;
+mod component_scope;
 // PERF-24: bulk writes for the scale harness — measurement only.
 #[cfg(feature = "scale")]
 pub mod scale;

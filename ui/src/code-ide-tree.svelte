@@ -9,18 +9,17 @@
        with a tab is drawn in ink.
      - **The finder**: what is typed (`query`, `onquery`) shows `matches` (code-ide's, best first) in the
        tree's place; Enter opens the first (`onfind`), Escape leaves it (`onleave`).
-     - `crumb` says where it starts, or what the tag named that the tree lacks; `reveal` (a directory's
-       path, and a count that moves) scrolls that row into this list's view — this list alone, never the page.
+     - `crumb` says where it starts, or what the tag named that the tree lacks. `reveal` names the file or
+       directory to bring into the tree viewport.
      Marks: `[data-surface=code-ide-tree]`, `input[data-finder]`, `[data-dir=<path>][aria-expanded]`,
      `[data-file=<path>]` (`aria-current` when shown, `data-open` with a tab), `[data-match=<path>]`,
      `[data-field=crumb]`, `[data-empty]`. -->
 <script module>
+  export const suite = "ide";
   export const uses = [];
 </script>
 
 <script>
-  import { tick } from "svelte";
-
   let {
     tree: treeProp = null, open: openProp = [], shown = "", tabs: tabsProp = [], query = "", matches: matchesProp = [], crumb = "", reveal: revealProp = null, sheet = null,
     ontoggle = null, onopen = null, onhover = null, onquery = null, onfind = null, onleave = null, finder = $bindable(null),
@@ -33,6 +32,7 @@
   const openSet = $derived(new Set(valueOf(openProp, [])));
   const tabSet = $derived(new Set(valueOf(tabsProp, [])));
   let list = $state(null);
+  let listHeight = $state(0);
 
   function keyed(ev) {
     if (ev.key === "Enter") { ev.preventDefault(); onfind?.(); }
@@ -40,14 +40,16 @@
     else if (ev.key === "ArrowDown") { const first = list?.querySelector("[data-match]"); if (first) { ev.preventDefault(); first.focus(); } }
   }
 
-  // A directory the tag named, scrolled into this list's view (the page never moves for it).
+  // The drawer can be hidden during selection. Its height changes when it opens.
   $effect(() => {
     const r = reveal;
-    if (!r?.dir || !list) return;
-    tick().then(() => {
-      const row = list?.querySelector(`[data-dir="${CSS.escape(r.dir)}"]`);
-      if (row) list.scrollTop = Math.max(0, row.offsetTop - list.offsetTop - 4);
-    });
+    if (!r || !list || !listHeight || query) return;
+    const selector = r.file ? `[data-file="${CSS.escape(r.file)}"]` : r.dir ? `[data-dir="${CSS.escape(r.dir)}"]` : null;
+    const row = selector && list.querySelector(selector);
+    if (!row) return;
+    const bounds = list.getBoundingClientRect(), target = row.getBoundingClientRect();
+    if (r.dir || target.top < bounds.top) list.scrollTop += target.top - bounds.top;
+    else if (target.bottom > bounds.bottom) list.scrollTop += target.bottom - bounds.bottom;
   });
   const pad = (depth) => `padding-left: ${8 + depth * 12}px`;
 </script>
@@ -74,7 +76,7 @@
     <input type="search" data-finder="" placeholder="find a file (Ctrl P)" aria-label="find a file" autocomplete="off" spellcheck="false"
       value={query} bind:this={finder} oninput={(ev) => onquery?.(ev.currentTarget.value)} onkeydown={keyed} disabled={!tree} />
   </div>
-  <div class="list" bind:this={list} role="group" aria-label="files">
+  <div class="list" bind:this={list} bind:clientHeight={listHeight} role="group" aria-label="files">
     {#if query}
       <div class="crumb" data-field="crumb">{matches.length ? "matches in the whole repository · Enter opens the first" : ""}</div>
       {#each matches as p, i (p)}
@@ -105,7 +107,7 @@
   .find input:focus-visible, .find input:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .find input:disabled, .find input:global([data-sheet~=disabled]) { color: var(--disabled); }
   .list { overflow: auto; min-height: 0; padding: 0 0 8px; }
-  .crumb { padding: 2px 8px 4px; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+  .crumb { padding: 2px 8px 4px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
   .row { display: flex; gap: 5px; align-items: center; box-sizing: border-box; width: 100%; padding: 1px 8px; font: inherit; line-height: 1.5; text-align: left; white-space: nowrap; color: var(--ink); background: none; border: 0; border-left: 2px solid transparent; border-radius: 0; cursor: pointer; }
   .row:hover, .row:global([data-sheet~=hover]) { background: var(--hover); }
   .row:focus-visible, .row:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -114,7 +116,7 @@
   .row[aria-current=true] { color: var(--ink); background: var(--row-sel); border-left-color: var(--accent); }
   .tw { flex: none; width: 10px; color: var(--muted); }
   .nm { overflow: hidden; text-overflow: ellipsis; }
-  .note, .dirname { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+  .note, .dirname { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
   .row.match { padding-left: 10px; }
   .match.first { background: var(--sel); }
   .empty { padding: 10px 8px; color: var(--muted); }

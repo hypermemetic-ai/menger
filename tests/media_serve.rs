@@ -13,9 +13,6 @@ mod support;
 use serde_json::json;
 use support::{call, connect, free_port, spawn_menger, ui_args};
 
-/// A key that holds viewer on a shortcode of its own, and nothing on KILN.
-const ELSEWHERE: [u8; 32] = [0xe1; 32];
-
 /// A real 2×1 PNG (signature, IHDR, IDAT, IEND).
 const PNG_2X1: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR42mP8z8DwnwEJMAIAKQgD/2zM2wkAAAAASUVORK5CYII=";
 
@@ -32,9 +29,9 @@ impl Served {
         format!("http://127.0.0.1:{}{path}", self.shell)
     }
 
-    /// The shell's session cookie carrying `token`.
-    fn jar(&self, token: &str) -> String {
-        format!("{}={token}", menger::login_names().session_cookie_for(&format!("http://127.0.0.1:{}", self.shell)))
+    /// KEEL-48: the shell's session cookie carrying browser session `id`.
+    fn jar(&self, id: &str) -> String {
+        support::browser::cookie(self.shell, id)
     }
 
     async fn get(&self, path: &str, token: Option<&str>) -> reqwest::Response {
@@ -52,6 +49,8 @@ async fn start() -> Served {
     let empty = dir.path().join("no-dist");
     std::fs::create_dir_all(&empty).unwrap();
     let mut extra = vec!["--shell-port".to_string(), shell.to_string(), "--app-dist".into(), empty.display().to_string()];
+    // KEEL-48: a browser signs in through the dev sign-in (support::browser) — `owner`, an admin of `*`.
+    extra.extend(support::browser::DevIdp::start().await.args(&["owner"]));
     extra.extend(ui_args(&dir.path().join("ui.db")));
     extra.extend(["--media-db-path".to_string(), dir.path().join("images/media.db").display().to_string()]);
     extra.extend(["--media-blob-dir".to_string(), dir.path().join("blobs").display().to_string()]);
@@ -78,7 +77,7 @@ async fn an_image_is_served_to_a_session_that_sees_its_ticket_and_kept_forever()
     let stored = call(&admin, "media.put", json!({"ticket": "KILN-1", "mime": "image/png", "data": PNG_2X1})).await;
     assert_eq!(stored[0]["type"], "stored", "{stored:?}");
     let hash = stored[0]["hash"].as_str().unwrap().to_string();
-    let token = support::mint_session(m.ws).await;
+    let token = support::browser::session(m.shell, "owner").await;
 
     let r = m.get(&format!("/media/{hash}"), Some(&token)).await;
     assert_eq!(r.status(), 200);
@@ -102,9 +101,9 @@ async fn an_image_is_served_to_a_session_that_sees_its_ticket_and_kept_forever()
 
     // A session that does not see KILN-1: not found, as for none.
     assert_eq!(call(&admin, "tickets.create", json!({"epic": "ELSE", "title": "else", "kind": "scope"})).await[0]["type"], "created");
-    let g = call(&admin, "auth.grant", json!({ "principal": support::principal_of(&ELSEWHERE), "role": "viewer", "scope": "ELSE" })).await;
+    let g = call(&admin, "auth.grant", json!({ "principal": support::browser::principal("elsewhere"), "role": "viewer", "scope": "ELSE" })).await;
     assert!(g.first().is_some_and(|g| g.get("error_kind").is_none()), "{g:?}");
-    let theirs = support::mint_session_for(&ELSEWHERE, m.ws).await;
+    let theirs = support::browser::session(m.shell, "elsewhere").await;
     assert_eq!(m.get(&format!("/media/{hash}"), Some(&theirs)).await.status(), 404, "KILN-1's image, to ELSE's viewer: not found");
 
     // The file is the service's own, where the flag said; the tickets file holds no media.
@@ -127,7 +126,7 @@ async fn each_kind_is_served_as_it_is_drawn_and_a_video_seeks() {
     let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
     let m = start().await;
     let admin = connect(m.ws).await;
-    let token = support::mint_session(m.ws).await;
+    let token = support::browser::session(m.shell, "owner").await;
     let mut video = [&[0, 0, 0, 0x20][..], b"ftypisom"].concat();
     video.extend((0..300_000).map(|i| (i % 251) as u8));
     let begun = call(&admin, "media.begin", json!({"name": "clip.mp4", "size": video.len()})).await;

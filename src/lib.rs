@@ -61,6 +61,9 @@ pub mod shell;
 pub mod discovery;
 // EDITOR-10: `GET /media/<hash>` — by kind, by range, or redirected to a signed address.
 pub mod media_route;
+/// NOTES-22: the public pages, and the picture of a public note's slot.
+pub mod public;
+pub mod preview;
 // V2-31: the media service's allowance, answered by the quota service.
 pub mod quota_allowance;
 
@@ -76,12 +79,20 @@ pub mod calls;
 /// `LocalServer::start(LocalConfig)`.
 pub mod local;
 
-/// DIST-14: `menger` with no flags — the local admin and its one-time links.
+/// DIST-26: the binary's program — its flags and the server they start, as
+/// either build (`cli::Build`): with login, or without (the default).
+pub mod cli;
+
+/// DIST-14: `menger start` with no flags — the local admin and its one-time links.
 pub mod first_run;
 
 /// DIST-21: `menger start` — the line that adds menger to an agent, `menger
 /// mcp` (the bridge it runs, signed in with the local key) and the prompt.
 pub mod start;
+
+/// DIST-29: `menger start` in the background — the detached start, `menger stop`,
+/// `menger status`, the server's log, and who a pid in `local.json` is.
+pub mod background;
 
 /// DIST-19: the UI bundle the binary carries, made live at start where
 /// nobody else chose one.
@@ -101,4 +112,5 @@ pub use builder::{
     default_quota_db_path, default_ui_channel, default_ui_db_path, sessions_file, NotesSetup, MediaSetup, QuotaSetup, UiSetup, SESSIONS_FILE, SIGNED_IN_GRANTS,
     default_code_blob_dir, default_code_db_path, CodeSetup,
     default_logs_db_path, LogsSetup,
+    default_shares_db_path, SharesSetup,
 };

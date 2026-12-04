@@ -94,6 +94,7 @@ deploy/pipeline backfill                               # deployments.log → the
 deploy/pipeline landing [REV] [--check]                # landing/ at REV (default main) → gate → the edge (menger.sh)
 deploy/pipeline ui [--watch]                           # UI-17: ui/ of this checkout, committed or not, live on test: no image, no cargo
 deploy/pipeline ui promote                             # UI-17: what test has live onto prod, a pointer move (the owner's)
+deploy/pipeline ui draft [prod]                        # STUDIO-37: ui/ of this checkout kept on test's (or prod's) server, live for nobody: a draft; name it with `ui tag`
 deploy/pipeline ui prod [--watch]                      # ui/ of this checkout live on PROD: pushed on prod's own socket, checked against prod's server; test takes no part
 deploy/pipeline remote-secret test|prod                # IDENTITY-45: the WorkOS API key on the box, from a pipe
 ```
@@ -116,8 +117,16 @@ the owner's.
 3. **Release.** A tree with no `frontend/` (v2) has no browser toolchain on
    this machine, and needs none — every step runs here, none in a container
    (FRAME-8):
-   - `cargo build --profile perf -p menger` (the workspace's `menger`, read from
-     `cargo metadata`) — a release is the perf build (RUN-39: `[profile.perf]`,
+   - `cargo build --profile perf -p menger --features login` (the
+     workspace's `menger`, read from `cargo metadata`). DIST-26 (owner,
+     2026-11-18: "we need the default menger binary to not be built with
+     login"): the default build has no login and refuses every provider flag,
+     so a release — what test and prod run, with providers — is the build
+     with `login`, and `RELEASE` says `features: login` (DIST-28: named `--features login`, never `menger/login`, which cargo reads as the crate's dev-dependency on itself and drops without a word; and the build asks the binary's `--version`, and one that says it has no login is never a release); a tree from before
+     DIST-26 has no such feature, is built as it was, and says `features:
+     none named`. The image's flags on a build without it refuse to start
+     (`tests/open.rs`), so a release that forgot the feature fails its
+     deploy. A release is the perf build (RUN-39: `[profile.perf]`,
      PERF-6's "the one build that perf runs and releases use", so the binary
      test and prod run is the one the suite's bench holds to its goldens);
      `RELEASE` says `profile: perf`. A tree older than PERF-6 defines no perf
@@ -153,8 +162,9 @@ the owner's.
    - `contract` (UI-12, SURFACE-11) — the contract over every service the
      bundle names, as `ui.push` computes it (`contract_named` in
      `../plexus-ui/service/src/push.rs`), never the tickets service's hash
-     alone: the `menger` just built is started on two free loopback ports
-     in local mode (no login provider: it makes its own admin key in a
+     alone: the `menger` just built is started (`menger start --foreground`,
+     DIST-29: the pipeline's own child) on two free loopback ports
+     in local mode (the build with login, no login provider: it makes its own admin key in a
      scratch data directory, so the build holds no key material), under a
      scratch `HOME` and `XDG_RUNTIME_DIR`; synapse signs in with that key
      as `menger-local` and asks `ui contract --uses` the bundle's methods
@@ -199,7 +209,7 @@ the owner's.
    dist/ui.tar                 the UI's bundle, pushed after the deploy
    dist/ui-compiler.wasm       the compiler module, --ui-compiler
    dist/svelte-compiler.wasm   what ui.author compiles svelte/1 in, --ui-svelte-compiler (NOTES-2)
-   RELEASE                     release, commit, branch, subject, built, rustc, profile, steps, gate
+   RELEASE                     release, commit, branch, subject, built, rustc, profile, features, steps, gate
    SUITE, TESTED               marks, once its suite ran and once test passed it
    ```
 
@@ -216,7 +226,10 @@ the owner's.
    release `TESTED` and records `test succeeded`, which sets Complete on the
    In Review work it carries (DEPLOY-22/28).
 5. **The suite** (`suite RELEASE`, DEPLOY-52). The workspace's tests at
-   the release's commit — on v2 that is the whole of it (a frontend is one the
+   the release's commit — against the build with `login`, which `cargo
+   test` and `cargo nextest` turn on for the crate by its dev-dependency on
+   itself (DIST-26; the default build's own tests, `tests/open.rs`, start
+   the tests' `menger-open` binary) — on v2 that is the whole of it (a frontend is one the
    commit tracks: an untracked `frontend/target/` left in the checkout ran the
    root package's tests a second time until CI-9) — under **cargo-nextest**
    (CI-9: `cargo nextest run --workspace --no-fail-fast`, every test of every
@@ -279,7 +292,8 @@ the owner's.
    promote fails the deploy, named and recorded (`promote failed: …`), and
    moves nothing; prod's image is still the new one (`bin/infra
    rollback.yml` returns it). Then the smoke against app.menger.sh, wanting
-   the promoted version live and `/app/` serving the bundle's page; recorded
+   the promoted version live and its files served to anyone (the release's
+   own bytes when it is the release's bundle); recorded
    as `app-prod` (from `test`). A failed smoke is recorded `failed`;
    `bin/infra rollback.yml -e app_dir=<checkout>` puts prod back on its
    previous image ("On the Linode"). A release is never pushed to prod a
@@ -368,9 +382,17 @@ bundle built against another service, a hand-built tar pushed to another
 release) fails the deploy, named on stderr and in deployments.log, recorded
 `failed`.
 
-The smoke then wants that version live in `ui versions` and reads `/app/`
-signed in (a session from `auth.login`, its cookie in a 0600 header file)
-for the bundle's own `index.html`, stamps filled. A refused push fails the
+The smoke then proves what the pipeline key can (KEEL-62: the key is an
+agent, and plexus-login 0.5 answers no agent's token as a browser's session,
+so no check sends one as a cookie): that version live in `ui versions`;
+`/app/<live hash>/manifest.json` and `/app/<live hash>/host.js` read with
+no session (the app's code is public, APP-92), 200 and byte for byte the
+release's `dist/ui.tar` when the version wanted is that bundle (a promoted
+author's version, or `smoke` on its own: 200 is enough); and `/app/` with no
+session redirected to `/login` — every environment the pipeline smokes has
+a login (test, prod, and `local`'s container, started with the key
+provider). Each is an `ok` or `FAIL` line naming the file or the code it
+got. A refused push fails the
 deploy — recorded `failed`, the reason (`bad_signature`, `no_signer`, …) on
 stderr and in deployments.log — and leaves live the version that was live;
 the pipeline never calls `ui.rollback`.
@@ -382,8 +404,8 @@ push on test moves `live:test` alone, and `remote prod` calls `ui.promote {
 to: prod, from: test }` as the pipeline key on prod's socket —
 `deploy/menger-call.mjs`, no bundle on the wire — which moves `live:prod`
 onto test's live version in one write; prod's open pages hear `live` and
-swap. The smoke on prod then wants that version live and `/app/` serving the
-bundle's page. The UI alone goes back on prod with `ui rollback --to
+swap. The smoke on prod then wants that version live and its files served,
+`/app/` behind the sign-in page. The UI alone goes back on prod with `ui rollback --to
 <version> --channel prod` (an admin's, from either socket), or forward again
 with another promote.
 
@@ -418,6 +440,45 @@ that carries it. Three things follow from pushing where no release went:
   (test) and `ui promote` (test's live version onto prod) are still there
   for the case where both run one release.
 
+### Organizations named by an email (ACCESS-72)
+
+ACCESS-72 ships as two commits. The first reads an organization named by an
+email (`ada@example.com`) and writes none: `orgs create` and `orgs rename`
+refuse one, so every release before it can still open whatever it wrote.
+The second names a person's own organization by their email at their next
+verified call whose sign-in carries one, seconds after a restart.
+
+- **From the first such rename on, no release before the first commit can
+  open the database.** Those releases read every `orgs.name` by the old rule
+  (lower-case letters, digits and `-`, 63 at most) when they open, and a
+  name outside it fails the whole open. They read `org_aliases` as plain
+  text, so an email left there as an old name does not stop them.
+- **Going back to a release that carries the first commit** needs nothing:
+  it opens the file and reads the email names. It names no organization by
+  email, and it renames an organization only when a person asks.
+- **Going back further** takes one of two things. Either restore the file
+  from before the second commit first ran, through infra's `seed.yml` as
+  for any restore, losing what was written since. Or, on a release with the
+  first commit, rename each organization named by an email back to a plain
+  name (`orgs rename --name ada@example.com --to ada`, an admin's; the
+  owner's own too), then check that nothing still names one by email before
+  deploying the older release:
+
+  ```sh
+  sqlite3 /data/tickets.db "SELECT name FROM orgs WHERE name GLOB '*[^a-z0-9-]*'"      # none
+  sqlite3 /data/tickets.db "SELECT principal, scope FROM members WHERE scope LIKE '%@%'"  # none
+  ```
+
+  A rename rewrites the organization's grants with it. Any grant left with
+  an email in its scope would be read by an older release as a grant from
+  before ORG-4, and rewritten for good as a shortcode in the first
+  organization. The email stays as an alias, which the older release reads
+  as text. Elsewhere on the older release: a note made in such an
+  organization keeps its name as text and is reached through that alias; an
+  approved request whose granted scope names an email is skipped, with a
+  warning, and not deleted; a session whose ceiling names one holds nothing
+  there until its owner signs in again.
+
 ### The smoke
 
 `smoke test|prod`, and `remote` after infra: from outside, as a person or
@@ -432,11 +493,16 @@ anonymous socket reaches nothing. On test, for a v2 release, the bundle's
 checks above; for a v1 release, its app's script served. It writes nothing.
 `DEPLOY_SMOKE_FAIL=test|prod` fails it on purpose (a drill).
 
-**A deploy keeps every session** (FRAME-21). `remote test` signs in on the
-release test runs just before infra deploys (`auth.login {session}` as the
-pipeline key, 15 minutes), keeps the token as a cookie in a 0600 header file
-(never argv), and after the smoke wants `/login/me` to answer 200 with it,
-then signs it out (`POST /logout`). A release that does not descend from
+**A deploy keeps every session** (FRAME-21). `remote test` mints a session
+on the release test runs just before infra deploys (`auth.login {session}`
+as the pipeline key, 15 minutes) and keeps the token as an `Authorization:
+Bearer` line in a 0600 header file (never argv, never the environment).
+After the smoke it presents the token as what it is, an agent's (KEEL-62),
+on a WebSocket upgrade to `<base>/ws`: 101, admitted — the session stood
+across the deploy; 401 — the deploy signed everyone out; anything else
+fails, saying what came back. The token is not signed out (an agent's
+session is not left through the page): it expires 900 s after it was
+minted. A release that does not descend from
 the commit that keeps sessions (`MENGER_SESSIONS_KEPT_SINCE`; by default
 FRAME-21's) kept them in memory: the check is skipped, and said. A session
 gone after the deploy fails it, recorded `sessions lost`.
@@ -457,6 +523,23 @@ log. Retention: the hourly sweep (`scripts/cleanup-gate.sh --sweep`)
 removes logs older than 60 days and never a marked run's.
 
 ### The landing page (DEPLOY-17)
+
+The public agent setup guide at `/guide/connect-an-agent.md` is a published
+revision of the [Menger note](https://app.menger.sh/app/#/note/ysmm7jqb).
+Edit the note in Menger. To publish an edit, export its body as a reader of
+the note, review the diff, and deploy the landing revision as below. The
+export includes only the Markdown body.
+
+```sh
+(
+  set -eo pipefail
+  body=$(mktemp)
+  trap 'rm -f "$body"' EXIT
+  synapse -j --url wss://app.menger.sh/ws --as builder menger notes get --id ysmm7jqb |
+    jq -je 'select(.content.type == "note") | .content.note.body | strings | select(length > 0)' > "$body"
+  cp "$body" landing/guide/connect-an-agent.md
+)
+```
 
 menger.sh is `landing/` at one commit, pinned in hypermemetic-infra
 (`menger_landing_commit` in `inventory/group_vars/all/main.yml`) and read by
@@ -561,7 +644,10 @@ IMAGE_STORE=ghcr deploy/pipeline image R           # ghcr.io/hypermemetic-ai/men
 
 **Inside the image**: `debian:trixie-slim` (glibc 2.41, at least what the
 release binary links, DEPLOY-51), user `menger` (uid 10001), `tini` as
-PID 1, menger bound to `0.0.0.0` (`MENGER_BIND`), the WebSocket on 8080 and
+PID 1, menger its child as `menger start --foreground` (DIST-29: `run-menger`
+says so, and `MENGER_FOREGROUND=1`; `menger start` alone would start a
+server in the background and exit, and `menger` with flags and no command
+starts nothing, exit 2), bound to `0.0.0.0` (`MENGER_BIND`), the WebSocket on 8080 and
 the shell on 8081 (`MENGER_WS_PORT`, `MENGER_SHELL_PORT`), the database at
 `/data/tickets.db` and the `ui` service's at `/data/ui.db` in the `/data`
 volume, `PLEXUS_NO_REGISTRY=1`. All of menger's settings are its
@@ -600,8 +686,9 @@ synapse -P 44104 lforge-v5 hyperforge ci menger-app trigger --run N --stage depl
   0.0.0.0, which needs a public URL; `localhost` is a LAN name, served with
   a warning). It waits (90 s, `MENGER_LOCAL_WAIT`) for `tickets.health` on
   4470 and the sign-in page on 4471, pushes the release's bundle and runs
-  the bundle's smoke against `127.0.0.1:4471` (its cookie
-  `menger_session_4471`), then answers `url=http://127.0.0.1:4471/`. Run
+  the bundle's smoke against `127.0.0.1:4471` (no session: its files read
+  as anyone, `/app/` redirected to the sign-in page at
+  `http://localhost:4471/login`, its public URL), then answers `url=http://127.0.0.1:4471/`. Run
   again, it replaces the container and keeps the volume. A container that
   does not answer is left running for `docker logs menger-app-local`. Each
   run is a line in `deployments.log` (`app-local  run  RELEASE  ok IMAGE`),
@@ -756,7 +843,9 @@ the proxy's address, and the provider's redirect URI
 
 `deploy/systemd/menger@.service` is the hardened unit (ACCESS-27) for a
 host that runs menger as a service rather than the image; this machine runs
-none.
+none. Its main process is the server (`Type=simple`): `run-menger` runs
+`menger start --foreground`, and the unit sets `MENGER_FOREGROUND=1` too
+(DIST-29).
 
 ## Records on the tracker (DEPLOY-12)
 

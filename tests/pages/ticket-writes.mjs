@@ -12,7 +12,7 @@
 // `[data-for=<method>]` on an answer — `[data-answer]`, `[data-refused]`, `[data-loading]` — and `[data-empty]`.
 // A write's answer is FRAME-37's `await bus.call(…)`: `{ ok, events, message }`.
 import fs from "node:fs";
-import { makeKey, readToken, sessionCookies, writeSession } from "../../scripts/throwaway-login.mjs";
+import { browserSession, devPrincipal } from "../../scripts/throwaway-login.mjs";
 import { sentCalls } from "../../scripts/ui-throwaway.mjs";
 
 export default async (ctx) => {
@@ -37,16 +37,14 @@ export default async (ctx) => {
    *  opened signed in as the owner first, then its cookies swapped and a page of the new session opened
    *  (an unsigned first load asks for what only a session may fetch). */
   const as = async (role, route) => {
-    const keyFile = path.join(server.work, `${role}-writes.key`);
-    const principal = makeKey(keyFile);
+    // KEEL-48: the role's page, a browser signed in for real as a dev user.
+    const principal = devPrincipal(`${role}-writes`);
     const g = sy("members", "grant", "--principal", principal, "--scope", "*", "--role", role);
     assert(g.some((e) => e.type === "grant"), `${role} granted: ${JSON.stringify(g)}`);
-    const file = path.join(server.work, `${role}-writes.session`);
-    await writeSession(`ws://127.0.0.1:${server.ws}`, keyFile, file, role);
     const { context, page: first } = await openPage("");
     await first.close();
     await context.clearCookies();
-    await context.addCookies(sessionCookies(server.origin, readToken(file)));
+    await context.addCookies((await browserSession(server.origin, `${role}-writes`)).cookies);
     const page = await context.newPage();
     await page.goto(`${server.origin}/app/${route}`);
     const done = async () => {
@@ -605,16 +603,14 @@ export default async (ctx) => {
     // A viewer everywhere who edits under one ticket alone: judged on each ticket's scope.
     {
       const other = child("another subtree");
-      const keyFile = path.join(server.work, "scoped-writes.key");
-      const principal = makeKey(keyFile);
+      // KEEL-48: the scoped editor's page, a browser signed in for real as a dev user.
+      const principal = devPrincipal("scoped-writes");
       sy("members", "grant", "--principal", principal, "--scope", "*", "--role", "viewer");
       sy("members", "grant", "--principal", principal, "--scope", `under ${other}`, "--role", "editor");
-      const file = path.join(server.work, "scoped-writes.session");
-      await writeSession(`ws://127.0.0.1:${server.ws}`, keyFile, file, "scoped");
       const { context, page: first } = await openPage("");
       await first.close();
       await context.clearCookies();
-      await context.addCookies(sessionCookies(server.origin, readToken(file)));
+      await context.addCookies((await browserSession(server.origin, "scoped-writes")).cookies);
       const page = await context.newPage();
       try {
         await page.goto(`${server.origin}/app/#/actions/${other}`);

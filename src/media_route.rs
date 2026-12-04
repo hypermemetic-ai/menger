@@ -108,14 +108,15 @@ fn extension(mime: &str) -> &'static str {
 
 /// The route.
 pub async fn get(
-    State((serve, login)): State<(MediaServe, Option<Arc<crate::web_login::Login>>)>,
+    State((serve, who)): State<(MediaServe, crate::shell::Who)>,
     axum::extract::Path(hash): axum::extract::Path<String>,
     method: axum::http::Method,
     headers: HeaderMap,
 ) -> Response {
     use crate::shell::NO_STORE;
     let miss = |why: &'static str| (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, NO_STORE)], why).into_response();
-    let Some(caller) = login.as_ref().and_then(|l| l.session(&headers)) else { return miss("no session") };
+    // DIST-26: the session's caller, or without login the local admin.
+    let Some(caller) = who.of(&headers) else { return miss("no session") };
     let principal = caller.principal().map(|p| p.to_string()).unwrap_or_default();
     let info = match menger_media::fetch(serve.service.clone(), caller, &hash).await {
         menger_media::Fetched::Found(info) => info,

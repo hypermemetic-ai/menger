@@ -20,7 +20,7 @@
 // The owner (an admin of *, exempt) and an editor of its own, made here;
 // every case leaves the editor's allowance as the default.
 import path from "node:path";
-import { makeKey, sessionCookies, writeSession } from "../../scripts/throwaway-login.mjs";
+import { browserCall, browserSession, devPrincipal } from "../../scripts/throwaway-login.mjs";
 import { sentCalls, synapse } from "../../scripts/ui-throwaway.mjs";
 
 export default async (ctx) => {
@@ -29,23 +29,20 @@ export default async (ctx) => {
   const text = async (loc) => String(await loc.first().textContent({ timeout: 2000 })).trim();
   const shots = process.env.QUOTA_SHOTS || null;
 
-  // An editor on *, its own session.
-  const keyFile = path.join(work, "quota-editor.key");
-  const editor = makeKey(keyFile);
+  // An editor on *, its own session — KEEL-48: a browser's, signed in for real; it writes
+  // through the socket its page opens (browserCall), so the page and the writer are one principal.
+  const editor = devPrincipal("quota-editor");
   const g = sy("members", "grant", "--principal", editor, "--scope", "*", "--role", "editor");
   assert(g.find((e) => e.type === "grant"), `editor granted: ${JSON.stringify(g)}`);
-  const file = path.join(work, "quota-editor.session");
-  const s = await writeSession(`ws://127.0.0.1:${server.ws}`, keyFile, file, "quota-editor");
-  const as = (...a) => synapse(server, file, ...a);
+  const s = await browserSession(server.origin, "quota-editor");
   assert(sy("tickets", "create", "--epic", "QUOTA", "--kind", "scope", "--title", "quota pages").find((e) => e.type === "created"), "the scope");
-  const body = path.join(work, "quota-body.md");
-  (await import("node:fs")).writeFileSync(body, "x".repeat(4321));
-  assert(as("tickets", "create", "--epic", "QUOTA", "--title", "an editor's ticket", "--body", `@${body}`).find((e) => e.type === "created"), "the editor writes");
+  const made = await browserCall(`ws://127.0.0.1:${server.ws}`, server.origin, s, "tickets.create", { epic: "QUOTA", title: "an editor's ticket", body: "x".repeat(4321) });
+  assert(made.find((e) => e.type === "created"), `the editor writes: ${JSON.stringify(made)}`);
 
-  async function openAs(token, route) {
+  async function openAs(who, route) {
     const { context, page, seen } = await openPage("", { signedIn: false });
     await context.clearCookies();
-    await context.addCookies(sessionCookies(server.origin, token));
+    await context.addCookies(who.cookies);
     await page.goto(`${server.origin}/app/${route}`);
     return { context, page, seen };
   }
@@ -72,7 +69,7 @@ export default async (ctx) => {
   };
 
   await test("usage_page_a_bar_per_source", async () => {
-    const { page, context } = await openAs(s.token, "#/usage");
+    const { page, context } = await openAs(s, "#/usage");
     const root = page.locator("[data-surface=quota-usage]");
     try {
       await eventually("a row per source", async () => (await root.locator("[data-id]").count()) === 11);
@@ -113,8 +110,10 @@ export default async (ctx) => {
   // storage before) — each charged to the owner, an admin of * (exempt:
   // counted, never capped): quota.usage and media.usage agree, and #/usage says it.
   await test("the_owners_pasted_media_is_counted", async () => {
-    const mediaUsed = () => sy("quota", "usage").find((e) => e.type === "usage").sources.find((x) => x.source === "media.bytes").used;
-    const kept = () => sy("media", "usage").find((e) => e.type === "usage").bytes;
+    // KEEL-48: the page is the owner's browser (devPrincipal("owner")), not the run's agent key: asked by name.
+    const owner = devPrincipal("owner");
+    const mediaUsed = () => sy("quota", "usage", "--principal", owner).find((e) => e.type === "usage").sources.find((x) => x.source === "media.bytes").used;
+    const kept = () => sy("media", "usage", "--principal", owner).find((e) => e.type === "usage").bytes;
     const before = mediaUsed();
     const made = sy("tickets", "create", "--epic", "QUOTA", "--title", "the owner's media");
     const id = made.find((e) => e.type === "created").ticket.id;
@@ -160,8 +159,10 @@ export default async (ctx) => {
       assert((await root.locator("[data-sort=bytes]").getAttribute("aria-sort")) === "descending", "stored, most first, by default");
       await root.locator("[data-sort=principal]").click();
       await eventually("sorted by principal", async () => (await root.locator("[data-sort=principal]").getAttribute("aria-sort")) === "ascending");
-      const ids = await root.locator(".tr[data-id]").evaluateAll((rs) => rs.map((r) => r.getAttribute("data-id")));
-      assert(JSON.stringify(ids) === JSON.stringify([...ids].sort()), `in order: ${ids}`);
+      // The header turns at the click; the rows come with quota.table's answer (KEEL-48: a race once the
+      // owner's browser holds a row of its own, so bytes' order is no longer the principals').
+      const ids = () => root.locator(".tr[data-id]").evaluateAll((rs) => rs.map((r) => r.getAttribute("data-id")));
+      await eventually("the rows in the principals' order", async () => { const i = await ids(); return JSON.stringify(i) === JSON.stringify([...i].sort()); }, 5_000);
       const cell = root.locator(`[data-id="${editor}"] [data-cell="tickets.bytes"]`);
       assert((await text(cell.locator("[data-field=used]"))) === "8.6 KB", "the editor's tickets: the body and its revision's copy");
       await cell.locator("[data-action='quota.set']").click();
@@ -221,7 +222,7 @@ export default async (ctx) => {
   });
 
   await test("usage_page_shows_no_one_else_the_whole_system", async () => {
-    const { page, context } = await openAs(s.token, "#/usage");
+    const { page, context } = await openAs(s, "#/usage");
     try {
       await eventually("their own usage", async () => (await page.locator("[data-surface=quota-usage] [data-id]").count()) === 11, 5_000);
       await eventually("the roles asked", async () => (await sentCalls(page)).some((c) => c.method === "auth.requires" && c.params.method === "quota.table"), 5_000);
@@ -245,7 +246,7 @@ export default async (ctx) => {
     try {
       const line = (chart, source) => root.locator(`[data-chart=${chart}] [data-series="${source}"]`);
       await eventually("the stored chart", async () => (await line("stored", "tickets.bytes").count()) === 1, 10_000);
-      const h = sy("quota", "history", "--days", "90");
+      const h = sy("quota", "history", "--days", "90", "--principal", devPrincipal("owner")); // the page's owner (KEEL-48)
       for (const [chart, source] of [["stored", "media.bytes"], ["stored", "tickets.bytes"], ["stored", "notes.bytes"], ["day", "media.fetch.bytes"], ["day", "media.egress.bytes"]]) {
         const l = line(chart, source);
         assert(Number(await l.getAttribute("data-points")) === 90, `${source}: a point a day`);
@@ -292,12 +293,14 @@ export default async (ctx) => {
 
   await test("a_viewer_cannot_read_anothers_history", async () => {
     const owner = sy("quota", "usage").find((e) => e.type === "usage").principal;
-    for (const asked of [["--principal", owner], ["--everyone", "true"]]) {
-      const r = as("quota", "history", ...asked);
-      assert(r.some((e) => e.type === "error") && !r.some((e) => e.type === "point"), `${asked.join(" ")}: refused, nothing answered: ${JSON.stringify(r).slice(0, 200)}`);
+    // KEEL-48: the editor asks as its browser does (browserCall), not as an agent's token.
+    const history = (params) => browserCall(`ws://127.0.0.1:${server.ws}`, server.origin, s, "quota.history", params);
+    for (const asked of [{ principal: owner }, { everyone: true }]) {
+      const r = await history(asked);
+      assert(r.some((e) => e.type === "error") && !r.some((e) => e.type === "point"), `${JSON.stringify(asked)}: refused, nothing answered: ${JSON.stringify(r).slice(0, 200)}`);
     }
-    assert(as("quota", "history", "--days", "7").filter((e) => e.type === "point").length === 7 * 11, "their own: every source, every day");
-    const { page, context } = await openAs(s.token, `#/usage/${encodeURIComponent(owner)}`);
+    assert((await history({ days: 7 })).filter((e) => e.type === "point").length === 7 * 11, "their own: every source, every day");
+    const { page, context } = await openAs(s, `#/usage/${encodeURIComponent(owner)}`);
     try {
       await eventually("refused on the page", async () => (await page.locator("[data-surface=quota-history] [data-refused]").count()) === 1, 5_000);
       assert((await page.locator("[data-surface=quota-history] [data-series]").count()) === 0, "no line drawn");
@@ -307,7 +310,7 @@ export default async (ctx) => {
   });
 
   await test("quota_table_is_an_admins", async () => {
-    const { page, context } = await openAs(s.token, "#/quota");
+    const { page, context } = await openAs(s, "#/quota");
     try {
       await eventually("refused", async () => (await page.locator("[data-surface=quota-table] [data-refused]").count()) === 1);
     } finally {

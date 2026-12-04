@@ -107,7 +107,7 @@ async fn a_file_that_is_not_the_module_stops_the_start() {
     let not = dir.path().join("not-a-module.wasm");
     std::fs::write(&not, b"not wasm").unwrap();
     let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_menger"));
-    cmd.arg("--port").arg(free_port().await.to_string()).arg("--db-path").arg(dir.path().join("t.db")).arg("--data-dir").arg(dir.path()).arg("--no-shell");
+    cmd.args(["start", "--foreground"]).arg("--port").arg(free_port().await.to_string()).arg("--db-path").arg(dir.path().join("t.db")).arg("--data-dir").arg(dir.path()).arg("--no-shell");
     cmd.args(login_args()).args(ui_args(&dir.path().join("ui.db"))).arg("--ui-svelte-compiler").arg(&not);
     cmd.env("PLEXUS_NO_REGISTRY", "1").env_remove("MENGER_UI_SVELTE_COMPILER").stdin(std::process::Stdio::null());
     let out = tokio::task::spawn_blocking(move || cmd.output().expect("menger runs")).await.unwrap();

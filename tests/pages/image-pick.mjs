@@ -12,7 +12,7 @@
 // after a click, the keyboard's focus, dark, and 390 px wide.
 import fs from "node:fs";
 import zlib from "node:zlib";
-import { makeKey, readToken, writeSession } from "../../scripts/throwaway-login.mjs";
+import { devPrincipal } from "../../scripts/throwaway-login.mjs";
 import { sentCalls } from "../../scripts/ui-throwaway.mjs";
 
 /** A `w`×`h` PNG of one colour `[r, g, b]`, with a darker band across its top. */
@@ -188,12 +188,10 @@ export default async (ctx) => {
   });
 
   await test("a_reader_who_may_not_answer_is_refused_and_the_answer_stays", async () => {
-    const keyFile = path.join(path.dirname(session), "pick-viewer.key");
-    const viewer = makeKey(keyFile);
+    // KEEL-48: a dev user, its browser signed in for real (openPage's `as`).
+    const viewer = devPrincipal("pick-viewer");
     sy("members", "grant", "--principal", viewer, "--scope", `under ${root}`, "--role", "viewer");
-    const viewerSession = path.join(path.dirname(session), "pick-viewer.session");
-    await writeSession(`ws://127.0.0.1:${server.ws}`, keyFile, viewerSession, "pick-viewer");
-    const { context, page } = await openPage(`#/ticket/${id}`, { as: readToken(viewerSession) });
+    const { context, page } = await openPage(`#/ticket/${id}`, { as: "pick-viewer" });
     try {
       const ip = page.locator("[data-surface=image-pick]");
       await eventually("drawn for the viewer, C picked", async () => (await checked(page)).join() === "C", 20_000);

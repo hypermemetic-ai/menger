@@ -11,6 +11,7 @@
 #![allow(dead_code)]
 
 mod ports;
+pub mod browser;
 use ed25519_dalek::SigningKey;
 use jsonrpsee::ws_client::{HeaderMap, HeaderValue, WsClient, WsClientBuilder};
 use menger::login::{self, Provider};
@@ -115,7 +116,9 @@ pub async fn service(db_path: &Path, login: &Login) -> Arc<DynamicHub> {
 }
 
 /// A session minted for [`ADMIN`] on the socket at `ws_port`: its token — a
-/// bearer, the `access_token` cookie, or the shell's session cookie.
+/// bearer or the `access_token` cookie, an agent's. KEEL-48: never the
+/// shell's session cookie — plexus-login 0.5 takes it as no browser; a
+/// browser signs in through [`browser::session`].
 pub async fn mint_session(ws_port: u16) -> String {
     mint_session_for(&ADMIN, ws_port).await
 }
@@ -280,13 +283,14 @@ impl Drop for Spawned {
 pub async fn spawn_menger(port: u16, db: &Path, extra: &[String]) -> Spawned {
     use std::process::{Command, Stdio};
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_menger"));
-    cmd.arg("--port").arg(port.to_string()).arg("--db-path").arg(db).args(login_args()).args(extra);
+    cmd.args(["start", "--foreground"]).arg("--port").arg(port.to_string()).arg("--db-path").arg(db).args(login_args()).args(extra);
     // Never the default data directory.
     cmd.arg("--data-dir").arg(db.parent().expect("a db in a directory"));
     for var in ["MENGER_DB_PATH", "MENGER_AUTH_PROVIDERS", "MENGER_ADMINS", "MENGER_UI_DB_PATH", "MENGER_UI_SIGNERS", "MENGER_UI_COMPILER", "MENGER_UI_ALLOW_RHX", "MENGER_UI_CHANNEL", "MENGER_ENV", "MENGER_MEDIA_DB_PATH", "MENGER_NOTES_DB_PATH", "MENGER_MAX_MESSAGE_BYTES", "RUST_LOG"] {
         cmd.env_remove(var);
     }
     cmd.env_remove("MENGER_UI_SVELTE_COMPILER"); // NOTES-2
+    cmd.env_remove("MENGER_UI_REGISTRY"); // PKG-7
     cmd.env("PLEXUS_NO_REGISTRY", "1").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     let mut server = Spawned { child: cmd.spawn().expect("spawn menger"), port };
     for _ in 0..200 {
@@ -313,7 +317,7 @@ pub fn spawn_local(home: &Path, data_dir: &Path, ws: u16, shell: u16, extra: &[S
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_menger"));
-    cmd.arg("--port").arg(ws.to_string()).arg("--shell-port").arg(shell.to_string()).arg("--data-dir").arg(data_dir).args(extra);
+    cmd.args(["start", "--foreground"]).arg("--port").arg(ws.to_string()).arg("--shell-port").arg(shell.to_string()).arg("--data-dir").arg(data_dir).args(extra);
     for (var, _) in std::env::vars_os() {
         if var.to_string_lossy().starts_with("MENGER_") {
             cmd.env_remove(var);
@@ -365,9 +369,19 @@ pub async fn signing_proxy(upstream: u16) -> u16 {
                     head.push(byte[0]);
                 }
                 let Ok(mut server) = tokio::net::TcpStream::connect(("127.0.0.1", upstream)).await else { return };
-                let auth = format!("Authorization: Bearer {}\r\n\r\n", proof_of(&ADMIN, upstream));
-                head.truncate(head.len() - 2);
-                head.extend_from_slice(auth.as_bytes());
+                // KEEL-48 (plexus-transport 0.10.1, KEEL-29): a loopback
+                // socket answers only its own port's names, so the proxy
+                // names its upstream, as a reverse proxy does — the client's
+                // `Host` (the proxy's port) would be refused 421.
+                let text = String::from_utf8_lossy(&head[..head.len() - 2]).to_string();
+                let mut head: Vec<u8> = text
+                    .split("\r\n")
+                    .filter(|l| !l.is_empty())
+                    .map(|l| if l.to_ascii_lowercase().starts_with("host:") { format!("Host: 127.0.0.1:{upstream}") } else { l.to_string() })
+                    .collect::<Vec<_>>()
+                    .join("\r\n")
+                    .into_bytes();
+                head.extend_from_slice(format!("\r\nAuthorization: Bearer {}\r\n\r\n", proof_of(&ADMIN, upstream)).as_bytes());
                 if server.write_all(&head).await.is_err() {
                     return;
                 }

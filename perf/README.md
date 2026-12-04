@@ -136,20 +136,29 @@ the last round's RSS is within `--tolerance` of the round at `--settle`.
 
 ## Signed in (ACCESS-52)
 
-menger has no open mode, so every server a probe starts runs `--auth-provider
-key` with a key of its own as `--admin`, and the probes against a server you
-started sign in from `$MENGER_SESSION_FILE`:
+Every server a probe starts runs `--auth-provider key` with a key of its own
+as `--admin`, and the probes against a server you started sign in from
+`$MENGER_SESSION_FILE` — so the binary is the build with login (DIST-26: the
+default build has none and refuses `--auth-provider`): build it with
+`cargo build -p menger --features login` (`--release` for `--bin
+…/release/menger`).
 
 ```sh
+cargo build -p menger --features login
 op=$(node scripts/throwaway-login.mjs key /tmp/probe.key)
-target/debug/menger --port 4720 --shell-port 4721 --auth-provider key --admin "$op" \
-  --db-path /tmp/probe.db --data-dir /tmp/probe-data --seed-synthetic 1000 &
+target/debug/menger start --port 4720 --shell-port 4721 --auth-provider key --admin "$op" \
+  --db-path /tmp/probe.db --data-dir /tmp/probe-data --seed-synthetic 1000   # returns once it listens
 node scripts/throwaway-login.mjs session --url ws://127.0.0.1:4720 --key /tmp/probe.key --out /tmp/probe.session
 MENGER_SESSION_FILE=/tmp/probe.session node perf/filter-probe.mjs after 4720 3
 MENGER_SESSION_FILE=/tmp/probe.session node perf/reads-probe.mjs 4720 3
 MENGER_SESSION_FILE=/tmp/probe.session node perf/tree-probe.mjs after 4720 3
 MENGER_SESSION_FILE=/tmp/probe.session node perf/ready-probe.mjs pages 4720 3 -
+target/debug/menger stop --data-dir /tmp/probe-data   # its log: /tmp/probe-data/menger.log
 ```
+
+`menger start` runs in the background (DIST-29); every server a probe, a
+sheet or the ladder starts itself is `menger start --foreground`, its own
+child, measured by its pid and killed with it.
 
 A session belongs to the server that minted it, so `filter-identical.mjs
 BEFORE AFTER SEED` takes one file per server:

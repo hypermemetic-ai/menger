@@ -87,14 +87,14 @@ impl Seam {
 
     /// Whether `caller` holds `grant` (a method's dotted path, `media.get`)
     /// on `*`, as the running service's gate answers it now — what an image
-    /// put with no ticket is answered to besides its putter. A service with
-    /// no gate holds everything open; `None` before the builder attached it.
+    /// put with no ticket is answered to besides its putter. KEEL-48: the
+    /// gate's own rule (`Gate::check_everywhere`: its sign-in standing, every
+    /// ceiling layer), not a copy of it; a service with no gate (ACCESS-24:
+    /// none serves without one) holds nothing; `None` before the builder
+    /// attached it.
     pub fn held_everywhere(&self, caller: &AuthContext, grant: &str) -> Option<bool> {
         let service = self.service()?;
-        Some(match service.gate() {
-            None => true,
-            Some(gate) => gate.held_on(caller, &plexus_rpc::auth_core::grants::Grant::new(grant)).iter().any(|s| s.is_everywhere()),
-        })
+        Some(service.gate().is_some_and(|gate| gate.check_everywhere(Some(caller), &plexus_rpc::auth_core::grants::Grant::new(grant)).is_ok()))
     }
 }
 

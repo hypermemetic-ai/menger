@@ -12,7 +12,7 @@ Ed25519 is not in Python's standard library).
 
     from menger_ws import Throwaway, Socket, wait_ready, signed_in
     who = Throwaway(tmpdir)                    # tmpdir/operator.key
-    p = subprocess.Popen([bin, *who.args(), "--port", str(ws), …])
+    p = subprocess.Popen([bin, "start", "--foreground", *who.args(), "--port", str(ws), …])
     wait_ready(p, ws)                          # an anonymous auth.providers answers
     token = signed_in(who, ws)                 # a session minted with the key
     s = Socket(ws, token)

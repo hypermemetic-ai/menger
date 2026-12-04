@@ -1,8 +1,10 @@
 //! UI-3: `/app/*` from the ui store, over HTTP — a spawned `menger` with its
 //! shell, under the fixture operator, its own ui file and the test signer.
 //! The app's routes are behind a session (IDENTITY-19, unchanged): each
-//! request carries the shell's session cookie, a session minted on the
-//! socket (`support::mint_session`).
+//! request carries the shell's session cookie — KEEL-48: a browser's,
+//! signed in through the dev sign-in (`support::browser`), since
+//! plexus-login 0.5 takes an agent's minted token as no browser. The
+//! browser is the dev user `owner`, an `--admin` beside the fixture key.
 //!
 //! Each server on ports the OS hands out.
 
@@ -11,9 +13,6 @@ mod support;
 use serde_json::json;
 use std::path::Path;
 use support::{call, connect, connect_as, free_port, push_params, sha_hex, spawn_menger, ui_args, UI_SIGNER};
-
-/// A key that holds a session and no preview.
-const SOMEONE: [u8; 32] = [0x50; 32];
 
 struct Served {
     _server: support::Spawned,
@@ -28,9 +27,14 @@ impl Served {
         format!("http://127.0.0.1:{}{path}", self.shell)
     }
 
-    /// The shell's session cookie carrying `token`.
-    fn jar(&self, token: &str) -> String {
-        format!("{}={token}", menger::login_names().session_cookie_for(&format!("http://127.0.0.1:{}", self.shell)))
+    /// KEEL-48: the shell's session cookie carrying browser session `id`.
+    fn jar(&self, id: &str) -> String {
+        support::browser::cookie(self.shell, id)
+    }
+
+    /// KEEL-48: a browser signed in as dev user `user`: its session id.
+    async fn browser(&self, user: &str) -> String {
+        support::browser::session(self.shell, user).await
     }
 
     async fn get(&self, path: &str, token: Option<&str>) -> reqwest::Response {
@@ -47,7 +51,7 @@ async fn start() -> Served {
 }
 
 /// UI-15: a menger on `ui_db` (none: its own), started with `more` flags
-/// (`--ui-channel`, `--env`).
+/// (`--ui-channel`). KEEL-48: `--env test`, for the dev sign-in.
 async fn start_with(ui_db: Option<&Path>, more: &[&str]) -> Served {
     let (ws, shell) = (free_port().await, free_port().await);
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
@@ -56,6 +60,7 @@ async fn start_with(ui_db: Option<&Path>, more: &[&str]) -> Served {
     let mut extra = vec!["--shell-port".to_string(), shell.to_string(), "--app-dist".into(), empty.display().to_string()];
     extra.extend(ui_args(ui_db.unwrap_or(&dir.path().join("ui.db"))));
     extra.extend(more.iter().map(|s| s.to_string()));
+    extra.extend(support::browser::DevIdp::start().await.args(&["owner"]));
     let server = spawn_menger(ws, &dir.path().join("t.db"), &extra).await;
     for _ in 0..100 {
         if tokio::net::TcpStream::connect(("127.0.0.1", shell)).await.is_ok() {
@@ -78,7 +83,7 @@ async fn a_hashed_path_is_immutable_and_the_entrypoint_is_not() {
     let pushed = call(&admin, "ui.push", push_params(1, &UI_SIGNER)).await;
     assert_eq!(pushed[0]["type"], "pushed", "{pushed:?}");
     let hash = sha_hex(&support::bundle(1));
-    let token = support::mint_session(m.ws).await;
+    let token = m.browser("owner").await;
 
     let file = m.get(&format!("/app/{hash}/index.html"), Some(&token)).await;
     assert_eq!(file.status(), 200);
@@ -107,20 +112,23 @@ async fn a_preview_is_served_to_its_principal_alone() {
         assert_eq!(pushed[0]["type"], "pushed", "{pushed:?}");
     }
     let one = sha_hex(&support::bundle(1));
-    let set = call(&admin, "ui.preview", json!({ "version": one })).await;
+    // KEEL-48: the browser's own principal sets its preview, on the socket
+    // its session opens (the app's way), and its pages show it.
+    let mine = m.browser("owner").await;
+    let own = support::browser::socket(m.ws, m.shell, &mine).await;
+    let set = call(&own, "ui.preview", json!({ "version": one })).await;
     assert_eq!(set.len(), 1, "{set:?}");
     assert_eq!(set[0]["type"], "preview", "{set:?}");
-    assert_eq!(set[0]["principal"], support::admin(), "{set:?}");
+    assert_eq!(set[0]["principal"], support::browser::principal("owner"), "{set:?}");
     assert_eq!(set[0]["version"], one.as_str(), "{set:?}");
 
-    let mine = support::mint_session(m.ws).await;
     let body = m.get("/app/", Some(&mine)).await.text().await.unwrap();
     assert!(body.contains("version 1 on"), "the admin's session gets its preview: {body}");
     assert!(body.contains(&format!("at {one}")), "UI-6: the stamp names the version served, the preview's: {body}");
 
     // Anyone else — a session of a principal holding no preview — gets live.
-    call(&admin, "auth.grant", json!({ "principal": support::principal_of(&SOMEONE), "role": "viewer", "scope": "*" })).await;
-    let theirs = support::mint_session_for(&SOMEONE, m.ws).await;
+    call(&admin, "auth.grant", json!({ "principal": support::browser::principal("someone"), "role": "viewer", "scope": "*" })).await;
+    let theirs = m.browser("someone").await;
     let body = m.get("/app/", Some(&theirs)).await.text().await.unwrap();
     assert!(body.contains("version 2 on"), "nobody else's page changes: {body}");
     // And with no session at all, the app's routes still ask for a sign-in.
@@ -130,10 +138,10 @@ async fn a_preview_is_served_to_its_principal_alone() {
     assert!(to.starts_with("/login?next="), "{to}");
 
     // `preview {}` clears it: the admin's page is live again.
-    let cleared = call(&admin, "ui.preview", json!({})).await;
+    let cleared = call(&own, "ui.preview", json!({})).await;
     assert_eq!(cleared.len(), 1, "{cleared:?}");
     assert_eq!(cleared[0]["type"], "preview", "{cleared:?}");
-    assert_eq!(cleared[0]["principal"], support::admin(), "{cleared:?}");
+    assert_eq!(cleared[0]["principal"], support::browser::principal("owner"), "{cleared:?}");
     assert!(cleared[0]["version"].is_null(), "{cleared:?}");
     let body = m.get("/app/", Some(&mine)).await.text().await.unwrap();
     assert!(body.contains("version 2 on"), "cleared: live again: {body}");
@@ -142,7 +150,7 @@ async fn a_preview_is_served_to_its_principal_alone() {
 #[tokio::test]
 async fn no_live_version_is_the_placeholder() {
     let m = start().await;
-    let token = support::mint_session(m.ws).await;
+    let token = m.browser("owner").await;
     let r = m.get("/app/", Some(&token)).await;
     assert_eq!(r.status(), 200);
     let body = r.text().await.unwrap();
@@ -159,7 +167,7 @@ async fn no_live_version_is_the_placeholder() {
 #[tokio::test]
 async fn the_root_goes_to_the_app() {
     let m = start().await;
-    let token = support::mint_session(m.ws).await;
+    let token = m.browser("owner").await;
     let root = m.get("/", Some(&token)).await;
     assert_eq!(root.status(), 302, "/ is not a second address of the app");
     assert_eq!(root.headers().get("location").and_then(|v| v.to_str().ok()), Some("/app/"));
@@ -257,7 +265,7 @@ async fn the_entrypoint_preloads_the_boot() {
     let pushed = call(&admin, "ui.push", support::signed_params(&bytes, &manifest.to_string(), 1)).await;
     assert_eq!(pushed[0]["type"], "pushed", "{pushed:?}");
     let hash = sha_hex(&bytes);
-    let token = support::mint_session(m.ws).await;
+    let token = m.browser("owner").await;
     let body = m.get("/app/", Some(&token)).await.text().await.unwrap();
 
     // UI-19: the module script — the files map (an import map) is a script too, first.
@@ -319,7 +327,7 @@ async fn the_studio_is_mounted_for_the_admin_and_editors() {
     assert_eq!((kept[0]["type"].as_str(), kept[0]["live"].as_bool()), (Some("pushed"), Some(false)), "{kept:?}");
     let two = sha_hex(&support::bundle(2));
 
-    let mine = support::mint_session(m.ws).await;
+    let mine = m.browser("owner").await;
     let page = m.get("/studio/", Some(&mine)).await;
     assert_eq!(page.status(), 200);
     let body = page.text().await.unwrap();
@@ -327,28 +335,30 @@ async fn the_studio_is_mounted_for_the_admin_and_editors() {
     assert!(m.get("/app/", Some(&mine)).await.text().await.unwrap().contains("version 1 on"), "/app/ is still live");
 
     // A viewer is refused; an editor opens it; no session is the login page.
-    call(&admin, "auth.grant", json!({ "principal": support::principal_of(&SOMEONE), "role": "viewer", "scope": "*" })).await;
-    let viewer = support::mint_session_for(&SOMEONE, m.ws).await;
+    call(&admin, "auth.grant", json!({ "principal": support::browser::principal("someone"), "role": "viewer", "scope": "*" })).await;
+    let viewer = m.browser("someone").await;
     assert_eq!(m.get("/studio/", Some(&viewer)).await.status(), 403, "a viewer");
-    const EDITOR: [u8; 32] = [0x51; 32];
-    call(&admin, "auth.grant", json!({ "principal": support::principal_of(&EDITOR), "role": "editor", "scope": "*" })).await;
-    let editor = support::mint_session_for(&EDITOR, m.ws).await;
+    call(&admin, "auth.grant", json!({ "principal": support::browser::principal("editor"), "role": "editor", "scope": "*" })).await;
+    let editor = m.browser("editor").await;
     assert_eq!(m.get("/studio/", Some(&editor)).await.status(), 200, "an editor");
     let anonymous = m.get("/studio/", None).await;
     assert_eq!(anonymous.status(), 303, "no session: the login page");
     // An editor under one ticket holds ui.author nowhere the studio writes.
-    const NARROW: [u8; 32] = [0x52; 32];
     call(&admin, "tickets.create", json!({ "epic": "KILN", "kind": "scope", "title": "the kiln" })).await;
-    let g = call(&admin, "auth.grant", json!({ "principal": support::principal_of(&NARROW), "role": "editor", "scope": "KILN" })).await;
+    let g = call(&admin, "auth.grant", json!({ "principal": support::browser::principal("narrow"), "role": "editor", "scope": "KILN" })).await;
     assert!(g.first().is_some_and(|e| e.get("error_kind").is_none()), "editor on KILN: {g:?}");
-    let narrow = support::mint_session_for(&NARROW, m.ws).await;
+    let narrow = m.browser("narrow").await;
     assert_eq!(m.get("/studio/", Some(&narrow)).await.status(), 403, "an editor on KILN alone");
-    // STUDIO-6: the admin's own key, its session capped at editor@KILN-1 —
-    // a ceiling the gate holds it to: refused too, the module with it.
+    // STUDIO-6, KEEL-48: the admin key's session capped at editor@KILN-1 is
+    // an agent's token, and a ceiled one: plexus-login 0.5 takes neither as
+    // a browser, so sent as the shell's cookie it is nobody — the login
+    // page, the module with it — never the admin's studio.
     let capped = support::mint_session_with(&support::ADMIN, m.ws, json!({ "ceiling": ["editor@KILN-1"] })).await;
-    assert_eq!(m.get("/studio/", Some(&capped)).await.status(), 403, "the admin capped at editor@KILN-1");
-    assert_eq!(m.get("/studio/ui-compiler.wasm", Some(&capped)).await.status(), 403);
-    assert_eq!(m.get("/studio/", Some(&mine)).await.status(), 200, "the admin uncapped");
+    assert_eq!(m.get("/studio/", Some(&capped)).await.status(), 303, "the admin's capped token is no browser");
+    assert_eq!(m.get("/studio/ui-compiler.wasm", Some(&capped)).await.status(), 303);
+    let uncapped = support::mint_session(m.ws).await;
+    assert_eq!(m.get("/studio/", Some(&uncapped)).await.status(), 303, "nor the admin's uncapped token (F1)");
+    assert_eq!(m.get("/studio/", Some(&mine)).await.status(), 200, "the admin's browser");
     // NOTES-2: no --ui-svelte-compiler here, so the studio has no Svelte module to fetch.
     assert_eq!(m.get("/studio/svelte-compiler.wasm", Some(&mine)).await.status(), 404, "no module, no file");
 }
@@ -361,17 +371,19 @@ async fn the_studio_is_served_the_svelte_compiler_module() {
     let module = support::svelte_compiler_wasm();
     let m = start_with(None, &["--ui-svelte-compiler", module.to_str().unwrap()]).await;
     let admin = connect(m.ws).await;
-    let mine = support::mint_session(m.ws).await;
+    let mine = m.browser("owner").await;
     let got = m.get("/studio/svelte-compiler.wasm", Some(&mine)).await;
     assert_eq!(got.status(), 200);
     assert_eq!(got.bytes().await.unwrap().as_ref(), std::fs::read(&module).unwrap().as_slice(), "the module's own bytes");
-    call(&admin, "auth.grant", json!({ "principal": support::principal_of(&SOMEONE), "role": "viewer", "scope": "*" })).await;
-    let viewer = support::mint_session_for(&SOMEONE, m.ws).await;
+    call(&admin, "auth.grant", json!({ "principal": support::browser::principal("someone"), "role": "viewer", "scope": "*" })).await;
+    let viewer = m.browser("someone").await;
     assert_eq!(m.get("/studio/svelte-compiler.wasm", Some(&viewer)).await.status(), 403, "a viewer");
 }
 
 /// UI-15: two mengers on one `ui.db` — one on channel `test`
-/// (`--ui-channel test`), one on `prod` (the default from `--env prod`) —
+/// (`--ui-channel test`), one on `prod` (`--ui-channel prod`; KEEL-48: was
+/// the default from `--env prod`, which the dev sign-in a browser needs
+/// here does not run under — `default_ui_channel` holds that default) —
 /// as the two containers on the box share one store. A push on test leaves
 /// prod's page as it was; `ui promote --to prod --from test`, a deployer's
 /// on prod's socket, changes it in one write; `history` on each channel
@@ -382,9 +394,9 @@ async fn two_mengers_on_one_ui_db_serve_their_own_channels() {
     let shared = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let file = shared.path().join("ui.db");
     let test = start_with(Some(&file), &["--ui-channel", "test"]).await;
-    let prod = start_with(Some(&file), &["--env", "prod"]).await;
+    let prod = start_with(Some(&file), &["--ui-channel", "prod"]).await;
     let (ta, pa) = (connect(test.ws).await, connect(prod.ws).await);
-    let (tt, pt) = (support::mint_session(test.ws).await, support::mint_session(prod.ws).await);
+    let (tt, pt) = (test.browser("owner").await, prod.browser("owner").await);
     async fn page(m: &Served, tok: String) -> String {
         m.get("/app/", Some(&tok)).await.text().await.unwrap()
     }
@@ -451,7 +463,7 @@ async fn two_mengers_on_one_ui_db_serve_their_own_channels() {
 #[tokio::test]
 async fn a_path_that_names_a_ticket_redirects_into_the_app_behind_the_login() {
     let m = start().await;
-    let token = support::mint_session(m.ws).await;
+    let token = m.browser("owner").await;
     let at = |r: &reqwest::Response| (r.status().as_u16(), r.headers().get("location").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string());
     let found = |to: &str| (302, to.to_string());
     let login = |next: &str| (303, format!("/login?next={next}"));

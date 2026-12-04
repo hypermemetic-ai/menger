@@ -8,6 +8,9 @@
 //   bundle(work, name, edit?)      plexus-ui build → <work>/<name>.tar; `edit(dir)` changes a copy of ui/ first
 //   new Throwaway(work).start(…)   a menger on OS-assigned ports, its files under the work directory,
 //                                  `--auth-provider key`, an admin key and a ui signer, `--seed-synthetic N`
+//                                  — KEEL-48: and `--env test`'s dev sign-in against an issuer in this
+//                                  process, `owner` an admin, so a page signs in for real
+//                                  (throwaway-login.mjs's browserSession)
 //   synapse(server, session, …)    synapse against it, `-j`'s data contents (the error item last)
 //   push(server, session, signer, tar)   signed with plexus-ui sign, pushed through `ui push`
 //   playwright()                   Chromium from perf/node_modules (this checkout's, else the main one's)
@@ -25,6 +28,8 @@ import net from "node:net";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { DEV_PASSWORD, startIssuer } from "./fixture-idp.mjs";
+import { devPrincipal } from "./throwaway-login.mjs";
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const TARGET = process.env.CARGO_TARGET_DIR || path.join(REPO, "target");
@@ -32,7 +37,9 @@ export const TARGET = process.env.CARGO_TARGET_DIR || path.join(REPO, "target");
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function playwright() {
-  for (const dir of [path.join(REPO, "perf"), path.join(REPO, "..", "menger", "perf")]) {
+  // This checkout's, the main checkout's beside it (`menger-X` beside `menger`), or — PKG-7 — the main
+  // checkout's from a worktree hyperforge made (`wt-X/menger`, a directory further in).
+  for (const dir of [path.join(REPO, "perf"), path.join(REPO, "..", "menger", "perf"), path.join(REPO, "..", "..", "menger", "perf")]) {
     try {
       const at = createRequire(path.join(dir, "package.json")).resolve("playwright");
       return await import(pathToFileURL(at.replace(/index\.js$/, "index.mjs")).href);
@@ -84,11 +91,12 @@ export function workDir(prefix) {
   return fs.mkdtempSync(path.join(base, `${prefix}-`));
 }
 
-/** The server, built for `profile`, and the plexus-ui tool. */
+/** The server, built for `profile`, and the plexus-ui tool. DIST-26: with `login` — a throwaway
+ *  starts with providers (`--auth-provider key`, the fixture issuer), which the default build refuses. */
 export function build(profile) {
   const p = profile === "release" ? ["--release"] : [];
   const quiet = { cwd: REPO, stdio: ["ignore", "ignore", "inherit"] };
-  run("cargo", ["build", ...p, "-p", "menger", "--bin", "menger"], quiet);
+  run("cargo", ["build", ...p, "-p", "menger", "--features", "login", "--bin", "menger"], quiet);
   run(TOOL, ["--help"], quiet);
 }
 
@@ -162,13 +170,24 @@ export class Throwaway {
   async start(adminPrincipal, signerHex, seed) {
     this.ws = await freePort();
     this.shell = await freePort();
+    // KEEL-48: a browser signs in for real (plexus-login 0.5 takes an agent's
+    // token as no browser) — menger's dev sign-in against an issuer in this
+    // process (scripts/fixture-idp.mjs); `owner`, the pages' default, is an admin.
+    this.idp = await startIssuer();
     const env = { ...process.env, PLEXUS_NO_REGISTRY: "1" };
-    for (const v of ["MENGER_DB_PATH", "MENGER_AUTH_PROVIDERS", "MENGER_ADMINS", "MENGER_UI_DB_PATH", "MENGER_UI_SIGNERS", "MENGER_UI_ALLOW_RHX", "MENGER_UI_SVELTE_COMPILER", "MENGER_MEDIA_DB_PATH", "MENGER_NOTES_DB_PATH", "MENGER_CODE_DB_PATH", "MENGER_CODE_BLOB_DIR", "MENGER_APP_DIST", "RUST_LOG"]) delete env[v];
+    for (const v of ["MENGER_DB_PATH", "MENGER_AUTH_PROVIDERS", "MENGER_ADMINS", "MENGER_UI_DB_PATH", "MENGER_UI_SIGNERS", "MENGER_UI_ALLOW_RHX", "MENGER_UI_SVELTE_COMPILER", "MENGER_UI_REGISTRY", "MENGER_MEDIA_DB_PATH", "MENGER_NOTES_DB_PATH", "MENGER_CODE_DB_PATH", "MENGER_CODE_BLOB_DIR", "MENGER_APP_DIST", "RUST_LOG"]) delete env[v];
     const argv = [
+      "start", "--foreground", // DIST-29: the server is this child, stopped with it
       "--port", String(this.ws),
       "--shell-port", String(this.shell),
       "--auth-provider", "key",
       "--admin", adminPrincipal,
+      "--env", "test",
+      "--auth-provider", `idp=${this.idp.iss},plexus:menger`,
+      "--dev-login", "plexus-idp",
+      "--dev-password", DEV_PASSWORD,
+      "--dev-idp-ws", "ws://127.0.0.1:9/",
+      "--admin", devPrincipal("owner"),
       "--db-path", path.join(this.work, "tickets.db"),
       "--data-dir", this.work,
       "--ui-db-path", path.join(this.work, "ui.db"),
@@ -182,6 +201,8 @@ export class Throwaway {
       ...(this.authorKey ? ["--ui-author-key", this.authorKey] : []),
       // NOTES-4: the Svelte compiler module, so ui.author compiles svelte/1 into the bundle `notes`.
       ...(this.svelteCompiler ? ["--ui-svelte-compiler", this.svelteCompiler] : []),
+      // PKG-7: the registry ui.packages.add fetches from: a test's own, on this machine, never npm's.
+      ...(this.uiRegistry ? ["--ui-registry", this.uiRegistry] : []),
       // SV-6: rhx is switched off; a run testing rhx itself (a ticket's rhx definitions) turns it on.
       ...(this.allowRhx ? ["--ui-allow-rhx"] : []),
       // CODE-3: the code service reads a stand-in for GitHub (tests/code-github.mjs), never the internet.
@@ -208,6 +229,7 @@ export class Throwaway {
 
   stop() {
     this.child?.kill("SIGKILL");
+    this.idp?.close();
   }
 }
 
@@ -240,6 +262,12 @@ export function push(server, sessionFile, signerFile, { tar, manifest }) {
   fs.writeFileSync(`${stem}.manifest.json`, manifest);
   const [answer] = synapse(server, sessionFile, "ui", "push", "--bundle", `@${stem}.b64`, "--manifest", `@${stem}.manifest.json`, "--signature", `@${stem}.sig`);
   return answer;
+}
+
+/** Choose an entry in Menger's searchable single-choice control. */
+export async function chooseOption(input, value) {
+  if (await input.getAttribute("aria-expanded") !== "true") await input.click();
+  await input.locator("..").locator(`[role="option"][data-value=${JSON.stringify(value)}]`).click();
 }
 
 /** Every frame the page sent through `<service>.call`, as `{ t, method,

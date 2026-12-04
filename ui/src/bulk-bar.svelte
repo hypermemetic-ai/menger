@@ -39,6 +39,7 @@
 </script>
 
 <script>
+  import SearchSelect from "./search-select.svelte";
   import { bus, live } from "plexus-ui/host";
   import { ticketHref } from "./ticket-links.svelte";
 
@@ -70,8 +71,8 @@
     filter = "";
     reset();
   });
-  function setAction(ev) {
-    action = ev.currentTarget.value;
+  function setAction(next) {
+    action = next;
     value = VALUES[action]?.[0] ?? "";
     reset();
   }
@@ -130,7 +131,7 @@
   }
 </script>
 
-<div class="bulk" data-surface="bulk-bar">
+<div class="bulk" data-surface="bulk-bar" data-none={selIds.length || !/^#\/(board|f|sv|rhx)?(\/|$)/.test(location.hash || "#/board") ? undefined : ""}>
   <div class="sel">
     {#if byFilter}
       <span class="n" data-bulk-count>{counted}</span><span class="l">match the filter</span>
@@ -144,18 +145,11 @@
     {#if counts.status === "error" || counts.status === "refused"}<span class="refused" data-refused data-refused-of="filter" role="alert">{counts.message}</span>{/if}
   </div>
   <div class="act">
-    <select data-field="action" aria-label="action" value={action} onchange={setAction}>
-      <option value="status">set status</option>
-      <option value="label">label</option>
-      <option value="unlabel">unlabel</option>
-      <option value="kind">set kind</option>
-      <option value="severity">set severity</option>
-      <option value="archive">archive</option>
-    </select>
+    <SearchSelect label="action" field="action" value={action} onpick={setAction}
+      options={[{ value: "status", label: "set status" }, "label", "unlabel",
+        { value: "kind", label: "set kind" }, { value: "severity", label: "set severity" }, "archive"]}/>
     {#if VALUES[action]}
-      <select data-field="value" aria-label={action} value={value} onchange={(ev) => { value = ev.currentTarget.value; reset(); }}>
-        {#each VALUES[action] as v (v)}<option value={v}>{v}</option>{/each}
-      </select>
+      <SearchSelect label={action} field="value" {value} options={VALUES[action]} onpick={next => { value = next; reset(); }}/>
     {:else if action !== "archive"}
       <input data-field="value" type="text" spellcheck="false" autocomplete="off" aria-label="label" placeholder="a label"
              bind:value={() => value, (v) => { value = v; reset(); }}/>
@@ -207,14 +201,15 @@
 </div>
 
 <style>
+  .bulk[data-none] { display: none; }
   .bulk { display: flex; flex-direction: column; gap: 6px; padding: 8px 14px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); background: var(--panel); border-top: var(--border) solid var(--line); }
   .sel, .act, .dry, .answer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .n { font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
   .l { color: var(--muted); }
   .filter { flex: 1; min-width: 180px; max-width: 420px; }
-  input, select { padding: 3px 8px; font: inherit; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); transition: border-color var(--motion-fast) var(--ease); }
-  input:hover, select:hover, input:global([data-sheet~=hover]), select:global([data-sheet~=hover]) { border-color: var(--muted); }
-  input:focus-visible, select:focus-visible, input:global([data-sheet~=focus]), select:global([data-sheet~=focus]) { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
+  input { padding: 3px 8px; font: inherit; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); transition: border-color var(--motion-fast) var(--ease); }
+  input:hover, input:global([data-sheet~=hover]) { border-color: var(--muted); }
+  input:focus-visible, input:global([data-sheet~=focus]) { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
   .max { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
   .max input { width: 72px; }
   .b { padding: 3px 12px; font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: background-color var(--motion-fast) var(--ease); }
@@ -225,19 +220,19 @@
   .b.go:hover, .b.go:global([data-sheet~=hover]) { background: var(--row-sel); }
   .b.quiet { color: var(--muted); }
   .warn, .refused { color: var(--warn); }
-  .refused { font-size: 12px; }
+  .refused { font-size: 13px; }
   .landed { color: var(--live); }
-  .row { display: inline-flex; gap: 6px; align-items: center; padding: 1px 8px; font-size: 12px; color: var(--chip-fg); text-decoration: none; background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
+  .row { display: inline-flex; gap: 6px; align-items: center; padding: 1px 8px; font-size: 13px; color: var(--chip-fg); text-decoration: none; background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
   .row:hover, .row:global([data-sheet~=hover]) { background: var(--hover); }
   .row:focus-visible, .row:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .row-id { color: var(--accent); }
-  .row-status { font-size: 11px; color: var(--muted); }
-  .more { align-self: center; color: var(--muted); font-size: 12px; }
+  .row-status { font-size: 13px; color: var(--muted); }
+  .more { align-self: center; color: var(--muted); font-size: 13px; }
   .rows { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
   .skeleton { display: inline-block; width: 80px; height: 12px; background: var(--skeleton); border-radius: var(--radius-sm); animation: breathe var(--motion-pulse) var(--ease) infinite alternate; }
   @keyframes breathe { from { opacity: 1; } to { opacity: .45; } }
   @media (prefers-reduced-motion: reduce) {
-    input, select, .b { transition: none; }
+    input, .b { transition: none; }
     .skeleton { animation: none; }
   }
 </style>

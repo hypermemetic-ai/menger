@@ -18,9 +18,18 @@
 //   4. carries the token: synapse `--token-file "$work/session"` (before the
 //      backend name; it rides the upgrade as `Cookie: access_token=…`),
 //      synapse-cc `--token-file`, a WebSocket's `Authorization: Bearer …`
-//      (bearer() below; Node's WebSocket takes `{ headers }`), a browser's
-//      session cookie (sessionCookies() below: the shell's
-//      `menger_session_<port>`, the one a sign-in at /login sets).
+//      (bearer() below; Node's WebSocket takes `{ headers }`) — an agent's
+//      credential, never a browser's.
+//
+// KEEL-48: a BROWSER signs in for real. plexus-login 0.5 (the review's F1)
+// answers the shell's session cookie only for a browser session; an
+// agent's minted token set as that cookie is nobody. So a page is signed in
+// by browserSession() below — menger's own dev sign-in, `POST /login/dev`
+// (IDENTITY-35, `--env test`), a real OIDC password grant against
+// scripts/fixture-idp.mjs's in-process issuer, which scripts/ui-throwaway.mjs
+// starts beside each throwaway — as a dev user named for the test, whose
+// principal is devPrincipal(name) (granted, or `--admin`, like any other).
+// browserCall() calls as that same browser, over the socket the page opens.
 //
 // A session is the agent's name (`--agent`, default `owner`): a comment or
 // a note it writes is signed with that name. The key and the token are a
@@ -33,6 +42,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { call, connect, keyProof, publicHex, seedOf } from "../deploy/menger-call.mjs";
+import { devSub } from "./fixture-idp.mjs";
 
 /** A fresh Ed25519 seed in `file` (base64, 0600; an existing one is kept),
  *  and its principal, `key:<hex>`. */
@@ -92,19 +102,54 @@ export function bearer(file = process.env.MENGER_SESSION_FILE) {
   return file ? { Authorization: `Bearer ${readToken(file)}` } : {};
 }
 
-/** The browser's sign-in, for a Playwright context: the session cookie the
- *  shell at `origin` (http://127.0.0.1:PORT) reads — over http
- *  `menger_session_<port>` (plexus-login's names: the port is in the
- *  name), as a sign-in at /login sets it. */
-export function sessionCookies(origin, token) {
+/** The shell's session cookie's name at `origin` (http://127.0.0.1:PORT):
+ *  over http `menger_session_<port>` (plexus-login's names). */
+function cookieName(origin) {
   const u = new URL(origin);
-  const name = u.protocol === "https:" ? "__Host-menger_session" : `menger_session_${u.port || 80}`;
-  return [{ name, value: token, url: `${u.protocol}//${u.host}/`, httpOnly: true, sameSite: "Lax" }];
+  return u.protocol === "https:" ? "__Host-menger_session" : `menger_session_${u.port || 80}`;
 }
 
-/** Signs a Playwright context in to the shell at `origin` with `token`. */
-export async function signInContext(context, origin, token) {
-  await context.addCookies(sessionCookies(origin, token));
+/** KEEL-48: a dev user's principal on a throwaway, `idp:<sub>`. */
+export function devPrincipal(user) {
+  return `idp:${devSub(user)}`;
+}
+
+/** KEEL-48: a browser signed in as dev user `user` at the shell `origin`,
+ *  as a browser does it — `POST /login/dev` from the shell's own page — and
+ *  `{ id, principal, cookies }`: the session id its cookie carries, its
+ *  principal, and the cookie for a Playwright context (`addCookies`). */
+export async function browserSession(origin, user = "owner") {
+  const r = await fetch(`${origin}/login/dev`, {
+    method: "POST",
+    redirect: "manual",
+    headers: { origin, "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ user, next: "/" }),
+  });
+  const name = cookieName(origin);
+  const id = r.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith(`${name}=`))?.slice(name.length + 1);
+  if (!id) throw new Error(`the dev sign-in as ${user} at ${origin} set no session (${r.status}): ${(await r.text()).slice(0, 300)}`);
+  const u = new URL(origin);
+  return { id, principal: devPrincipal(user), cookies: [{ name, value: id, url: `${u.protocol}//${u.host}/`, httpOnly: true, sameSite: "Lax" }] };
+}
+
+/** KEEL-48: a call as the browser `b` (browserSession's answer) on the
+ *  throwaway's socket at `wsUrl`, as the app's page makes it — its session
+ *  cookie and its shell's origin at the upgrade — so a write is the page's
+ *  own principal's. (synapse's `--token-file` carries an agent's token, as
+ *  `access_token`: a browser's session is no such token.) The data items'
+ *  contents, the error item last when there is one. */
+export async function browserCall(wsUrl, origin, b, method, params = {}) {
+  const ws = await connect(wsUrl, { Cookie: `${b.cookies[0].name}=${b.id}`, Origin: origin });
+  const out = [];
+  try {
+    await call(ws, 1, method, params, (item) => {
+      if (item?.type === "data") out.push(...(item.content?.type === "rows" ? item.content.items : [item.content]));
+      else if (item?.type === "error") out.push({ type: "error", ...(item.content ?? item) });
+    });
+  } finally {
+    ws.close();
+  }
+  return out;
 }
 
 // ── the command line ─────────────────────────────────────────────────────

@@ -22,6 +22,27 @@ fn b64(b: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(b)
 }
 
+#[tokio::test]
+async fn full_text_index_backfills_old_notes_and_follows_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(&dir);
+    let id = s.create("acme", "Kiln", "vermillion glaze", "a", "key:a").await.unwrap().id;
+    s.lock().execute_batch("DROP TRIGGER note_fts_insert; DROP TRIGGER note_fts_update;
+        DROP TRIGGER note_fts_delete; DROP TABLE note_fts").unwrap();
+    drop(s);
+    let s = open(&dir);
+    let find = |q: &str| s.search(q.to_owned(), vec!["acme".into()], 10, 0);
+    assert!(matches!(&find("kiln verm").await.unwrap()[..], [crate::NotesEvent::SearchHit { id: hit, snippet, .. }] if hit == &id && snippet.contains("vermillion")));
+    s.save(&id, "cobalt", None, "a", "key:a").await.unwrap();
+    s.rename(&id, "Firing", "a", "key:a").await.unwrap();
+    assert!(find("verm").await.unwrap().is_empty());
+    assert!(find("kiln").await.unwrap().is_empty());
+    assert_eq!(find("firing cobalt").await.unwrap().len(), 1);
+    assert!(find("!*)(:").await.unwrap().is_empty());
+    s.delete(&id, "a", "key:a").await.unwrap();
+    assert!(find("cobalt").await.unwrap().is_empty());
+}
+
 /// A browser's copy of `id`: a CRDT synced from the store.
 async fn client(s: &Arc<NotesStore>, id: &str) -> yrs::Doc {
     let d = yrs::Doc::new();
@@ -345,4 +366,54 @@ fn a_snapshots_bytes_are_shared_by_what_each_wrote() {
     assert_eq!(s, shares(10, &[a("key:a", 1), a("key:b", 1), a("key:c", 1)]), "the same every time");
     assert_eq!(shares(7, &[a("key:a", 0), a("key:b", 0)]), vec![("key:a".to_string(), 7), ("key:b".to_string(), 0)]);
     assert!(shares(7, &[]).is_empty());
+}
+
+/// A note of `paras` paragraphs of made-up sentences, and the same note rearranged as an agent asked to
+/// "reorganize this" would save it: its paragraphs in another order, some turned into list items, a word
+/// dropped here and doubled there, a space lost and one gained. `seed` picks which.
+fn a_note_and_its_rearrangement(seed: u64, paras: usize) -> (String, String) {
+    let mut x = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    let mut next = move |n: usize| { x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); ((x >> 33) as usize) % n };
+    const WORDS: [&str; 24] = ["the", "kiln", "glaze", "fires", "slow", "to", "cone", "six", "and", "holds", "a", "shelf", "of", "bowls", "in", "here", "don't", "open", "it", "be", "able", "also", "like", "space"];
+    let mut ps: Vec<Vec<String>> = Vec::new();
+    for _ in 0..paras {
+        let mut p = Vec::new();
+        for _ in 0..(8 + next(18)) { p.push(WORDS[next(WORDS.len())].to_string()); }
+        ps.push(p);
+    }
+    let old = ps.iter().map(|p| p.join(" ")).collect::<Vec<_>>().join("\n\n") + "\n";
+    // rearranged
+    for i in (1..ps.len()).rev() { ps.swap(i, next(i + 1)); }
+    let mut out = Vec::new();
+    for mut p in ps {
+        if p.len() > 4 && next(3) == 0 { let at = next(p.len()); p.remove(at); }
+        if next(3) == 0 { let at = next(p.len()); let w = p[at].clone(); p.insert(at, w); }
+        if p.len() > 2 && next(4) == 0 { let at = next(p.len() - 1); let joined = format!("{}{}", p[at], p[at + 1]); p[at] = joined; p.remove(at + 1); }
+        let line = p.join(" ");
+        out.push(if next(2) == 0 { format!("- {line}") } else { line });
+    }
+    (old, out.join("\n\n") + "\n")
+}
+
+// NOTES-12: an agent's whole-body save keeps the body given, letter for letter. On 2026-11-17 a note
+// reorganized on app-test (4,044 characters into 3,602, most passages moved) was kept with nine letters
+// out of place: the diff's ops were right in their order and lengths, and the position `similar` stamps
+// on an insert was one letter stale after a one-letter equal, which `rewrite` trusted.
+#[tokio::test]
+async fn a_whole_body_save_keeps_the_body_given_however_it_is_rearranged() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(&dir);
+    let mut wrong = Vec::new();
+    for seed in 0..60u64 {
+        let (old, new) = a_note_and_its_rearrangement(seed, 6 + (seed as usize % 14));
+        let id = s.create("acme", &format!("Rearranged {seed}"), &old, "a", "key:a").await.unwrap().id;
+        let read = s.get(&id).await.unwrap();
+        let saved = s.save(&id, &new, Some(read.revision), "agent", "key:g").await.unwrap();
+        assert!(!saved.stale);
+        if body(&s, &id).await != new { wrong.push(seed); }
+        // and back again, from a text with the save's own history under it
+        s.save(&id, &old, None, "agent", "key:g").await.unwrap();
+        if body(&s, &id).await != old { wrong.push(1000 + seed); }
+    }
+    assert!(wrong.is_empty(), "a save kept a text that is not the body given, for seeds {wrong:?}");
 }

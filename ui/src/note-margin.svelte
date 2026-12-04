@@ -26,10 +26,17 @@
      underline them; a drawn block is handed the marks it holds and draws
      them in its drawing (`drawMarks`). A mark whose words were deleted is
      detached and drawn nowhere. Live by `notes.marks` and `notes.watch`
-     (`mark_changed`, `mark_removed`). -->
+     (`mark_changed`, `mark_removed`).
+     NOTES-11: a mark's line of state is drawn under the line its range ends
+     on (the owner: "when i start typing it move up to the top"), so a line
+     typed after a marked paragraph is below them all and stays where it was
+     when its first letter is typed; and a click on an underline says
+     `note.mark.clicked { note, mark }` on the bus (`markPressed`), for a
+     component in the note's slot that listens, the caret placed as before. -->
 <script module>
   import { StateEffect, StateField } from "@codemirror/state";
   import { Decoration, EditorView } from "@codemirror/view";
+  import { expandableCard } from "./editor-place.svelte";
   import { ticketHref } from "./ticket-links.svelte";
 
   export const uses = ["notes.threads", "notes.watch", "notes.reply", "notes.resolve", "media.put", "notes.marks"];
@@ -105,14 +112,17 @@
   /** NOTES-5: the marks a drawn block holds (`marks`: `marksIn` of it), drawn in its drawing `el` of `text`
    *  (the block's markdown): each range's words underlined — found as a reader sees them, at the same
    *  occurrence the markdown holds them — linked ones in the accent and opened by `follow(link)` on a
-   *  click or enter; the block's dot; under it each mark's line of state, `¶n` its place among the blocks.
+   *  click or enter; the block's dot; each mark's line of state, `¶n` its place among the blocks, under
+   *  the line of the markdown its range ends on (NOTES-11: under the block when that is its last line or
+   *  the place is not found; a mark that ends past the block has it in the block it ends in).
    *  Drawn again whole on every call. */
   export function drawMarks(el, text, marks, n, follow) {
-    for (const old of el.querySelectorAll(":scope > [data-mark-state], :scope > .nm-mdot")) old.remove();
+    for (const old of el.querySelectorAll(".nm-mid, [data-mark-state], :scope > .nm-mdot")) old.remove();
     for (const u of el.querySelectorAll(".nm-u[data-mark]")) u.replaceWith(...u.childNodes);
     el.normalize();
     if (!marks.length) { el.removeAttribute("data-marked"); return; }
     el.setAttribute("data-marked", "");
+    const ended = new Map(); // a mark → where its words end in the reading
     for (const m of marks) {
       const words = seen(text.slice(m.a, m.z)).trim();
       if (!words) continue;
@@ -124,10 +134,17 @@
       for (let k = 0; k <= nth; k++) { at = read.text.indexOf(words, at + 1); if (at < 0) break; }
       if (at < 0) at = read.text.indexOf(words);
       if (at < 0) continue;
+      ended.set(m, at + words.length);
       wrap(read, at, at + words.length, () => {
         const u = document.createElement("span");
         u.className = m.link ? "nm-u nm-linked" : "nm-u";
         u.dataset.mark = m.mark;
+        if (m.preview) {
+          u.dataset.previewMark = m.preview;
+          u.tabIndex = 0;
+          u.setAttribute("aria-haspopup", "dialog");
+          if (!m.link) u.setAttribute("role", "button");
+        }
         if (m.link) {
           u.dataset.markLink = m.link;
           u.setAttribute("role", "link");
@@ -139,7 +156,29 @@
         return u;
       });
     }
-    for (const m of marks.filter((x) => x.label)) el.append(stateLine(m, n));
+    // NOTES-11: the lines of state, grouped by the place in the reading where their line of the markdown ends.
+    const read = readOf(el);
+    const last = read.text.trimEnd().length;
+    const places = new Map();
+    for (const m of marks.filter((x) => x.label && x.ends !== false)) {
+      let point = last;
+      const end = ended.get(m);
+      const eol = text.indexOf("\n", Math.max(m.a, m.z - 1));
+      if (end != null && eol >= 0) {
+        const rest = seen(text.slice(m.z, eol)).trimEnd();
+        if (read.text.startsWith(rest, end) && end + rest.length < last) point = end + rest.length;
+      }
+      places.set(point, [...(places.get(point) ?? []), m]);
+    }
+    for (const [point, ms] of [...places].sort((x, y) => y[0] - x[0])) {
+      const [node, i] = read.at[point] ?? [];
+      if (point < last && node && /^(P|LI|DIV|BLOCKQUOTE|H[1-6]|TD|TH)$/.test(node.parentElement?.nodeName ?? "")) {
+        const box = document.createElement("div");
+        box.className = "nm-mid";
+        for (const m of ms) box.append(stateLine(m, n));
+        node.parentNode.insertBefore(box, node.splitText(i));
+      } else for (const m of ms) el.append(stateLine(m, n));
+    }
     // The dot in the margin, level with the block's first line of text wherever its drawing puts it (a paragraph's margin).
     const dot = document.createElement("i");
     dot.className = "nm-mdot";
@@ -154,18 +193,14 @@
       if (line) dot.style.top = `${line.top - box.top + line.height / 2}px`;
     }
   }
-  /** NOTES-5: the cards of the components marks place, by mark — one element each for as long as the page
-   *  lives, moved (never made again) when the surface draws its passage anew, so what fills it is mounted
-   *  once; a mark that goes takes its card out of the page, and the engine its component. */
-  const CARDS = new Map();
   const setIf = (el, name, value) => { if (value == null) { if (el.hasAttribute(name)) el.removeAttribute(name); } else if (el.getAttribute(name) !== value) el.setAttribute(name, value); };
   /** The card of the component the mark `m` places on the note `note`: its head (the component's name, its
    *  version, who placed it) and a bound mark pinned to the version (`data-component`, `data-version`), handed
    *  the note (`data-note`), the mark (`data-mark`, so a component that keeps state patches its own props by
    *  `notes.mark_props`) and its props as JSON text (`data-props`) — new props reach the mounted component
    *  in place (`update(props)`), as the slot's do. */
-  export function placedCard(m, note) {
-    let card = CARDS.get(m.mark);
+  export function placedCard(cards, m, note, bus) {
+    let card = cards.get(m.mark);
     if (!card) {
       card = document.createElement("div");
       card.className = "nm-placed";
@@ -180,11 +215,11 @@
       const fill = document.createElement("div");
       fill.className = "nm-fill";
       fill.dataset.slot = `mark-${m.mark}`;
-      card.append(cap, fill);
-      CARDS.set(m.mark, card);
+      card.labelComponent = expandableCard(card, cap, fill, bus);
+      cards.set(m.mark, card);
     }
-    const [name, meta] = card.firstChild.children, fill = card.lastChild;
-    if (name.textContent !== m.component) name.textContent = m.component;
+    const [name, meta] = card.firstChild.children, fill = card.lastElementChild.lastElementChild;
+    if (name.textContent !== m.component) { name.textContent = m.component; card.labelComponent(m.component); }
     const said = `${String(m.version).slice(0, 7)} · placed under this passage by ${m.by}`;
     if (meta.textContent !== said) meta.textContent = said;
     setIf(fill, "data-component", m.component);
@@ -193,6 +228,168 @@
     setIf(fill, "data-mark", m.mark);
     setIf(fill, "data-props", JSON.stringify(m.props ?? {}));
     return card;
+  }
+  // The mounted card takes the top layer, keeping its controls and component state.
+  const triggerSelector = ".nm-u[data-preview-mark]";
+  const controls = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]';
+
+  // Interpolate between the pointer's departure point and the entire near edge
+  // of the preview. A diagonal crossing can pass over another underline.
+  function crossing(x, y, origin, box, below) {
+    const edge = below ? box.top : box.bottom;
+    const progress = (y - origin.y) / (edge - origin.y || 1);
+    if (progress < 0 || progress > 1) return false;
+    const left = origin.x + (box.left - origin.x) * progress;
+    const right = origin.x + (box.right - origin.x) * progress;
+    return x >= left - 8 && x <= right + 8;
+  }
+
+  export function markPreview(root, options) {
+    if (!options || !HTMLElement.prototype.showPopover) return;
+    const { cards, bus } = options;
+    let open = null, leaveTimer, touch, tapped, restoring = false;
+    const lifetime = new AbortController();
+    const ownTrigger = target => {
+      const el = target?.closest?.(triggerSelector);
+      return el?.closest('[data-surface="editor-body"]') === root ? el : null;
+    };
+    const listen = (target, type, fn, signal, capture = false) => target.addEventListener(type, fn, { signal, capture });
+    function close(restore = false) {
+      if (!open) return;
+      const { trigger, card, row, height, events } = open;
+      open = null;
+      clearTimeout(leaveTimer); leaveTimer = null;
+      events.abort();
+      if (card.matches(":popover-open")) card.hidePopover();
+      card.removeAttribute("popover");
+      card.removeAttribute("data-mark-preview");
+      card.removeAttribute("role");
+      card.removeAttribute("aria-label");
+      for (const property of ["--preview-left", "--preview-top", "--preview-height"]) card.style.removeProperty(property);
+      row.style.height = height;
+      trigger.removeAttribute("aria-expanded");
+      if (restore && trigger.isConnected) {
+        restoring = true;
+        trigger.focus({ preventScroll:true });
+        restoring = false;
+      }
+    }
+    function position() {
+      if (!open) return;
+      const { trigger, card, line } = open;
+      if (card.querySelector(":modal")) return;
+      const rects = trigger.getClientRects();
+      const anchor = rects[Math.min(line, rects.length - 1)];
+      if (!trigger.isConnected || !card.isConnected || !anchor || anchor.bottom < 0 || anchor.top > innerHeight) { close(); return; }
+      const above = anchor.top - 20, below = innerHeight - anchor.bottom - 20;
+      open.below = below >= Math.min(300, card.scrollHeight) || below >= above;
+      card.style.setProperty("--preview-height", Math.max(48, open.below ? below : above) + "px");
+      const box = card.getBoundingClientRect();
+      const left = Math.max(8, Math.min(anchor.left, innerWidth - box.width - 8));
+      const top = open.below ? anchor.bottom + 12 : anchor.top - box.height - 12;
+      card.style.setProperty("--preview-left", left + "px");
+      card.style.setProperty("--preview-top", Math.max(8, top) + "px");
+    }
+    function show(trigger, ev) {
+      const card = cards.get(trigger.dataset.previewMark);
+      if (!card?.isConnected || card.querySelector(":modal")) return;
+      if (open?.trigger === trigger) { clearTimeout(leaveTimer); leaveTimer = null; return; }
+      close();
+      const row = card.parentElement, height = row.style.height;
+      const line = Math.max(0, [...trigger.getClientRects()].findIndex(r => ev?.clientY >= r.top && ev?.clientY <= r.bottom));
+      const events = new AbortController();
+      open = { trigger, card, row, height, line, events, origin: null, below:true };
+      row.style.height = row.getBoundingClientRect().height + "px";
+      card.dataset.markPreview = "";
+      card.setAttribute("role", "dialog");
+      card.setAttribute("aria-label", "Passage updates");
+      card.popover = "manual";
+      card.showPopover();
+      trigger.setAttribute("aria-expanded", "true");
+      position();
+      const signal = events.signal;
+      const offEscape = bus.keys({ escape: { to: () => {
+        if (!card.querySelector(":modal")) close(card.contains(document.activeElement));
+      }, label: "close passage updates", in_inputs: true, only: true } });
+      signal.addEventListener("abort", offEscape, { once:true });
+      listen(document, "pointermove", move, signal, true);
+      listen(document, "pointerdown", outside, signal, true);
+      listen(document, "focusin", focused, signal, true);
+      listen(document, "keydown", key, signal, true);
+      listen(document, "scroll", e => { if (!card.contains(e.target)) position(); }, signal, true);
+      listen(window, "resize", position, signal);
+      // A growing live component can change the better side of its anchor.
+      const observer = new ResizeObserver(position);
+      observer.observe(card);
+      signal.addEventListener("abort", () => observer.disconnect(), { once:true });
+    }
+    function move(ev) {
+      if (!open || ev.pointerType === "touch" || open.card.querySelector(":modal")) return;
+      const { card, trigger, origin, below } = open;
+      if (trigger.contains(ev.target)) open.origin = { x:ev.clientX, y:ev.clientY };
+      const inside = card.contains(ev.target) || trigger.contains(ev.target);
+      if (inside || (origin && crossing(ev.clientX, ev.clientY, origin, card.getBoundingClientRect(), below))) {
+        clearTimeout(leaveTimer); leaveTimer = null;
+        return;
+      }
+      if (card.contains(document.activeElement) || trigger === document.activeElement) return;
+      if (!leaveTimer) leaveTimer = setTimeout(() => close(), 160);
+    }
+    function outside(ev) {
+      if (!open.card.querySelector(":modal") && !open.card.contains(ev.target) && !open.trigger.contains(ev.target)) close();
+    }
+    function focused(ev) {
+      if (!open || open.card.querySelector(":modal") || open.card.contains(ev.target) || open.trigger.contains(ev.target)) return;
+      close();
+    }
+    function key(ev) {
+      if (!open || open.card.querySelector(":modal")) return;
+      const { card, trigger } = open;
+      if (ev.key === "Escape") {
+        ev.preventDefault(); ev.stopImmediatePropagation();
+        close(card.contains(document.activeElement));
+      } else if (ev.target === trigger && ((ev.key === "Tab" && !ev.shiftKey) || ev.key === "ArrowDown" || (ev.key === "Enter" && !trigger.dataset.markLink))) {
+        const first = [...card.querySelectorAll(controls)].find(el => el.getClientRects().length);
+        if (first) { ev.preventDefault(); ev.stopImmediatePropagation(); first.focus({ preventScroll:true }); }
+      }
+    }
+    function hover(ev) {
+      if (ev.pointerType === "touch" || ev.buttons || open?.card.querySelector(":modal")) return;
+      const el = ownTrigger(ev.target);
+      if (!el) return;
+      if (open && open.trigger !== el && open.origin && crossing(ev.clientX, ev.clientY, open.origin, open.card.getBoundingClientRect(), open.below)) return;
+      show(el, ev);
+    }
+    listen(root, "pointerover", hover, lifetime.signal);
+    listen(root, "focusin", ev => { const el = ownTrigger(ev.target); if (el && !restoring) show(el); }, lifetime.signal);
+    listen(root, "pointerdown", ev => {
+      touch = ev.pointerType === "touch" && ownTrigger(ev.target) ? { el:ownTrigger(ev.target), x:ev.clientX, y:ev.clientY } : null;
+    }, lifetime.signal, true);
+    listen(root, "pointerup", ev => {
+      const start = touch; touch = null;
+      if (!start || !start.el.contains(ev.target) || Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 8) return;
+      if (open?.trigger === start.el) return;
+      show(start.el, ev);
+      if (open) tapped = { el:start.el, until:performance.now() + 500 };
+    }, lifetime.signal, true);
+    // Suppress only this tap's synthesized mouse events. A second tap can enter the text or follow the link.
+    for (const type of ["mousedown", "click"]) listen(root, type, ev => {
+      if (tapped && performance.now() <= tapped.until && tapped.el.contains(ev.target)) {
+        ev.preventDefault(); ev.stopImmediatePropagation(); if (type === "click") tapped = null;
+      }
+    }, lifetime.signal, true);
+    return { destroy() { lifetime.abort(); close(); } };
+  }
+
+  /** NOTES-11: a press on an underline let go where it began (a click, not a drag) says `note.mark.clicked
+   *  { note, mark }` on the bus — the innermost mark under the pointer. The press is not taken: the caret goes
+   *  where a click puts it, and a linked mark's own click still follows its link. */
+  export function markPressed(b, note, ev) {
+    if (ev.button !== 0) return;
+    const u = ev.target?.closest?.(".nm-u[data-mark]");
+    if (!u) return;
+    const mark = u.dataset.mark, x = ev.clientX, y = ev.clientY;
+    addEventListener("mouseup", (up) => { if (Math.abs(up.clientX - x) < 6 && Math.abs(up.clientY - y) < 6) b.emit("note.mark.clicked", { note, mark }); }, { once: true, capture: true });
   }
   /** A mark's line of state, `¶n · who · label`. */
   export function stateLine(m, n) {
@@ -266,12 +463,31 @@
       const v = view();
       if (!v) return;
       const len = v.state.doc.length;
-      const keyOf = (xs) => JSON.stringify(xs.map((m) => [m.a, m.z, m.mark, m.link, m.label, m.by, m.component, m.version, m.props]));
+      // A paragraph may have several exact-request underlines and one shared update card.
+      const breaks = v.state.doc.toString().matchAll(/\n[ \t]*\n/g);
+      let next = breaks.next(), paragraph = [];
+      const assign = () => {
+        const owners = paragraph.filter(m => m.component && m.version);
+        for (const m of paragraph) {
+          const owner = m.component ? m : owners.findLast(other => other.a <= m.a) ?? owners[0];
+          m.preview = owner?.mark;
+        }
+        paragraph = [];
+      };
+      for (const m of ranges) {
+        if (!next.done && next.value.index < m.a) {
+          assign();
+          while (!next.done && next.value.index < m.a) next = breaks.next();
+        }
+        paragraph.push(m);
+      }
+      assign();
+      const keyOf = (xs) => JSON.stringify(xs.map((m) => [m.a, m.z, m.mark, m.link, m.label, m.by, m.component, m.version, m.props, m.preview]));
       const held = [];
       v.state.field(noteMarks, false)?.between(0, len, (a, z, d) => { held.push({ a, z, ...d.spec.m }); });
       if (keyOf(held) === keyOf(ranges.filter((m) => m.z <= len))) return; // the surface holds them already
-      const deco = ranges.filter((m) => m.z <= len).map((m) => Decoration.mark({ class: m.link ? "nm-u nm-linked" : "nm-u", attributes: { "data-mark": m.mark, ...(m.link ? { "data-mark-link": m.link, title: m.link } : {}) },
-                                                                      m: { mark: m.mark, link: m.link, label: m.label, by: m.by, component: m.component, version: m.version, props: m.props } }).range(m.a, m.z));
+      const deco = ranges.filter((m) => m.z <= len).map((m) => Decoration.mark({ class: m.link ? "nm-u nm-linked" : "nm-u", attributes: { "data-mark": m.mark, ...(m.preview ? { "data-preview-mark": m.preview, tabindex: "0", "aria-haspopup": "dialog", role: m.link ? "link" : "button" } : {}), ...(m.link ? { "data-mark-link": m.link, title: m.link } : {}) },
+                                                                      m: { mark: m.mark, link: m.link, label: m.label, by: m.by, component: m.component, version: m.version, props: m.props, preview: m.preview } }).range(m.a, m.z));
       v.dispatch({ effects: setNoteMarks.of(Decoration.set(deco, true)) });
     });
   });
@@ -340,13 +556,17 @@
   }
   // EDITOR-13: ctrl/⌘+enter in an answer sends it — the engine's chord, heard in the reply box it was pressed in.
   const replyKey = (ev) => { const t = shown.find((x) => String(x.thread) === ev?.target?.data?.["reply-to"]); if (t) reply(t); };
-  b.keys({ "ctrl+enter": { to: replyKey, label: "send the answer" }, "meta+enter": { to: replyKey, label: "send the answer" } });
+  b.keys({ "ctrl+enter": { to: replyKey, label: "Post reply" }, "meta+enter": { to: replyKey, label: "Post reply" } });
   const when = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  function reveal(node, id) {
+    const requested = new URLSearchParams(location.hash.split("?")[1]).get("thread");
+    if (requested === id) requestAnimationFrame(() => { if (node.isConnected) node.focus(); });
+  }
 </script>
 
-<PillTable/><aside class="note-margin" data-field="margin" data-beside={placedBeside ? "" : undefined} aria-label="questions on the text" bind:this={wrap}>
+<PillTable/><aside class="note-margin" data-field="margin" data-beside={placedBeside ? "" : undefined} aria-label="Comments on the note" bind:this={wrap}>
   {#each shown as t (t.thread)}
-    <article class="card" data-thread={t.thread} data-state={t.resolved ? "resolved" : t.gone ? "detached" : "open"}>
+    <article class="card" data-thread={t.thread} tabindex="-1" use:reveal={t.thread} data-state={t.resolved ? "resolved" : t.gone ? "detached" : "open"}>
       <p class="quote" title={t.quote}>{#if t.gone}<span class="tag" data-detached>detached</span>{/if}«{t.quote.length > 80 ? t.quote.slice(0, 80) + "…" : t.quote}»</p>
       <div class="q"><b>{t.by}</b>{#if t.to_whom} → <b data-field="to-whom">{t.to_whom}</b>{/if} <span class="muted">{when(t.at)}</span><div class="md" use:drawPills={t.question}>{@html markdown(mediaLinks(t.question))}</div></div>
       {#each t.replies ?? [] as r (r.n)}
@@ -355,10 +575,10 @@
       {#if t.resolved}
         <p class="muted done">resolved by {t.resolved.by} · <button type="button" class="link" data-action="reopen" onclick={() => resolve(t, true)}>open again</button></p>
       {:else}
-        <textarea class="say" data-field="reply" rows="2" placeholder="answer… (an image pastes)" aria-label="an answer" bind:value={drafts[t.thread]}
+        <textarea class="say" data-field="reply" rows="2" placeholder="Write a comment…" aria-label="Reply to thread" bind:value={drafts[t.thread]}
                   data-reply-to={t.thread} onpaste={(ev) => pasted(ev, t)}></textarea>
         <p class="acts">
-          <button type="button" class="pick" data-action="reply" disabled={!(drafts[t.thread] ?? "").trim()} onclick={() => reply(t)}>answer</button>
+          <button type="button" class="pick" data-action="reply" disabled={!(drafts[t.thread] ?? "").trim()} onclick={() => reply(t)}>Post reply</button>
           <button type="button" class="pick" data-action="resolve" onclick={() => resolve(t, false)}>resolve</button>
         </p>
       {/if}
@@ -371,7 +591,7 @@
 </aside>
 
 <style>
-  .note-margin { font-size: 12px; color: var(--ink); }
+  .note-margin { font-size: 13px; color: var(--ink); }
   .note-margin[data-beside] { position: absolute; top: 0; left: calc(100% + 16px); width: 220px; }
   .note-margin[data-beside] .card { position: absolute; margin: 0; left: 0; right: 0; }
   .card { margin-bottom: 8px; padding: 8px 10px; background: var(--card); border: var(--border) solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--radius); box-shadow: 0 2px 8px var(--shadow); }
@@ -386,7 +606,7 @@
   .md :global(a:not(.tpill)) { color: var(--accent); }
   /* EDITOR-20: a ticket id as a pill (ticket-pills): the chip's shape, its stage's colour (`data-stage`, the
      status tokens). */
-  .md :global(a.tpill[data-pill]) { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; padding: 0 7px; font-family: var(--font-text); font-size: 12px; line-height: 18px; white-space: nowrap; color: var(--chip-fg); text-decoration: none; background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
+  .md :global(a.tpill[data-pill]) { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; padding: 0 7px; font-family: var(--font-text); font-size: 13px; line-height: 18px; white-space: nowrap; color: var(--chip-fg); text-decoration: none; background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
   .md :global(a.tpill[data-pill]:hover), .md :global(a.tpill[data-pill][data-sheet~=hover]) { border-color: var(--line); }
   .md :global(a.tpill[data-pill]:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .md :global(a.tpill[data-pill] .tpill-title) { max-width: 36ch; overflow: hidden; text-overflow: ellipsis; font-family: var(--sans); }
@@ -401,7 +621,7 @@
   .md :global(a.tpill[data-stage=canceled]) { color: var(--st-canceled-fg); background: var(--st-canceled-bg); border-color: transparent; }
   .md :global(a.tpill[data-stage=epic]) { color: var(--st-epic-fg); background: var(--st-epic-bg); border-color: transparent; }
   .md :global(a.tpill[data-stage=doc]) { color: var(--st-doc-fg); background: var(--st-doc-bg); border-color: transparent; }
-  .muted { color: var(--muted); font-size: 11px; }
+  .muted { color: var(--muted); font-size: 13px; }
   .done { margin: 6px 0 0; }
   .say { box-sizing: border-box; width: 100%; margin-top: 6px; padding: 4px 6px; font: inherit; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius-sm); resize: vertical; }
   .say:focus-visible, .say:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -412,7 +632,7 @@
   .pick:disabled, .pick:global([data-sheet~=disabled]) { color: var(--disabled); cursor: not-allowed; }
   .link { padding: 0; font: inherit; color: var(--accent); background: none; border: 0; cursor: pointer; text-decoration: underline; }
   .link:focus-visible, .link:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .count { position: static; left: 0; padding: 2px 8px; font: inherit; font-size: 11px; color: var(--muted); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
+  .count { position: static; left: 0; padding: 2px 8px; font: inherit; font-size: 13px; color: var(--muted); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
   .count:focus-visible, .count:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .no { margin: 4px 0 0; color: var(--warn); }
   .note-margin[data-beside] .count { position: absolute; bottom: -28px; }

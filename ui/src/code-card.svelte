@@ -34,7 +34,8 @@
     yaml: ["yaml", "yml"],
     go: ["go", "golang"],
     sql: ["sql", "sqlite", "postgres", "postgresql", "mysql"],
-    html: ["html", "htm", "xhtml", "xml", "svg", "svelte", "vue"],
+    html: ["html", "htm", "xhtml", "xml", "svg", "vue"],
+    svelte: ["svelte", "svelte/1"],
     css: ["css"],
     shell: ["sh", "bash", "shell", "zsh", "console", "shellsession", "fish"],
     toml: ["toml"],
@@ -68,7 +69,7 @@
     } catch { /* a private window: the choice lasts the page */ }
   }
   /** Each language's painting component. */
-  export const PAINTER = { rust: "rust", javascript: "javascript", jsx: "javascript", typescript: "javascript", tsx: "javascript", python: "python", json: "json", yaml: "yaml", go: "go", sql: "legacy", html: "html", css: "css", shell: "legacy", toml: "legacy", diff: "legacy", haskell: "legacy", dockerfile: "legacy", lua: "legacy" };
+  export const PAINTER = { rust: "rust", javascript: "javascript", jsx: "javascript", typescript: "javascript", tsx: "javascript", python: "python", json: "json", yaml: "yaml", go: "go", sql: "legacy", html: "html", svelte: "html", css: "css", shell: "legacy", toml: "legacy", diff: "legacy", haskell: "legacy", dockerfile: "legacy", lua: "legacy" };
 </script>
 
 <script>
@@ -132,17 +133,17 @@
 <style>
   .code-card { margin: 6px 0; min-width: 0; max-width: 100%; }
   .box { padding: 6px 12px 10px; background: var(--panel); border-radius: var(--radius); }
-  .edge { display: flex; gap: 4px 6px; align-items: baseline; margin: 0 0 4px; font-family: var(--font-text); font-size: 11px; color: var(--muted); }
+  .edge { display: flex; gap: 4px 6px; align-items: baseline; margin: 0 0 4px; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
   .lang { margin-right: auto; overflow-wrap: anywhere; }
   .ctl { padding: 0 6px; font: inherit; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
   .ctl:hover, .ctl:global([data-sheet~=hover]) { color: var(--ink); background: var(--hover); }
   .ctl:focus-visible, .ctl:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .ctl[aria-pressed=true], .ctl:global([data-sheet~=checked]) { color: var(--accent); }
   /* Notes under the box, never in it: small, muted, in the flow. */
-  .notes { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 4px 0 0; padding: 0 2px; font-family: var(--font-text); font-size: 11px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+  .notes { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 4px 0 0; padding: 0 2px; font-family: var(--font-text); font-size: 13px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
   .path { color: var(--ink); }
   .scroll { overflow-x: auto; }
-  .plain { margin: 0; padding: 0; font-family: var(--font-text); font-size: 12.5px; line-height: 1.55; white-space: pre; color: var(--ink); background: none; border-radius: 0; }
+  .plain { margin: 0; padding: 0; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; white-space: pre; color: var(--ink); background: none; border-radius: 0; }
   .plain code { font: inherit; padding: 0; background: none; }
   /* Painted, the plain copy goes. */
   .paint:has(:global([data-state=painted])) + .plain { display: none; }

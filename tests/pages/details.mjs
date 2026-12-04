@@ -261,6 +261,210 @@ After the folds.
     }
   });
 
+  await test("a_note_selection_becomes_a_shared_fold_with_one_undo", async () => {
+    const passage = "Fold the signatures.\n\nSew the **spine**.";
+    const body = "Supplies\n\n" + passage + "\n\nFinish";
+    const id = sy("notes", "create", "--title", "Binding", "--body", bodyFile("selection", body))[0].note.id;
+    const { context, page } = await openPage(`#/note/${id}`);
+    try {
+      const editor = page.locator(`${scopeD} [data-field=body]`);
+      await eventually("editable note mounted", () => editor.evaluate(el => !!el.editorView), 5000);
+      const point = await editor.evaluate(async (el, passage) => {
+        const v = el.editorView;
+        const from = v.state.doc.toString().indexOf(passage);
+        v.focus();
+        v.dispatch({ selection: { anchor: from, head: from + passage.length } });
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const pos = v.domAtPos(from + 2), range = document.createRange();
+        range.setStart(pos.node, pos.offset);
+        range.collapse(true);
+        const r = range.getBoundingClientRect();
+        return { x: r.left, y: (r.top + r.bottom) / 2 };
+      }, passage);
+      await page.mouse.click(point.x, point.y, { button: "right" });
+      const menu = page.getByRole("dialog", { name: "Selection actions" });
+      const summary = menu.getByRole("textbox", { name: "Summary" });
+      assert(await summary.inputValue() === "Fold the signatures.", "first sentence offered");
+      await summary.fill("Prepare the binding");
+      await menu.getByRole("button", { name: "Collapse selection" }).click();
+      const mark = page.locator(`${scopeD} .det-mark`);
+      await eventually("the selected passage folded", async () => await mark.count() === 1 && await mark.getAttribute("aria-expanded") === "false");
+      await mark.click();
+      assert(await page.locator(`${scopeD} .det-body strong`).innerText() === "spine", "the original formatting is preserved");
+      await eventually("fold written to note", () => sy("notes", "get", "--id", id)[0]?.note?.body.includes('<m-details summary="Prepare the binding">'));
+      await page.keyboard.press("Control+z");
+      await eventually("one undo restores the original note", () => editor.evaluate((el, body) => el.editorView.state.doc.toString() === body, body));
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test("saving_keeps_the_panned_canvas_in_place", async () => {
+    const id = sy("notes", "create", "--title", "Canvas position", "--body", "Draw here.")[0].note.id;
+    const { context, page } = await openPage(`#/note/${id}`);
+    try {
+      // The drawing canvas is opened from the note's own menu (a right click on its text); the top
+      // of the note holds no button for it (owner, 2026-12-04: "open canvas doesn't belong here").
+      assert(await page.getByRole("button", { name: "Open canvas", exact: true }).count() === 0, "no Open canvas button on the note itself");
+      await page.locator(scopeD).getByText("Draw here.", { exact: true }).click({ button: "right" });
+      await page.getByRole("dialog", { name: "Selection actions" }).getByRole("button", { name: "Open canvas", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Drawing canvas" });
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 800 });
+        const point = await dialog.evaluate(el => {
+          const board = el.querySelector("svg");
+          const viewport = board.closest(".viewport");
+          viewport.scrollTo(140, 180);
+          const position = () => {
+            const r = board.getBoundingClientRect(), v = viewport.getBoundingClientRect();
+            return [r.x, r.y, v.width, v.height, viewport.scrollLeft, viewport.scrollTop];
+          };
+          const initial = position();
+          const samples = el.savePositions = { initial };
+          const observer = new MutationObserver(() => {
+            if (el.querySelector('[role="status"]')) samples.saving = position();
+            else if (samples.saving) { samples.done = position(); observer.disconnect(); }
+          });
+          observer.observe(el, { subtree: true, childList: true });
+          const v = viewport.getBoundingClientRect();
+          return { x: v.left + 60, y: v.top + 80 };
+        });
+        await page.mouse.click(point.x, point.y);
+        await eventually("canvas save finished", () => dialog.evaluate(el => !!el.savePositions.done));
+        const { initial, saving, done } = await dialog.evaluate(el => el.savePositions);
+        assert(initial[4] > 0 && initial[5] > 0, "both axes are panned");
+        assert([saving, done].every(p => p.every((v, i) => v === initial[i])),
+          `canvas position at ${width}px: ${JSON.stringify({ initial, saving, done })}`);
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test("a_notes_canvas_keeps_ink_and_text_across_readers", async () => {
+    const body = "Sketch the next page.";
+    const id = sy("notes", "create", "--title", "Drawing", "--body", body)[0].note.id;
+    const a = await openPage(`#/note/${id}`), b = await openPage(`#/note/${id}`);
+    try {
+      await b.page.setViewportSize({ width: 390, height: 844 });
+      const openCanvas = async page => {
+        await page.locator(scopeD).getByText(body, { exact: true }).click({ button: "right" });
+        await page.getByRole("dialog", { name: "Selection actions" }).getByRole("button", { name: "Open canvas", exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: "Drawing canvas" });
+        await dialog.waitFor();
+        return dialog;
+      };
+      const desktop = await openCanvas(a.page), mobile = await openCanvas(b.page);
+      const board = desktop.getByRole("application", { name: "Drawing surface" });
+      const rect = await board.boundingBox();
+      await a.page.mouse.move(rect.x + 60, rect.y + 90);
+      await a.page.mouse.down();
+      await a.page.mouse.move(rect.x + 160, rect.y + 115, { steps: 7 });
+      await a.page.mouse.up();
+      const stroke = desktop.locator("svg path");
+      await stroke.waitFor();
+      assert(await stroke.evaluate(el => parseFloat(getComputedStyle(el).strokeWidth) >= 12), "fat marker");
+      await mobile.locator("svg path").waitFor();
+      await mobile.getByRole("button", { name: "Text", exact: true }).click();
+      await mobile.getByRole("application").click({ position: { x: 80, y: 150 } });
+      await mobile.getByRole("textbox", { name: "Canvas text" }).fill("First page");
+      await mobile.getByRole("textbox", { name: "Canvas text" }).press("Enter");
+      await desktop.getByText("First page", { exact: true }).waitFor();
+      await desktop.getByRole("button", { name: "Undo" }).click();
+      await mobile.locator("svg path").waitFor({ state: "detached" });
+      assert(await desktop.getByText("First page", { exact: true }).isVisible(), "undo leaves the other reader's label");
+      await desktop.getByRole("button", { name: "Redo" }).click();
+      await mobile.locator("svg path").waitFor();
+      await a.page.reload();
+      const reopened = await openCanvas(a.page);
+      await reopened.locator("svg path").waitFor();
+      await reopened.getByText("First page", { exact: true }).waitFor();
+      await reopened.getByRole("button", { name: "Close", exact: true }).click();
+      assert(sy("notes", "get", "--id", id)[0].note.body === body, "drawing preserves the note prose");
+    } finally {
+      await a.context.close();
+      await b.context.close();
+    }
+  });
+
+  await test("right_click_comments_on_a_note_block_or_selection", async () => {
+    const passage = "Choose a version to publish.";
+    const body = "Release notes 📝\n\n" + passage + "\n\nDone.";
+    const id = sy("notes", "create", "--title", "Comments", "--body", bodyFile("comments", body))[0].note.id;
+    const { context, page } = await openPage(`#/note/${id}`);
+    try {
+      const menu = page.getByRole("dialog", { name: "Selection actions" });
+      const note = page.locator(scopeD);
+      await note.getByText(passage, { exact: true }).click({ button: "right" });
+      await menu.getByRole("button", { name: "Add comment" }).click();
+      const post = menu.getByRole("button", { name: "Post comment" });
+      assert(await post.isDisabled(), "empty comments cannot be posted");
+      await menu.getByRole("textbox", { name: "Comment" }).fill("Which version?");
+      await post.click();
+      const discussion = note.locator("article[data-thread]").filter({ hasText: "Which version?" });
+      for (const text of ["Could we pin it?", "Yes, the tested revision."]) {
+        await discussion.getByRole("textbox", { name: "Reply to thread" }).fill(text);
+        await discussion.getByRole("button", { name: "Post reply" }).click();
+        await discussion.getByText(text, { exact: true }).waitFor();
+      }
+      await note.locator("[data-field=body]").evaluate(el => {
+        const view = el.editorView, start = view.state.doc.toString().indexOf("version");
+        view.focus();
+        view.dispatch({ selection: { anchor: start, head: start + 7 } });
+        view.contentDOM.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      });
+      await menu.getByRole("button", { name: "Add comment" }).click();
+      await menu.getByRole("textbox", { name: "Comment" }).fill("The tested revision.");
+      await post.click();
+      await menu.waitFor({ state: "hidden" });
+      await page.reload();
+      await note.locator("article[data-thread]").getByText("The tested revision.", { exact: true }).waitFor();
+      const threads = sy("notes", "threads", "--id", id).map(e => e.thread).filter(Boolean);
+      const discussionAfterReload = threads.find(t => t.question === "Which version?");
+      const replies = discussionAfterReload.replies;
+      assert(replies.length === 2 && replies[0].body === "Could we pin it?" && replies[1].body === "Yes, the tested revision.", "both comments survive reload in posting order");
+      assert(!discussionAfterReload.resolved, "conversation stays open for more comments");
+      for (const [comment, quote] of [["Which version?", passage], ["The tested revision.", "version"]]) {
+        const t = threads.find(t => t.question === comment);
+        assert(t?.quote === quote && !t.to_whom, "the reader's comment follows the intended passage");
+      }
+      assert(sy("notes", "get", "--id", id)[0].note.body === body, "comments preserve the note text");
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test("selection_actions_ask_the_agent_about_the_exact_passage", async () => {
+    const passage = "Fold the signatures.\n\nSew the spine.";
+    const body = "Tools 🧰\n\n" + passage + "\n\nFinish";
+    const id = sy("notes", "create", "--title", "Agent review", "--body", bodyFile("agent", body))[0].note.id;
+    const { context, page } = await openPage(`#/note/${id}`);
+    try {
+      const editor = page.locator(`${scopeD} [data-field=body]`);
+      await eventually("editable note mounted", () => editor.evaluate(el => !!el.editorView), 5000);
+      for (const action of ["AI summary", "Reorganize selection"]) {
+        await editor.evaluate((el, passage) => {
+          const view = el.editorView, start = view.state.doc.toString().indexOf(passage);
+          view.focus();
+          view.dispatch({ selection: { anchor: start, head: start + passage.length } });
+          view.contentDOM.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+        }, passage);
+        await page.getByRole("dialog", { name: "Selection actions" }).getByRole("button", { name: action }).click();
+        let thread;
+        await eventually("anchored agent question", () => {
+          thread = sy("notes", "threads", "--id", id).map(row => row.thread).find(t => t?.question.startsWith(action + ":"));
+          return thread?.to_whom === "agent" && thread.quote === passage;
+        });
+        const reply = action + " reply";
+        sy("notes", "reply", "--id", id, "--thread", thread.thread, "--body", reply);
+        await eventually("reply beside the selection", () => page.locator(`article[data-thread="${thread.thread}"] [data-reply]`).getByText(reply, { exact: true }).count());
+      }
+      assert(sy("notes", "get", "--id", id)[0].note.body === body, "asking leaves the selected passage in place");
+    } finally {
+      await context.close();
+    }
+  });
+
   await test("a_ticket_and_a_doc_draw_the_folds_the_same", async () => {
     const docId = sy("notes", "create", "--title", "the same folds", "--body", bodyFile("same", BODY)).find((e) => e.type === "created")?.note.id;
     /** Each drawn block's HTML, Svelte's anchors and a bound mark's fill aside. */

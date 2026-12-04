@@ -63,6 +63,8 @@ pub mod following;
 pub use following::{Closed, Followed, Following};
 /// ACCESS-13: the frame's per-call request.
 pub mod request;
+/// ACCESS-73: the note someone who holds nothing leaves for the admins.
+mod notes;
 pub use request::MengerRequest;
 pub use crate::store::System;
 pub use reach::{GrantsReach, Held, Reach, ReachKey};
@@ -118,6 +120,17 @@ pub const SEES: &str = "tickets.get";
 
 /// The metadata a minted session keeps from the identity that asked for it.
 const KEPT_ON_MINT: &[&str] = &["principal", AGENT_KEY, "name", "username", "provider", "auth_method", "org_id", "tenant_id"];
+
+/// ACCESS-69: what a caller's own sign-in says of how it signed in — the
+/// provider's words, as the login put them in the session. `sign_in_method`
+/// is how (`githuboauth`); `auth_method` is the token's kind and is not read.
+/// The session's `auth_time` says when (0 for a session that names none), so
+/// the latest sign-in is the one kept.
+fn signed_in_as(ctx: &AuthContext) -> (crate::members::MemberIdentity, i64) {
+    let said = |key: &str| ctx.get_metadata_string(key);
+    let seen = crate::members::MemberIdentity { username: said("username"), email: said("email"), provider: said("provider"), method: said("sign_in_method") };
+    (seen, ctx.metadata.get("auth_time").and_then(|v| v.as_i64()).unwrap_or(0))
+}
 
 /// Whether a session the server issued still stands.
 pub trait SessionCheck: Send + Sync {
@@ -310,6 +323,10 @@ impl Book {
 
     fn granted(&self, principal: &str) {
         self.waiting.lock().unwrap().remove(principal);
+        // ACCESS-73: and the note they left for the admins goes.
+        if let Some(store) = self.store() {
+            store.forget_waiting_note(principal);
+        }
     }
 
     /// Puts `principal` on the waiting list, unless it is there (IDENTITY-37:
@@ -391,7 +408,7 @@ impl MembershipStore for Book {
         // deployer); a role an admin defined with auth.role_set is not a
         // membership menger keeps yet.
         let role: Role = m.role.as_str().parse().map_err(|_| {
-            GateStoreError::new(format!("menger keeps viewer, editor, admin and deployer memberships; {} is not one of them", m.role))
+            GateStoreError::new(format!("unknown Menger membership role {}", m.role))
         })?;
         // ORG-4: kept as the store keeps a scope — the org, the identity.
         let scope = store.scope_named(m.scope.as_str()).map_err(|e| GateStoreError::new(e.to_string()))?;
@@ -756,6 +773,13 @@ impl Access {
             self.book.wait(principal.as_str(), name.clone(), ctx.get_metadata_string("provider"));
         } else {
             self.book.granted(principal.as_str());
+            if let (Some(store), Some(name)) = (self.book.store(), name.as_deref()) {
+                store.observe_member_name(principal.as_str(), name);
+            }
+            // ACCESS-69: and how it signed in, for the permissions page.
+            if let Some(store) = self.book.store() {
+                store.observe_member_identity(principal.as_str(), || signed_in_as(ctx));
+            }
         }
         Ok(VerifiedUser::verified(principal, name, reach, ctx.clone()))
     }
@@ -781,9 +805,27 @@ impl Access {
     /// typed on the wire (MACRO-14): a sign-in that does not stand is
     /// `unauthenticated` (-32001), anything else `forbidden` (-32003).
     pub async fn verify(&self, ctx: &AuthContext) -> Result<VerifiedUser, plexus_rpc::core::plexus::PlexusError> {
-        let reach = plexus_rpc::core::plexus::current_reach();
+        // plexus-core 0.9 (RETURNS-47): fails closed outside a call —
+        // never a reach of everywhere by default.
+        self.verify_in(ctx, plexus_rpc::core::plexus::current_reach()?)
+    }
+
+    /// [`Access::verify`] with the call's reach given: what the frame's
+    /// resolver answers once the dispatch has read it.
+    pub fn verify_in(&self, ctx: &AuthContext, reach: GateReach) -> Result<VerifiedUser, plexus_rpc::core::plexus::PlexusError> {
         let user = self.verify_now(ctx).map_err(plexus_rpc::core::plexus::PlexusError::from)?;
         Ok(user.for_call(reach.grant().cloned()).following(reach))
+    }
+
+    /// LCLIENT-10: [`Access::verify`] for a method bound to an organization
+    /// (`#[from_auth(self.access.verify_on_an_org)]`): the gate admitted the
+    /// call wherever its grant is held; this holds it to `*` or an
+    /// organization itself ([`VerifiedUser::on_an_org`]), and its refusal is
+    /// the gate's own, typed, before the method's parameters are read.
+    pub async fn verify_on_an_org(&self, ctx: &AuthContext) -> Result<VerifiedUser, plexus_rpc::core::plexus::PlexusError> {
+        let user = self.verify(ctx).await?;
+        user.on_an_org()?;
+        Ok(user)
     }
 
     /// The grants generation now ([`Store::grants_generation`]) — `0`

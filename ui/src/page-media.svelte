@@ -1,6 +1,5 @@
 <!-- EDITOR-32: the media page, #/media (owner, 2026-11-15: "a media page that shows all saved media, should be
-     able to get to the tickets they are on too"). svelte/1. The app's top in its `top` section and the
-     palette in its `palette` section (app-top by ui/slots.json), as every page; between, a grid of every
+     able to get to the tickets they are on too"). svelte/1. The page holds its palette and a grid of every
      file `media.list` answers the reader, newest first:
 
      - an image as a thumbnail from `/media/<hash>` — never inside a link or a control, so a click on it
@@ -15,9 +14,10 @@
      (`aria-pressed`), the grid `[data-media-grid][data-zoomable]`, a file `[data-hash][data-kind]` with
      `[data-field=name|size|kind]`, `img[data-thumb]`, `[data-action=download]`, its owners
      `[data-owner=ticket|note][data-id]`; `[data-action=more]`, `[data-empty]`, `[data-refused]`,
-     `[data-loading]`. `sheet` = "loading" draws the skeleton and asks nothing. -->
+     `[data-loading]`; NOTES-21: `[data-action=upload]` keeps any files as the reader's own (listed to them
+     alone, "only you"), `[data-sent]` says how each went, and an archive has its tar-explorer. `sheet` = "loading" draws the skeleton and asks nothing. -->
 <script module>
-  export const uses = ["media.list"];
+  export const uses = ["media.list", "media.put", "media.begin", "media.chunk", "media.finish"];
 
   export const KINDS = ["image", "video", "audio", "pdf", "file"];
   export const PAGE = 48;
@@ -27,6 +27,9 @@
   import { untrack } from "svelte";
   import { bus } from "plexus-ui/host";
   import { size } from "./media-draw.svelte";
+  import { keepFile } from "./media-ingest.svelte";
+  import { isTar } from "./tar-explorer.svelte";
+  import TarExplorer from "plexus-ui:tar-explorer";
   import { ticketHref } from "./ticket-links.svelte";
   let { sheet = null } = $props();
 
@@ -81,6 +84,23 @@
     next = null;
   }
 
+  // NOTES-21: files of any kind, kept as one's own.
+  let files = $state(null);
+  let sent = $state([]);
+  async function upload(ev) {
+    const chosen = [...(ev.currentTarget.files ?? [])];
+    ev.currentTarget.value = "";
+    const rowsNow = chosen.map((f) => ({ name: f.name, say: "waiting" }));
+    sent = rowsNow;
+    for (const [n, f] of chosen.entries()) {
+      const say = (text, bad = false) => { sent = sent.map((s, i) => (i === n ? { ...s, say: text, bad } : s)); };
+      say("uploading");
+      try { await keepFile(b, {}, f, (p) => say(`uploading · ${p}%`)); say("uploaded"); }
+      catch (why) { say(String(why?.message ?? why), true); }
+    }
+    load(false);
+  }
+
   // The end of the grid in view: the next page, once.
   let end = $state(null);
   $effect(() => {
@@ -94,12 +114,14 @@
 </script>
 
 <section class="page page-media">
-  <div data-slot="top" data-here="media"></div>
   <header class="page-title">
     <h1>media</h1>
-    <span class="sub">every file kept for a ticket or a note you can read</span>
+    <span class="sub">your files, and every file kept for a ticket or a note you can read</span>
+    <button type="button" class="more up" data-action="upload" disabled={sent.some((s) => /^(waiting|uploading)/.test(s.say) && !s.bad)} onclick={() => files?.click()}>upload files</button>
+    <input class="pick" type="file" multiple aria-label="files to upload" bind:this={files} onchange={upload} />
   </header>
   <div class="media-page" data-surface="media-page" data-status={sheet === "loading" ? "pending" : status}>
+    {#if sent.length}<ul class="sent" role="status">{#each sent as s, i (i)}<li data-sent={s.name} data-refused={s.bad ? "" : undefined}>{s.name}: {s.say}</li>{/each}</ul>{/if}
     <div class="chips" role="group" aria-label="kind">
       {#each [null, ...KINDS] as k (k ?? "all")}
         <button type="button" class="chip" data-kind-chip={k ?? "all"} aria-pressed={kind === k ? "true" : "false"} onclick={() => pick(k)}>{k ?? "all"}</button>
@@ -129,7 +151,9 @@
                 <a class="dl" data-action="download" href={src(r.hash)} download={r.name ?? r.hash}>download</a>
               </span>
               <span class="meta"><time datetime={when(r.at)}>{when(r.at)}</time>{#if r.width && r.height} · {r.width}×{r.height}{/if}</span>
+              {#if isTar(r.name)}<TarExplorer href={src(r.hash)} />{/if}
               <span class="owners">
+                {#if !r.tickets.length && !r.notes.length}<span class="owner">only you</span>{/if}
                 {#each r.tickets as id (id)}<a class="owner" data-owner="ticket" data-id={id} href={ticketHref({ id })}>{id}</a>{/each}
                 {#each r.notes as id (id)}<a class="owner note" data-owner="note" data-id={id} href={`#/note/${id}`}>note {id}</a>{/each}
               </span>
@@ -145,14 +169,19 @@
   <div data-slot="palette"></div>
 </section>
 
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
+
 <style>
-  .page-media { padding-bottom: 40px; min-height: 100vh; min-height: 100dvh; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
+  .page-media { padding-bottom: 40px; min-height: 100vh; min-height: var(--page-height, calc(100dvh - var(--foot, 0px))); color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
   .page-title { display: flex; align-items: baseline; gap: 12px; max-width: 1340px; margin: 0 auto; padding: 16px 24px 0; }
+  .page-title .up { margin-left: auto; white-space: nowrap; }
+  .pick { display: none; }
+  .sent { margin: 0 0 12px; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
   .page-title h1 { margin: 0; font-family: var(--font-display); font-size: 20px; font-weight: var(--weight-strong); color: var(--ink); }
-  .sub { color: var(--muted); font-size: 12px; }
+  .sub { color: var(--muted); font-size: 13px; }
   .media-page { max-width: 1340px; margin: 0 auto; padding: 14px 24px 0; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
-  .chip { padding: 2px 12px; font: inherit; font-size: 12px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); cursor: pointer; }
+  .chip { padding: 2px 12px; font: inherit; font-size: 13px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); cursor: pointer; }
   .chip:hover, .chip:global([data-sheet~=hover]) { background: var(--chip-hover); }
   .chip:focus-visible, .chip:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .chip[aria-pressed=true], .chip:global([data-sheet~=checked]) { color: var(--accent); border-color: var(--accent); background: var(--sel); }
@@ -162,16 +191,16 @@
   .face img { display: block; width: 100%; height: 100%; object-fit: contain; cursor: zoom-in; }
   .card { flex-direction: column; gap: 4px; }
   .ext { font-family: var(--font-display); font-size: 22px; font-weight: var(--weight-strong); color: var(--muted); }
-  .kind { font-size: 11px; color: var(--muted); }
-  .cap { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 10px; font-size: 12px; }
+  .kind { font-size: 13px; color: var(--muted); }
+  .cap { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 10px; font-size: 13px; }
   .line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
   .size, .meta { color: var(--muted); font-variant-numeric: tabular-nums; }
-  .meta { font-size: 11px; }
+  .meta { font-size: 13px; }
   .dl { color: var(--accent); text-decoration: none; }
   .dl:hover { text-decoration: underline; }
   .owners { display: flex; flex-wrap: wrap; gap: 4px; }
-  .owner { padding: 0 8px; font-size: 11px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); text-decoration: none; }
+  .owner { padding: 0 8px; font-size: 13px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); text-decoration: none; }
   .owner:hover { color: var(--accent); background: var(--chip-hover); }
   .owner:focus-visible, .dl:focus-visible, .more:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .end { display: flex; justify-content: center; min-height: 1px; padding: 18px 0 0; }

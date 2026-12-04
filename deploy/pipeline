@@ -42,6 +42,9 @@
 #   deploy/pipeline ui prod [--watch]       ui/ of this checkout live on PROD, pushed on prod's own socket and
 #                                           checked against prod's server; test takes no part (owner, 2026-11-16:
 #                                           "we want to iterate directly in prod")
+#   deploy/pipeline ui draft [prod]         STUDIO-37: ui/ of this checkout KEPT on test's (or prod's) server and live
+#                                           for nobody: a draft. It prints the version; name it with `ui tag`
+#                                           (an editor's), and an admin tries it with `ui preview`
 #   deploy/pipeline remote prod             app.menger.sh through infra's promote.yml: what test runs, then
 #                                           `ui promote --to prod --from test` (UI-15: one store, prod's pointer
 #                                           onto test's live version, no second push), then the smoke —
@@ -228,7 +231,7 @@ on_exit() {
   [[ $rc -ne 0 && -n $LOG_STAMP ]] && red_run # CI-6: a run that failed keeps its logs
   [[ ${#PENDING[@]} -eq 3 ]] && tell "${PENDING[0]}" failed "${PENDING[1]}" "${PENDING[2]}"
   [[ -n $LANDING_EXPORT && -d $LANDING_EXPORT ]] && rm -rf "$LANDING_EXPORT"
-  [[ -n ${KEPT_HDR:-} ]] && rm -f "$KEPT_HDR" # FRAME-21: the check's cookie, never left behind
+  [[ -n ${KEPT_HDR:-} ]] && rm -f "$KEPT_HDR" # FRAME-21: the check's token file, never left behind
   [[ -n ${IMAGE_CONTEXT:-} && -d $IMAGE_CONTEXT ]] && { chmod -R u+w "$IMAGE_CONTEXT"; rm -rf "$IMAGE_CONTEXT"; }
   # what the run said goes through tee into its log: close our ends and let the tees finish,
   # or the last lines (a die's) can be lost to whoever reads the output. V2-7: both tees, by
@@ -505,7 +508,17 @@ release_packages() {
 # `[profile.fast]`, no LTO, many codegen units, incremental, in the build's warm target — never a
 # prod candidate: `remote prod` refuses a fast release, and its suite runs no bench (the goldens
 # are the perf build's). A tree with no [profile.fast] builds perf, and says so.
-REL_PROFILE="" REL_OUT="" FAST=0
+# DIST-26 (owner, 2026-11-18: "we need the default menger binary to not be built with login"):
+# the default build has no login and serves loopback alone, so a release — what test and prod
+# run, with providers — is built with the `login` feature (`-p menger --features login`), and
+# RELEASE says so (`features: login`). A tree from before DIST-26 has no such feature, and is
+# built as it was (`features: none named`).
+# DIST-28: never `--features menger/login` — the crate depends on itself for its tests (a
+# dev-dependency named menger), so cargo reads that as the dependency's feature, builds the
+# binary without it and says nothing: the first release built that way had no login (its
+# contract step could not sign in, 2026-11-18). And the binary built is asked which it is:
+# one that says it has no login is never a release.
+REL_PROFILE="" REL_OUT="" FAST=0 REL_FEATURES=""
 cargo_release() { # LOG — cargo build --profile perf (or --release) of WS_PKGS → REL_OUT; dies red, naming the log
   local lr=$1 p args=()
   release_packages "$lr" || { red_run; die "release build failed — $lr (cargo metadata names no menger among the workspace's packages)"; }
@@ -514,9 +527,15 @@ cargo_release() { # LOG — cargo build --profile perf (or --release) of WS_PKGS
   elif grep -qx '\[profile\.perf\]' "$BUILD/Cargo.toml" 2>/dev/null; then REL_PROFILE=perf; else REL_PROFILE=release; fi
   [[ $FAST == 1 && $REL_PROFILE != fast ]] && say "release build: --fast, and the tree defines no [profile.fast] — the $REL_PROFILE profile"
   REL_OUT=$CARGO_TARGET_DIR/$REL_PROFILE
-  say "release build: the $REL_PROFILE profile"
+  REL_FEATURES=""
+  if grep -qx 'login = \[\]' "$BUILD/Cargo.toml" 2>/dev/null; then REL_FEATURES=login; args+=(--features login); fi
+  say "release build: the $REL_PROFILE profile${REL_FEATURES:+, with $REL_FEATURES}"
   (cd "$BUILD" && cargo build --profile "$REL_PROFILE" "${args[@]}" >> "$lr" 2>&1) || { red_run; die "release build failed — $lr"; }
   for p in $WS_PKGS; do [[ -s $REL_OUT/$p ]] || die "release build: $REL_OUT/$p is missing or empty"; done
+  if [[ -n $REL_FEATURES ]]; then
+    local v; v=$("$REL_OUT/menger" --version 2>/dev/null || true)
+    [[ $v != *"no login"* ]] || { red_run; die "release build: $REL_OUT/menger says it has no login ($v), though built with --features login — never a release ($lr)"; }
+  fi
 }
 # ── UI-12: the contract a release's bundle is built against ──────────────────
 # The bundle names the services it was built against (manifest.contract), and ui.push answers
@@ -580,7 +599,7 @@ contract_read() { # LOG BINARY WHAT USES [WHAT USES…] → CONTRACTS (a hash pe
   local env=(env HOME="$CONTRACT_SCRATCH/home" XDG_RUNTIME_DIR="$CONTRACT_SCRATCH/run"
              DBUS_SESSION_BUS_ADDRESS="unix:path=$CONTRACT_SCRATCH/no-bus" PLEXUS_NO_REGISTRY=1)
   say "contract: starting $bin on 127.0.0.1:$port (shell :$shell), local mode, in $CONTRACT_SCRATCH"
-  (cd "$CONTRACT_SCRATCH" && exec "${env[@]}" "$bin" --port "$port" --shell-port "$shell" --data-dir "$CONTRACT_SCRATCH/data") >>"$lg" 2>&1 &
+  (cd "$CONTRACT_SCRATCH" && exec "${env[@]}" "$bin" start --foreground --port "$port" --shell-port "$shell" --data-dir "$CONTRACT_SCRATCH/data") >>"$lg" 2>&1 &
   CONTRACT_PID=$!
   # signed in as the binary's own admin (the key it made; menger-local), once it answers
   until=$((SECONDS + CONTRACT_WAIT))
@@ -666,7 +685,9 @@ ui_tool_build() { # LOG → UI_TOOL
 # unknown), the build that says the bundle's uses (SURFACE-11); else stamped --contract CONTRACT.
 # SURFACE-10: --strict-colours — a literal colour in a component's <style> refuses the build.
 ui_bundle() { # LOG CONTRACT → dist/ui.tar
-  (cd "$BUILD" && "$UI_TOOL" build "$BUILD/ui" --strict-colours --engine "$BUILD/dist/engine" ${2:+--contract "$2"} --commit "menger@$short" -o "$BUILD/dist/ui.tar" --node-modules "$PUI/node_modules") >>"$1" 2>&1
+  local -a adapter=()
+  [[ ! -x $BUILD/scripts/build-component-ui ]] || adapter=("$BUILD/scripts/build-component-ui")
+  (cd "$BUILD" && "${adapter[@]}" "$UI_TOOL" build "$BUILD/ui" --strict-colours --engine "$BUILD/dist/engine" ${2:+--contract "$2"} --commit "menger@$short" -o "$BUILD/dist/ui.tar" --node-modules "$PUI/node_modules") >>"$1" 2>&1
 }
 # SV-6: no studio bundle. The studio is plexus-studio's (SV-5): pushed once from there as the
 # bundle named studio, then edited in place in the database (ui.author { bundle: "studio" }) — a
@@ -814,6 +835,8 @@ cmd_build() {
       fast) echo "profile:   fast (CI-9: test's quick build — never a prod candidate)" ;;
       *) echo "profile:   $REL_PROFILE" ;;
     esac
+    # DIST-26: the build's features — `login` for every tree that has it.
+    echo "features:  ${REL_FEATURES:-none named}"
     echo "steps:     $steps"
     echo "gate:      $gate"
   } > "$stage/RELEASE"
@@ -937,9 +960,11 @@ cmd_image() {
 # MENGER_PLEXUS_UI, else plexus-ui on PATH) as the pipeline agent, signed in and
 # signing over the bundle's sha256 with the pipeline key's seed, read from its
 # file (never argv) — and the smoke then asks
-# `ui.versions` for that version live and reads /app/ signed in (a session from
-# `auth.login`, its cookie in a 0600 header file, never argv), which must serve
-# the bundle's own index.html (its {{STAMPS}} filled). A push refused fails the
+# `ui.versions` for that version live, reads the live version's manifest.json
+# and host.js with no session (the app's code is public, APP-92), which must be
+# the bundle's own bytes, and wants /app/ with no session sent to the sign-in
+# page (KEEL-62: plexus-login 0.5 answers an agent's token as no browser's
+# session, so no check sends one as a cookie). A push refused fails the
 # deploy, naming why; the pointer is never moved by hand (no ui.rollback): the
 # version live before stays live. A release before v2 (no dist/ui.tar) pushes
 # nothing.
@@ -964,11 +989,11 @@ ui_push() { # WS REL → 0 and UI_PUSHED (the version) and UI_MATCHES (contract_
   commit=$(sed -n 's/^commit: *//p' "$r/RELEASE" | head -n 1)
   ui_push_tar "$ws" "$r/dist/ui.tar" "$tool" "$commit"
 }
-ui_push_tar() { # WS TAR TOOL [COMMIT] — ui_push's answer, for any tar (UI-17: a working tree's)
-  local ws=$1 tar=$2 tool=$3 commit=${4:-} out
+ui_push_tar() { # WS TAR TOOL [COMMIT] [keep] — ui_push's answer, for any tar (UI-17: a working tree's); keep: --no-live (STUDIO-37)
+  local ws=$1 tar=$2 tool=$3 commit=${4:-} keep=${5:-} out
   UI_PUSHED="" UI_WHY="" UI_MATCHES=""
   out=$(env -u MENGER_DEPLOY_KEY timeout 70 "$tool" push --url "$ws" --service menger --key-file "$DEPLOY_KEY_FILE" --as pipeline \
-          --timeout 50 --json ${commit:+--commit "$commit"} "$tar" 2>&1) || true
+          --timeout 50 --json ${commit:+--commit "$commit"} ${keep:+--no-live} "$tar" 2>&1) || true
   UI_PUSHED=$(jq -rR 'fromjson? | select(.type == "pushed") | .version' <<<"$out" 2>/dev/null | head -n 1)
   # UI-11/UI-12: whether the running tickets service is the one the bundle was built against
   UI_MATCHES=$(jq -rR 'fromjson? | select(.type == "pushed") | .contract_matches | tostring' <<<"$out" 2>/dev/null | head -n 1)
@@ -1000,38 +1025,43 @@ ui_promote() { # WS FROM TO → 0 and UI_PROMOTED (the version TO's pointer took
 # SV-6: a deploy pushes no studio — not even an older release's dist/studio.tar: the studio is
 # seeded once from plexus-studio and then edited in the database, and a push named studio would
 # move bundle:studio off what was authored there.
-page_is() { # BUNDLE-PAGE SERVED — SERVED is the bundle's page, its {{STAMPS}} filled: each piece between them, in order
-  local piece rest=$2
-  [[ -n $2 ]] || return 1
-  while IFS= read -r piece; do
-    [[ -z $piece ]] && continue
-    [[ $rest == *"$piece"* ]] || return 1
-    rest=${rest#*"$piece"}
-  # UI-19: the service serves the page's file links by content (`/app/f/<sha256>…`), so a link to the
-  # version's own files is a stamp too: each `/app/{{UI_VERSION}}/<path>` splits the page as {{…}} does
-  done < <(sed -E 's#/app/\{\{UI_VERSION\}\}/[^"'"'"' )`]*#\n#g; s/\{\{[A-Z_]*\}\}/\n/g' <<<"$1")
-  return 0
-}
 ui_smoke() { # WS BASE REL [WANT] — ui versions lists WANT live (REL's bundle; UI-15: on prod the version promoted, or `any`:
-  # some version, a smoke on its own); BASE/app/, signed in, serves REL's page (an author's version keeps its index.html)
-  local ws=$1 base=$2 rel=$3 want=${4:-} live tok name hdr out code body fail=0
-  [[ -n $want ]] || want=$(sha256sum "$RELEASES/$rel/dist/ui.tar" | cut -d' ' -f1)
+  # some version, a smoke on its own); BASE/app/<live>/manifest.json and host.js served to anyone, REL's own bytes when
+  # WANT is REL's bundle; BASE/app/ with no session sent to the sign-in page. KEEL-62: what the pipeline key can prove —
+  # it is an agent, and plexus-login 0.5 answers no agent's token as a browser's session, so nothing here signs in at
+  # the page. Every environment the pipeline smokes has a login (a release is the build with login; test, prod, and
+  # `local`'s container, started with the key provider), so /app/ is always wanted behind it.
+  local ws=$1 base=$2 rel=$3 want=${4:-} tar=$RELEASES/$3/dist/ui.tar own live f got mine code to loc fail=0
+  own=$(sha256sum "$tar" | cut -d' ' -f1)
+  [[ -n $want ]] || want=$own
   live=$(kcall "$ws" ui.versions --params '{}' 2>/dev/null | jq -rR 'fromjson? | select(.type == "version" and .live) | .hash' 2>/dev/null | head -n 1)
   if [[ $want == any ]]; then
     if [[ -n $live ]]; then say "ok   ui versions on $ws: ${live:0:12} live"; else say "FAIL ui versions on $ws: nothing live"; fail=1; fi
   elif [[ $live == "$want" ]]; then say "ok   ui versions on $ws: ${want:0:12} live"
   else say "FAIL ui versions on $ws: ${live:-nothing} live, not ${want:0:12}"; fail=1; fi
-  tok=$(kcall "$ws" auth.login --params '{"flow":{"session":{}}}' 2>/dev/null | jq -rR 'fromjson? | .token // empty' 2>/dev/null | head -n 1)
-  if [[ -z $tok ]]; then say "FAIL no session from $ws to read $base/app/ signed in"; return 1; fi
-  if [[ $base == https://* ]]; then name=__Host-menger_session; else name=menger_session_${base##*:}; fi
-  hdr=$(umask 077; mktemp "${TMPDIR:-/tmp}/menger-cookie.XXXXXX")
-  printf 'Cookie: %s=%s\n' "$name" "$tok" >"$hdr"
-  out=$(curl -sS -m 10 -H "@$hdr" -w '\n%{http_code}' "$base/app/" 2>/dev/null || true)
-  rm -f "$hdr"
-  code=${out##*$'\n'}; body=${out%$'\n'*}
-  if [[ $code == 200 ]] && page_is "$(tar -xOf "$RELEASES/$rel/dist/ui.tar" index.html 2>/dev/null)" "$body"; then
-    say "ok   $base/app/ (signed in) serves $rel's bundle"
-  else say "FAIL $base/app/ (signed in) answers ${code:-nothing}, not $rel's bundle${code:+ (the placeholder, or another version)}"; fail=1; fi
+  # the live version's own files, read with no session (APP-92: the app's code is public); its bytes held to the
+  # release's bundle when the version wanted is that bundle — a promoted author's version, or `any`: 200 is enough
+  if [[ -z $live ]]; then say "FAIL $base/app/<live>/manifest.json and host.js not read: no version live"; fail=1
+  else
+    got=$(umask 077; mktemp "${TMPDIR:-/tmp}/menger-smoke.XXXXXX") mine=$(umask 077; mktemp "${TMPDIR:-/tmp}/menger-smoke.XXXXXX")
+    for f in manifest.json host.js; do
+      : >"$got"
+      code=$(curl -s -o "$got" -m 10 -w '%{http_code}' "$base/app/$live/$f" 2>/dev/null || true)
+      if [[ $code != 200 ]]; then say "FAIL $base/app/${live:0:12}/$f answers ${code:-nothing}, not 200"; fail=1
+      elif [[ $want != "$own" ]]; then say "ok   $base/app/${live:0:12}/$f served (200; not $rel's bundle, so not held to its bytes)"
+      elif ! tar -xOf "$tar" "$f" >"$mine" 2>/dev/null; then say "FAIL $rel's bundle holds no $f to hold $base/app/${live:0:12}/$f to"; fail=1
+      elif cmp -s "$mine" "$got"; then say "ok   $base/app/${live:0:12}/$f is $rel's own (no session)"
+      else say "FAIL $base/app/${live:0:12}/$f is not $rel's $f: another version's bytes"; fail=1; fi
+    done
+    rm -f "$got" "$mine"
+  fi
+  # /app/ with no session: a redirect to the sign-in page (its Location absolute or not; the public URL's host may
+  # not be the one dialed — `local`'s is localhost)
+  to=$(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}' "$base/app/" 2>/dev/null || true)
+  code=${to%% *} loc=${to#* }
+  [[ $loc == *://*/* ]] && loc=/${loc#*://*/}
+  if [[ $code =~ ^30[12378]$ && $loc == /login* ]]; then say "ok   $base/app/ with no session goes to the sign-in page ($code $loc)"
+  else say "FAIL $base/app/ with no session answers ${code:-nothing}${loc:+ to $loc}, not a redirect to /login"; fail=1; fi
   return $fail
 }
 
@@ -1247,9 +1277,14 @@ cmd_remote() {
       running) die "$rel's suite is still running ($(suite_line "$rel")) — promote once it has passed" ;;
       *) die "$rel has no suite result here — run: deploy/pipeline suite $rel, then promote once it has passed" ;;
     esac
+    if [[ -n $good && $good != "$rel" ]]; then
+      "$REPO/deploy/check-browser-upgrade" "$RELEASES/$good" "$RELEASES/$rel" \
+        || die "the browser session upgrade check failed before promotion; prod still runs $good"
+    fi
     begin_run remote-prod
     step "remote prod: test's image ($rel, suite passed) → $host (bin/infra promote.yml)"
     tell app-prod started "$rel" "$good"
+    session_before "wss://$host/ws" "$(app_url prod)" "$good"
     "$INFRA/bin/infra" promote.yml -e "app_dir=$src" >&2 \
       || { record app-prod run "$rel" "infra failed"; tell app-prod failed "$rel" "$good"; die "infra did not promote to $host (it rolls prod back by itself)"; }
     # UI-15: the release's bundle is in the store already (test's push: one file both environments
@@ -1279,6 +1314,10 @@ cmd_remote() {
       record app-prod run "$rel" "smoke failed"; tell app-prod failed "$rel" "$good"
       die "$host runs $rel and its smoke FAILED — bin/infra rollback.yml returns it (deploy/README.md \"On the Linode\")"
     fi
+    if ! session_after "$(app_url prod)"; then
+      record app-prod run "$rel" "sessions lost"; tell app-prod failed "$rel" "$good"
+      die "$host runs $rel but could not verify the session issued before promotion"
+    fi
     record app-prod run "$rel" "ok${UI_PROMOTED:+ promoted ${UI_PROMOTED:0:12}}"
     tell app-prod succeeded "$rel" "$good"
   fi
@@ -1286,19 +1325,21 @@ cmd_remote() {
 }
 
 # ── FRAME-21: a deploy keeps every session ──────────────────────────────────
-# Just before `infra app.yml` the pipeline signs in on the release test runs
-# then (`auth.login {session}` as the pipeline key, 15 minutes), keeps the
-# token as a cookie in a 0600 header file (never argv, never the
-# environment), and after the deploy's smoke wants $base/login/me to answer
-# 200 with it — the cookie a browser holds stands across the deploy; then it
-# signs that session out (POST /logout with the cookie). The release running
-# at mint time decides the skip: one from before FRAME-21
+# Just before `infra app.yml` the pipeline mints a session on the release test
+# runs then (`auth.login {session}` as the pipeline key, 15 minutes) and keeps
+# the token as an `Authorization: Bearer` line in a 0600 header file (never
+# argv, never the environment). After the deploy's smoke it presents it as
+# what it is, an agent's (KEEL-62: plexus-login 0.5 answers no agent's token
+# as a browser's session cookie), on a WebSocket upgrade to $base/ws: 101,
+# admitted — the session table stood across the deploy; 401 — the deploy
+# signed everyone out. The token is not signed out (an agent's session has no
+# page to leave by): it is left to expire, 900 s after it was minted. The
+# release running at mint time decides the skip: one from before FRAME-21
 # (MENGER_SESSIONS_KEPT_SINCE, the commit that keeps sessions, not its
 # ancestor) kept its sessions in memory, and the check is skipped, said.
 KEPT_SINCE=${MENGER_SESSIONS_KEPT_SINCE:-fdffc7712ced97d38162fe5fe026eff8aef67f76}
 KEPT_HDR="" KEPT_WHY=""
-kept_cookie() { if [[ $1 == https://* ]]; then echo __Host-menger_session; else echo "menger_session_${1##*:}"; fi; }
-session_before() { # WS BASE RUNNING → KEPT_HDR (the cookie's header file), or KEPT_WHY (why there is none)
+session_before() { # WS BASE RUNNING → KEPT_HDR (the token's header file), or KEPT_WHY (why there is none)
   local ws=$1 base=$2 rel=${3:-} sha tok
   KEPT_HDR="" KEPT_WHY=""
   sha=$(sha_of "$rel")
@@ -1310,18 +1351,21 @@ session_before() { # WS BASE RUNNING → KEPT_HDR (the cookie's header file), or
   tok=$(kcall "$ws" auth.login --params '{"flow":{"session":{"ttl_secs":900}}}' 2>/dev/null | jq -rR 'fromjson? | .token // empty' 2>/dev/null | head -n 1)
   [[ -n $tok ]] || { KEPT_WHY="$rel minted no session before the deploy"; return 0; }
   KEPT_HDR=$(umask 077; mktemp "${TMPDIR:-/tmp}/menger-kept.XXXXXX")
-  printf 'Cookie: %s=%s\n' "$(kept_cookie "$base")" "$tok" >"$KEPT_HDR"
-  say "ok   signed in on $rel before the deploy (a session for the check after it)"
+  printf 'Authorization: Bearer %s\n' "$tok" >"$KEPT_HDR"
+  say "ok   signed in on $rel before the deploy (an agent's session, 15 minutes, for the check after it)"
 }
-session_after() { # BASE → 0: the session stands (or the check is skipped, said); 1: it is gone
+session_after() { # BASE → 0: the session stands (or the check is skipped, said); 1: it is gone, or the socket said something else
   local base=$1 code
   if [[ -z $KEPT_HDR ]]; then say "skip a session across the deploy: ${KEPT_WHY:-none was minted}"; return 0; fi
-  code=$(curl -s -o /dev/null -m 10 -H "@$KEPT_HDR" -w '%{http_code}' "$base/login/me" 2>/dev/null || true)
-  # the session was the check's alone: signed out whichever way it went
-  curl -s -o /dev/null -m 10 -X POST -H "@$KEPT_HDR" -H "Origin: $base" "$base/logout" 2>/dev/null || true
-  rm -f "$KEPT_HDR"; KEPT_HDR=""
-  if [[ $code == 200 ]]; then say "ok   a session signed in before the deploy stands after it ($base/login/me: 200)"; return 0; fi
-  say "FAIL a session signed in before the deploy is gone after it ($base/login/me: ${code:-nothing}): the deploy signed everyone out"
+  # an upgrade admitted is held open: curl prints 101 and then times out (exit 28), which is the answer, not a failure
+  code=$(curl -s -o /dev/null --http1.1 -m 5 -H "@$KEPT_HDR" -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+           -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -w '%{http_code}' "$base/ws" 2>/dev/null || true)
+  rm -f "$KEPT_HDR"; KEPT_HDR="" # the token is left to expire (900 s): an agent's session is not signed out through the page
+  case $code in
+    101) say "ok   a session minted before the deploy stands after it ($base/ws admits its token: 101)"; return 0 ;;
+    401) say "FAIL a session minted before the deploy is gone after it ($base/ws refuses its token: 401): the deploy signed everyone out" ;;
+    *) say "FAIL a session minted before the deploy: $base/ws answered its token ${code:-nothing}, neither 101 (kept) nor 401 (lost)" ;;
+  esac
   return 1
 }
 
@@ -1374,7 +1418,8 @@ smoke_remote() {
     elif [[ $(curl -s -o /dev/null -m 10 -w '%{http_code}' "$base/app/$js" || true) == 200 ]]; then say "ok   $host serves $rel's app ($js)"
     else say "FAIL $host does not serve $rel's app ($js)"; fail=1; fi
   fi
-  # V2-7: on test, a v2 release's bundle is what /app/ serves, signed in, and live in ui versions;
+  # V2-7: on test, a v2 release's bundle is live in ui versions and its files are what /app/<live>/ serves
+  # (KEEL-62: read with no session), /app/ itself behind the sign-in page;
   # UI-15: on prod, the version this run promoted (UI_PROMOTED; a smoke on its own: some version is live)
   if release_bundle "$rel"; then
     if [[ $env == test ]]; then ui_smoke "$wss" "$base" "$rel" || fail=1
@@ -1801,25 +1846,32 @@ ui_engine() { # REL → a directory holding REL's engine
   [[ -f $d/engine.wasm ]] && { echo "$d"; return 0; }
   mkdir -p "$d" && tar -xf "$RELEASES/$1/dist/ui.tar" -C "$d" engine.js engine.wasm host.js && echo "$d"
 }
-ui_once() { # WS TOOL ENGINE TAR [ENV] — one build and push to ENV (test; or prod); says what happened; 1 when nothing moved
-  local ws=$1 tool=$2 engine=$3 tar=$4 env=${5:-test} commit t0 ms out
+ui_once() { # WS TOOL ENGINE TAR [ENV] [keep] — one build and push to ENV (test; or prod); says what happened; 1 when nothing moved
+  local ws=$1 tool=$2 engine=$3 tar=$4 env=${5:-test} keep=${6:-} commit t0 ms out
   t0=$(date +%s%3N)
   commit=menger@$(git -C "$REPO" rev-parse --short HEAD)
   [[ -n $(git -C "$REPO" status --porcelain -- ui) ]] && commit+=-dirty
-  if ! out=$(env -u MENGER_DEPLOY_KEY "$tool" build "$REPO/ui" --strict-colours --engine "$engine" \
+  if ! out=$(env -u MENGER_DEPLOY_KEY "$REPO/scripts/build-component-ui" "$tool" build "$REPO/ui" --strict-colours --engine "$engine" \
         --node-modules "$PUI/node_modules" --contract-from "$ws" --service menger \
         --key-file "$DEPLOY_KEY_FILE" --as pipeline --commit "$commit" -o "$tar" 2>&1); then
     say "red  $commit: the build refused it — nothing moved"; say "$out"
     grep -q unknown_method <<<"$out" && say "     a method $env's server does not have: this change needs a release (deploy/pipeline build)"
     return 1
   fi
-  if ! ui_push_tar "$ws" "$tar" "$2"; then
+  if ! ui_push_tar "$ws" "$tar" "$2" "" "$keep"; then
     say "red  $commit: the push refused it — $UI_WHY"
     [[ $env == prod && $UI_WHY == *no_signer* ]] && say "     prod's release is from before prod took a push: promote one that carries MENGER_UI_SIGNERS in deploy/env/app-prod.env (deploy/pipeline remote prod)"
     return 1
   fi
   ms=$(( $(date +%s%3N) - t0 ))
-  say "ok   $commit live on $env: ${UI_PUSHED:0:12} in ${ms} ms, contract_matches: ${UI_MATCHES:-null}"
+  if [[ -n $keep ]]; then
+    # STUDIO-37: a draft. Kept, and live for nobody: the pointer has not moved and no page swapped.
+    say "ok   $commit kept on $env, live for nobody: $UI_PUSHED in ${ms} ms, contract_matches: ${UI_MATCHES:-null}"
+    say "     name it:  synapse --url $ws --as builder menger ui tag --version ${UI_PUSHED:0:12} --label '…' --tags variant,…"
+    say "     try it:   an admin's \`ui preview --version ${UI_PUSHED:0:12}\` (their own sessions alone), or the row's button on #/releases"
+  else
+    say "ok   $commit live on $env: ${UI_PUSHED:0:12} in ${ms} ms, contract_matches: ${UI_MATCHES:-null}"
+  fi
   [[ $UI_MATCHES != false ]]
 }
 ui_stamp() { find "$REPO/ui" -type f -printf '%T@ %s %p\n' | sort | sha256sum; }
@@ -1831,13 +1883,16 @@ ui_prod_ws() { local p; p=$(app_url prod); p=wss://${p#https://}; echo "${p%/}/w
 # pipeline key, live on the channel prod. Test is not asked and its pointer does not move. A release still
 # reaches prod by the promote (UI-15), which puts prod's pointer back onto what test has live.
 cmd_ui() {
-  local watch=0 env=test usage="usage: deploy/pipeline ui [--watch] | ui prod [--watch] | ui promote"
+  local watch=0 env=test keep="" usage="usage: deploy/pipeline ui [--watch] | ui prod [--watch] | ui draft [prod] | ui promote"
   case ${1:-} in
     promote)
       ui_promote "$(ui_prod_ws)" test prod || die "the promote was refused, nothing moved: $UI_WHY"
       say "ok   prod has ${UI_PROMOTED:0:12} live$([[ $UI_MOVED == true ]] || echo ' already')"
       return 0 ;;
     prod) env=prod; shift ;;
+    # STUDIO-37: a draft is a push that makes nothing live (owner, 2026-11-17: "update the component in
+    # place in a draft"). Built and checked as `ui` and `ui prod` are; never watched: each run keeps a version.
+    draft) keep=keep; shift; [[ ${1:-} == prod ]] && { env=prod; shift; }; [[ $# -eq 0 ]] || die "$usage" ;;
   esac
   case ${1:-} in
     --watch) watch=1 ;;
@@ -1856,7 +1911,7 @@ cmd_ui() {
   local uilog; uilog=$(mktemp); plexus_ui_src "$REPO" "$uilog" keep   # V2-47: svelte/1's node_modules, of the plexus-ui this tree takes
   ws=$(app_url "$env"); ws=wss://${ws#https://}; ws=${ws%/}/ws
   tar=$(mktemp --suffix=.tar); trap "rm -f '$tar' '$uilog'" EXIT
-  if [[ $watch == 0 ]]; then ui_once "$ws" "$tool" "$engine" "$tar" "$env"; return; fi
+  if [[ $watch == 0 ]]; then ui_once "$ws" "$tool" "$engine" "$tar" "$env" "$keep"; return; fi
   say "watching $REPO/ui → $ws (release $rel); Ctrl-C ends it"
   stamp=$(ui_stamp); ui_once "$ws" "$tool" "$engine" "$tar" "$env" || true
   while sleep "${MENGER_UI_WATCH_SECS:-0.3}"; do

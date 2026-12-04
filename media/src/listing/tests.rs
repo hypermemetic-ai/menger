@@ -57,7 +57,7 @@ async fn the_list_is_newest_first_by_kind_paged_and_only_what_is_used() {
     // The same bytes for a second ticket: one file, both owners, in order.
     assert_eq!(keep(&s, t("KILN-3"), png(4, 3, 1), "a.png").await, a);
 
-    let p = page(&s, None, None, 10, all).await.unwrap();
+    let p = page(&s, None, None, 10, None, all).await.unwrap();
     assert_eq!(hashes(&p), [c.as_str(), b.as_str(), a.as_str()], "newest first; the putter's and anyone's are not listed");
     assert_eq!(p.next, None);
     let first = &p.rows[2];
@@ -67,17 +67,17 @@ async fn the_list_is_newest_first_by_kind_paged_and_only_what_is_used() {
     assert_eq!(p.rows[1].notes, ["7k3mq2xa"]);
 
     // By kind.
-    let pdfs = page(&s, Some(MediaKind::Pdf), None, 10, all).await.unwrap();
+    let pdfs = page(&s, Some(MediaKind::Pdf), None, 10, None, all).await.unwrap();
     assert_eq!(hashes(&pdfs), [b.as_str()]);
-    assert!(page(&s, Some(MediaKind::Video), None, 10, all).await.unwrap().rows.is_empty());
+    assert!(page(&s, Some(MediaKind::Video), None, 10, None, all).await.unwrap().rows.is_empty());
 
     // Paged: two, then the rest from `next`.
-    let one = page(&s, None, None, 2, all).await.unwrap();
+    let one = page(&s, None, None, 2, None, all).await.unwrap();
     assert_eq!((hashes(&one), one.next.as_deref()), (vec![c.as_str(), b.as_str()], Some(b.as_str())));
-    let two = page(&s, None, one.next.as_deref(), 2, all).await.unwrap();
+    let two = page(&s, None, one.next.as_deref(), 2, None, all).await.unwrap();
     assert_eq!((hashes(&two), two.next.as_deref()), (vec![a.as_str()], None));
     // An `after` that names nothing.
-    assert!(matches!(page(&s, None, Some(&"0".repeat(64)), 2, all).await, Err(StoreError::NotFound(_))));
+    assert!(matches!(page(&s, None, Some(&"0".repeat(64)), 2, None, all).await, Err(StoreError::NotFound(_))));
 }
 
 #[tokio::test]
@@ -102,7 +102,7 @@ async fn an_owner_out_of_reach_is_left_off_and_a_file_with_none_left_out() {
             }
         }
     };
-    let p = page(&s, None, None, 10, reader).await.unwrap();
+    let p = page(&s, None, None, 10, None, reader).await.unwrap();
     assert_eq!(hashes(&p), [moved.as_str(), both.as_str()], "{hidden} and {note} are out of reach: not listed");
     assert_eq!(p.rows[0].tickets, ["NEW-9"], "a ticket by its id now");
     assert_eq!(p.rows[1].tickets, ["KILN-1"], "SECRET-1 is left off the row it shares");

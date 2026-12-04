@@ -5,6 +5,7 @@
      them; the router decodes each segment). code-ide keeps the address following what is on screen, in
      place. Marks: `[data-surface=page-code]`. `sheet` is handed on (the sheet draws it with no call). -->
 <script module>
+  export const suite = "ide";
   export const uses = [];
 </script>
 
@@ -15,9 +16,12 @@
 </script>
 
 <section class="page page-code" data-surface="page-code">
+  <span data-slot="studio" data-component="studio-open" data-standalone="true"></span>
   <CodeIde {repo} {ref} {view} page="true" {sheet}/>
 </section>
 
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
+
 <style>
-  .page-code { min-height: 100vh; min-height: 100dvh; background: var(--bg); }
+  .page-code { min-height: 100vh; min-height: calc(100dvh - var(--foot, 0px)); background: var(--bg); }
 </style>

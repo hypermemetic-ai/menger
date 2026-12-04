@@ -65,7 +65,7 @@ async fn ask_at(ip: std::net::IpAddr, port: u16, path: &str, host: &str, extra: 
 async fn each_port_refuses_another_host_before_routing() {
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let (ws, shell) = (free_port().await, free_port().await);
-    let child = Command::new(env!("CARGO_BIN_EXE_menger")).args(support::login_args())
+    let child = Command::new(env!("CARGO_BIN_EXE_menger")).args(["start", "--foreground"]).args(support::login_args())
         .args(["--port", &ws.to_string(), "--shell-port", &shell.to_string()])
         .arg("--db-path")
         .arg(dir.path().join("tickets.db"))
@@ -112,6 +112,14 @@ async fn each_port_refuses_another_host_before_routing() {
             assert_eq!(code, served, "{port} {ours}: {text}");
         }
     }
+    // KEEL-48 (plexus-webapp 0.4): every route of the shell — the shell's
+    // router, the ui routes and the login's pages merged after it, the
+    // media route, /mcp and the metadata, a ticket's path, one no route
+    // claims — answers a foreign `Host` 421 before anything routes it.
+    for path in ["/", "/app/", "/app/x.js", "/frame", "/studio/", "/studio/svelte-compiler.wasm", "/login", "/login/me", "/auth/cli", "/media/abc", "/mcp", "/.well-known/oauth-protected-resource/ws", "/llms.txt", "/PERF-1", "/t/7k3mq2xa", "/nothing-here"] {
+        let (code, text) = ask(shell, path, "evil.example", "").await;
+        assert_eq!(code, 421, "{path}: {text}");
+    }
 }
 
 /// RUN-8: this machine's address on the interface that routes outward, if
@@ -133,7 +141,7 @@ async fn spawn_at(reach: std::net::IpAddr, args: &[&str]) -> (Server, u16, u16) 
         let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
         let (ws, shell) = (free_port().await, free_port().await);
         let fill = |a: &str| a.replace("{ws}", &ws.to_string()).replace("{shell}", &shell.to_string());
-        let child = Command::new(env!("CARGO_BIN_EXE_menger")).args(support::login_args())
+        let child = Command::new(env!("CARGO_BIN_EXE_menger")).args(["start", "--foreground"]).args(support::login_args())
             .args(["--port", &ws.to_string(), "--shell-port", &shell.to_string()])
             .arg("--db-path")
             .arg(dir.path().join("tickets.db"))

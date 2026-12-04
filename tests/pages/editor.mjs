@@ -20,7 +20,7 @@
 // `[data-action=new]`, `[data-field=find]`, `[data-action=notes]`.
 import { spawn } from "node:child_process";
 import { makeKey, writeSession } from "../../scripts/throwaway-login.mjs";
-import { sentCalls, synapse } from "../../scripts/ui-throwaway.mjs";
+import { chooseOption, sentCalls, synapse } from "../../scripts/ui-throwaway.mjs";
 
 const EPIC = "EDIT";
 const PAUSE = 600;
@@ -386,10 +386,27 @@ graph TD
       assert((await screen.locator("[data-surface=ticket-body], [data-surface=ticket-head], [data-half]").count()) === 0, "nothing drawn twice: no second pane");
       assert((await screen.locator("[data-surface=ticket-questions]").count()) === 1, "the questions under it");
       assert((await page.locator("[data-layout=page-editor][data-slot=top] [data-surface=app-top]").count()) === 1, "the app's top on the page");
-      await eventually("the document in the list, recent", async () => (await screen.locator(`[data-field=notes] [data-note=${id}][data-recent][data-current]`).count()) === 1, 5_000);
-      await page.evaluate(() => (location.hash = "#/"));
-      await eventually("#/ opens the last document", async () => (await screen.getAttribute("data-ticket")) === id, 5_000);
+      // NOTES-9 (the owner, 2026-11-17: "I want the notes viewer not to render tickets. I want it to
+      // show only docs"): a ticket on the surface is not in the list, and is not what `#/` opens.
+      await eventually("the list is up", async () => (await screen.locator("[data-field=notes] [data-action=new]").count()) === 1, 5_000);
+      await sleep(600);
+      assert((await screen.locator(`[data-field=notes] [data-note="${id}"]`).count()) === 0, "the ticket is not listed among the notes");
+      assert((await page.evaluate(() => JSON.parse(localStorage.getItem("menger.editor.recent") || "[]").length)) === 0, "and not kept among the recent");
       await shoot(page, "editor-screen");
+      // The ticket's own page does not make it what `#/notes` opens (EDITOR-4 did, before NOTES-9; DESIGN.200-27: `#/` is the workspace's).
+      await page.evaluate((h) => (location.hash = h), `#/ticket/${id}`);
+      await eventually("the ticket's page", async () => (await page.locator("[data-surface=ticket-body], [data-surface=ticket-view]").count()) >= 1, 8_000);
+      await sleep(400);
+      assert((await page.evaluate(() => localStorage.getItem("menger.editor.last"))) == null, "a ticket's page names no last for the editor");
+      await page.evaluate(() => (location.hash = "#/notes"));
+      await eventually("back on the screen", async () => (await page.locator("[data-surface=editor-screen]").count()) === 1, 8_000);
+      // A ticket a browser kept among the recent before NOTES-9 is not listed either.
+      await page.evaluate((id) => { localStorage.setItem("menger.editor.recent", JSON.stringify([{ id, title: "kept before", kind: "ticket" }])); localStorage.setItem("menger.editor.last", id); }, id);
+      await page.evaluate(() => (location.hash = "#/notes"));
+      await eventually("#/notes opens no ticket", async () => (await screen.getAttribute("data-ticket")) == null && (await screen.locator("[data-welcome]").count()) === 1, 5_000);
+      await page.reload();
+      await eventually("the screen again", async () => (await page.locator("[data-surface=editor-screen] [data-welcome]").count()) === 1, 8_000);
+      assert((await page.locator(`[data-surface=editor-screen] [data-field=notes] [data-recent]`).count()) === 0, "a ticket kept among the recent before is not listed");
     } finally {
       await context.close();
     }
@@ -431,9 +448,12 @@ graph TD
       await caretAt(page, "a new page".length);
       await page.keyboard.type(" more");
       // NOTES-4: on a note the list is a drawer at every width — opened by the bar's `notes`.
+      // NOTES-9: it lists notes alone — the ticket this page began on is not in it; back to it by its address.
       await screen.locator("[data-action=notes]").click();
-      await screen.locator(`[data-field=notes] [data-note=${first}]`).first().click();
-      // V2-42: by its uid, `#/t/<uid>/<ID>-<slug>/edit` (the recent row carries the uid), else by its id.
+      assert((await screen.locator(`[data-field=notes] [data-note="${first}"]`).count()) === 0, "the ticket is not among the notes");
+      assert((await screen.locator(`[data-field=notes] [data-note="${made}"][data-recent]`).count()) === 1, "the note is, recent");
+      await page.evaluate((h) => (location.hash = h), `#/edit/${first}`);
+      // V2-42: `#/edit/<id>` becomes `#/t/<uid>/<ID>-<slug>/edit` in place.
       await eventually("the ticket again, in the editor", async () => { const h = await hash(page); return h === `#/edit/${first}` || new RegExp(`^#/t/[0-9a-z]{8}/${first}(-[a-z0-9-]*)?/edit$`).test(h); }, 5_000);
       await eventually("the doc kept what was typed", async () => docOf(made).body === "a new page more", 5_000);
       assert(get(first).body === "start\n", "and the ticket is untouched");
@@ -441,6 +461,13 @@ graph TD
       sy("notes", "rename", "--id", made, "--title", "The kiln, weekly");
       await screen.locator("[data-field=find]").fill("kiln week");
       await eventually("found", async () => (await screen.locator(`[data-field=notes] [data-note="${made}"]`).count()) === 1, 5_000);
+      // And by its words: a word of the body alone finds it, with the passage it matched, the word marked.
+      await screen.locator("[data-field=find]").fill("more");
+      await eventually("found by its text, the passage shown", async () =>
+        (await screen.locator(`[data-field=notes] [data-note="${made}"] [data-field=snippet] mark`).allInnerTexts()).some((t) => t.toLowerCase() === "more"), 5_000);
+      // Its rows keep their height: none is shrunk to a sliver.
+      const heights = await screen.locator("[data-field=notes] .note").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+      assert(heights.every((h) => h >= 24), `every row its own height: ${heights.join(",")}`);
       await shoot(page, "editor-notes");
     } finally {
       await context.close();
@@ -581,7 +608,7 @@ graph TD
       await page.evaluate(({ s }) => { const v = document.querySelector(s).editorView; v.focus(); v.dispatch({ selection: { anchor: 15, head: 27 } }); }, { s: BODY });
       await ed.locator("[data-action=ask-open]").click();
       await ed.locator("[data-ask] [data-field=instruction]").fill("Still twice?");
-      await ed.locator("[data-ask] [data-field=to-whom]").selectOption("agent");
+      await chooseOption(ed.locator("[data-ask] [data-field=to-whom]"), "agent");
       await ed.locator("[data-ask] [data-action=ask]").click();
       const card = ed.locator("[data-field=margin] [data-thread]");
       await eventually("a card in the margin", async () => (await card.count()) === 1 && (await card.innerText()).includes("twice a week"), 5_000);
@@ -625,10 +652,86 @@ graph TD
       await caretAt(page, "above".length);
       await pasteFile(page, PNG_2X1, "image/png", "the curve.png");
       await eventually("the doc names the image", async () => /!\[the curve\]\(media:[0-9a-f]{64}\)/.test(docOf(id).body), 8_000);
+      await page.keyboard.type("The next paragraph.");
+      await eventually("typing continues below the pasted image without moving the caret", async () =>
+        /!\[the curve\]\(media:[0-9a-f]{64}\)\n\nThe next paragraph\./.test(docOf(id).body), 5_000);
       const put = (await sentCalls(page)).find((c) => c.method === "media.put");
       assert(put.params.note === id && put.params.ticket === undefined, `put for the doc: ${JSON.stringify(Object.keys(put.params))}`);
       await caretAt(page, 0);
       await eventually("drawn from the shell", async () => (await ed.locator(".blk img").count()) === 1, 5_000);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // NOTES-11: the owner, writing a note: "I would also like to see the image as I talk"; "border the images,
+  // shrink them down and make them clickable to enlarge"; "make it so no text can be inline with an image".
+  await test("a_pasted_picture_stays_drawn_on_the_caret_line_with_the_words_under_it", async () => {
+    const id = sy("notes", "create", "--title", "Talking over a picture", "--body", bodyFile("talking", "above\n")).find((e) => e.type === "created").note.id;
+    const { context, page, ed } = await openDoc(id);
+    try {
+      // A tall picture (40 × 3000), so its cap shows.
+      const tall = await page.evaluate(() => { const c = document.createElement("canvas"); c.width = 40; c.height = 3000; const g = c.getContext("2d"); g.fillStyle = "#5a8"; g.fillRect(0, 0, 40, 3000); return c.toDataURL("image/png").split(",")[1]; });
+      await caretAt(page, "above".length);
+      await pasteFile(page, tall, "image/png", "the tower.png");
+      await eventually("the note names the picture", async () => /!\[the tower\]\(media:[0-9a-f]{64}\)/.test(docOf(id).body), 8_000);
+      const hash = /media:([0-9a-f]{64})/.exec(docOf(id).body)[1];
+      // The caret on the picture's line, after it; words typed there.
+      const end = (await src(page)).indexOf(`media:${hash})`) + `media:${hash})`.length;
+      await caretAt(page, end);
+      await page.keyboard.type(" words under it");
+      await eventually("typed on the picture's line", async () => (await src(page)).includes(`media:${hash}) words under it`), 3_000);
+      const pic = ed.locator("[data-field=pictures] img");
+      await eventually("the picture drawn with the caret on its line", async () => (await pic.count()) === 1 && (await pic.evaluate((i) => i.complete && i.naturalHeight === 3000)), 5_000);
+      assert((await pic.getAttribute("src")).endsWith(`/media/${hash}`), "from the shell");
+      const look = async (img) => img.evaluate((i, s) => {
+        const v = document.querySelector(s).editorView;
+        const at = v.state.doc.toString().indexOf("words under it");
+        const r = i.getBoundingClientRect(), col = document.querySelector("[data-col=note]").clientHeight, cs = getComputedStyle(i);
+        return { top: r.top, bottom: r.bottom, h: r.height, col, border: parseFloat(cs.borderTopWidth), words: v.coordsAtPos(at)?.top ?? null, head: v.state.selection.main.head, focus: v.hasFocus };
+      }, BODY);
+      const a = await look(pic);
+      assert(a.border >= 1, `bordered: ${a.border}`);
+      assert(a.h > 20 && a.h <= a.col / 3 + 1, `no taller than a third of the column (${a.col}): ${a.h}`);
+      assert(a.words != null && a.words >= a.bottom - 1, `the words under it: picture ${a.top}–${a.bottom}, words at ${a.words}`);
+      // A click opens it large; Escape closes it; the caret was where it was.
+      const ZOOM = "dialog[data-surface=image-zoom]";
+      await pic.click();
+      await eventually("open large", async () => page.evaluate((z) => document.querySelector(z)?.open === true, ZOOM), 3_000);
+      assert((await page.evaluate((z) => document.querySelector(z).querySelector("[data-field=image]").getAttribute("src"), ZOOM)).endsWith(`/media/${hash}`), "the same picture, large");
+      await page.keyboard.press("Escape");
+      await eventually("Escape closes it", async () => page.evaluate((z) => document.querySelector(z)?.open === false, ZOOM), 3_000);
+      assert((await look(pic)).head === a.head, "the caret stayed where it was");
+      // Away from the caret, drawn: the same — bordered, capped, alone on its line, the words under it, and it zooms.
+      await page.evaluate((s) => document.querySelector(s).editorView.contentDOM.blur(), BODY);
+      const drawn = ed.locator(`.blk img[src$="/media/${hash}"]`);
+      await eventually("drawn as its block", async () => (await drawn.count()) === 1 && (await ed.locator("[data-field=pictures]").count()) === 0, 5_000);
+      const d = await drawn.evaluate((i) => {
+        const r = i.getBoundingClientRect(), cs = getComputedStyle(i);
+        const p = i.closest(".blk");
+        const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+        let words = null;
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) { const k = n.data.indexOf("words under it"); if (k >= 0) { const g = document.createRange(); g.setStart(n, k); g.setEnd(n, k + 5); words = g.getBoundingClientRect().top; } }
+        return { bottom: r.bottom, h: r.height, border: parseFloat(cs.borderTopWidth), words, col: document.querySelector("[data-col=note]").clientHeight };
+      });
+      assert(d.border >= 1 && d.h > 20 && d.h <= d.col / 3 + 1 && d.words != null && d.words >= d.bottom - 1, `drawn: bordered, capped, the words under it: ${JSON.stringify(d)}`);
+      await drawn.click();
+      await eventually("drawn, it opens large too", async () => page.evaluate((z) => document.querySelector(z)?.open === true, ZOOM), 3_000);
+      await page.keyboard.press("Escape");
+      await eventually("and Escape closes it", async () => page.evaluate((z) => document.querySelector(z)?.open === false, ZOOM), 3_000);
+      // Words written before a picture on its line are drawn under it as well; the note's text is as written.
+      const body = docOf(id).body;
+      await caretAt(page, body.indexOf(`![the tower]`));
+      await page.keyboard.type("before ");
+      await eventually("typed before it", async () => docOf(id).body.includes(`before ![the tower](media:${hash}) words under it`), 5_000);
+      await page.evaluate((s) => document.querySelector(s).editorView.contentDOM.blur(), BODY);
+      await eventually("words before it drawn under it", async () => drawn.evaluate((i) => {
+        const p = i.closest(".blk");
+        const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) { const k = n.data.indexOf("before"); if (k >= 0) { const g = document.createRange(); g.setStart(n, k); g.setEnd(n, k + 6); return g.getBoundingClientRect().top >= i.getBoundingClientRect().bottom - 1; } }
+        return false;
+      }).catch(() => false), 5_000);
+      await shoot(page, "note-picture");
     } finally {
       await context.close();
     }
@@ -1168,6 +1271,42 @@ graph TD
         const marks = boxed.filter((x) => !x.startsWith("blockquote") && !x.startsWith("hr") && !x.startsWith("a."));
         assert(marks.length === 0, `${where}: no house mark (or block) draws a border, a background or a shadow: ${JSON.stringify(marks.slice(0, 8))}`);
       }
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test("svelte_fences_highlight_scripts_blocks_and_expressions", async () => {
+    const source = [
+      '<script lang="ts">',
+      '  let count: number = $state(1)',
+      '</script>',
+      '{#if count}<TicketTitle title={item.title} />{:else}empty{/if}',
+      '<style>p { color: red }</style>',
+    ].join("\n");
+    const body = "A component\n\n```svelte\n" + source + "\n```";
+    const id = make("Svelte highlighting", body);
+    const { context, page, ed } = await open(id);
+    try {
+      const checkTokens = async (region) => {
+        const expected = [
+          ["tok-keyword", "let"], ["tok-meta", "$state"], ["tok-number", "1"],
+          ["tok-keyword", "if"], ["tok-keyword", "else"], ["tok-className", "TicketTitle"],
+          ["tok-propertyName", "title"], ["tok-propertyName", "color"],
+        ];
+        for (const [cls, word] of expected) {
+          const words = await region.locator("." + cls).allTextContents();
+          assert(words.includes(word), `${word} should be highlighted as ${cls}`);
+        }
+      };
+      const painted = ed.locator('[data-surface=code-paint][data-lang=svelte][data-state=painted]');
+      await painted.waitFor();
+      await checkTokens(painted);
+      assert(await painted.locator("code").textContent() === source, "highlighting preserves the Svelte source");
+      await caretAt(page, body.indexOf("let count"));
+      const lines = ed.locator(".cm-line.eb-fence");
+      await lines.locator(".tok-meta").first().waitFor();
+      await checkTokens(lines);
     } finally {
       await context.close();
     }

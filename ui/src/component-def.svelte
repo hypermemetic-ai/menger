@@ -16,7 +16,7 @@
 
 <script>
   import { onDestroy } from "svelte";
-  import { listen, registry, want } from "./tag-components.svelte";
+  import { known, listen, registry, want } from "./tag-components.svelte";
   let { name, source, html = false, v1 = false, card = null } = $props();
 
   let open = $state(opened.has(name));
@@ -25,7 +25,8 @@
 
   let tick = $state(0);
   onDestroy(listen(() => tick++));
-  want();
+  // SHELL.176-7: the table asks for the names on screen alone — this definition's.
+  want([name]);
 
   const said = $derived.by(() => {
     tick;
@@ -35,7 +36,7 @@
       if (r.state === "authored") return { state: "authored", text: `saved · ${r.own ? "your namespace, drawn framed" : "the live bundle, drawn natively"} · version ${String(r.version).slice(0, 12)}` };
       return { state: "refused", text: `not saved · ${r.reason}${r.line != null ? ` · line ${r.line}` : ""}: ${r.message}` };
     }
-    if (!registry.ready) return { state: "unknown", text: "" };
+    if (!known(name)) return { state: "unknown", text: "" };
     const row = registry.table.get(name);
     if (row?.from === "bundle") return { state: "authored", text: "in the live bundle · drawn natively" };
     if (row && row.source === source) return { state: "authored", text: `saved · ${row.by ?? row.author}'s, drawn framed · version ${String(row.version).slice(0, 12)}` };
@@ -51,7 +52,7 @@
 </div>
 
 <style>
-  .def { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 2px 0 6px; font-family: var(--font-text); font-size: 11px; color: var(--muted); }
+  .def { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 2px 0 6px; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
   .tag { color: var(--ink); }
   .def[data-state=refused] .line { color: var(--warn); }
   .def[data-state=authored] .line { color: var(--live); }

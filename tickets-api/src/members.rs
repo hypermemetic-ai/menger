@@ -17,7 +17,7 @@
 //! | `deployer` | read under the scope, and record its deployments — a CI's key (DEPLOY-14) |
 
 use crate::address::{Address, OrgId, ShortcodeId, TicketId};
-use crate::vocab::{GrantedBy, Grantee, Principal, TeamName};
+use crate::vocab::{GrantedBy, Grantee, Principal, RequestId, RequestState, TeamName};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;
@@ -36,6 +36,8 @@ use std::str::FromStr;
 pub enum Role {
     /// CHAT-16: chat only.
     Chatter,
+    /// Private ACP attachments, with no ticket permissions.
+    AgentUser,
     Viewer,
     Deployer,
     Editor,
@@ -45,6 +47,7 @@ pub enum Role {
 impl Role {
     pub const fn as_str(self) -> &'static str {
         match self {
+            Role::AgentUser => "agent_user",
             Role::Chatter => "chatter",
             Role::Viewer => "viewer",
             Role::Deployer => "deployer",
@@ -64,12 +67,13 @@ impl FromStr for Role {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_lowercase().as_str() {
+            "agent_user" => Ok(Role::AgentUser),
             "chatter" => Ok(Role::Chatter),
             "viewer" => Ok(Role::Viewer),
             "deployer" => Ok(Role::Deployer),
             "editor" => Ok(Role::Editor),
             "admin" => Ok(Role::Admin),
-            other => Err(format!("unknown role `{other}` — the roles are viewer, editor, admin, deployer, chatter")),
+            other => Err(format!("unknown role `{other}` — the roles are viewer, editor, admin, deployer, chatter, agent_user")),
         }
     }
 }
@@ -197,6 +201,24 @@ impl TryFrom<&str> for Scope {
 // ACCESS-8: on the wire as its text, the string it always was.
 as_text!(Scope, "A grant's scope as kept: *, an organization (acme:), a shortcode in one by its identity (acme:MENGER), under a ticket's key (under MENGER-12: it and its subtree), or a ticket's key (MENGER-12: it alone)");
 
+/// KEEL-48 (ONE-6): why `text` is a word the platform owns in a scope and
+/// no scope of tickets — an address (`/tickets.*`, `/members`: a door on an
+/// activation's methods, which holds no data) or `self` (the service
+/// called: the platform reads it as `*`). menger's grants and ceilings are
+/// on tickets, so every scope a reader writes refuses both, named, rather
+/// than read `self` as a shortcode `SELF` or keep an address as data.
+/// `None`: not one of them.
+pub fn platform_word(text: &str) -> Option<String> {
+    let t = text.trim();
+    if t.starts_with('/') {
+        return Some(format!(
+            "`{t}` is an address — the platform's door on an activation's methods, never tickets; menger keeps grants on tickets: `*`, an organization (`acme:`), a shortcode (`acme:MENGER`), `under` a ticket or a ticket"
+        ));
+    }
+    t.eq_ignore_ascii_case("self")
+        .then(|| format!("`{t}` is the platform's word for the service called, which it reads as `*`; menger takes no scope by it — write `*`"))
+}
+
 /// A scope as a reader writes it, checked for its spelling only: `*`, an
 /// organization (`acme:`), or a shortcode by any short form of its address
 /// (`acme:MENGER/THEME`, `MENGER/THEME`, `IDENTITY`) — its codes upper
@@ -211,13 +233,16 @@ pub fn scope_of(text: &str) -> Result<String, String> {
     if t == EVERYWHERE {
         return Ok(t.to_string());
     }
+    if let Some(why) = platform_word(t) {
+        return Err(why);
+    }
     let refused = || {
         format!("`{t}` is not a scope: `*`, an organization (`acme:`), a shortcode in one (`acme:MENGER`, or `IDENTITY` where one organization has it), `under` a ticket (`under MENGER-12`: it and its subtree) or a ticket (`MENGER-12`: it alone)")
     };
     // ACCESS-21: a ticket's subtree — `under` and a ticket's address.
     if let Some(rest) = t.strip_prefix("under ").or_else(|| t.strip_prefix("UNDER ")) {
         return match Address::parse(rest.trim()) {
-            Ok(a) if a.names_ticket() && rest.len() <= 160 => Ok(format!("{UNDER}{a}")),
+            Ok(a) if a.names_ticket() && rest.len() <= crate::vocab::ADDRESS_MAX => Ok(format!("{UNDER}{a}")),
             _ => Err(refused()),
         };
     }
@@ -231,8 +256,9 @@ pub fn scope_of(text: &str) -> Result<String, String> {
         return Ok(t.to_string());
     }
     match Address::parse(t) {
-        // ACCESS-21: a ticket's address is the ticket alone.
-        Ok(a) if t.len() <= 160 => Ok(a.to_string()),
+        // ACCESS-21: a ticket's address is the ticket alone. ACCESS-72: as
+        // long as any address, an email's organization's included.
+        Ok(a) if t.len() <= crate::vocab::ADDRESS_MAX => Ok(a.to_string()),
         _ => Err(refused()),
     }
 }
@@ -291,6 +317,119 @@ pub struct TeamMember {
     pub at: i64,
 }
 
+/// ACCESS-66: a principal's request for a role in an organization — made
+/// by any signed-in principal (`members.access.request`), decided by an
+/// admin of the organization or of `*` (`approve`, `decline`), or taken
+/// back (`withdraw`). One open request per principal, organization and
+/// role; the absent fields are `null`. An admin's rows (`list`, and the
+/// answers of `approve` and `decline`) name people as the directory does
+/// (ACCESS-65): by `member`, an opaque id, and `name` — never a principal
+/// ([`AccessRequest::for_admins`]); the requester's own (`mine`, `request`,
+/// `withdraw`) by `principal`, the decider by `decided_by_member` and
+/// `decided_by_name` ([`AccessRequest::for_requester`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct AccessRequest {
+    pub id: RequestId,
+    /// Who asks — in the requester's own rows; `null` in an admin's.
+    pub principal: Option<Principal>,
+    /// Who asks, as `members.directory` names it — in an admin's rows; `null` in the requester's.
+    pub member: Option<crate::vocab::MemberId>,
+    /// Its display name when it asked, when it had one.
+    pub name: Option<String>,
+    /// The organization asked, by its name now.
+    pub org: OrgId,
+    /// The role asked for — never admin.
+    pub role: Role,
+    /// Why, in the requester's words.
+    pub note: Option<String>,
+    pub state: RequestState,
+    /// When it was asked (the last time, for one asked again while open), unix seconds.
+    pub asked_at: i64,
+    /// When it was decided or withdrawn, unix seconds.
+    pub decided_at: Option<i64>,
+    /// Who decided it — only when it is no other person's principal: the
+    /// requester's own withdrawal, or `--admin`.
+    pub decided_by: Option<GrantedBy>,
+    /// Who decided it, as `members.directory` names it.
+    pub decided_by_member: Option<crate::vocab::MemberId>,
+    /// The decider's display name when it decided, when it had one.
+    pub decided_by_name: Option<String>,
+    /// Why, in the deciding admin's words.
+    pub decision_note: Option<String>,
+    /// Where the role was granted, when it was: the organization, or a scope inside it.
+    pub granted_scope: Option<Scope>,
+}
+
+impl AccessRequest {
+    /// The row as an admin reads it: each principal in it replaced by its
+    /// directory id, `member_of`'s (ACCESS-65's rule: an admin is handed
+    /// opaque ids and a key only on `members.public_key`).
+    pub fn for_admins(self, member_of: impl Fn(&Principal) -> crate::vocab::MemberId) -> Self {
+        let decider = match &self.decided_by {
+            Some(GrantedBy::Principal(p)) => Some(p.clone()),
+            _ => None,
+        };
+        Self {
+            member: self.principal.as_ref().map(&member_of),
+            principal: None,
+            decided_by_member: decider.as_ref().map(&member_of),
+            decided_by: if decider.is_some() { None } else { self.decided_by },
+            ..self
+        }
+    }
+
+    /// The row as its requester reads it: its own `principal` kept; the
+    /// decider named by `decided_by_member` and `decided_by_name`, and by
+    /// `decided_by` only when that is no other person's principal (its own
+    /// withdrawal, or `--admin`) — a requester is handed no admin's key, as
+    /// an admin is handed none of the requester's (ACCESS-65).
+    pub fn for_requester(self, member_of: impl Fn(&Principal) -> crate::vocab::MemberId) -> Self {
+        let decider = match &self.decided_by {
+            Some(GrantedBy::Principal(p)) => Some(p.clone()),
+            _ => None,
+        };
+        let another = decider.as_ref().is_some_and(|d| self.principal.as_ref() != Some(d));
+        Self {
+            decided_by_member: decider.as_ref().map(&member_of),
+            decided_by: if another { None } else { self.decided_by },
+            ..self
+        }
+    }
+}
+
+/// ACCESS-66: what `members.access`'s methods yield.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AccessEvent {
+    /// `request`'s answer: the request as kept (the same one, its note the
+    /// later, when it was open already).
+    Requested { request: AccessRequest },
+    /// One request — a row of `mine` and of `list`.
+    Request { request: AccessRequest },
+    /// The end of a `mine` or `list` page: `next` is the `after` that reads
+    /// on, `remaining` how many are beyond this page.
+    Page { next: Option<RequestId>, remaining: u64 },
+    /// `withdraw`'s answer.
+    Withdrawn { request: AccessRequest },
+    /// `approve`'s answer: the request closed as granted, and the grant as kept.
+    Approved { request: AccessRequest, grant: Grant },
+    /// `approve`'s answer when the requester holds another `role` on the
+    /// `scope` it would grant on and `replace` was not true: nothing
+    /// granted, the request still open. Approved with `replace: true`, the
+    /// grant replaces it.
+    Held { request: AccessRequest, role: Role, scope: Scope },
+    /// `decline`'s answer.
+    Declined { request: AccessRequest },
+    /// A refusal, naming the problem; nothing was changed.
+    Error { message: String },
+}
+
+impl plexus_client::FromClientError for AccessEvent {
+    fn from_client_error(error: plexus_client::ClientError) -> Self {
+        AccessEvent::Error { message: error.to_string() }
+    }
+}
+
 /// What the `members` activation's methods yield.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -306,7 +445,16 @@ pub enum MembersEvent {
         provider: Option<String>,
         /// When they first signed in without access, unix seconds.
         since: i64,
+        /// ACCESS-73: the note they left for the admins (`members.note`), when they left one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        /// ACCESS-73: when they wrote it, unix seconds.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        noted_at: Option<i64>,
     },
+    /// ACCESS-73: the note the caller left for the admins — `note`'s answer,
+    /// and `mine`'s after `me` while they have one.
+    Note { note: String, at: i64 },
     /// `mine`: who the caller is — before their teams and grants.
     Me { principal: Option<String>, name: Option<String>, admin_everywhere: bool },
     /// ACCESS-22: a team as it stands — `teams.list`, `teams.show`'s first,
@@ -386,6 +534,49 @@ mod tests {
             assert_eq!(Scope::stored(old), None, "{old}");
         }
     }
+
+    // ── KEEL-48 (ONE-6): `/…` and `self` are the platform's ──────────
+
+    /// What a reader may write as a scope is refused when it is the
+    /// platform's word, and the refusal says whose.
+    fn refused_as_the_platforms(text: &str) -> bool {
+        scope_of(text).is_err_and(|why| why.contains("platform"))
+    }
+
+    #[test]
+    fn a_member_is_granted_no_address_and_no_self() {
+        for address in ["/tickets.*", "/tickets", "/members", "/auth.grant", "/MENGER", "/acme:", "/*", " /ui.* "] {
+            assert!(refused_as_the_platforms(address), "{address}");
+        }
+        for word in ["self", "Self", "SELF"] {
+            assert!(refused_as_the_platforms(word), "{word}");
+        }
+        // A shortcode called SELF is still a scope by its organization.
+        assert_eq!(scope_of("acme:SELF").unwrap(), "acme:SELF");
+    }
+
+    /// Every form a grant is kept in, one of each.
+    fn every_kept_form() -> Vec<Scope> {
+        let acme = OrgId::new("acme").unwrap();
+        vec![
+            Scope::Everywhere,
+            Scope::Org(acme.clone()),
+            Scope::Shortcode { org: acme, id: ShortcodeId::new("MENGER.12") },
+            Scope::Under(TicketId::new("MENGER-12")),
+            Scope::Ticket(TicketId::new("MENGER-12")),
+        ]
+    }
+
+    #[test]
+    fn no_kept_scope_begins_with_a_slash_or_is_self() {
+        for kept in every_kept_form() {
+            let text = kept.text();
+            assert!(!text.starts_with('/') && text != "self", "{text}");
+            assert_eq!(Scope::stored(&text), Some(kept), "kept as it is written");
+            assert_eq!(Scope::stored(&format!("/{text}")), None, "/{text} is no kept scope");
+        }
+        assert_eq!(Scope::stored("self"), None);
+    }
 }
 
 /// MACRO-21: the emitted client implements the activation's trait; a client
@@ -394,4 +585,51 @@ impl plexus_client::FromClientError for MembersEvent {
     fn from_client_error(error: plexus_client::ClientError) -> Self {
         MembersEvent::Error { message: error.to_string() }
     }
+}
+
+/// ACCESS-69: how a member signs in, as their own last sign-in said it. A
+/// provider says what it knows, so any of the four may be missing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct MemberIdentity {
+    /// The username the login provider gave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    /// The email the login provider gave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// The login provider, e.g. workos.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    /// How they signed in there, in the provider's word, e.g. githuboauth.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+}
+
+/// Permissions page results. Only an explicit reveal includes a public principal.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum DirectoryEvent {
+    Entry {
+        member: crate::vocab::MemberId,
+        names: Vec<String>,
+        scope: Scope,
+        role: Role,
+        operator: bool,
+        has_key: bool,
+        /// ACCESS-69: how this member signs in; absent when the service has kept nothing of it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        identity: Option<MemberIdentity>,
+    },
+    PublicKey { principal: Principal },
+    Saved,
+    Removed { existed: bool },
+    Error { message: String },
+}
+
+/// A displayed member or an explicitly supplied new grantee.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DirectorySubject {
+    Member(crate::vocab::MemberId),
+    New(Grantee),
 }

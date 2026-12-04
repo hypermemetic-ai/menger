@@ -56,9 +56,11 @@
 <script>
   import { untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
+  import { inOrg, activeOrg } from "./ticket-links.svelte";
 
   let { filter = null, after = null } = $props();
   const b = bus();
+  const organization = activeOrg(b);
   // PERF-22, FRAME-50: `after` names a bus topic to hear before the first
   // call — the board's frame passes "board.drawn", the rows being what the
   // person waits for; none (a page of its own, the sheet's tiles): at once.
@@ -70,7 +72,7 @@
   const wait = untrack(() => after);
   let drawn = $state(!wait);
   if (wait) b.on(wait, () => (drawn = true), { last: true });
-  const facets = live({ snapshot: "tickets.nav.facets", params: () => ({ filter: filter ?? null, base: "not category done" }), key: "field", when: () => drawn });
+  const facets = live({ snapshot: "tickets.nav.facets", params: () => ({ filter: inOrg(filter, organization.name), base: "not category done" }), key: "field", when: () => drawn });
   const byField = $derived(FIELDS.map((f) => [f, facets.rows.filter((r) => r.field === f)]).filter(([, rows]) => rows.length > 0));
 
   function narrow(field, rule) {
@@ -108,12 +110,12 @@
 
 <style>
   .nav-facets { display: block; padding: 8px 10px 12px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); background: var(--panel); }
-  .nf-head { display: flex; gap: 6px; align-items: baseline; margin: 0 0 8px; font-size: 11px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .nf-head { display: flex; gap: 6px; align-items: baseline; margin: 0 0 8px; font-size: 13px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
   .nf-of { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; letter-spacing: 0; color: var(--accent); }
   .nf-field { margin-bottom: 8px; }
-  .nf-name { display: block; margin-bottom: 3px; font-size: 11px; color: var(--muted); }
+  .nf-name { display: block; margin-bottom: 3px; font-size: 13px; color: var(--muted); }
   .nf-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-  .nf-chip { display: inline-flex; gap: 5px; align-items: center; padding: 0 3px 0 8px; font: inherit; font-size: 11px; line-height: 20px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); cursor: pointer; transition: background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
+  .nf-chip { display: inline-flex; gap: 5px; align-items: center; padding: 0 3px 0 8px; font: inherit; font-size: 13px; line-height: 20px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); cursor: pointer; transition: background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
   .nf-chip:hover, .nf-chip:global([data-sheet~=hover]) { color: var(--ink); background: var(--hover); border-color: var(--muted); }
   .nf-chip:focus-visible, .nf-chip:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .nf-chip[data-selected], .nf-chip:global([data-sheet~=selected]) { color: var(--accent); background: var(--sel); border-color: var(--accent); }
@@ -130,7 +132,7 @@
   .nf-field[data-field=status] .nf-chip[data-value=Canceled] .nf-v { color: var(--st-canceled-fg); }
   .nf-field[data-field=status] .nf-chip[data-value=Epic] .nf-v { color: var(--st-epic-fg); }
   .nf-field[data-field=status] .nf-chip[data-value=Doc] .nf-v { color: var(--st-doc-fg); }
-  .nf-note { margin: 4px 0; font-size: 11px; color: var(--muted); }
+  .nf-note { margin: 4px 0; font-size: 13px; color: var(--muted); }
   .nf-note[data-refused] { color: var(--warn); }
   .nf-skel-wrap { display: flex; flex-direction: column; gap: 6px; }
   .nf-skel { display: block; height: 12px; border-radius: var(--radius-sm); background: var(--skeleton); animation: nf-pulse var(--motion-pulse) var(--ease) infinite alternate; }

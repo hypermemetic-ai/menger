@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Build a Menger UI with declaration-based suite selection and a versioned catalogue."""
+import argparse
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+
+
+def build(tool, args):
+    opts = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    opts.add_argument("-o", "--out", default="dist/ui.tar", type=Path)
+    opts.add_argument("--suite", action="append", help="include core plus this suite (repeatable)")
+    # Keep the framework's arguments intact. Locate its positional UI directory
+    # even when a caller puts engine, signing or contract options first.
+    our, forward = opts.parse_known_args(args)
+    value_flags = {"--engine", "--contract", "--contract-from", "--commit", "--name", "--profile",
+                   "--node-modules", "--service", "--key", "--key-file", "--as"}
+    skip = False
+    pos = None
+    for i, arg in enumerate(forward):
+        if skip:
+            skip = False
+        elif arg in value_flags:
+            skip = True
+        elif not arg.startswith("-"):
+            pos = i
+            break
+    if pos is None or any(x in forward for x in ("--prebuild", "--help", "-h")):
+        os.execv(tool, [tool, "build", *args])
+    ui = Path(forward[pos]).resolve()
+    modules = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    modules.add_argument("--node-modules")
+    nm = modules.parse_known_args(forward)[0].node_modules or os.getenv("PLEXUS_UI_NODE_MODULES")
+    if not nm:
+        nm = next((d / "node_modules" for d in (ui, *ui.parents)
+                   if (d / "node_modules/svelte/package.json").is_file()), None)
+    if not nm:
+        nm = Path(subprocess.check_output([HERE / "plexus-ui-src", "--node-modules"], text=True).strip()) / "node_modules"
+    if modules.parse_known_args(forward)[0].node_modules is None:
+        forward += ["--node-modules", str(nm)]
+    suites = json.loads(subprocess.check_output(["node", HERE / "component-suites.cjs", nm, ui / "src"]))
+    if not suites and not our.suite:
+        os.execv(tool, [tool, "build", *forward, "-o", str(our.out)])
+    our.out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=our.out.parent.resolve()) as tmp:
+        work = Path(tmp)
+        if our.suite:
+            keep = {"core", *our.suite}
+            unknown = keep - {"core", *suites.values()}
+            if unknown:
+                raise ValueError("unknown suite: " + ", ".join(sorted(unknown)))
+            omitted = {name for name, suite in suites.items() if suite not in keep}
+            stage = work / "ui"
+            (stage / "src").mkdir(parents=True)
+            for file in (ui / "src").iterdir():
+                if file.is_file() and file.stem not in omitted:
+                    shutil.copyfile(file, stage / "src" / file.name)
+            for name in ("index.html", "theme.toml"):
+                if (ui / name).exists():
+                    shutil.copyfile(ui / name, stage / name)
+            for name in ("routes.json", "slots.json"):
+                if not (ui / name).exists():
+                    continue
+                table = json.loads((ui / name).read_bytes())
+                if name == "routes.json":
+                    table = {route: target for route, target in table.items() if target not in omitted}
+                else:
+                    table = {layout: {slot: target for slot, target in slots.items() if target not in omitted}
+                             for layout, slots in table.items() if layout not in omitted}
+                (stage / name).write_text(json.dumps(table) + "\n")
+            if not any(arg == "--commit" or arg.startswith("--commit=") for arg in forward):
+                git = subprocess.run(["git", "-C", ui, "rev-parse", "--show-toplevel", "--short", "HEAD"],
+                                     text=True, capture_output=True)
+                if git.returncode == 0:
+                    top, head = git.stdout.splitlines()
+                    forward += ["--commit", Path(top).name + "@" + head]
+                else:
+                    forward += ["--commit", "unknown"]
+            forward[pos] = str(stage)
+        raw = work / "raw.tar"
+        subprocess.run([tool, "build", *forward, "-o", raw], check=True, stdout=subprocess.DEVNULL)
+        result = work / "ui.tar"
+        with tarfile.open(raw) as src, tarfile.open(result, "w", format=tarfile.GNU_FORMAT) as dst:
+            for member in src:
+                data = src.extractfile(member)
+                if member.name == "manifest.json":
+                    manifest = json.load(data)
+                    for name, entry in manifest["components"].items():
+                        entry["suite"] = suites.get(name, "core")
+                    body = (json.dumps(manifest, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+                    member.size = len(body)
+                    data = io.BytesIO(body)
+                dst.addfile(member, data)
+        os.replace(result, our.out)
+    print(our.out)
+
+
+if __name__ == "__main__":
+    try:
+        if sys.argv[2:3] != ["build"]:
+            sys.exit("usage: build-component-ui TOOL build [ARGS...]")
+        build(sys.argv[1], sys.argv[3:])
+    except (OSError, ValueError, subprocess.CalledProcessError) as e:
+        sys.exit(str(e))

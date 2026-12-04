@@ -39,6 +39,7 @@ pub use vocab::{AgentName, BuildStep, ComponentName, SlotProps, SlotSay, Version
 pub mod events;
 pub use events::{Anchor, Author, Building, Fill, Note, NotesEvent, HistoryRow, Present, Reply, Resolution, Slot, Thread, WatchEnd, Mark};
 pub mod store;
+mod search;
 pub use store::{Change, NotesStore, StoreError};
 pub mod crdt;
 pub mod presence;

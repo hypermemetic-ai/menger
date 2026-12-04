@@ -13,8 +13,11 @@
 </script>
 
 <section class="page page-blockers">
+  <span data-slot="studio" data-component="studio-open" data-standalone="true"></span>
   <WorkBlockers id={id}/>
 </section>
+
+<span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
 
 <style>
   .page-blockers { color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }

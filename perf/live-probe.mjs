@@ -48,7 +48,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const opt = (name, dflt) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : dflt; };
 const tokenFile = opt("--token-file", null);
-if (!tokenFile) { console.error("live-probe: --token-file FILE (a session token; never in argv)"); process.exit(2); }
+if (!tokenFile) { console.error("live-probe: --token-file FILE (a browser's session id; never in argv)"); process.exit(2); }
 const origin = opt("--origin", "https://app-test.menger.sh").replace(/\/$/, "");
 const runs = Number(opt("--runs", "5"));
 const route = opt("--path", "/");
@@ -56,7 +56,9 @@ const showMarks = args.includes("--marks");
 const token = readFileSync(tokenFile, "utf8").trim();
 const req = createRequire(path.join(here, "package.json"));
 const { chromium } = await import(req.resolve("playwright").replace(/index\.js$/, "index.mjs"));
-// A throwaway's shell (http) names its cookie by its port (scripts/throwaway-login.mjs).
+// A throwaway's shell (http) names its cookie by its port (scripts/throwaway-login.mjs). KEEL-48: the file holds
+// a BROWSER's session id (a signed-in browser's cookie) — plexus-login 0.5
+// takes an agent's minted token as no browser.
 const cookieName = origin.startsWith("https://") ? "__Host-menger_session" : `menger_session_${new URL(origin).port || 80}`;
 
 const MARKS = `(() => {

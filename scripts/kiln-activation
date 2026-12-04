@@ -46,9 +46,9 @@
 // file: it imports this file's own module by URL, once, and starts the
 // worker from the same URL. The kiln is in the bundle once.
 //
-// The text is rewritten for plexus-ui's linter, which reads `<name>.call(…)`
-// and `<name>.live(…)` as a call on the bus: each is written `<name>["call"](…)`
-// (LAYERS-12's first obstacle). Deterministic: the same packages write the
+// The text is rewritten for plexus-ui's linter, which reads `<name>.call(…)`,
+// `<name>.live(…)` and (plexus-ui 0.4, GAMMA-6) `<name>.stream(…)` as a call
+// on the bus: each is written `<name>["call"](…)` (LAYERS-12's first obstacle). Deterministic: the same packages write the
 // same bytes.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -122,8 +122,8 @@ try {
   const clientHash = /static readonly interface = "([0-9a-f]+)"/.exec(clientTs)?.[1];
   if (clientHash !== hash) die(`plexus-gen wrote interface ${clientHash}; the IR says ${hash}`);
 
-  // plexus-ui's linter reads `<name>.call(` / `.live(` as a call on the bus.
-  const unbus = (js) => js.replace(/(\b[A-Za-z_$][\w$]*)\.(call|live)\(/g, '$1["$2"](');
+  // plexus-ui's linter reads `<name>.call(` / `.live(` / `.stream(` (GAMMA-6) as a call on the bus.
+  const unbus = (js) => js.replace(/(\b[A-Za-z_$][\w$]*)\.(call|live|stream)\(/g, '$1["$2"](');
   // An ES module's text as a scope: its exports returned as one object, its imports from `from`.
   const scope = (name, js, from = {}) => {
     js = js.replace(/^import \{([^}]*)\} from "([^"]+)";?[ \t]*$/gm, (_, names, spec) => {

@@ -22,45 +22,147 @@ cargo install menger
 menger start
 ```
 
-That is the whole first run (DIST-14, DIST-21). `menger start` — or `menger`
-alone, the same thing — keeps its data in `~/.local/share/menger`
-(`local.db`; `--data-dir`, `--db-path`), listens on this machine only, and
-prints where to open it and how an agent reaches it:
+That is the whole first run (DIST-14, DIST-21, DIST-26). `menger start`
+keeps its data in `~/.local/share/menger` (`local.db`; `--data-dir`,
+`--db-path`), listens on this machine only, **runs in the background and
+gives the terminal back** (DIST-29), and prints where to open it, who reaches
+it, how an agent adds it, its log and how to stop it:
 
 ```
-menger 0.8.0 — running
-  open:  http://127.0.0.1:4456/login?once=…   (one-time; `menger login` for another)
-  agents: synapse -P 4455 _login menger --key menger-local --as menger-local
-  mcp:   claude mcp add --scope user menger -- menger mcp
+menger 0.12.0 — running
+  open:  http://127.0.0.1:4456/
+  who:   anyone on this machine reaches this menger as its admin (it has no login)
+  mcp:   claude mcp add --transport http menger http://127.0.0.1:4456/mcp
   data:  ~/.local/share/menger/local.db
-  stop:  Ctrl-C
-
-  keys:  o + Enter opens the app · a + Enter adds menger to Claude Code
+  log:   ~/.local/share/menger/menger.log
+  stop:  menger stop
 ```
 
-**The `mcp:` line is the whole of an agent's setup** (DIST-21). It adds
-`menger mcp` to Claude Code as an MCP server it runs itself; any client
-that runs a command takes the same `menger mcp`. **`menger mcp`** is MCP on
+**`menger start` is the one way the binary starts a server** (DIST-29;
+owner, 2026-11-20: "update the menger cli to start menger in the bg by
+default", and "just `menger` is equal to `menger --help` and to start
+requires `menger start`"). Bare `menger` prints `menger --help` and exits 0,
+starting nothing. Flags with no command (`menger --data-dir D -p P`, a
+launcher written for menger before 0.11) start nothing either: it says the
+line with `start` in it and exits 2. `menger --verify-derived` is a check,
+not a start, and runs as before.
+
+- **In the background** (`src/background.rs`): `menger start` starts this
+  binary again as the server — in a session of its own, its input the null
+  device, its output appended to `menger.log` in the data directory (0600;
+  past 16 MiB it moves to `menger.log.1`, one generation kept) — waits until
+  it listens (as long as it lives: a large store opens for minutes, and
+  after five seconds it says so and names the log), prints the banner and
+  exits 0. With a pipe on stdout and stderr (an agent's shell tool, `menger
+  start 2>&1 | cat`) it returns the same way: the server holds none of the
+  caller's descriptors. A start that fails — a refusal, a port that is
+  taken — prints what the server said and exits with its code, leaving no
+  server. `--open` opens the browser from the command.
+- **One server per data directory.** A second `menger start` on a data
+  directory whose server runs (its `local.json` names a live menger that
+  answers on its port) starts nothing, says so, prints that server's banner
+  and exits 0. A `local.json` left by a server that was killed stops nothing.
+- **`menger stop`** sends SIGTERM to the server running on `--data-dir`,
+  waits until it has gone and its ports are free, and exits 0; with none
+  running there it says so and exits 0. It trusts `local.json` only when its
+  pid is alive, is a menger, started when the file says, and its port
+  answers: a pid another program now has is never signalled. The server ends
+  cleanly on SIGTERM or Ctrl-C (exit 0, its `local.json` removed).
+  **`menger status`** prints the running server's banner (with login, a
+  fresh one-time link) and exits 0, or says none runs there and exits 1.
+- **`menger start --foreground`** (or `MENGER_FOREGROUND=1`) is the server
+  of before, in this terminal: the banner with `stop:  Ctrl-C`, on a
+  terminal the `keys:` line below, the log on stderr, ended by Ctrl-C or
+  SIGTERM. Everything that runs menger as a child or under a supervisor runs
+  `menger start --foreground`: `deploy/launch/run-menger` (so the image and
+  the systemd unit, which also set `MENGER_FOREGROUND=1`), `deploy/pipeline`,
+  the tests, `scripts/ui-throwaway.mjs`, `scripts/package --check`, perf and
+  the scale harness. A launcher that forgets it fails at once: its main
+  process exits 0 when the server listens (a supervisor sees it gone), and
+  one with no `start` exits 2.
+
+**The default build has no login; login is a build feature** (DIST-26;
+owner, 2026-11-18: "we need a passwordless menger to be a possible flag for
+the binary to be built with … but we need the default menger binary to not
+be built with login"; and 2026-11-11: "I would like cargo binstall, menger
+start to just work; no login. local only. mcp accessible openly etc.").
+`cargo install menger`, `cargo binstall menger` and `cargo build -p menger`
+are that build. It serves this machine alone, and answers a request that
+carries no credential as its **local admin** — the app's pages and every
+route of the shell, a WebSocket connection (synapse with no `_login`:
+`synapse -P 4455 menger tickets health`), and `/mcp`. Its key is made as
+before (`local.key`, 0600, in the data directory) and the gate still decides
+every call: the caller is the local admin, never nobody. A credential that
+is presented is checked as before — a session or a key proof of this server
+— and a bad one is refused 401.
+
+- **It never serves beyond this machine.** It refuses to start, exits 1
+  and binds nothing, saying `cargo install menger --features login`, when
+  given `--bind` beyond loopback, a `--public-url` off this machine, or any
+  flag that names a provider, a sign-in, a proxy or another origin
+  (`--auth-provider`, `--identity`, `--dev-login`, `--login-*`,
+  `--allowed-host`, `--allowed-origin`, `--trusted-proxy`,
+  `--mcp-authorization-server`, `--frame-ancestor`, `--live-origin`,
+  `--return-origin`, `--session-*`), on the command line or in the
+  environment. None of them is in its `--help` or `--help-all`.
+- **Another site's page and a proxy get nothing.** With a login, a request
+  from another site came without the session cookie (SameSite); without one,
+  these are all that stand between another site's page and the tracker, so
+  every route of the shell refuses 403 a request whose `Origin` is not the
+  app's own, one a browser marks `Sec-Fetch-Site` other than `same-origin`
+  or `none` — unless it is a top-level navigation to a page (`GET`,
+  `Sec-Fetch-Mode: navigate`: a link to the app still opens it) — and one
+  carrying `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host` or
+  `X-Real-IP` (`src/shell.rs`, `foreign`). The public files a body's
+  sandboxed frame loads (fonts, vendored and app code, `/frame`) pass the
+  browser checks, never the proxy's. The socket refuses a foreign `Origin`
+  (403) as ever. A `Host` not its own is 421 everywhere (ACCESS-25). A
+  request with no `Origin` and no `Sec-Fetch-Site` — synapse, curl, an MCP
+  client — is admitted: that is the point.
+- **What it opens**, said in DIST-23: anyone who can open a TCP connection
+  to its ports reaches it as its admin — every account on this machine, a
+  sandboxed process with network, the far end of a forwarded port
+  (`ssh -L`). The banner's `who:` line says so.
+- `menger login` says there is nothing to sign in to and prints the
+  address; `menger --version` says `menger 0.12.0 (no login: this machine
+  only)`; `/llms.txt` and the server card say no sign-in is needed.
+
+**`--features login`** (`cargo install menger --features login`) is the
+menger of before, unchanged: providers, the local admin's one-time link on a
+no-flags start, the gate's anonymous view. Everything that runs menger with
+a provider is that build: `deploy/pipeline build` (its `RELEASE` says
+`features: login`) and so the image and every deploy, the suite (`cargo
+test` turns it on: the crate's dev-dependency on itself), the throwaways
+(`scripts/ui-throwaway.mjs`) and perf. The tests of the default build start
+it as itself (`tests/open.rs`, through the tests' own `menger-open` binary:
+`menger::cli::main(Build::Open)`, as the default build's `main` runs it).
+
+**The `mcp:` line is the whole of an agent's setup** (DIST-21, DIST-26).
+Without login it adds `/mcp` by URL: an MCP client sends no credential
+there and is the local admin. **`menger mcp`** works in both builds: MCP on
 stdin and stdout — the bridge `/mcp` is, over the local menger's WebSocket
 — signed in as the local admin with a fresh key proof per connection, made
-from `local.key` in the data directory. Nobody signs in and nothing is
-opened: no token is printed or pasted, and a process that cannot read that
-0600 file still reaches the auth door alone. It reads `local.json` at every
-connect, so a restart or a moved port needs nothing from the agent; with no
-local menger running on the data directory it says so and exits 1.
-`menger mcp --print` prints the line alone. The line names this binary by
-its path when `menger` on `PATH` is not it, and `--data-dir` when that is
-not the default; a start with a login provider, `--no-mcp` or `--no-shell`
-prints none (`src/start.rs`).
+from `local.key` in the data directory. With login it is the `mcp:` line
+(`claude mcp add --scope user menger -- menger mcp`): nobody signs in and
+nothing is opened, no token is printed or pasted, and a process that cannot
+read that 0600 file still reaches the auth door alone. It reads
+`local.json` at every connect, so a restart or a moved port needs nothing
+from the agent; with no local menger running on the data directory it says
+so and exits 1. `menger mcp --print` prints its line alone. That line names
+this binary by its path when `menger` on `PATH` is not it, and `--data-dir`
+when that is not the default; a start with a login provider, `--no-mcp` or
+`--no-shell` prints no `mcp:` line (`src/start.rs`).
 
-**The `keys:` line** is printed only when stdin and stdout are a terminal:
-`o` then Enter opens the app with a fresh one-time link (printed where
-there is no browser), `a` then Enter runs the `mcp:` line when `claude` is
-on `PATH` and says it where it is not. Anywhere else — a unit, a pipe —
-stdin is never read.
+**The `keys:` line** is printed only by `menger start --foreground`, and
+only when stdin and stdout are a terminal:
+`o` then Enter opens the app (with login, by a fresh one-time link, printed
+where there is no browser), `a` then Enter runs the `mcp:` line when
+`claude` is on `PATH` and says it where it is not. Anywhere else — a unit,
+a pipe — stdin is never read.
 
-`--open` opens that link in the browser too. `menger --help` is the short
-list; `menger --help-all` is every option, grouped; `menger --version`.
+`--open` opens the address in the browser too. `menger --help` (or `menger`
+alone) is the short list; `menger --help-all` is every option, grouped;
+`menger --version`.
 
 **The installed binary carries the app** (DIST-19). The crate on crates.io
 ships the UI's bundle (`embed/ui.tar`, the tar `plexus-ui build` writes),
@@ -100,9 +202,10 @@ cargo publish -p menger --allow-dirty   # ships it: the bundle is ignored by git
 MENGER_UI_BUNDLE=path/to/ui.tar cargo build -p menger   # one build, embed/ untouched
 ```
 
-**There is no open mode** (ACCESS-24). With no `--auth-provider` (or
-`--identity`) and every listener on loopback, menger signs its one person in
-by itself:
+**With login there is no open mode** (ACCESS-24; DIST-26: the build with
+`--features login` — the default build has no login, above). With no
+`--auth-provider` (or `--identity`) and every listener on loopback, menger
+with login signs its one person in by itself:
 
 - On the first start it makes a **local admin key** in the data directory
   (`local.key`, 0600, synapse's format) and makes its `key:<hex>` the
@@ -127,14 +230,16 @@ by itself:
 Reached beyond this machine (`--bind`, a `--public-url` off loopback) with
 no provider, it refuses, naming the flag to add.
 
-A development server from the checkout runs a provider and its own ports
-and database — never the defaults on a machine that runs prod:
+A development server from the checkout runs the build with login, a
+provider, and its own ports and database — never the defaults on a machine
+that runs prod:
 
 ```sh
-PLEXUS_NO_REGISTRY=1 cargo run -- --port 4460 --shell-port 4461 --db-path /tmp/menger-dev.db \
-  --auth-provider key --admin "$(synapse _key show builder)"
+PLEXUS_NO_REGISTRY=1 cargo run --features login -- start --port 4460 --shell-port 4461 --data-dir /tmp/menger-dev \
+  --db-path /tmp/menger-dev.db --auth-provider key --admin "$(synapse _key show builder)"   # returns once it listens
 synapse -P 4460 _login menger --key builder --as builder   # once per server start
 synapse -P 4460 menger tickets health
+cargo run --features login -- stop --data-dir /tmp/menger-dev   # its log: /tmp/menger-dev/menger.log
 ```
 
 **Every file of a server is named after its database** (SCRATCH-NAMES).
@@ -166,9 +271,9 @@ own expiry and sign-out still ends it at WorkOS, but its tokens are not
 kept, so a revocation made at WorkOS no longer ends it here (FRAME-22). The
 sessions file goes with the database: delete both, or neither.
 
-Login is always required: the shell's pages are behind `/login`, a socket
-that proves no one reaches the anonymous view and nothing else ("The AUTH
-protocol"). There is no REST bridge (it could not carry an identity;
+With login, login is always required: the shell's pages are behind
+`/login`, a socket that proves no one reaches the anonymous view and
+nothing else ("The AUTH protocol"); the default build has neither, above. There is no REST bridge (it could not carry an identity;
 `--no-rest` / `MENGER_NO_REST` is accepted and changes nothing) and no
 `--stdio`. On its first start on a database this build purges the grants
 open mode planted ("Login" → The purge).
@@ -176,13 +281,14 @@ open mode planted ("Login" → The purge).
 **Throwaway servers** (ACCESS-52). A script that starts its own menger —
 `perf/`, the pages' browser test and probe (`tests/pages_browser.mjs`,
 `perf/pages-probe.mjs`, through `scripts/ui-throwaway.mjs`) — runs it
-under `key` with a key of its own as `--admin`, made in its scratch
-directory (never `~/.plexus`), and signs in with it through
-`scripts/throwaway-login.mjs`:
+under `key` with a key of its own as `--admin` — the build with login
+(DIST-26: `cargo build -p menger --features login`; `ui-throwaway.mjs`
+builds it so) — made in its scratch directory (never `~/.plexus`), and
+signs in with it through `scripts/throwaway-login.mjs`:
 
 ```sh
 op=$(node scripts/throwaway-login.mjs key "$work/operator.key")      # key:<hex>
-menger --port 4510 --shell-port 4511 --db-path "$work/t.db" \
+menger start --foreground --port 4510 --shell-port 4511 --db-path "$work/t.db" --data-dir "$work" \
   --auth-provider key --admin "$op" &
 node scripts/throwaway-login.mjs session --url ws://127.0.0.1:4510 \
   --key "$work/operator.key" --out "$work/session" [--agent NAME]  # an mgs_ token, 0600
@@ -195,10 +301,81 @@ of the ui service's live version (`index.html` of its bundle, stamped with
 `Cache-Control: no-store`) — a session previewing a version gets that one —
 and, with no version live, a placeholder page naming the socket.
 `/app/<hash>/<file>` is that version's file, `immutable` for a year. `/` is
-the placeholder too (or the entrypoint of an `--app-dist` build). `/studio/` (STUDIO-2) is the framework's studio — the version a push of
-plexus-ui's `studio/` built `--name studio` and pushed `--no-live` keeps as
-`bundle:studio` (a deploy pushes it after the app's) — to a session the gate
-says holds `ui.author` on `*` — admin, an `editor` on `*` (403 otherwise), with `--ui-compiler`'s module at
+the placeholder too (or the entrypoint of an `--app-dist` build).
+
+**Follow agent** in the lower-right corner of any Menger page lets an agent open
+pages in that tab. Enter the agent’s sign-in name (for example, `builder`) or its
+key principal and choose **Follow**. The tab remembers the choice through
+navigation and reload. Open **Following …** to change agents or **Stop following**.
+The agent uses `ui.sessions` to see the current route and `ui.show` to open a
+ticket (`/app/#/ticket/KILN-4`), a note (`/app/#/note/7k3mq2xa`), or another
+app route. Pass `--only` with the reader’s name to address that person’s sessions.
+The code viewer’s own follow control still opens files in place.
+
+**Pages → Components** (`#/components`) lists the live app's sources, named
+bundles and personal author namespaces. Search by component name, source
+path, bundle or author. A bundled row opens its versioned source file. A
+personal definition shows the source returned by `ui.components`.
+
+To save that component set to Git and load it on another Menger instance,
+see [Snapshot a channel's UI](#snapshot-a-channels-ui).
+
+**Component suites and ticket scope.** A `svelte/1` component declares its
+suite in its own module, alongside `uses`:
+
+```html
+<script module>
+  export const suite = "ide";
+  export const uses = [];
+</script>
+```
+
+The application defaults to `core`. A normal build includes every suite.
+To install a smaller UI, select suites when building the source checkout.
+Each selection includes core, drops routes and slot defaults for omitted
+components, and records the suite beside each component in the manifest.
+
+```sh
+scripts/plexus-ui build ui --engine dist/engine --suite core -o dist/core.tar
+scripts/plexus-ui build ui --engine dist/engine --suite questions --suite ide -o dist/extended.tar
+```
+
+On a ticket, put the scope on the definition's opening fence. The same
+tag can mean something different on another ticket.
+
+````markdown
+```component x-report html local-only
+<p>Report for the current ticket</p>
+```
+
+<x-report></x-report>
+````
+
+Use `needed-by="parent-of origin or sibling-of origin"` to share with
+the immediate parent and siblings, or `needed-by="under CODE-1 and kind build"`
+to match tickets by filter. The origin always qualifies. Sharing requires
+both tickets to be readable and in the same organization. A definition
+on the using ticket wins. If two other tickets share the same name there,
+the tag reports the ambiguity. Changes to the source, filter, ticket tree
+and reader's access update an open tag. Ticket-scoped HTML and element
+templates render in a frame. An unannotated fence retains its original
+global authoring behavior. A previously published global component has
+its own version history.
+
+`tickets.components { id, watch? }` answers with the usable definitions,
+their origin UIDs, scope and source hashes, plus any ambiguous names.
+`#/components/TICKET-ID` shows the same lookup in the catalogue. From the
+[menger-ui repository](https://github.com/hypermemetic-ai/menger-ui), run
+`scripts/pull-components --ticket TICKET-ID` to save each opening line,
+source and closing fence at `tickets/<uid>/<name>.md`. Paste a saved fence
+into a destination ticket to load it with that ticket as its origin.
+
+**Pages → Studio** (`#/studio`) opens the canvas inside Menger. On a page,
+choose **Studio** or press **Ctrl+E** to open the page and one pane per mounted
+component definition, including section overrides and personal components in
+their sandbox. The standalone `/studio/` address still serves the named
+`studio` bundle from plexus-studio. Both entry points require a browser
+session with `ui.author` on `*`. The shell supplies the studio with `--ui-compiler`'s module at
 `/studio/ui-compiler.wasm`, which it compiles a new page in, and
 `--ui-svelte-compiler`'s at `/studio/svelte-compiler.wasm`, which it
 compiles `svelte/1` in (NOTES-2; 404 on a server started without it). The
@@ -218,8 +395,9 @@ every method of every service registered — `tickets`, `members`, `orgs`,
 them. Every `tools/call` goes through the gate as the caller the request's
 Bearer names — an agent's session, or a token an `--auth-provider` admits,
 exactly what the WebSocket takes — and `tools/list` is that caller's view; a
-request with no credential is the anonymous view (the `auth.*` door); a
-refused one is `401`. An MCP client that takes a static header signs in
+request with no credential is the anonymous view (the `auth.*` door) — the
+default build's, without login (DIST-26), is the local admin
+(`src/start.rs`, `OpenUpstream`); a refused one is `401`. An MCP client that takes a static header signs in
 with the session synapse keeps after `_login` (its keychain item:
 `backend=<host:port>`, `agent=<name>`, `service=plexus-session`; the JSON's
 `token`), which ends with the session (12 h). A key proof will not do: it
@@ -266,8 +444,8 @@ Request` before anything routes it. Each port always answers
 `MENGER_ALLOWED_HOSTS`, `;`-separated).
 
 ```sh
-PLEXUS_NO_REGISTRY=1 cargo run -- --port 4460 --shell-port 4461 --auth-provider key --admin "$(synapse _key show builder)" \
-  --db-path /tmp/menger-dev.db --allowed-host menger.lan:4461 --allowed-host menger.lan:4460
+PLEXUS_NO_REGISTRY=1 cargo run --features login -- start --port 4460 --shell-port 4461 --auth-provider key --admin "$(synapse _key show builder)" \
+  --data-dir /tmp/menger-dev --db-path /tmp/menger-dev.db --allowed-host menger.lan:4461 --allowed-host menger.lan:4460
 curl -si -H 'Host: evil.example' http://127.0.0.1:4461/login   # 421
 ```
 
@@ -299,19 +477,22 @@ label such as `localhost`) is served with a warning; any other is refused at
 startup. The proxy recipe and the checklist are `deploy/README.md`'s.
 
 ```sh
-PLEXUS_NO_REGISTRY=1 cargo run -- --port 4460 --shell-port 4461 --auth-provider key=wss://menger.example \
-  --admin "$(synapse _key show builder)" --db-path /tmp/menger-dev.db --bind 0.0.0.0 --trusted-proxy 172.30.0.2 \
+PLEXUS_NO_REGISTRY=1 cargo run --features login -- start --port 4460 --shell-port 4461 --auth-provider key=wss://menger.example \
+  --admin "$(synapse _key show builder)" --data-dir /tmp/menger-dev --db-path /tmp/menger-dev.db --bind 0.0.0.0 --trusted-proxy 172.30.0.2 \
   --allowed-host menger.example --public-url https://menger.example
 ```
 
 ### Every flag
 
 `menger --help-all` groups them and names each one's `MENGER_*` variable,
-where it has one (a list in it is `;`-separated).
+where it has one (a list in it is `;`-separated). The sign-in group,
+`--bind` and `--public-url` are the build with login's (DIST-26): the
+default build hides them and refuses each (`--bind` and `--public-url`
+beyond loopback), naming `cargo install menger --features login`.
 
 | group | flags |
 |---|---|
-| run | `--open`, `-p/--port` (4455), `--shell-port` (4456), `--data-dir`, `--db-path`, `--ui-db-path` (`ui.db` beside the database — named after it beside one not named `tickets.db` or `local.db`, `menger-dev.ui.db`; so every file below, SCRATCH-NAMES), `--ui-signer`, `--ui-compiler`, `--ui-svelte-compiler` (NOTES-2: plexus-ui's Svelte compiler module, `dist/svelte-compiler.wasm` — what `ui.author` compiles `svelte/1` in; without it a `svelte/1` source is refused `no_compiler`; a push is never compiled in it; `MENGER_UI_SVELTE_COMPILER`), `--ui-allow-rhx` (SV-6: rhx/1 taken again — without it every `ui.push` and `ui.author` carrying an rhx component is refused `rhx_disabled`, naming it; `MENGER_UI_ALLOW_RHX`), `--ui-author-key`, `--media-db-path` (`media.db` beside the database), `--media-store` (`disk`), `--media-blob-dir` (`media/blobs` beside `media.db`; `<stem>.media.blobs` beside a `<stem>.media.db`), `--media-max-bytes`, `--notes-db-path` (`notes.db` beside the database; NOTES-3: a `docs.db` there and no `notes.db` is moved to it at start, a link left at the old name), `--quota-db-path` (`quota.db` beside the database), `--quota-plan` (the defaults a new quota file starts from; the built-in `free-1k`), `--code-db-path` (CODE-2: `code.db` beside the database; `MENGER_CODE_DB_PATH`), `--code-blob-dir` (`code/blobs` beside `code.db`; `<stem>.code.blobs` beside a `<stem>.code.db`; `MENGER_CODE_BLOB_DIR`), `--code-max-bytes` (what the code service keeps at most, 5 GiB; past it the commit read longest ago goes; `MENGER_CODE_MAX_BYTES`), `--logs-db-path` (LOGS-2: `logs.db` beside the database; `MENGER_LOGS_DB_PATH`), `--ui-channel` (UI-15: the live pointer this environment serves in its ui file; default from `--env`: `test`, `prod`, else `default`), `--bind`, `--app-dist` (other files under `/app/`, from a directory), `--env` (`test` titles the tab `menger.test` and allows the dev sign-in), `--no-shell`, `--no-mcp` (V2-43: no `/mcp`), `--child NAME=stdio:CMD` or `NAME=ws://…` (POLYGLOT-5: an activation in another process mounted under NAME behind the gate; repeatable; `--child-timeout`, `--child-max-calls`, `--child-env`, `--child-key`: plexus-core's `ChildArgs`; one that does not answer stops the start, exit 2; NAME a service of menger's own is refused) |
+| run | `--open`, `--foreground` (DIST-29: `menger start` in this terminal, not the background; `MENGER_FOREGROUND`), `-p/--port` (4455), `--shell-port` (4456), `--data-dir`, `--db-path`, `--ui-db-path` (`ui.db` beside the database — named after it beside one not named `tickets.db` or `local.db`, `menger-dev.ui.db`; so every file below, SCRATCH-NAMES), `--ui-signer`, `--ui-compiler`, `--ui-svelte-compiler` (NOTES-2: plexus-ui's Svelte compiler module, `dist/svelte-compiler.wasm` — what `ui.author` compiles `svelte/1` in; without it a `svelte/1` source is refused `no_compiler`; a push is never compiled in it; `MENGER_UI_SVELTE_COMPILER`), `--ui-registry` (PKG-7: the npm registry the ui service takes packages from, `https://registry.npmjs.org`; `MENGER_UI_REGISTRY`; none or `none`: every `ui packages add` refused `no_registry`), `--ui-allow-rhx` (SV-6: rhx/1 taken again — without it every `ui.push` and `ui.author` carrying an rhx component is refused `rhx_disabled`, naming it; `MENGER_UI_ALLOW_RHX`), `--ui-author-key`, `--media-db-path` (`media.db` beside the database), `--media-store` (`disk`), `--media-blob-dir` (`media/blobs` beside `media.db`; `<stem>.media.blobs` beside a `<stem>.media.db`), `--media-max-bytes`, `--notes-db-path` (`notes.db` beside the database; NOTES-3: a `docs.db` there and no `notes.db` is moved to it at start, a link left at the old name), `--quota-db-path` (`quota.db` beside the database), `--quota-plan` (the defaults a new quota file starts from; the built-in `free-1k`), `--code-db-path` (CODE-2: `code.db` beside the database; `MENGER_CODE_DB_PATH`), `--code-blob-dir` (`code/blobs` beside `code.db`; `<stem>.code.blobs` beside a `<stem>.code.db`; `MENGER_CODE_BLOB_DIR`), `--code-max-bytes` (what the code service keeps at most, 5 GiB; past it the commit read longest ago goes; `MENGER_CODE_MAX_BYTES`), `--logs-db-path` (LOGS-2: `logs.db` beside the database; `MENGER_LOGS_DB_PATH`), `--ui-channel` (UI-15: the live pointer this environment serves in its ui file; default from `--env`: `test`, `prod`, else `default`), `--bind`, `--app-dist` (other files under `/app/`, from a directory), `--env` (`test` titles the tab `menger.test` and allows the dev sign-in), `--no-shell`, `--no-mcp` (V2-43: no `/mcp`), `--child NAME=stdio:CMD` or `NAME=ws://…` (POLYGLOT-5: an activation in another process mounted under NAME behind the gate; repeatable; `--child-timeout`, `--child-max-calls`, `--child-env`, `--child-key`: plexus-core's `ChildArgs`; one that does not answer stops the start, exit 2; NAME a service of menger's own is refused) |
 | sign-in | `--auth-provider`, `--admin`, `--public-url`, `--login-button`, `--login-email`, `--login-password`, `--login-forgot`, `--identity`, `--workos-api-key-file`, `--allowed-origin`, `--frame-ancestor` (an origin that may frame the shell's pages; none by default), `--live-origin` (an origin the shell's pages may frame), `--allowed-host`, `--trusted-proxy`, `--return-origin`, `--session-hours` (12), `--session-idle-minutes` (120), `--mcp-authorization-server` (V2-43: `/mcp` a protected resource naming it) |
 | maintenance and testing | `--dev-login`, `--dev-password`, `--dev-idp-ws`, `--dev-user` (all `--env test` only), `--verify-derived`, `--seed-synthetic`, `--seed-value`, `--seed-shape` (`flat`, `nested`), `--seed-into-existing` |
 | limits | `--max-body-bytes` (8 MiB), `--max-message-bytes` (32 MiB; V2-54: one socket message — a UI bundle is pushed in one), `--max-calls-per-connection` (256), `--idle-timeout-secs` (900), `--max-connections` (1,024), `--max-connections-per-ip` (256), `--max-connections-per-principal` (4; V2-31: a person's), `--max-connections-per-agent` (64; V2-31: a `key:` principal's), `--max-writes-per-second` (20; V2-31), `--max-anonymous-connections` (128), `--max-anonymous-connections-per-ip` (32) |
@@ -324,13 +505,35 @@ service, kept in the live bundle or in a named one (`bundle`), and refused
 `compile_failed` — naming the component and its line — when it does not
 compile. A file that is not the module stops the start, naming the flag and
 the file. The module is handed over for authors alone
-(`UiActivation::svelte_authoring`, plexus-ui 0.2.6): a pushed bundle's
+(`UiActivation::svelte_authoring`, plexus-ui 0.4.1): a pushed bundle's
 `svelte/1` is never compiled in it, so a deploy's push is taken exactly as
 it was before the flag. `ui.author` compiles what it is given together with
 every `svelte/1` source of the bundle it builds on, each within one fixed
 fuel, and menger's own bundle holds a component past it (`spec-outline`):
 authored over the live bundle a source is refused `compile_failed` ("ran
 out of fuel"), so what is authored goes into a named bundle of its own.
+
+`--ui-registry` (PKG-7) names the one npm registry the ui service takes
+packages from, so that a component written on the running service imports a
+library nobody pinned in a release: `ui packages add --name @@devicekit/frame
+--version 0.4.1` (over synapse a scope's `@` is written twice: `--flag @x`
+reads the file `x`) fetches that exact version and what it imports, holds each
+tarball to the sha512 the registry publishes for it, makes its ES modules
+in the module `svelte/1` is compiled in (which the flag needs: a start with
+the one and not the other is refused) and keeps them in the ui store; `ui packages
+list` names what is held, `ui packages remove` takes one out. A `svelte/1`
+source `ui.author` compiles then imports it by name (`import { DeviceFrame }
+from "@devicekit/frame"`), its version names the builds it was made with,
+and the page loads each module once from menger's own origin
+(`/app/p/<build>/…`), never from the registry. Nothing is fetched from any
+other origin and no redirect is followed; an address that is not https
+(http is taken for this machine alone) stops the start, naming the flag.
+A package that is CommonJS is refused `unsupported_package`. A release's
+`run-menger` passes npm's own registry unless `MENGER_UI_REGISTRY` names
+another, or `none`. The rules are plexus-ui's (`../plexus-ui/CONTRACT.md`,
+"Packages"; plexus-ui 0.4.5). A component in menger's own pushed bundle
+(`ui/src`) does not import one yet: the tool's build resolves a bare import
+in the framework's `node_modules` alone.
 
 `--ui-author-key` names the file of the key the ui service signs an
 editor's authored version with (made at first start, 0600; one open to its
@@ -350,11 +553,11 @@ with a hyphen). SV-6: an rhx definition's save is refused `rhx_disabled`
 (said on its line) unless the server runs `--ui-allow-rhx`; an `html` one,
 and v1's, are framed and saved as before. The ticket's save is its definitions' — the editor's amend,
 the edit form's body, a doc at a pause (`ui/src/tag-components.svelte`,
-real Svelte, svelte/1: `authorChanged`): each definition whose text changed is `ui.author`ed, into
+real Svelte, svelte/1: `authorChanged`): each unscoped definition whose text changed is `ui.author`ed, into
 the live bundle for a saver holding `ui.author` on `*`, else into their own
 namespace (`own: true`: stored, versioned, signed by the service, never in
 the bundle); the answer (saved, or the refusal with its line) is said on the
-definition's line. The definition's source is hidden wherever a body is
+definition's line. A scoped definition stays in the ticket body and is resolved by `tickets.components`, a viewer grant. A customized viewer role can add this grant through `auth role_set`. The definition's source is hidden wherever a body is
 drawn (COMPS-8): one line stands in its place — `<x-name> · component`, its
 save — and its `source` opens the code card and closes it again, closed on
 every load (`ui/src/component-def.svelte`, real Svelte, svelte/1); in the editor the block under
@@ -406,6 +609,27 @@ tabs, read-only, at `height` (70vh); the same view fills the page at
 `#/code/<owner>/<name>/<ref>/<view>`. "`code`" › "The view" has its
 attributes and its address. `tests/pages/code-ide.mjs`.
 
+**A project kept as one file** (LAYERS-35). `<code-ide files="media:<hash>"
+name="…" open="…">` is the same view over a file the media service keeps
+(`media put --ticket T --name project.tar --data @project.b64`): a tar
+(ustar, as `git archive` and `tar` write it, gzipped or not) is a project,
+its regular files the tree; any other file is a project of one file, a
+script. It is read once a page (`media.get`, by the reader's own grant on
+the ticket), pinned at its hash, and GitHub is asked nothing.
+`ui/src/code-ide-kept.svelte` (real Svelte, `svelte/1`) reads it.
+
+**A flow, traced** (LAYERS-35). `<flow-trace intention="…"
+files="media:<hash>" recorded="…">`, its open and close lines each alone and
+a `<flow-step lane="person|agent" at="…" label="…" ms="…" wire="…"
+code="path#L5-L10" same="…">` a hop between them, draws one intention
+carried out two ways: a lane each, a hop both lanes reach marked in each,
+and the chosen hop's words, what it carried (the step's text after a blank
+line; JSON is laid out) and its file at its lines, from the kept project.
+`proposed` marks a trace of what is expected and not built; `person` and
+`agent` rename the lanes. `ui/src/flow-trace.svelte` (real Svelte, `svelte/1`) has
+every attribute.
+`tests/pages/flow-trace.mjs` holds both.
+
 **v1's definitions** (COMPS-5). A fence with no `html` holding v1's custom
 element — a `<template>`, or a script reading `this.root`, `this.menger` or
 `this.attr` (rhx drops `<template>`; its own `<script>` and `<style>` say
@@ -428,9 +652,12 @@ nothing. `tests/backfill.rs`. The theme carries v1's `--text-scale`,
 `--mono` and `--err-fg`, which v1's components paint with.
 
 `menger login [--agent]` prints a one-time link (or the agent's `_login`
-line) for the server running on `--data-dir`. `menger start` is the server
-itself (DIST-21: every flag is taken before or after the word), and
-`menger mcp [--print]` the bridge an agent runs ("Run").
+line) for the server running on `--data-dir` — with login; without
+(DIST-26), it says there is nothing to sign in to and prints the address. `menger start` starts
+the server (DIST-21: every flag is taken before or after the word; DIST-29:
+in the background, `--foreground` in this terminal, and the only way the
+binary starts one), `menger stop` and `menger status` find it again on
+`--data-dir`, and `menger mcp [--print]` is the bridge an agent runs ("Run").
 
 ### Synthetic seeding (PERF-2)
 
@@ -445,7 +672,7 @@ database that already holds tickets refuses the seed unless
 at each size.
 
 ```sh
-cargo run --release -- --db-path /tmp/scratch.db --seed-synthetic 100000 \
+cargo run --release --features login -- start --foreground --db-path /tmp/scratch.db --seed-synthetic 100000 \
     --port 4470 --shell-port 4471 --auth-provider key --admin "$(synapse _key show builder)"
 ```
 
@@ -626,8 +853,8 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `health` | | version, unix time, ticket count |
 | `get` | `--id [--frame]` | one ticket by id or path address; `--frame` reads as that ticket's body's frame (`frame_reach`) |
 | `list` | `[--epic] [--status] [--parent] [--filter] [--keep] [--after] [--at] [--limit] [--summary] [--fields] [--tz] [--frame]` | tickets in store order, paged: `rows`, then `page` |
-| `find` | `--query [--filter] [--after] [--limit] [--fields] [--tz]` | id or title contains the query (the jump) |
-| `search` | `--query [--filter] [--offset] [--limit] [--tz] [--frame]` | inside titles and bodies, best first, each hit with its passage |
+| `find` | `--query [--filter] [--after] [--limit] [--fields] [--tz] [--order]` | id or title contains the query (the jump), in the store's order (`--order id`, the default); `--order recent` (SHELL.176-6): the ticket the query names as an id (`ui 20` too) first, then, for digits, the tickets of that number, then the rest, each group newest first — no cursor, so `--after` with it is refused |
+| `search` | `--query [--filter] [--offset] [--limit] [--tz] [--frame] [--order]` | inside titles and bodies, best first (`--order best`, the default; `--order recent`, SHELL.176-6: the most recently changed first; either way the words as typed before the corrected), each hit with its passage |
 | `create` | `--epic --title [--kind] [--parent] [--blocked-by] [--severity] [--body] [--org] [--path]` | the next `EPIC-N`; born `Draft` |
 | `amend` | `--id [--title] [--body]` | replace a title and/or body, whole |
 | `update` | `--id [--title] [--body] [--kind] [--status] [--parent] [--severity] [--block] [--unblock] [--hidden] [--message] [--source]` | any part of a ticket in one write, all or none |
@@ -681,10 +908,16 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `members list` | `[--scope]` | the grants on the scopes you administer |
 | `members grant` | `--scope --role [--principal] [--team] [--everyone]` | a role on a scope |
 | `members revoke` | `--scope [--principal] [--team] [--everyone]` | take it away |
-| `members requests` | | who signed in holding nothing (admin of `*`) |
-| `members pairing` | `--code` | the machines waiting on a pairing code (TETHER-12) |
-| `members teams list` · `show` · `create` · `rename` · `delete` · `add` · `remove` | `[--org]` · `--team` · `--name [--org]` · `--team --to` · `--team` · `--team --principal` · `--team --principal` | teams (ACCESS-22) |
-| `orgs list` · `create` · `rename` · `delete` | — · `--name [--admin]` · `--name --to` · `--name` | organizations (ORG-4); each person's own, its `owner` (V2-41) |
+| `members directory` | — | manageable grants with display names and opaque member IDs, used by `#/permissions`; ACCESS-69: a person's entries carry `identity { username, email, provider, method }` — how their latest sign-in said they sign in (`method` is the login provider's word, `githuboauth`), each field only when the provider gave it, the whole field absent when nothing is kept (a key, a team, everyone, someone not seen since) |
+| `members public_key` | `--member` | explicitly reveal one visible member’s public key |
+| `members set_access` | `--subject --scope [--role]` | set a grant by member ID or explicit new grantee, or revoke an existing member’s grant by omitting the role |
+| `members requests` | | who signed in holding nothing (admin of `*`); ACCESS-73: each with the note they left (`note`, `noted_at`), and after a restart those whose note outlived the in-memory list |
+| `members note` | `--note` | ACCESS-73: someone signed in who holds nothing leaves the admins a note (at most 1 KiB; the next replaces it; at most `WAITING_MAX`, 1,000, notes kept — a new writer at the bound puts the oldest written out, a replacement none) — any signed-in caller's, refused in words to one who holds a role of their own; `mine` answers it back as `note { note, at }` |
+| `members pairing` | `--code` | the machines waiting on a pairing code (TETHER-12; admin of `*`, KEEL-48) |
+| `members access request` · `mine` · `withdraw` | `--org --role [--note]` · `[--state] [--after] [--limit]` · `--id` | ask an organization you hold a role in for a role (ACCESS-66; never admin, one open request a role, 16 at most), follow your requests, take one back — any signed-in caller's |
+| `members access list` · `approve` · `decline` | `[--org] [--state] [--after] [--limit]` · `--id [--scope] [--replace true]` · `--id [--note]` | the requests to the organizations you administer (open unless `--state`), named by the directory's member id, never a principal (ACCESS-65); grant one on its organization or a scope inside it — `held { request, role, scope }` when that would replace another role held there, unless `--replace true`; decline one |
+| `members teams list` · `show` · `create` · `rename` · `delete` · `add` · `remove` | `[--org]` · `--team` · `--name [--org]` · `--team --to` · `--team` · `--team --principal` · `--team --principal` | teams (ACCESS-22): made, renamed and deleted by an admin of the team's organization; who is in one, by such an admin or, when it holds a grant, by an admin of every scope it holds (KEEL-48) |
+| `orgs list` · `create` · `rename` · `delete` | — · `--name [--admin]` · `--name --to` · `--name` | organizations (ORG-4); each person's own, its `owner` (V2-41), named by their email and renamed by them (ACCESS-72) |
 | `session whoami` · `providers` · `login` · `logout` | — · — · `[--ttl-secs] [--scope]` · — | the connection's identity; an agent's session |
 | `auth providers` · `login` · `signup` · `whoami` · `logout` · `requires` | — · `--flow` · `[--via]` · — · — · `--method` | the door (AUTH-7) |
 | `auth roles` · `role_set` · `grant` · `revoke` · `waiting` | — · `--role --grants` · `--principal --role --scope` · `--principal --scope [--role]` · — | roles and grants (admin) |
@@ -702,6 +935,9 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `slots list` | `[--layout]` | every section's assignment and the default it overrides |
 | `slots set` | `--layout --slot --component [--version]` | fill a section |
 | `slots clear` | `--layout --slot` | back to the default |
+| `packages add` | `--name --version` | PKG-7: fetch one exact version of an npm package and what it imports from `--ui-registry`, check each, make its modules and keep them — all or none; says `package_linked` as each is made, then `package_added` for each |
+| `packages list` | | every package version held: its integrity, licence, the subpaths it is linked with, its build, who added it, and the held packages that import it |
+| `packages remove` | `--name --version` | take a held version out; refused `package_in_use`, naming them, while another held package imports it — a version made with it keeps running |
 
 ### `media` (V2-24, EDITOR-10)
 
@@ -787,6 +1023,24 @@ synapse -P 4460 menger tickets amend --id KILN-4 --body @body.md                
 synapse -P 4460 -j menger media get --hash <hash> | jq -r 'select(.content.data) | .content.data' | base64 -d > back.png
 ```
 
+### `shares` (NOTES-22)
+
+One note or one ticket made public. Its file is `shares.db` (`--shares-db-path`).
+
+| method | flags | what it does |
+|---|---|---|
+| `get` | `--note` or `--ticket` | whether it is public, and whether you may change that: `share { kind, id, public, may, path }`. Viewer |
+| `publish` | `--note` or `--ticket` | anyone may read it, signed out, at `/n/<id>` or `/t/<uid>`. An admin of it |
+| `unpublish` | `--note` or `--ticket` | private again, its files with it. An admin of it |
+
+A visitor gets its title, words and files, with no script. A file is served under the public address
+(`/n/<id>/media/<hash>`) only while its parent is public, it is attached to that parent, and the words name it;
+each request asks again. With `--preview-browser`, a public note's link shows a picture of its slot
+(`src/preview.rs`). What others saved while it was public cannot be taken back.
+
+`media.attach { hash, note | ticket }` (NOTES-21) adds a kept file to a note or ticket; `media.list` also answers
+your own files.
+
 ### `notes` (V2-29, NOTES-3)
 
 The owner, 2026-11-02: *"I would like us to move the docs onto a new docs
@@ -808,6 +1062,7 @@ agents and image references.
 | `get` | `--id` | `note { note }` — `{ id, org, title, body, bytes, revision, created_at, created_by, at, by }`; `not_found` for one you do not read |
 | `list` | `[--query] [--limit] [--after]` | the notes you read, newest made first, without bodies; `query` keeps titles holding every word: `rows { items: [note] }`, `page { next, remaining }` |
 | `update` | `--id --update [--session]` | a Yjs v1 update (base64) of the body — the editor's live typing — merged and kept: `applied { id, revision }` |
+| `search` | `--query [--org] [--limit] [--offset]` | searches word prefixes across current titles and markdown, weighting titles first. Each ranked `search_hit` carries the note id, organization, title and a short body excerpt. Requires permission to search and read the note in its organization. |
 | `save` | `--id --body [--base]` | a whole body (an agent's, a script's): diffed from the text it read (`base`, the revision read) and made into the CRDT's own edits, so it **merges** with live typing instead of overwriting it: `saved { id, revision, at, by, stale? }` |
 | `state` | `--id [--vector]` | what a copy whose state vector is `vector` lacks: `state { id, update, vector, revision }` |
 | `rename` | `--id --title` | `renamed { id, title, revision, at, by }` |
@@ -886,7 +1141,7 @@ migration — a file from before opens with every slot empty; a delete of the
 note leaves them. A fill asks the ui service whether the version holds the
 component through the seam (`notes/src/seam.rs` `Components`, which the
 builder answers from the ui service's own store, `src/notes_bundle.rs`:
-plexus-ui 0.2.6 has no wire method that says what a version holds).
+plexus-ui 0.4 has no wire method that says what a version holds).
 
 **The bundle `notes`** (NOTES-4): where a component written for a note is
 authored — `ui.author { bundle: "notes", sources: [{ name, profile:
@@ -1313,7 +1568,7 @@ ticket the caller sees, newest first by `at` (then the log's name, then
 `45s`, `2w`; a date, `2026-11-16`, its first moment UTC; or unix ms),
 `--by` (a principal) and `--ticket` (any name of a ticket, matched by its
 uid) narrow either. `--filter` is the log's own language — LOGS-1 wrote
-`--where`, a word Rust keeps (plexus-macros 0.8 names a parameter
+`--where`, a word Rust keeps (plexus-macros 0.11 names a parameter
 `r#where` on the wire as written):
 
 | words | |
@@ -1476,8 +1731,8 @@ answered from the kept cells, never by testing a ticket:
 - **Groups**: `in (A, B)`, `not …`, `(a or (b and c))` to any depth
   (FILTER-36); a display part after `·` (`tree`, `flat`, `columns a, b`,
   `order code`; SHELL.176-3: `order changed`, a filtered `list` newest last
-  touch first — the board's default view, Recent, is `changed within 7d ·
-  order changed`, and its All view `· order code`).
+  touch first — the board and ticket tree default to `changed within 24h ·
+  order changed`). The navigation picker also offers All tickets and saved filters. Tree keeps the parents of matches and sorts siblings within each parent. Flat sorts all matches together.
 - **Saved filters** (FILTER-46): `tickets filters save --name N --filter F`,
   read back as `saved "N"`, expanded by the server.
 
@@ -1678,20 +1933,43 @@ synapse -P 4460 menger tickets get --id 7k3mq2xa
 
 Every ticket and shortcode is in one organization (`hypermemetic`).
 `orgs create --name N --admin P` (admin on `*`), `rename` (the old name an
-alias), `delete` (only empty).
+alias), `delete` (only empty). A name is lower-case letters, digits and `-`
+(`acme`). ACCESS-72: an email in lower case is read as one too — `.`, `_`,
+`+` and one `@`, 254 at most (`ada@example.com`); an address, a scope, a
+ceiling and a filter read it whole (`ada@example.com:NOTES-1`, `under
+ada@example.com:`, `editor@ada@example.com:`), and `create` and `rename`
+take one. A release before ACCESS-72 cannot open a file that holds one
+(`OrgId::is_plain` is the rule it opens by; `deploy/README.md`,
+"Organizations named by an email", says what going back takes).
 
 **A person's own organization** (V2-41; owner, 2026-11-04: "users can join
 other orgs but they always have their personal org, and they are always
 editor inside it"). The write that accepts a person — their first grant, by
 name (`members grant`, `auth grant`, `orgs create --admin`), through a team,
 or being added to a team that holds one — also makes theirs, in the same
-transaction: `u-` and the first 10 hex of the SHA-256 of their principal
-(`u-3f9a02c1d4`; longer if taken), their `editor` on it signed
-`personal-org`, and `orgs list` naming them its `owner`. A person is an
+transaction: their email (ACCESS-72; owner, 2026-12-01: "we want a users
+organization to be their email, users should be allowed to rename their
+org"), when a sign-in has said it, else `u-` and the first 10 hex of the
+SHA-256 of their principal (`u-3f9a02c1d4`; longer if taken), their `editor`
+on it signed `personal-org`, and `orgs list` naming them its `owner`. A name
+`u-…` is marked as the one the service made (`personal_orgs.made`; a row
+from before the mark is read by its name): their next verified call whose
+sign-in carries an email (ACCESS-69) renames it to the email, lower case,
+once — `-2`, `-3`, … after it when another organization has or had that
+name — the old name an alias that still resolves. Any rename clears the
+mark, so a name the owner or an admin gave is never replaced; a sign-in with
+no email leaves it as it is. A person is an
 `idp`, `oidc` or `nostr` principal; an agent's `key` gets none. In it they
 stay editor: a grant to them there below editor is refused, a revoke of
 their editor refused, of their admin puts editor back; it is renamed like
-any, never deleted. So a person once accepted always holds a grant, and never
+any, never deleted. **The owner renames their own** (ACCESS-72): `orgs
+rename` is an editor's grant the method narrows to admin on the organization
+or `*`, or the owner of a person's own organization (`OwnerOf`, editor on it
+in every ceiling layer) — never another's (`not_found` where they hold no
+role, refused where they do), and to a taken name refused without naming
+whose it is. The organizations page (`#/orgs`, `orgs-list`) offers it on the
+reader's own row and says the new name page-wide (`organization.renamed`), so
+the header's switcher draws it at once. So a person once accepted always holds a grant, and never
 waits again. It is named, never defaulted to: a `tickets create` of a new
 shortcode or a `teams create` with no `--org` goes to the caller's one
 organization that is no person's own (`--epic u-3f9a02c1d4:NOTES` or `--org`
@@ -1769,14 +2047,24 @@ scope; every read answers under the caller's filter **and** its scopes.
 
 | role | may |
 |---|---|
-| `viewer` | read under the scope: `tickets`' reads and its children's (`tickets.may` among them), `orgs.list`, `ui.versions`, `ui.watch`, `ui.slots.list`, `ui.history`, `media.get` |
+| `viewer` | read under the scope: `tickets`' reads and its children's (`tickets.may` among them), `orgs.list`, `ui.versions`, `ui.watch`, `ui.slots.list`, `ui.history`, `ui.packages.list`, `media.get` |
 | `editor` | also create and change tickets: `tickets`' writes, `commits`, saved filters, `revisions restore`, `subtasks create`, `media.put` |
 | `admin` | every grant: `tickets.delete`, `undelete`, `freeze`, `unfreeze`, `members.*`, `orgs.create`, `auth.role_set`, `auth.grant`, `ui.rollback`, `ui.preview`, `ui.slots.set`, `ui.slots.clear`, and the undo of a push or a rollback (FRAME-52), … |
-| `deployer` | `ui.push` alone — a CI's key (V2-7: the pipeline key) |
+| `deployer` | `ui.push`, and `ui.packages.add` and `ui.packages.remove` (PKG-7) — a CI's key (V2-7: the pipeline key) |
 | `member` | `auth.whoami`, `auth.logout`, `auth.requires` |
 
 Any signed-in caller holds `session.*` and `members.mine` beside its
-roles. `synapse -P 4460 menger auth roles` lists
+roles — ACCESS-66: and `members.access.request`, `mine` and `withdraw`, so a
+principal can ask an organization it holds a role in for another (one it
+holds none in is answered as one there is not). ACCESS-73: and `members.note` — someone
+who holds nothing of their own (`everyone`'s grants aside) leaves the admins a
+note, at most 1 KiB, kept beside the tickets (`waiting_notes`) so a restart
+keeps it, read by an admin of `*` on `members.requests` and on `#/users`
+under Waiting, and gone at their first grant of their own. The app tells
+such a person, under the bar of every page (`waiting-note` in `app-top`;
+on `#/`, where they land, in place of the notes), that they wait for an
+admin, with their note and the field to write or change it. A note is
+answered to its writer and an admin of `*` alone, and never logged. `synapse -P 4460 menger auth roles` lists
 each role's grants as the running server holds them; `auth role_set`
 (admin on `*`) changes one.
 
@@ -1793,6 +2081,31 @@ a read has none and answers only from where its grant is held. A caller's
 forbidden, grant, scope, roles, held_on, message: "needs tickets.amend on
 OUGHT"}`. `tests/auth_protocol.rs` runs it over the built binary.
 
+**Three doors, shut** (KEEL-48, on the Plexus 0.11 line: plexus-core
+0.11.3, plexus-macros 0.11.2, plexus-auth-core 0.3.4). A method that acts on the whole service is
+`#[method(everywhere)]`: the gate admits it only where its grant is held on
+`*`, so an admin of a shortcode or a ticket is refused before it runs —
+`forbidden`, `scope: "*"`, `held_on` where they hold it. menger's are
+`members.requests`, `members.pairing`, `orgs.create`,
+`tickets.revisions.usage`, `notes.usage` and `quota.reserve | commit | release | credit | table | set | recount`;
+plexus-core's own (`auth.role_set`, `auth.waiting`) and the ui service's
+whole-UI writes are marked too. A `….schema` below a path is answered only
+from the caller's view — an anonymous `menger.tickets.commits.schema` is not
+found, with no lookup — and `<ns>.list_children` / `<ns>.search_children`
+are not served. `tests/wire_doors.rs` shows the three on the built binary.
+
+**Addresses are the platform's, never tickets** (KEEL-48, ONE-6/ONE-7). The
+platform may hold a role on an *address* — `/tickets` (an activation's own
+methods), `/tickets.*` (it and all beneath) — which opens the door of a
+whole-service method there and holds no data; `self` is its word for `*`.
+menger's grants are on tickets, so it keeps none on an address: a scope
+beginning `/`, or `self`, is refused by name wherever menger reads one —
+`members.grant` / `revoke` (a principal, a team, `--everyone`), a session's
+`--scope` and `auth.login {session}`'s ceiling, and `auth.grant` (the
+platform reads `self` there as `*`, and its address menger refuses to keep).
+A ceiling entry on an address — minted elsewhere — allows its role on no
+ticket. No scope menger keeps begins with `/`.
+
 ### Limits and caps (ACCESS-29)
 
 | what | limit (default) | past it |
@@ -1805,6 +2118,7 @@ OUGHT"}`. `tests/auth_protocol.rs` runs it over the built binary.
 | a browser's sign-in unused | `--session-idle-minutes` (120) | the session ends |
 | sign-in flows and password guesses per client and account | AUTH-22's throttles | 429 |
 | the waiting list | `WAITING_MAX` 1,000 (`tickets-api/src/access/mod.rs`) | the oldest forgotten |
+| the notes the waiting leave (ACCESS-73) | `WAITING_MAX` 1,000 (`tickets-api/src/store/waiting_notes.rs`) | the oldest written put out |
 | a title / a filter | `TITLE_MAX` 1 KiB / `FILTER_MAX` 4 KiB (`tickets-api/src/limits.rs`) | `invalid_params` |
 | a body | `--max-body-bytes` (8 MiB) | `body_too_large` |
 | writes per principal (an admin of `*` has no bucket; V2-31) | `--max-writes-per-second` (20 sustained, twice that at once) | `error_kind: too_many_writes`, `retry_after_ms` |
@@ -1997,6 +2311,98 @@ UI-4 pins the source dialects — rhx (a `<script>` of Rhai and a template;
 SV-4: retired from menger's UI, `ui/retired-rhx/`) and real Svelte
 (`svelte/1`, FRAME-13), menger's — the tree's schema, the `engine/1` host
 interface, sections, and the sanitizer's allow-list.
+
+### Snapshot a channel's UI
+
+For a line-by-line component diff, use the dedicated
+[menger-ui source repository](https://github.com/hypermemetic-ai/menger-ui).
+For a `svelte/1` source in that clone, run `./scripts/pull-components`, then
+`git diff -- src/<component>.svelte`. A live edit updates the same source
+path on the next pull. With an export already on disk, use
+`./scripts/pull-components --snapshot /path/to/export`; add
+`--bundle NAME` or `--author PRINCIPAL` for sources in that namespace.
+The workflow below saves the complete restorable snapshot.
+
+Run the exporter on the machine that holds the source UI database. It
+reads a single SQLite transaction, including committed WAL writes, while
+Menger serves the channel. Use the file configured by `--ui-db-path` and
+the channel configured by `--ui-channel` (usually `default`, `test` or
+`prod`). Build the tool from this Menger checkout on each machine:
+
+```sh
+cargo build --locked -p menger --example ui-snapshot
+tool="${CARGO_TARGET_DIR:-target}/debug/examples/ui-snapshot"
+```
+
+**1. Export into a clone of your snapshot repository.** Set `UI_DB` to the
+source UI database's absolute path, `CHANNEL` to the source channel, and
+`SNAPSHOT_REPO` to the repository's clone URL. Each export takes a new
+directory. Keep the value of `name` with the commit you publish.
+
+```sh
+git clone "$SNAPSHOT_REPO" component-repo
+name="ui-$(date -u +%Y%m%dT%H%M%SZ)"
+"$tool" export "$UI_DB" "component-repo/$name" --channel "$CHANNEL"
+```
+
+`snapshot.json` records the channel's live hash, named bundle heads, slot
+pins and follows, route overrides, personal component definitions and their
+authors, and the labels and tags of the exported versions. Named bundles,
+personal definitions, slots and routes are shared across channels in a UI
+store. Review these before choosing who can read the Git repository.
+`bundles/<sha256>.tar` holds the exact kept bytes, including compiled
+modules and runtime. `sources/<sha256>/` is a readable copy of each
+bundle's `src/` tree. Restore reads the tars.
+
+For a note or component that refers to another kept version by hash, add
+`--include-version FULL_HASH` to the export command for each such version.
+Tickets, notes, saved note props and media belong to their own services.
+They require their own data on the destination. Browser state, personal
+previews and the undo history are outside the snapshot.
+
+**2. Commit and publish the snapshot.**
+
+```sh
+git -C component-repo add -f -- "$name"
+git -C component-repo diff --cached --stat
+git -C component-repo commit -m "Snapshot $CHANNEL UI as $name"
+git -C component-repo push origin HEAD
+git -C component-repo rev-parse HEAD
+```
+
+**3. Restore from that commit on the destination.** Use a repository and
+commit you trust to supply executable UI code. Set `REVISION` to the printed
+Git commit and `name` to the snapshot directory from step 1. Build the tool
+as above. Restore checks every tar's SHA-256 and creates a fresh UI database
+using the framework's store and file index.
+
+```sh
+git clone "$SNAPSHOT_REPO" component-repo
+git -C component-repo checkout --detach "$REVISION"
+dest=$(mktemp -d)  # disposable instance; use a new durable directory to keep it
+"$tool" restore "component-repo/$name" "$dest/ui.db"
+```
+
+**4. Open the restored UI.** Use the channel printed by restore. This
+example starts an isolated instance with the default local build. Choose
+free ports and keep the destination's data directory and service databases
+together. The destination needs the services and RPC methods the components
+call.
+
+```sh
+PLEXUS_NO_REGISTRY=1 cargo run -p menger --bin menger -- start \
+  --data-dir "$dest" --db-path "$dest/local.db" --ui-db-path "$dest/ui.db" \
+  --ui-channel "$CHANNEL" --port 4460 --shell-port 4461
+```
+
+Open the banner's app URL. To verify the round trip, repeat any
+`--include-version` flags used for the original export:
+
+```sh
+"$tool" export "$dest/ui.db" "$dest/check" --channel "$CHANNEL"
+diff -qr "component-repo/$name" "$dest/check"
+cargo run -p menger --bin menger -- stop --data-dir "$dest"
+```
 
 ### The compiler (UI-5)
 
@@ -2201,7 +2607,7 @@ The bundle is `../plexus-ui/CONTRACT.md`'s. A deploy pushes it
 scripts/plexus-ui build --prebuild --engine dist/engine          # the engine, once
 scripts/plexus-ui build ui --engine dist/engine -o dist/ui.tar   # dist/ui.tar
 scripts/plexus-ui sign operator.seed dist/ui.tar                 # the signature, base64
-scripts/plexus-ui push --url ws://127.0.0.1:4460 --key operator dist/ui.tar
+scripts/plexus-ui push --url ws://127.0.0.1:4460 --service menger --key operator dist/ui.tar
 ```
 
 `tests/wire_ui.rs`, `tests/wire_ui_compile.rs`, `tests/wire_ui_slots.rs`,
@@ -2238,7 +2644,7 @@ any Plexus service. Its `toy/` is its worked example.
 ## Layout
 
 ```
-src/                 the binary: main.rs (flags), builder.rs (the services registered),
+src/                 the binary: main.rs (which build), cli.rs (flags, the start), builder.rs (the services registered),
                      shell.rs, bind.rs, calls.rs, local.rs, first_run.rs, login_access.rs
 build.rs, embed/     the UI the binary carries (DIST-19): embed/ui.tar, when
                      scripts/embed-ui put it there, included by build.rs

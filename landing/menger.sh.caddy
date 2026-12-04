@@ -73,7 +73,7 @@ menger.sh {
 	# read by any origin (a non-simple If-None-Match is preflighted), an
 	# hour's cache; file_server answers the ETag and 304 itself, and keeps a
 	# Content-Type already set.
-	@discovery path /.well-known/ai-catalog.json /llms.txt
+	@discovery path /.well-known/ai-catalog.json /llms.txt /guide/connect-an-agent.md
 	header @discovery {
 		Access-Control-Allow-Origin "*"
 		Access-Control-Allow-Methods "GET"
@@ -83,11 +83,11 @@ menger.sh {
 	}
 	@catalog path /.well-known/ai-catalog.json
 	header @catalog Content-Type "application/ai-catalog+json"
-	@llms path /llms.txt
+	@llms path /llms.txt /guide/connect-an-agent.md
 	header @llms Content-Type "text/plain; charset=utf-8"
 	@preflight {
 		method OPTIONS
-		path /.well-known/ai-catalog.json /llms.txt
+		path /.well-known/ai-catalog.json /llms.txt /guide/connect-an-agent.md
 	}
 	respond @preflight 204
 

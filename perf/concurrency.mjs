@@ -37,7 +37,7 @@
 // --status-rate R (status changes/s, 4) · --read-every-secs S (10; 0 = no reads) · --tickets N
 // (seeded, 1000) · --grace-secs N (10) · --max-p99-ms N (stop past it,
 // 30000) · --bin PATH (default $CARGO_TARGET_DIR/release/menger) · --build
-// (cargo build --release first) · --out DIR · --tmp DIR · --keep-tmp.
+// (cargo build --release -p menger --features login first) · --out DIR · --tmp DIR · --keep-tmp.
 //
 // The production server (4455–4458), test (4450–4453) and
 // ~/.local/share/menger are never touched: ports come from the kernel and
@@ -207,6 +207,7 @@ async function startServer(o, tmp, caps, operator) {
   const shell = await safePort();
   const db = path.join(tmp, "concurrency.db");
   const args = [
+    "start", "--foreground", // DIST-29: the server is this child, measured by its pid
     "--port", String(ws), "--shell-port", String(shell), "--no-rest",
     "--auth-provider", "key", "--admin", operator.principal, "--db-path", db,
     "--seed-synthetic", String(o.tickets),
@@ -753,10 +754,11 @@ async function main() {
   fs.mkdirSync(tmp, { recursive: true });
   fs.mkdirSync(path.join(o.out, "raw"), { recursive: true });
   if (o.build) {
-    const b = spawnSync("cargo", ["build", "--release"], { cwd: REPO, stdio: "inherit" });
-    if (b.status !== 0) throw new Error("cargo build --release failed");
+    // DIST-26: with `login` — the throwaway starts with `--auth-provider key`.
+    const b = spawnSync("cargo", ["build", "--release", "-p", "menger", "--features", "login"], { cwd: REPO, stdio: "inherit" });
+    if (b.status !== 0) throw new Error("cargo build --release -p menger --features login failed");
   }
-  if (!fs.existsSync(o.bin)) throw new Error(`missing ${o.bin} (cargo build --release, or --bin, or --build)`);
+  if (!fs.existsSync(o.bin)) throw new Error(`missing ${o.bin} (cargo build --release -p menger --features login, or --bin, or --build)`);
 
   const spec = machine(o);
   const top = 10 ** Math.max(...o.rungs);

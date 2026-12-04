@@ -19,17 +19,17 @@
 <script>
   import { bus, live } from "plexus-ui/host";
 
-  let { name, label = null, onpicked = null } = $props();
+  let { name, label = null, onpicked = null, org = null, onquery = null } = $props();
   const b = bus();
 
   let q = $state("");
   let open = $state(false);
   let cur = $state(null);
   const lq = $derived(q.trim().toLowerCase());
-  const found = live({ snapshot: "tickets.find", params: () => ({ query: q, limit: 8, fields: FIELDS }), key: "id",
+  const found = live({ snapshot: "tickets.find", params: () => ({ query: q, limit: 8, fields: org ? [...FIELDS, "address"] : FIELDS, ...(org ? { filter: "under " + org + ":" } : {}) }), key: "id",
                        when: () => q.length > 0, debounce_ms: 150 });
   const holds = (f) => f.id.toLowerCase().includes(lq) || (f.title ?? "").toLowerCase().includes(lq);
-  const hits = $derived(found.rows.filter(holds));
+  const hits = $derived(found.rows.filter(f => (!org || f.address?.startsWith(org + ":")) && holds(f)));
 
   /** `text` split around the first place it holds the query: [before, match, after], or null. */
   function parts(text) {
@@ -38,7 +38,9 @@
     return [text.slice(0, at), text.slice(at, at + lq.length), text.slice(at + lq.length)];
   }
   function pick(id) {
-    const data = { name, id };
+    const hit = hits.find(f => f.id === id);
+    if (!hit) return;
+    const data = org ? { name, id, address: hit.address } : { name, id };
     onpicked?.(data);
     b.emit("picked", data);
     q = "";
@@ -46,6 +48,7 @@
     cur = null;
   }
   function typed(v) {
+    onquery?.();
     q = v;
     open = v !== "";
     cur = null;
@@ -118,7 +121,7 @@
   .match { color: inherit; background: var(--sel); border-radius: var(--radius-xs); box-shadow: 0 1px 0 var(--accent); }
   .pick-id { color: var(--accent); font-variant-numeric: tabular-nums; }
   .pick-title { overflow: hidden; text-overflow: ellipsis; }
-  .pick-status { padding: 0 7px; font-size: 11px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
+  .pick-status { padding: 0 7px; font-size: 13px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .pick[data-status="Pending"] .pick-status { background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .pick[data-status="Ready"] .pick-status { background: var(--st-ready-bg); color: var(--st-ready-fg); }
   .pick[data-status="Coding"] .pick-status { background: var(--st-coding-bg); color: var(--st-coding-fg); }
@@ -138,7 +141,7 @@
   .kmark[data-kind="execution"] { background: var(--kind-execution); border-radius: var(--radius-xs); }
   .picker-skeleton { height: 12px; margin: 8px; background: var(--skeleton); border-radius: var(--radius-sm); animation: breathe var(--motion-pulse) var(--ease) infinite alternate; }
   .picker-empty { padding: 6px 8px; color: var(--muted); }
-  .picker-refused { padding: 6px 8px; color: var(--warn); font-size: 11px; }
+  .picker-refused { padding: 6px 8px; color: var(--warn); font-size: 13px; }
   @keyframes breathe { from { opacity: 1; } to { opacity: .45; } }
   @media (prefers-reduced-motion: reduce) {
     .pick, .picker-input { transition: none; }

@@ -75,14 +75,17 @@ const NOTES_WORDS: &[&str] = &["notes", "note's"];
 
 /// Every service a v2 server registers, and their children, by path.
 const PATHS: &[&str] = &[
-    "auth", "members", "members.teams", "orgs", "session", "tickets", "tickets.commits", "tickets.filters",
+    "auth", "members", "members.teams", "members.access", "orgs", "session", "tickets", "tickets.commits", "tickets.filters",
     "tickets.inputs", "tickets.nav", "tickets.revisions", "tickets.subtasks", "tickets.work", "ui", "ui.routes", "ui.slots", "media", "notes",
+    // PKG-7: the npm packages the ui service holds.
+    "ui.packages",
     // V2-31: the quota service.
     "quota",
     // CODE-2: the code service.
     "code",
     // LOGS-2: the logs service.
     "logs",
+    "shares",
 ];
 
 /// Whether `word` occurs in `text` as an identifier of its own, ignoring
@@ -105,7 +108,8 @@ fn gone_in(path: &str, text: &str) -> Vec<&'static str> {
     let ui = path == "ui" || path.starts_with("ui.");
     // V2-31: and the quota service, whose sources name it (`media.bytes`).
     let media = path == "media" || path.starts_with("media.") || path == "quota";
-    let notes = path == "notes" || path.starts_with("notes.") || media;
+    // NOTES-22: shares names a note, as the notes service does.
+    let notes = path == "notes" || path == "shares" || path.starts_with("notes.") || media;
     // NOTES-4: and the notes service, whose slot holds a component of the ui service's.
     let slot = path == "notes" || path.starts_with("notes.");
     GONE_WORDS

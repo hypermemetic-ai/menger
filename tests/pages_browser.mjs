@@ -21,7 +21,7 @@
 // synapse: v1 is ui/ as it is; v2 the same with one line added to
 // board-rows-sv.svelte (`<p class="board-newer">`), so the two differ in
 // the board alone. v2 is pushed last, so it is live. Chromium from Playwright,
-// signed in with the shell's session cookie (scripts/throwaway-login.mjs).
+// signed in with a browser's session (scripts/throwaway-login.mjs's browserSession, KEEL-48).
 //
 // Measured in the page (scripts/ui-throwaway.mjs's INIT, before the
 // engine): every frame the page sends, stamped; the frame that carries a
@@ -50,9 +50,10 @@
 // Exit 0 when every test passed, 1 when one failed, 2 when setup failed.
 import fs from "node:fs";
 import path from "node:path";
-import { makeKey, mintSession, readToken, sessionCookies, writeSession } from "../scripts/throwaway-login.mjs";
-import { INIT, TARGET, Throwaway, build, bundle, compilerModule, playwright, push, sentCalls, sleep, svelteCompilerModule, synapse, workDir } from "../scripts/ui-throwaway.mjs";
+import { browserSession, makeKey, readToken, writeSession } from "../scripts/throwaway-login.mjs";
+import { chooseOption, INIT, TARGET, Throwaway, build, bundle, compilerModule, playwright, push, sentCalls, sleep, svelteCompilerModule, synapse, workDir } from "../scripts/ui-throwaway.mjs";
 import { githubStandIn } from "./code-github.mjs";
+import { npmStandIn } from "./npm-registry.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
@@ -87,7 +88,7 @@ const ROW_PITCH = 28; // board-rows-sv's `data-row-height`: the board scrolls at
 // fetches for the board's rows from another version.
 const BOARDS = {
   sv: {
-    // SHELL.176-3: `#/board` opens on Recent (`changed within 7d · order changed`); `all` is the
+    // SHELL.176-3: `#/board` opens on Recent (`changed within 24h · order changed`); `all` is the
     // unfiltered board — every ticket in the store's order, `#/f/· order code` — which the tests of
     // the board's own mechanics (extents, scroll, live rows, the nav) open.
     name: "sv", tag: "_sv", route: "#/board", all: `#/f/${encodeURIComponent("· order code")}`, filterRoute: "#/f/", ticketRoute: "#/ticket/",
@@ -243,8 +244,9 @@ async function main() {
         if (!fs.existsSync(at)) continue;
         // FRAME-30: and its count in another token — a sheet that moves with its version.
         const src = fs.readFileSync(at, "utf8");
-        if (!src.includes(".board-count { color: var(--ink);")) throw new Error(`${f}: its sheet's board-count rule moved; the v2 edit needs it`);
-        fs.writeFileSync(at, src.replace(".board-count { color: var(--ink);", ".board-count { color: var(--accent);"));
+        const rule = /(\.board-count \{[^}]*?[; ]color: )var\(--ink\);/;
+        if (!rule.test(src)) throw new Error(`${f}: its sheet's board-count rule moved; the v2 edit needs it`);
+        fs.writeFileSync(at, src.replace(rule, "$1var(--accent);"));
         fs.appendFileSync(at, '<p class="board-newer">the newer board</p>\n');
       }
     },
@@ -279,6 +281,10 @@ async function main() {
   // NOTES-4: ui.author compiles svelte/1 — a note's slot is filled with a component authored into the
   // bundle `notes` (tests/pages/slot.mjs).
   server.svelteCompiler = svelteCompilerModule();
+  // PKG-7: npm's registry, on loopback — what `ui packages add` fetches a package from
+  // (tests/npm-registry.mjs), named by --ui-registry (tests/pages/packages.mjs publishes to it).
+  const npm = await npmStandIn();
+  server.uiRegistry = npm.base;
   const session = path.join(work, "session");
   let browser;
   // FRAME-14: from the start on, a failure anywhere stops the server.
@@ -304,8 +310,9 @@ async function main() {
      *  engine's frames counted from INIT. */
     async function openPage(route = "", { signedIn = true, as = null } = {}) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-      // COMPS-4: `as`, another principal's session token (tests/pages/components.mjs).
-      if (signedIn) await context.addCookies(sessionCookies(server.origin, as ?? token));
+      // COMPS-4: `as`, another principal's page (tests/pages/components.mjs) — KEEL-48: a dev
+      // user's name, signed in for real (browserSession); `owner`, an admin, by default.
+      if (signedIn) await context.addCookies((await browserSession(server.origin, as ?? "owner")).cookies);
       await context.addInitScript(INIT);
       const page = await context.newPage();
       const seen = { sockets: 0, console: [], requests: [] };
@@ -576,7 +583,7 @@ async function main() {
 
       await onBoard(B, "the_nav_opens_a_shortcode_to_one_page", async () => {
         const groups = groupsNow();
-        const { page } = await openPage(B.route);
+        const { page } = await openPage(B.all);
         const tree = nav(page, B).locator("[data-nav-group]");
         await eventually("Tree draws a row per shortcode", async () => (await tree.count()) === groups.length);
         for (const g of groups) {
@@ -603,7 +610,7 @@ async function main() {
 
       await onBoard(B, "the_nav_roll_ups_follow_group_changed", async () => {
         const g = groupsNow().filter((x) => x.root && !x.shortcode.startsWith("AAA"))[0];
-        const { page } = await openPage(B.route);
+        const { page } = await openPage(B.all);
         const total = nav(page, B).locator(`[data-nav-group="${g.shortcode}"] [data-rollup-total]`).first();
         await eventually(`${g.shortcode}'s roll-up is drawn`, async () => digits(await total.textContent({ timeout: 1000 })) === g.total);
         await nav(page, B).locator(`[data-nav-group="${g.shortcode}"] [data-nav-toggle]`).first().click({ timeout: 2000 });
@@ -759,7 +766,7 @@ async function main() {
 
         // set_status from the menu.
         const to = t.status === "Ready" ? "Pending" : "Ready";
-        await tp.locator("select[data-status-menu]").selectOption(to, { timeout: 2000 });
+        await chooseOption(tp.locator('input[aria-label="Set status"]'), to);
         await eventually(`the server has ${t.id} at ${to}`, async () => sy("tickets", "get", "--id", t.id).find((e) => e.type === "ticket")?.ticket?.status === to, 3_000);
         await eventually(`the page shows ${to}`, async () => trimmed(await tp.locator("[data-ticket-status]").textContent({ timeout: 1000 })) === to, 3_000);
 
@@ -777,15 +784,15 @@ async function main() {
         const [made] = sy("tickets", "create", "--epic", groups.at(-1).epic, "--parent", groups.at(-1).root, "--title", "the map-12 lantern");
         assert(made?.ticket?.id, `the lantern was made: ${JSON.stringify(made)}`);
         const query = "map-12";
-        const found = sy("tickets", "find", "--query", query).filter((e) => e.type === "summary").map((e) => e.summary.id);
-        const hits = sy("tickets", "search", "--query", query).filter((e) => e.type === "hit").map((e) => e.summary.id);
+        const found = sy("tickets", "find", "--query", query, "--order", "recent").filter((e) => e.type === "summary").map((e) => e.summary.id);
+        const hits = sy("tickets", "search", "--query", query, "--order", "recent").filter((e) => e.type === "hit").map((e) => e.summary.id);
         assert(found.length > 0 && hits.length > 0, `find and search answer ${query} (${found.length}, ${hits.length})`);
         // For newest-only, a query never asked before (a live already held
         // for `map-12` is answered from the engine's cache, no frame): `zap`
         // finds both of these, `zap-34` one.
         for (const title of ["the zap-34 kettle", "the zap-56 kettle"]) sy("tickets", "create", "--epic", groups.at(-1).epic, "--parent", groups.at(-1).root, "--title", title);
-        const zap = sy("tickets", "find", "--query", "zap").filter((e) => e.type === "summary").map((e) => e.summary.id);
-        const zap34 = sy("tickets", "find", "--query", "zap-34").filter((e) => e.type === "summary").map((e) => e.summary.id);
+        const zap = sy("tickets", "find", "--query", "zap", "--order", "recent").filter((e) => e.type === "summary").map((e) => e.summary.id);
+        const zap34 = sy("tickets", "find", "--query", "zap-34", "--order", "recent").filter((e) => e.type === "summary").map((e) => e.summary.id);
         assert(zap34.length > 0 && JSON.stringify(zap) !== JSON.stringify(zap34), `zap and zap-34 find different tickets (${zap.length}, ${zap34.length})`);
 
         const { page } = await openPage(B.route);
@@ -892,7 +899,7 @@ async function main() {
         const { page, context } = await openPage(`${B.ticketRoute}${t.id}`, { signedIn: false });
         await eventually("no session: the login page", async () => new URL(page.url()).pathname === "/login", 5_000);
         assert(new URL(page.url()).hash === `${B.ticketRoute}${t.id}`, `the route rides along: ${page.url()}`);
-        await context.addCookies(sessionCookies(server.origin, token));
+        await context.addCookies((await browserSession(server.origin, "owner")).cookies);
         await page.reload();
         await eventually(`signed in: back on ${B.ticketRoute}${t.id}`, async () => {
           const u = new URL(page.url());
@@ -906,9 +913,8 @@ async function main() {
       // its next call, and comes back there once signed in.
       await onBoard(B, "a_signed_out_page_goes_to_sign_in_and_comes_back", async () => {
         const t = summaries("--limit", "3")[1];
-        const ws = `ws://127.0.0.1:${server.ws}`;
-        const own = await mintSession(ws, adminKey, "owner"); // its own session: the run's is never ended
-        const { page, context, seen } = await openPage(B.route, { as: own.token });
+        // its own browser session (openPage signs each page in apart): the run's is never ended
+        const { page, context, seen } = await openPage(B.route);
         await boardUp(page, B);
         const out = await page.evaluate(() => fetch("/logout", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "", redirect: "manual" }).then((r) => r.type));
         assert(out === "opaqueredirect", `/logout answered ${out}`);
@@ -919,8 +925,7 @@ async function main() {
         // (the /logout's own 303 to a bare /login is no send of the page's)
         const sent = seen.requests.filter((u) => new URL(u).pathname === "/login" && new URL(u).searchParams.has("next"));
         assert(sent.length === 1, `sent to the sign-in once, not ${sent.length}×: ${sent.join(" ")}`);
-        const again = await mintSession(ws, adminKey, "owner");
-        await context.addCookies(sessionCookies(server.origin, again.token));
+        await context.addCookies((await browserSession(server.origin, "owner")).cookies);
         await page.reload();
         await eventually(`signed in: back on ${B.ticketRoute}${t.id}`, async () => {
           const u = new URL(page.url());
@@ -945,7 +950,8 @@ async function main() {
         await page.evaluate((s) => (document.querySelector(s).__kept = true), navSel);
         const asked = (await sentCalls(page)).length;
 
-        await main(page, B).locator(".board-row[data-id]").first().click({ button: "right" });
+        // SHELL.176-8: a plain right click is menger's own menu (ticket-menu); the engine's is on Alt.
+        await main(page, B).locator(".board-row[data-id]").first().click({ button: "right", modifiers: ["Alt"] });
         const menu = page.locator("[data-engine-menu]");
         await eventually("the engine's menu opens on the board", async () => menu.isVisible());
         await eventually("the menu offers the older board", async () => (await menu.locator(`[data-version="${v1.version}"]`).count()) === 1, 3_000);
@@ -979,7 +985,7 @@ async function main() {
     const wanted = GROUP && GROUP !== "all" ? groupFiles.filter((f) => f === `${GROUP}.mjs`) : groupFiles;
     if (GROUP && GROUP !== "all" && !wanted.length) throw new Error(`--group ${GROUP}: no tests/pages/${GROUP}.mjs (have: ${groupFiles.join(", ") || "none"})`);
     inGroup = true;
-    const ctx = { fake, github, browser, test, assert, eventually, sleep, typeBursts, openPage, marked, sameDocument, sy, summaries, extentsNow, groupsNow,
+    const ctx = { fake, github, npm, browser, test, assert, eventually, sleep, typeBursts, openPage, marked, sameDocument, sy, summaries, extentsNow, groupsNow,
       section, main, nav, palette, rowIds, attrs, boardUp, BOARDS, server, token, session, v1, v2, pages, fs, path, ticketAt };
     for (const f of wanted) {
       console.log(`group ${f.replace(/\.mjs$/, "")}`);

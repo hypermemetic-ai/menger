@@ -78,7 +78,7 @@ impl NotesActivation {
     request = NotesRequest,
     typed_params,
     roles(
-        viewer = ["get", "list", "state", "history", "replay", "present", "here", "watch", "may", "threads", "waiting", "slot", "marks"],
+        viewer = ["get", "list", "search", "state", "history", "replay", "present", "here", "watch", "may", "threads", "waiting", "slot", "marks"],
         editor = [viewer, "create", "update", "save", "rename", "restore", "ask", "reply", "resolve", "fill", "empty", "building", "props", "mark", "unmark", "mark_props"],
     )
 )]
@@ -141,6 +141,24 @@ impl NotesActivation {
     ) -> impl Stream<Item = NotesEvent> + Send + 'static {
         let (store, seam) = (self.store.clone(), self.seam.clone());
         many(crate::streams::list(store, seam, user, query.map(NoteQuery::into_string).filter(|q| !q.is_empty()), limit, after.map(NoteId::into_string)))
+    }
+
+    /// Find notes by words in the title and body, with the best matches first.
+    #[plexus_rpc::macros::method(group = "read", example(note = "search notes", params = r#"{"query":"kiln glaze"}"#))]
+    pub async fn search(
+        &self,
+        #[from_auth(self.callers.verify)] user: Caller,
+        /// Prefixes to match in the current title or markdown.
+        query: NoteQuery,
+        /// Limit to this organization within the caller's reach.
+        org: Option<OrgId>,
+        /// Maximum hits, from 1 to 100 (default 20).
+        limit: Option<u32>,
+        /// Number of hits to skip.
+        offset: Option<u32>,
+    ) -> impl Stream<Item = NotesEvent> + Send + 'static {
+        many(crate::streams::search(self.store.clone(), self.seam.clone(), user, query.into_string(),
+            org.map(|o| o.as_str().to_owned()), limit.unwrap_or(20), offset.unwrap_or(0)))
     }
 
     /// Write a note's body whole — merged with whatever else is being written; yields saved { id, revision, at, by } (stale: true when base was not the revision it found).
@@ -697,18 +715,18 @@ impl NotesActivation {
     ///
     /// V2-31: from the changes kept — `count` the notes a principal
     /// made, `bytes` every change they wrote (a squash's snapshot is
-    /// nobody's). Admin of `*`.
-    #[plexus_rpc::macros::method(group = "read", example(note = "every author", params = r#"{"everyone": true}"#))]
+    /// nobody's). Admin of `*`: KEEL-48, `everywhere` — the gate refuses a
+    /// holder on a narrower scope before it runs.
+    #[plexus_rpc::macros::method(group = "read", everywhere, example(note = "every author", params = r#"{"everyone": true}"#))]
     pub async fn usage(
         &self,
-        #[from_auth(self.callers.verify)] user: Caller,
+        #[from_auth(self.callers.verify)] _user: Caller,
         /// true: every principal (the only reading there is).
         everyone: Option<bool>,
         /// V2-70: by the day each change was kept — usage_day { principal, day, count, bytes } (what quota history is backfilled from).
         daily: Option<bool>,
     ) -> impl Stream<Item = NotesEvent> + Send + 'static {
         let _ = everyone;
-        let (store, seam) = (self.store.clone(), self.seam.clone());
-        many(crate::streams::usage(store, seam, user, daily.unwrap_or(false)))
+        many(crate::streams::usage(self.store.clone(), daily.unwrap_or(false)))
     }
 }

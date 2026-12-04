@@ -1,73 +1,81 @@
 {
+  "app-frame": {
+    "top": "app-top"
+  },
   "page-shell": {
     "main": "hello-list"
   },
   "board-frame": {
-    "top": "app-top",
     "bar": "board-layout-sv",
-    "nav": "nav-tree-sv",
     "facets": "nav-facets",
     "saved": "filters-saved",
     "keys": "keys-help",
     "main": "board-rows-sv",
     "bulk": "bulk-bar",
-    "palette": "jump-palette-sv"
+    "palette": "jump-palette-sv",
+    "tile": "menger-tile"
   },
   "page-ticket": {
-    "top": "app-top",
-    "nav": "nav-tree-sv",
-    "palette": "jump-palette-sv"
+    "palette": "jump-palette-sv",
+    "tile": "menger-tile"
   },
   "page-named": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-new": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-search": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-queue": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-ready": {
-    "top": "app-top",
+    "palette": "jump-palette-sv"
+  },
+  "page-gantt": {
     "palette": "jump-palette-sv"
   },
   "page-waves": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-filters": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-orgs": {
-    "top": "app-top",
+    "palette": "jump-palette-sv"
+  },
+  "page-users": {
     "palette": "jump-palette-sv"
   },
   "page-releases": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-sheet": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-editor": {
-    "top": "app-top",
-    "palette": "jump-palette-sv"
+    "palette": "jump-palette-sv",
+    "tile": "menger-tile"
   },
   "page-usage": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
   },
   "page-quota": {
-    "top": "app-top",
     "palette": "jump-palette-sv"
+  },
+  "page-media": {
+    "palette": "jump-palette-sv"
+  },
+  "page-components": {
+    "palette": "jump-palette-sv"
+  },
+  "page-studio": {
+    "palette": "jump-palette-sv"
+  },
+  "editor-screen": {
+    "live-canvas": "live-canvas",
+    "note-marker": "note-marker"
   }
 }

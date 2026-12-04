@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Refresh the grammar embedded in the lazily mounted Svelte painter. Ordinary
+# UI builds only need the Lezer packages from the pinned plexus-ui toolchain.
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+modules=$("$repo/scripts/plexus-ui-src" --node-modules)/node_modules
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+git init -q
+git fetch -q --depth=1 https://github.com/Kynson/codemirror-lang-svelte 323e1e161e89eef0503e10ca3e9d85829649cbeb
+git checkout -q FETCH_HEAD
+cd src/language
+npm exec --yes --package=@lezer/generator@1.8.0 -- lezer-generator syntax.grammar -o parser.js
+sed -i 's|./syntax.grammar?terms|./parser.terms.js|g' content.ts tokens.ts html-tokens.ts
+# The upstream fallback uses CodeMirror's full editor support. Painting only
+# needs its underlying JavaScript parser.
+sed -i "s|{ javascriptLanguage } from '@codemirror/lang-javascript'|{ parser as jsParser } from '@lezer/javascript'|;s/return javascriptLanguage.parser;/return jsParser;/" content.ts
+# The sibling imports of a runtime component must themselves be Svelte
+# components. Inline only the grammar and tokenizer, keeping Lezer external.
+echo 'import { parser } from "./parser.js"; import { configureNesting } from "./content.ts"; export { parser as grammar, configureNesting };' > entry.js
+"$modules/.bin/esbuild" entry.js --bundle --packages=external --format=esm --outfile=grammar.js
+python3 - "$repo/ui/src/code-html.svelte" <<'PY'
+import sys
+from pathlib import Path
+component = Path(sys.argv[1])
+source = component.read_text()
+start = source.index('// BEGIN generated grammar') + len('// BEGIN generated grammar')
+end = source.index('// END generated grammar', start)
+# Keep the symbols local to this module. esbuild emits the local export names.
+js = Path('grammar.js').read_text()
+body, exports = js.rsplit('export {', 1)
+assert 'parser as grammar' in exports and 'configureNesting' in exports
+component.write_text(source[:start] + '\n' + body + source[end:])
+PY

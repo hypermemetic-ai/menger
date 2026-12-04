@@ -36,7 +36,7 @@
   <div class="rows" data-field="children">
     {#if sheet === "loading" || children.status === "pending"}<div data-loading aria-busy="true"><i class="bone"></i><i class="bone"></i></div>{/if}
     {#each kids as c (c.id)}
-      <a class="row" data-id={c.id} data-ticket-child={c.id} data-status={c.status} href={ticketHref(c, base)}>
+      <a class="row" data-id={c.id} data-menu-ticket={c.id} data-ticket-child={c.id} data-status={c.status} href={ticketHref(c, base)}>
         <i class="kmark" data-kind={c.kind} aria-hidden="true"></i>
         <span class="row-id" data-field="id">{c.id}</span>
         <span class="row-title" data-field="title">{c.title}</span>
@@ -60,7 +60,7 @@
 
 <style>
   .ticket-relations { color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
-  .ticket-relations .sec { display: flex; gap: 7px; align-items: baseline; margin: 22px 0 6px; font-size: 11px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .ticket-relations .sec { display: flex; gap: 7px; align-items: baseline; margin: 22px 0 6px; font-size: 13px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
   .ticket-relations .n { color: var(--ink); font-variant-numeric: tabular-nums; text-transform: none; letter-spacing: 0; }
   .ticket-relations .aside { margin-left: auto; text-transform: none; letter-spacing: 0; }
   .ticket-relations .aside b { color: var(--live); font-weight: var(--weight-medium); }
@@ -70,8 +70,8 @@
   .ticket-relations .row:focus-visible, .ticket-relations .row:global([data-sheet~=focus]) { outline: none; box-shadow: inset 0 0 0 2px var(--focus); }
   .ticket-relations .row-id { color: var(--accent); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
   .ticket-relations .row-title { overflow: hidden; text-overflow: ellipsis; }
-  .ticket-relations .row-kind { color: var(--muted); font-size: 11px; }
-  .ticket-relations .row-status { display: inline-block; padding: 0 7px; font-size: 11px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
+  .ticket-relations .row-kind { color: var(--muted); font-size: 13px; }
+  .ticket-relations .row-status { display: inline-block; padding: 0 7px; font-size: 13px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .ticket-relations .row[data-status=Pending] .row-status { background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .ticket-relations .row[data-status=Ready] .row-status { background: var(--st-ready-bg); color: var(--st-ready-fg); }
   .ticket-relations .row[data-status=Coding] .row-status { background: var(--st-coding-bg); color: var(--st-coding-fg); }
@@ -89,9 +89,9 @@
   .ticket-relations .kmark[data-kind=spike] { background: none; border: 2px solid var(--kind-spike); }
   .ticket-relations .kmark[data-kind=execution] { background: var(--kind-execution); border-radius: var(--radius-xs); }
   .ticket-relations .kmark[data-kind=doc] { width: 7px; height: 9px; background: none; border: var(--border) solid var(--kind-doc); border-radius: var(--radius-xs); }
-  .ticket-relations .empty { display: block; padding: 8px 6px; font-size: 12px; color: var(--muted); }
+  .ticket-relations .empty { display: block; padding: 8px 6px; font-size: 13px; color: var(--muted); }
   .ticket-relations .hole:empty { display: flex; align-items: center; min-height: 34px; padding: 6px 10px; border: var(--border) dashed var(--tree-line); border-radius: var(--radius); }
-  .ticket-relations .hole:empty::before { content: "<work-blockers id/>"; font-size: 11px; color: var(--muted); }
+  .ticket-relations .hole:empty::before { content: "<work-blockers id/>"; font-size: 13px; color: var(--muted); }
   .ticket-relations .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
   .ticket-relations .set { display: contents; }
   .ticket-relations .bone { display: block; height: 10px; margin: 6px 0; background: var(--skeleton); border-radius: var(--radius-sm); }

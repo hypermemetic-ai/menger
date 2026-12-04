@@ -81,7 +81,7 @@
 </span>
 
 <style>
-  .nav-counts { display: inline-flex; align-items: center; font-family: var(--font-text); font-size: 11px; }
+  .nav-counts { display: inline-flex; align-items: center; font-family: var(--font-text); font-size: 13px; }
   .nc { display: inline-flex; gap: 5px; align-items: center; padding: 0 7px; font: inherit; line-height: 18px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); cursor: pointer; transition: background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
   .nc:hover, .nc:global([data-sheet~=hover]) { background: var(--hover); border-color: var(--muted); }
   .nc:focus-visible, .nc:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }

@@ -4,9 +4,9 @@
 //! test).
 //!
 //! **Who may.** The seam's four (`reserve`, `commit`, `release`, `credit`)
-//! are in no role, and (KEEL-56) each refuses in its body a caller who does
-//! not hold it on `*`: only an admin of `*` — the server's own caller, which
-//! every service asks as. `usage` and (V2-70) `history` are
+//! are in no role and `everywhere` (KEEL-56, KEEL-48): the gate refuses a
+//! caller who does not hold it on `*` before the method runs — only an admin
+//! of `*`, the server's own caller, which every service asks as. `usage` and (V2-70) `history` are
 //! everyone's (their own; an admin of `*` names anyone, or everyone).
 //! `table`, `set` and `recount` are an admin's of `*`.
 
@@ -66,10 +66,10 @@ impl QuotaActivation {
     /// with nothing held. Admins of `*` and the operator are never capped.
     /// The hold expires (the plan's hold time, an hour) unless committed or
     /// released, and is swept. Admin of `*` (the server's own caller).
-    #[plexus_rpc::macros::method(group = "write", example(note = "an upload of 5 MB", params = r#"{"principal": "key:4b1c", "source": "media.bytes", "amount": 5000000}"#))]
+    #[plexus_rpc::macros::method(group = "write", everywhere, example(note = "an upload of 5 MB", params = r#"{"principal": "key:4b1c", "source": "media.bytes", "amount": 5000000}"#))]
     pub async fn reserve(
         &self,
-        #[from_auth(self.callers.verify)] user: Caller,
+        #[from_auth(self.callers.verify)] _user: Caller,
         /// Whose allowance: the principal the write is for.
         principal: PrincipalName,
         /// The source, e.g. media.bytes.
@@ -77,38 +77,38 @@ impl QuotaActivation {
         /// How much, in the source's unit.
         amount: u64,
     ) -> impl Stream<Item = QuotaEvent> + Send + 'static {
-        futures::stream::once(crate::streams::reserve(self.clone(), user, principal.into_string(), source.into_string(), amount))
+        futures::stream::once(crate::streams::reserve(self.clone(), principal.into_string(), source.into_string(), amount))
     }
 
     /// Count a reservation: what was actually written (at most what was reserved; none: all of it); yields committed { ticket, source, amount, used }.
-    #[plexus_rpc::macros::method(group = "write")]
+    #[plexus_rpc::macros::method(group = "write", everywhere)]
     pub async fn commit(
         &self,
-        #[from_auth(self.callers.verify)] user: Caller,
+        #[from_auth(self.callers.verify)] _user: Caller,
         /// The reservation, as reserve answered it.
         ticket: HoldTicket,
         /// The actual amount, at most what was reserved (optional: all of it).
         amount: Option<u64>,
     ) -> impl Stream<Item = QuotaEvent> + Send + 'static {
-        futures::stream::once(crate::streams::commit(self.clone(), user, ticket.into_string(), amount))
+        futures::stream::once(crate::streams::commit(self.clone(), ticket.into_string(), amount))
     }
 
     /// Let a reservation go: the write did not land, nothing counts; yields released.
-    #[plexus_rpc::macros::method(group = "write")]
+    #[plexus_rpc::macros::method(group = "write", everywhere)]
     pub async fn release(
         &self,
-        #[from_auth(self.callers.verify)] user: Caller,
+        #[from_auth(self.callers.verify)] _user: Caller,
         /// The reservation, as reserve answered it.
         ticket: HoldTicket,
     ) -> impl Stream<Item = QuotaEvent> + Send + 'static {
-        futures::stream::once(crate::streams::release(self.clone(), user, ticket.into_string()))
+        futures::stream::once(crate::streams::release(self.clone(), ticket.into_string()))
     }
 
     /// Give an amount back to a principal (a deletion); yields credited { principal, source, used }.
-    #[plexus_rpc::macros::method(group = "write")]
+    #[plexus_rpc::macros::method(group = "write", everywhere)]
     pub async fn credit(
         &self,
-        #[from_auth(self.callers.verify)] user: Caller,
+        #[from_auth(self.callers.verify)] _user: Caller,
         /// Whose.
         principal: PrincipalName,
         /// The source, e.g. media.bytes.
@@ -116,7 +116,7 @@ impl QuotaActivation {
         /// How much comes back.
         amount: u64,
     ) -> impl Stream<Item = QuotaEvent> + Send + 'static {
-        futures::stream::once(crate::streams::credit(self.clone(), user, principal.into_string(), source.into_string(), amount))
+        futures::stream::once(crate::streams::credit(self.clone(), principal.into_string(), source.into_string(), amount))
     }
 
     /// Your usage per source — used, in flight, the cap and where it came from; an admin of * names anyone (principal).
@@ -175,16 +175,16 @@ impl QuotaActivation {
     /// principal granted a role in it), sorted by `sort`: bytes stored,
     /// most first (the default), principal, or a source's use, most first.
     /// Then `total { principals, bytes, sources }`.
-    #[plexus_rpc::macros::method(group = "read", example(note = "everyone, the most stored first", params = r#"{"sort": "bytes"}"#))]
+    #[plexus_rpc::macros::method(group = "read", everywhere, example(note = "everyone, the most stored first", params = r#"{"sort": "bytes"}"#))]
     pub async fn table(
         &self,
-        #[from_auth(self.callers.verify)] user: Caller,
+        #[from_auth(self.callers.verify)] _user: Caller,
         /// Only principals granted a role in this organization (optional).
         org: Option<OrgRef>,
         /// bytes (default) | principal | a source's name.
         sort: Option<SortKey>,
     ) -> impl Stream<Item = QuotaEvent> + Send + 'static {
-        crate::streams::table(self.clone(), user, org.map(OrgRef::into_string), sort.map(SortKey::into_string))
+        crate::streams::table(self.clone(), org.map(OrgRef::into_string), sort.map(SortKey::into_string))
     }
 
     /// Set an allowance (admin of *): a principal's, a team's, or the default, on one source; cap unlimited, a number, 2 GB, or clear.
@@ -196,6 +196,7 @@ impl QuotaActivation {
     /// deletes nothing. Yields `allowance { holder, source, cap, cleared }`.
     #[plexus_rpc::macros::method(
         group = "admin",
+        everywhere,
         example(note = "raise one person's media", params = r#"{"principal": "idp:c952", "source": "media.bytes", "cap": "20 GB"}"#),
         example(note = "the default for notes", params = r#"{"default": true, "source": "notes.bytes", "cap": "200 MB"}"#)
     )]
@@ -230,13 +231,13 @@ impl QuotaActivation {
     /// recounted. The server runs one every night. V2-70: and backfills the
     /// history — each store asked by day (`daily: true`), the days before a
     /// principal's first counted point kept as estimates (`backfilled`: how many).
-    #[plexus_rpc::macros::method(group = "admin")]
+    #[plexus_rpc::macros::method(group = "admin", everywhere)]
     pub async fn recount(
         &self,
-        #[from_auth(self.callers.verify)] user: Caller,
+        #[from_auth(self.callers.verify)] _user: Caller,
         /// Only this principal (optional: everyone).
         principal: Option<PrincipalName>,
     ) -> impl Stream<Item = QuotaEvent> + Send + 'static {
-        crate::streams::recount(self.clone(), Some(user), principal.map(PrincipalName::into_string))
+        crate::streams::recount(self.clone(), principal.map(PrincipalName::into_string))
     }
 }

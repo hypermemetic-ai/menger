@@ -177,3 +177,227 @@ async fn the_backfill_gives_everyone_accepted_theirs_once_and_survives_a_reopen(
     assert_eq!(role_on(&s, ADA, &mine(ADA)), Some(Role::Editor));
     assert!(s.ensure_personal_orgs(SYS, &[]).await.unwrap().is_empty());
 }
+
+// ACCESS-72, the release that reads: an organization named by an email (a
+// later release's file) opens and reads; this one writes no such name; the
+// owner renames their own to a plain one.
+
+fn owner_of(name: &str) -> crate::access::user::OwnerOf {
+    crate::access::user::OwnerOf::for_tests(OrgId::new(name).unwrap())
+}
+
+#[tokio::test]
+async fn a_file_with_an_organization_named_by_an_email_opens_and_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.db");
+    let made = personal_name(ADA, 10);
+    {
+        let s = Store::open(&path).unwrap();
+        let new = NewTicket { epic: "MENGER".into(), title: "menger".into(), kind: Kind::Scope, severity: None, blocked_by: Vec::new(), parent: None, path: None, body: String::new() };
+        s.create(SYS, new).await.unwrap();
+        s.grant(SYS, grant(ADA, sc("MENGER"), Role::Viewer)).await.unwrap();
+        let new = NewTicket { epic: format!("{made}:NOTES"), title: "notes".into(), kind: Kind::Scope, severity: None, blocked_by: Vec::new(), parent: None, path: None, body: String::new() };
+        s.create(SYS, new).await.unwrap();
+    }
+    // As a release that names by email leaves it: the name, an old name of
+    // each kind kept as an alias, and the owner's grant on the new name.
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let row: i64 = conn.query_row("SELECT id FROM orgs WHERE name = ?1", [made.as_str()], |r| r.get(0)).unwrap();
+        conn.execute("UPDATE orgs SET name = 'ada@example.com' WHERE id = ?1", [row]).unwrap();
+        conn.execute("INSERT INTO org_aliases (name, org) VALUES (?1, ?2), ('ada@old.example.com', ?2)", rusqlite::params![made.as_str(), row]).unwrap();
+        conn.execute("UPDATE members SET scope = 'ada@example.com:' WHERE scope = ?1", [format!("{made}:")]).unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    let email = OrgId::new("ada@example.com").unwrap();
+    let org = s.org("ada@example.com").expect("it opens, named by the email");
+    assert_eq!(org.owner.unwrap().as_str(), ADA);
+    assert_eq!(org.roots, vec!["ada@example.com:NOTES".to_string()]);
+    for old in [made.as_str(), "ada@old.example.com"] {
+        assert_eq!(s.org(old).unwrap().name, email, "{old} still names it");
+    }
+    assert_eq!(role_on(&s, ADA, &Scope::Org(email.clone())), Some(Role::Editor), "the grant reads");
+    assert_eq!(s.owner_of(&email).as_deref(), Some(ADA));
+    // Its tickets by an address with the email, the old name, and an `under`.
+    assert_eq!(s.get(SYS, "ada@example.com:NOTES-1").await.unwrap().id.to_string(), s.get(SYS, &format!("{made}:NOTES-1")).await.unwrap().id.to_string());
+    let q = Filtered { lens: Lens::parse("under ada@example.com:").unwrap(), epic: None, status: None, parent: None, keep: None };
+    assert_eq!(s.filtered_page(SYS, &q, None, None, None).unwrap().tickets.len(), 1);
+    // A scope, a stored scope and a ceiling take it.
+    assert_eq!(crate::members::scope_of("ada@example.com:").unwrap(), "ada@example.com:");
+    assert_eq!(crate::members::Scope::stored("ada@example.com:NOTES"), Some(Scope::Shortcode { org: email.clone(), id: crate::address::ShortcodeId::new("NOTES") }));
+    assert_eq!(crate::vocab::ceiling_scope_of("ada@example.com:").unwrap(), "ada@example.com:");
+    // And the owner may take it back to a plain name, which every release opens.
+    let back = s.rename_org(owner_of("ada@example.com"), "ada@example.com", "ada").await.unwrap();
+    assert!(back.aliases.contains(&"ada@example.com".to_string()), "{back:?}");
+}
+
+#[tokio::test]
+async fn the_owner_renames_their_own_and_no_other() {
+    let (_dir, s) = store().await;
+    s.grant(SYS, grant(ADA, sc("MENGER"), Role::Viewer)).await.unwrap();
+    s.grant(SYS, grant(GRACE, sc("MENGER"), Role::Viewer)).await.unwrap();
+    let (ada, grace) = (personal_name(ADA, 10), personal_name(GRACE, 10));
+    // Ada's proof on Grace's organization: refused, nothing moved.
+    assert!(s.rename_org(owner_of(ada.as_str()), grace.as_str(), "mine").await.is_err());
+    assert_eq!(owned(&s, GRACE), vec![grace.to_string()]);
+    // Nor on an organization that is no one's own.
+    assert!(s.rename_org(owner_of("hypermemetic"), "hypermemetic", "mine").await.is_err());
+    // Her own: renamed, the old name an alias.
+    let org = s.rename_org(owner_of(ada.as_str()), ada.as_str(), "ada-lab").await.unwrap();
+    assert_eq!((org.name.as_str(), org.aliases.clone()), ("ada-lab", vec![ada.to_string()]));
+    // A taken name is refused, in words, naming no one else's organization.
+    s.rename_org(SYS, grace.as_str(), "grace").await.unwrap();
+    let e = s.rename_org(owner_of("ada-lab"), "ada-lab", grace.as_str()).await.unwrap_err().to_string();
+    assert!(e.contains("is taken") && !e.contains("`grace`"), "{e}");
+    assert_eq!(owned(&s, ADA), vec!["ada-lab".to_string()]);
+}
+
+// ACCESS-72, the release that writes: a person's own organization is named
+// by their email, once, while its name is still the one the service made; a
+// given name is never replaced.
+
+fn emailed(email: &str) -> crate::members::MemberIdentity {
+    crate::members::MemberIdentity { username: None, email: Some(email.into()), provider: Some("workos".into()), method: None }
+}
+
+#[tokio::test]
+async fn a_sign_in_with_an_email_names_the_organization_and_the_old_name_still_resolves() {
+    let (_dir, s) = store().await;
+    s.grant(SYS, grant(ADA, sc("MENGER"), Role::Viewer)).await.unwrap();
+    let made = personal_name(ADA, 10);
+    // No email yet: nothing to name it by.
+    assert!(s.name_own_org(ADA).await.is_none());
+    s.keep_member_identity(ADA.into(), emailed("Ada@Example.com"), 10).await;
+    let org = s.name_own_org(ADA).await.expect("named");
+    assert_eq!(org.name.as_str(), "ada@example.com");
+    assert_eq!(org.aliases, vec![made.to_string()]);
+    assert_eq!(owned(&s, ADA), vec!["ada@example.com".to_string()]);
+    // The old name still opens it, in a name and in an address.
+    assert_eq!(s.org(made.as_str()).unwrap().name.as_str(), "ada@example.com");
+    let new = NewTicket { epic: format!("{made}:NOTES"), title: "notes".into(), kind: Kind::Scope, severity: None, blocked_by: Vec::new(), parent: None, path: None, body: String::new() };
+    s.create(SYS, new).await.unwrap();
+    assert_eq!(s.org("ada@example.com").unwrap().roots, vec!["ada@example.com:NOTES".to_string()]);
+    // The grant on it moved with it; the owner is still editor there.
+    assert_eq!(role_on(&s, ADA, &Scope::Org(OrgId::new("ada@example.com").unwrap())), Some(Role::Editor));
+    // Once: a later sign-in, even with another email, names nothing.
+    s.keep_member_identity(ADA.into(), emailed("ada@other.example.com"), 20).await;
+    assert!(s.name_own_org(ADA).await.is_none());
+    assert_eq!(owned(&s, ADA), vec!["ada@example.com".to_string()]);
+}
+
+#[tokio::test]
+async fn a_verified_sign_in_names_it_behind_the_call() {
+    let (_dir, s) = store().await;
+    let s = std::sync::Arc::new(s);
+    s.grant(SYS, grant(ADA, sc("MENGER"), Role::Viewer)).await.unwrap();
+    s.observe_member_identity(ADA, || (emailed("ada@example.com"), 10));
+    for _ in 0..200 {
+        if owned(&s, ADA) == vec!["ada@example.com".to_string()] {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(owned(&s, ADA), vec!["ada@example.com".to_string()]);
+    assert!(!s.names_unmade(ADA));
+}
+
+#[tokio::test]
+async fn an_email_known_at_the_first_grant_names_it_from_birth() {
+    let (_dir, s) = store().await;
+    s.keep_member_identity(ADA.into(), emailed("ada@example.com"), 10).await;
+    s.grant(SYS, grant(ADA, sc("MENGER"), Role::Viewer)).await.unwrap();
+    assert_eq!(owned(&s, ADA), vec!["ada@example.com".to_string()]);
+    assert!(s.org("ada@example.com").unwrap().aliases.is_empty());
+    assert!(!s.names_unmade(ADA));
+}
+
+#[tokio::test]
+async fn a_given_name_is_never_replaced() {
+    let (_dir, s) = store().await;
+    s.grant(SYS, grant(ADA, sc("MENGER"), Role::Viewer)).await.unwrap();
+    s.grant(SYS, grant(GRACE, sc("MENGER"), Role::Viewer)).await.unwrap();
+    // The owner renamed hers; an admin renamed Grace's.
+    s.rename_org(owner_of(personal_name(ADA, 10).as_str()), personal_name(ADA, 10).as_str(), "ada").await.unwrap();
+    s.rename_org(SYS, personal_name(GRACE, 10).as_str(), "grace-lab").await.unwrap();
+    for (p, email, name) in [(ADA, "ada@example.com", "ada"), (GRACE, "grace@example.com", "grace-lab")] {
+        s.keep_member_identity(p.into(), emailed(email), 10).await;
+        assert!(s.name_own_org(p).await.is_none(), "{p}");
+        assert_eq!(owned(&s, p), vec![name.to_string()]);
+    }
+}
+
+#[tokio::test]
+async fn two_principals_with_one_email_get_two_names() {
+    let (_dir, s) = store().await;
+    for p in [ADA, GRACE] {
+        s.grant(SYS, grant(p, sc("MENGER"), Role::Viewer)).await.unwrap();
+        s.keep_member_identity(p.into(), emailed("shared@example.com"), 10).await;
+        s.name_own_org(p).await.expect("named");
+    }
+    assert_eq!(owned(&s, ADA), vec!["shared@example.com".to_string()]);
+    assert_eq!(owned(&s, GRACE), vec!["shared@example.com-2".to_string()]);
+    assert_eq!(s.org("shared@example.com-2").unwrap().owner.unwrap().as_str(), GRACE);
+}
+
+#[tokio::test]
+async fn a_name_from_before_is_read_as_made_and_the_mark_survives_a_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.db");
+    {
+        let s = Store::open(&path).unwrap();
+        let new = NewTicket { epic: "MENGER".into(), title: "menger".into(), kind: Kind::Scope, severity: None, blocked_by: Vec::new(), parent: None, path: None, body: String::new() };
+        s.create(SYS, new).await.unwrap();
+        s.grant(SYS, grant(ADA, sc("MENGER"), Role::Viewer)).await.unwrap();
+        s.grant(SYS, grant(GRACE, sc("MENGER"), Role::Viewer)).await.unwrap();
+        s.rename_org(SYS, personal_name(GRACE, 10).as_str(), "grace").await.unwrap();
+    }
+    // As a file from before ACCESS-72 holds them: no `made` column.
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch("CREATE TABLE p2 (org INTEGER PRIMARY KEY, principal TEXT NOT NULL UNIQUE); INSERT INTO p2 SELECT org, principal FROM personal_orgs; DROP TABLE personal_orgs; ALTER TABLE p2 RENAME TO personal_orgs;").unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    // Ada's still has the hash: made. Grace's was renamed before: given.
+    assert!(s.names_unmade(ADA) && !s.names_unmade(GRACE));
+    s.keep_member_identity(ADA.into(), emailed("ada@example.com"), 10).await;
+    s.name_own_org(ADA).await.expect("named");
+    drop(s);
+    let s = Store::open(&path).unwrap();
+    assert!(!s.names_unmade(ADA));
+    assert_eq!(owned(&s, ADA), vec!["ada@example.com".to_string()]);
+}
+
+#[tokio::test]
+async fn an_email_is_a_scope_an_under_and_a_ceiling() {
+    let (_dir, s) = store().await;
+    s.keep_member_identity(ADA.into(), emailed("ada+x@example.com"), 10).await;
+    s.grant(SYS, grant(ADA, sc("MENGER"), Role::Viewer)).await.unwrap();
+    let new = NewTicket { epic: "ada+x@example.com:NOTES".into(), title: "notes".into(), kind: Kind::Scope, severity: None, blocked_by: Vec::new(), parent: None, path: None, body: String::new() };
+    let key = s.create(SYS, new).await.unwrap().id;
+    assert_eq!(crate::members::scope_of("ada+x@example.com:").unwrap(), "ada+x@example.com:");
+    assert_eq!(crate::members::Scope::stored("ada+x@example.com:"), Some(Scope::Org(OrgId::new("ada+x@example.com").unwrap())));
+    assert_eq!(crate::members::scope_of("under ada+x@example.com:NOTES-1").unwrap(), "under ada+x@example.com:NOTES-1");
+    assert_eq!(crate::vocab::ceiling_scope_of("ada+x@example.com:").unwrap(), "ada+x@example.com:");
+    let lens = Lens::parse("under ada+x@example.com:").unwrap();
+    let q = Filtered { lens, epic: None, status: None, parent: None, keep: None };
+    let page = s.filtered_page(SYS, &q, None, None, None).unwrap();
+    assert_eq!(page.tickets.iter().map(|t| t.id.to_string()).collect::<Vec<_>>(), vec![key.to_string()]);
+}
+
+#[tokio::test]
+async fn this_release_writes_an_email_as_a_name() {
+    let (_dir, s) = store().await;
+    s.grant(SYS, grant(ADA, sc("MENGER"), Role::Viewer)).await.unwrap();
+    let mine = personal_name(ADA, 10);
+    let org = s.rename_org(owner_of(mine.as_str()), mine.as_str(), "ada@example.com").await.unwrap();
+    assert_eq!((org.name.as_str(), org.aliases.clone()), ("ada@example.com", vec![mine.to_string()]));
+    assert!(!s.names_unmade(ADA), "renamed by its owner: never named by the email again");
+    assert_eq!(s.create_org(SYS, "lab@example.com", None).await.unwrap().0.name.as_str(), "lab@example.com");
+}
+
+#[test]
+fn every_name_the_service_makes_is_plain() {
+    for n in (10..=60).step_by(2) {
+        assert!(personal_name(ADA, n).is_plain(), "{n}");
+    }
+}

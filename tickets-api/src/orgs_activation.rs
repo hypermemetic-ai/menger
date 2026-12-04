@@ -7,10 +7,12 @@
 //!
 //! **Under login** (AUTH-7): `list` is a viewer's (and an editor's) — the
 //! organizations the caller holds a role in, every one for a role on `*`.
-//! `create`, `rename` and `delete` are unlisted, so admin's alone (admin
-//! holds every grant): `create` needs admin on `*` (a site admin), and
-//! names the new organization's first admin; `rename` and `delete` need
-//! admin on the organization (`acme:`) or on `*`. An organization the
+//! `create` and `delete` are unlisted, so admin's alone (admin holds every
+//! grant): `create` needs admin on `*` (a site admin), and names the new
+//! organization's first admin; `rename` and `delete` need admin on the
+//! organization (`acme:`) or on `*` — ACCESS-72: `rename` is an editor's
+//! grant too, so the owner of a person's own organization (always its
+//! editor) renames it, and no other. An organization the
 //! caller holds no role in is `not_found`, never refused by name (ORG-4:
 //! another org's names are not a stranger's to learn). Login off: every
 //! caller reaches every organization, as everything else.
@@ -24,7 +26,7 @@ use crate::access::{Access, VerifiedUser};
 #[cfg(feature = "server")]
 use crate::vocab::GrantedBy;
 #[cfg(feature = "server")]
-use crate::store::{Store, StoreError};
+use crate::store::{Authority, Store, StoreError};
 #[cfg(feature = "server")]
 use async_stream::stream;
 #[cfg(feature = "server")]
@@ -68,20 +70,22 @@ fn refused(e: StoreError, name: &str) -> OrgsEvent {
     }
 }
 
-/// The organization `name` names, when `caller` administers it (or `*`):
-/// `Err` is the event to answer — `not_found` when it holds no role there
-/// (or there is none), a refusal when it holds one but not admin.
+/// The organization `name` names, when `caller` administers it (or `*`) —
+/// or, with `owner`, owns it (ACCESS-72): `Err` is the event to answer —
+/// `not_found` when it holds no role there (or there is none), a refusal
+/// when it holds one but not admin.
 #[cfg(feature = "server")]
-fn administered(store: &Store, caller: &VerifiedUser, name: &str) -> Result<(crate::orgs::Org, crate::access::AdminOf), OrgsEvent> {
+fn administered(store: &Store, caller: &VerifiedUser, name: &str, owner: bool) -> Result<(crate::orgs::Org, Authority), OrgsEvent> {
     let not_found = || OrgsEvent::NotFound { name: name.trim().to_string() };
     let org = store.org(name).ok_or_else(not_found)?;
     if caller.orgs().is_some_and(|held| !held.contains(&org.name)) {
         return Err(not_found());
     }
     // ACCESS-11: admin on it, the proof the store's write takes.
-    match caller.admin_of(&crate::members::Scope::Org(org.name.clone()), store) {
-        Ok(a) => Ok((org, a)),
-        Err(_) => Err(OrgsEvent::Error { message: format!("{} needs admin on {}: (or on *)", caller.principal().as_str(), org.name) }),
+    match (caller.admin_of(&crate::members::Scope::Org(org.name.clone()), store), owner.then(|| caller.owner_of(&org.name, store))) {
+        (Ok(a), _) => Ok((org, a.into())),
+        (_, Some(Ok(o))) => Ok((org, o.into())),
+        _ => Err(OrgsEvent::Error { message: format!("{} needs admin on {}: (or on *)", caller.principal().as_str(), org.name) }),
     }
 }
 
@@ -89,11 +93,12 @@ fn administered(store: &Store, caller: &VerifiedUser, name: &str) -> Result<(cra
 #[plexus_macros::activation(
     description = "Organizations: every ticket and shortcode is in one; list yours, and (admin) create, rename, delete",
     typed_params,
-    // AUTH-7: any member lists the organizations it is in; create, rename and
-    // delete are admin's (unlisted: admin holds every grant).
+    // AUTH-7: any member lists the organizations it is in; create and delete
+    // are admin's (unlisted: admin holds every grant). ACCESS-72: rename an
+    // editor's, which the method narrows to admin or a personal org's owner.
     roles(
         viewer = ["list"],
-        editor = [viewer],
+        editor = [viewer, "rename"],
     )
 )]
 impl OrgsActivation {
@@ -122,14 +127,15 @@ impl OrgsActivation {
     }
 
     /// Makes the organization `name`, empty — lower-case letters, digits
-    /// and `-`, unique app-wide (among every name an organization has or
+    /// and `-`, or an email in lower case, unique app-wide (among every name an organization has or
     /// had). `admin` names its first admin, who holds admin on `name:`
     /// from this grant. Needs admin on `*`. Yields `created { org, admin }`.
     #[plexus_macros::method(
         group = "admin",
+        everywhere,
         description = "Make an organization (admin on *), naming its first admin",
         params(
-            name = "Its name: lower-case letters, digits and -, unique, e.g. acme",
+            name = "Its name: lower-case letters, digits and -, or an email in lower case; unique, e.g. acme",
             admin = "The Plexus principal who administers it, e.g. key:9f… (optional: else only the site's admins do)"
         ),
         example(note = "acme, administered by one key", params = r#"{"name": "acme", "admin": "key:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}"#)
@@ -165,13 +171,15 @@ impl OrgsActivation {
     /// Renames the organization `name` to `to`. The old name stays an
     /// alias: every address and grant scope written with it keeps
     /// resolving; every grant on it is rewritten to the new name. Needs
-    /// admin on it (`name:`) or on `*`. Yields `renamed { from, org }`.
+    /// admin on it (`name:`) or on `*`, or (ACCESS-72) being the owner of
+    /// a person's own organization. Yields `renamed { from, org }`.
     #[plexus_macros::method(
         group = "admin",
-        description = "Rename an organization; its old name keeps resolving",
-        params(name = "The organization, e.g. acme", to = "Its new name: lower-case letters, digits and -, unique")
+        description = "Rename an organization (admin, or the owner of your own); its old name keeps resolving",
+        params(name = "The organization, e.g. acme", to = "Its new name: lower-case letters, digits and -, or an email in lower case; unique")
     )]
     pub async fn rename(&self, auth: Option<&AuthContext>, reach: Reach, name: OrgId, to: OrgId) -> impl Stream<Item = OrgsEvent> + Send + 'static {
+        let _ = plexus_rpc::core::call::follows_its_reach(); // ACCESS-72: its write moves the caller's own grant off `name:`; its one answer is of what they hold
         let admitted = self.access.verify_call(auth, &reach);
         let store = self.store.clone();
         stream! {
@@ -182,7 +190,7 @@ impl OrgsActivation {
                     return;
                 }
             };
-            let (org, by) = match administered(&store, &caller, &name) {
+            let (org, by) = match administered(&store, &caller, &name, true) {
                 Ok(o) => o,
                 Err(ev) => {
                     yield ev;
@@ -216,7 +224,7 @@ impl OrgsActivation {
                     return;
                 }
             };
-            let (org, by) = match administered(&store, &caller, &name) {
+            let (org, by) = match administered(&store, &caller, &name, false) {
                 Ok(o) => o,
                 Err(ev) => {
                     yield ev;

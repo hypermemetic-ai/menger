@@ -82,7 +82,7 @@ async fn spawn(db: &Path) -> Server {
     for _ in 0..3 {
         let port = free_port().await;
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_menger"));
-        cmd.arg("--port")
+        cmd.args(["start", "--foreground"]).arg("--port")
             .arg(port.to_string())
             .arg("--no-shell")
             .arg("--no-rest")
@@ -244,7 +244,9 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     ("tickets.history", Today::Viewer, None),
     // V2-24: the permit question another service asks through the seam.
     ("tickets.may", Today::Viewer, None),
-    ("tickets.frame_reach", Today::Viewer, None), // COMP-16
+    ("tickets.components", Today::Viewer, None),
+    // COMP-16: what a body's frame may read (its row came with KEEL-48's run of the suite).
+    ("tickets.frame_reach", Today::Viewer, None),
     ("tickets.create", Today::Editor, None),
     ("tickets.set_status", Today::Editor, Some("id")),
     ("tickets.set_kind", Today::Editor, Some("id")),
@@ -305,10 +307,15 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     ("tickets.undelete", Today::Admin, Some("ids")),
     ("members.mine", Today::Anyone, None),
     ("members.list", Today::Admin, None),
+    ("members.directory", Today::Admin, None),
+    ("members.public_key", Today::Admin, None),
+    ("members.set_access", Today::Admin, Some("scope")),
     ("members.grant", Today::Admin, Some("scope")),
     ("members.revoke", Today::Admin, Some("scope")),
     ("members.requests", Today::Admin, None),
     ("members.pairing", Today::Admin, None),
+    // ACCESS-73: the note someone who holds nothing leaves for the admins.
+    ("members.note", Today::SignedIn, None),
     ("session.whoami", Today::Anyone, None),
     ("session.login", Today::SignedIn, None),
     ("session.logout", Today::SignedIn, None),
@@ -318,6 +325,7 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     // (`tickets.may` over the seam), so a stranger's put is `not_found`.
     ("media.get", Today::Viewer, None),
     ("media.put", Today::Editor, None),
+    ("media.attach", Today::Editor, None),
     // EDITOR-10: what a file is, your usage and a link's card are reads;
     // an upload in chunks and a remote file kept are an editor's.
     ("media.info", Today::Viewer, None),
@@ -335,6 +343,7 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     // target: the method asks the gate again on the note's organization.
     ("notes.get", Today::Viewer, None),
     ("notes.list", Today::Viewer, None),
+    ("notes.search", Today::Viewer, None),
     ("notes.state", Today::Viewer, None),
     ("notes.history", Today::Viewer, None),
     ("notes.replay", Today::Viewer, None),
@@ -384,6 +393,10 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     ("logs.define", Today::Admin, None),
     ("logs.extend", Today::Admin, None),
     ("logs.deprecate", Today::Admin, None),
+    // NOTES-22: shares — a viewer asks; an admin shares; then the thing itself decides.
+    ("shares.get", Today::Viewer, None),
+    ("shares.publish", Today::Admin, None),
+    ("shares.unpublish", Today::Admin, None),
     // V2-31: and the notes store's own count, which the recount reads.
     ("notes.usage", Today::Admin, None),
     // V2-30: questions on a range — a viewer reads them and an agent's
@@ -447,7 +460,7 @@ async fn the_roles_are_what_identity_21_asked_method_by_method() {
         .map(|(path, s)| (format!("tickets.{path}"), s));
     let top = service.list_plugin_schemas().into_iter().map(|s| (s.namespace.clone(), s));
     for (path, schema) in top.chain(children) {
-        if !["tickets", "members", "session", "media", "notes", "quota", "code", "logs"].contains(&schema.namespace.as_str()) && !path.starts_with("tickets.") {
+        if !["tickets", "members", "session", "media", "notes", "quota", "code", "logs", "shares"].contains(&schema.namespace.as_str()) && !path.starts_with("tickets.") {
             continue;
         }
         for m in &schema.methods {
@@ -477,9 +490,11 @@ async fn the_roles_are_what_identity_21_asked_method_by_method() {
     // `chatter` went with chats; DEPLOY-11's `deployer` went with deployments
     // and came back for one method, V2-7's `ui.push` — a deploy pushes the
     // bundle as a deployer, never as an admin. UI-15: and `ui.promote` — a
-    // release to prod is a pointer move the pipeline key makes.
+    // release to prod is a pointer move the pipeline key makes. PKG-7: and
+    // the two writes of `ui.packages` — a package's code is added by who
+    // may push code, never by an editor.
     assert_eq!(declared.keys().cloned().collect::<BTreeSet<_>>(), names(&["deployer", "editor", "member", "viewer"]));
-    assert_eq!(declared["deployer"].iter().cloned().collect::<BTreeSet<_>>(), names(&["ui.promote", "ui.push"]), "a deployer holds the push and the promote, nothing else");
+    assert_eq!(declared["deployer"].iter().cloned().collect::<BTreeSet<_>>(), names(&["ui.packages.add", "ui.packages.remove", "ui.promote", "ui.push"]), "a deployer holds the push, the promote and the two package writes, nothing else");
 }
 
 // ── Over the wire, login on ──────────────────────────────────────────────
@@ -544,17 +559,26 @@ async fn a_caller_s_view_lists_only_what_it_holds_and_refusals_are_typed() {
     tickets(&boss).await;
 
     // Nothing held: the signed-in door — whoami, its own grants, sessions;
-    // V2-31: and its own usage; V2-70: and its history.
+    // V2-31: and its own usage; V2-70: and its history; ACCESS-66: and its
+    // requests for a role (`members.access`, its three of six).
     let agent = as_key(s.port, &AGENT, "worker-1").await;
     assert_eq!(
         view(&agent).await,
         BTreeMap::from([
             ("auth".to_string(), names(&["providers", "login", "signup", "whoami", "logout", "requires"])),
-            ("members".to_string(), names(&["mine"])),
+            ("members".to_string(), names(&["mine", "access", "note"])),
             ("quota".to_string(), names(&["usage", "history"])),
             ("session".to_string(), names(&["whoami", "login", "logout", "providers"])),
         ])
     );
+    let asks = one(&agent, "members.access.schema", json!({})).await;
+    let asks: BTreeSet<String> = asks["methods"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap().to_string()).filter(|m| m != "schema").collect();
+    let teams = one(&agent, "members.teams.schema", json!({})).await;
+    println!("a child's schema to a caller holding nothing — members.access: {asks:?}; members.teams: {:?}", teams["methods"].as_array().map(|m| m.iter().map(|m| m["name"].clone()).collect::<Vec<_>>()));
+    assert!(names(&["request", "mine", "withdraw"]).is_subset(&asks), "ACCESS-66: a requester's three: {asks:?}");
+    // The three are held; an admin's is the gate's to refuse.
+    assert_eq!(call(&agent, "members.access.mine", json!({})).await.last().map(|e| e["type"].clone()), Some(json!("page")));
+    assert_eq!(one(&agent, "members.access.list", json!({})).await["error_kind"], "forbidden", "an admin's method");
     let no = one(&agent, "tickets.list", json!({})).await;
     assert_eq!(
         (no["error_kind"].as_str(), no["grant"].as_str(), no["scope"].as_str(), no["roles"].clone(), no["held_on"].clone()),
@@ -569,7 +593,7 @@ async fn a_caller_s_view_lists_only_what_it_holds_and_refusals_are_typed() {
     one(&boss, "members.grant", json!({ "principal": principal(&AGENT), "scope": "A", "role": "viewer" })).await;
     let v = view(&agent).await;
     assert!(v["tickets"].contains("list") && v["tickets"].contains("watch") && !v["tickets"].contains("set_status"), "{v:?}");
-    assert_eq!(v["members"], names(&["mine"]), "no admin method");
+    assert_eq!(v["members"], names(&["mine", "access", "note"]), "no admin method");
     let schema = one(&agent, "tickets.schema", json!({})).await;
     let get = schema["methods"].as_array().unwrap().iter().find(|m| m["name"] == "list").unwrap();
     assert_eq!((get["grant"].as_str(), get["held_on"].clone()), (Some("tickets.list"), json!(["hypermemetic:A"])), "{get}");
@@ -831,9 +855,10 @@ async fn an_agent_asks_for_access_with_auth_signup() {
 }
 
 /// TETHER-12: a machine waiting is found by the code its terminal shows —
-/// by an admin of a shortcode, who cannot read the whole waiting list; the
-/// code typed in any spelling, an unknown one answered with nothing, and a
-/// viewer refused by the gate.
+/// the code typed in any spelling, an unknown one answered with nothing.
+/// KEEL-48 (the review's F2): it reads the whole waiting list by code, so it
+/// is `everywhere`, as `members.requests` is: an admin of a shortcode is
+/// refused by the gate, `forbidden` on `*`, and so is a viewer.
 #[tokio::test]
 async fn a_machine_waiting_is_found_by_its_pairing_code() {
     let dir = tmp();
@@ -845,15 +870,17 @@ async fn a_machine_waiting_is_found_by_its_pairing_code() {
     one(&agent, "auth.signup", json!({})).await;
     let code = menger_tickets_api::pairing::code(&principal(&AGENT)).unwrap();
     assert_eq!(one(&admin_of_a, "members.requests", json!({})).await["type"], "error", "the whole list is *'s");
+    let scoped = one(&admin_of_a, "members.pairing", json!({ "code": code })).await;
+    assert_eq!((scoped["error_kind"].as_str(), scoped["scope"].as_str()), (Some("forbidden"), Some("*")), "the list by code is *'s too: {scoped}");
     let typed = code.to_lowercase().replace('-', " ");
-    let found = one(&admin_of_a, "members.pairing", json!({ "code": typed })).await;
+    let found = one(&boss, "members.pairing", json!({ "code": typed })).await;
     assert_eq!((found["type"].as_str(), found["principal"].as_str(), found["name"].as_str()), (Some("waiting"), Some(principal(&AGENT).as_str()), Some("worker-1")), "{found}");
     let other = if code == "AAAA-AAAA" { "BBBB-BBBB" } else { "AAAA-AAAA" };
-    assert!(call(&admin_of_a, "members.pairing", json!({ "code": other })).await.is_empty(), "no machine shows that code");
-    let bad = call(&admin_of_a, "members.pairing", json!({ "code": "K7QF-29X1" })).await;
+    assert!(call(&boss, "members.pairing", json!({ "code": other })).await.is_empty(), "no machine shows that code");
+    let bad = call(&boss, "members.pairing", json!({ "code": "K7QF-29X1" })).await;
     assert!(format!("{bad:?}").contains("pairing code"), "a code it cannot be is refused, naming why: {bad:?}");
     one(&boss, "members.grant", json!({ "principal": principal(&AGENT), "scope": "A", "role": "viewer" })).await;
-    assert!(call(&admin_of_a, "members.pairing", json!({ "code": code })).await.is_empty(), "granted: it waits no longer");
+    assert!(call(&boss, "members.pairing", json!({ "code": code })).await.is_empty(), "granted: it waits no longer");
     assert_eq!(one(&agent, "members.pairing", json!({ "code": code })).await["error_kind"], "forbidden", "a viewer pairs nothing");
 }
 
@@ -881,13 +908,61 @@ async fn everyone_s_grant_leaves_a_new_principal_waiting() {
     assert!(call(&boss, "auth.waiting", json!({})).await.is_empty(), "its own grant: it waits no longer");
 }
 
+/// ACCESS-73: someone who signed in and holds nothing leaves the admins a
+/// note; `members.requests` carries it, a restart keeps it (the waiting list
+/// does not outlive one, the note does), one over 1 KiB is refused naming
+/// the limit with the one before kept, and their first grant takes it away.
+#[tokio::test]
+async fn a_newcomer_leaves_a_note_the_admins_read_through_a_restart() {
+    let dir = tmp();
+    let db = dir.path().join("t.db");
+    let s = spawn(&db).await;
+    let boss = as_key(s.port, &BOSS, "boss").await;
+    tickets(&boss).await;
+    let agent = as_key(s.port, &AGENT, "worker-1").await;
+    let said = "I'm on the kiln team, I need the KILN tickets";
+    let kept = one(&agent, "members.note", json!({ "note": said })).await;
+    assert_eq!((kept["type"].as_str(), kept["note"].as_str()), (Some("note"), Some(said)), "{kept}");
+    let mine = call(&agent, "members.mine", json!({})).await;
+    assert!(mine.iter().any(|e| e["type"] == "note" && e["note"] == said), "her own note, on mine: {mine:?}");
+    let too_long = one(&agent, "members.note", json!({ "note": "n".repeat(2048) })).await;
+    assert!(too_long.to_string().contains("1024"), "refused, naming the limit: {too_long}");
+    let listed = call(&boss, "members.requests", json!({})).await;
+    let row = listed.iter().find(|r| r["principal"] == principal(&AGENT)).unwrap_or_else(|| panic!("{listed:?}"));
+    assert_eq!(row["note"], said, "the one before stands: {row}");
+    assert!(row["noted_at"].as_i64().is_some(), "{row}");
+    // Someone holding a role is refused in words.
+    let held = one(&boss, "members.note", json!({ "note": "hello" })).await;
+    assert_eq!(held["type"], "error", "{held}");
+
+    // A restart: the list is emptied, the note is not.
+    drop((agent, boss, s));
+    let s = spawn(&db).await;
+    let boss = as_key(s.port, &BOSS, "boss").await;
+    let listed = call(&boss, "members.requests", json!({})).await;
+    let row = listed.iter().find(|r| r["principal"] == principal(&AGENT)).unwrap_or_else(|| panic!("after a restart: {listed:?}"));
+    assert_eq!(row["note"], said, "{row}");
+
+    // Her first grant: no longer listed, and the note gone from the file too.
+    one(&boss, "members.grant", json!({ "principal": principal(&AGENT), "scope": "A", "role": "viewer" })).await;
+    assert!(call(&boss, "members.requests", json!({})).await.iter().all(|r| r["principal"] != principal(&AGENT)), "granted: not waiting");
+    let gone = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let n: i64 = rusqlite::Connection::open(&db).unwrap().query_row("SELECT count(*) FROM waiting_notes", [], |r| r.get(0)).unwrap();
+            if n == 0 { break; }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    }).await;
+    assert!(gone.is_ok(), "the note went with her first grant");
+}
+
 // ── No open mode (ACCESS-24) ──────────────────────────────────────────
 
 /// The binary on `db` with `args` and no provider in the environment: how it
 /// ended, and what it said.
 fn refused(db: &Path, args: &[&str]) -> (Option<i32>, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_menger"))
-        .args(["--port", "0", "--no-shell", "--db-path"])
+        .args(["start", "--foreground", "--port", "0", "--no-shell", "--db-path"])
         .arg(db)
         .args(args)
         .env("PLEXUS_NO_REGISTRY", "1")
@@ -931,4 +1006,57 @@ fn without_a_provider_menger_refuses_to_start_naming_the_flag() {
     let (code, err) = refused(&db, &["--auth-provider", "key", "--stdio"]);
     assert!(matches!(code, Some(c) if c != 0), "exited non-zero: {code:?} {err}");
     assert!(err.contains("--stdio"), "{err}");
+}
+
+#[tokio::test]
+async fn member_directory_aliases_reveal_and_changes_are_scoped() {
+    let dir = tmp();
+    let db = dir.path().join("directory.db");
+    let s = spawn(&db).await;
+    let boss = as_key(s.port, &BOSS, "owner").await;
+    tickets(&boss).await;
+    let key = principal(&AGENT);
+    assert_eq!(one(&boss,"members.set_access",json!({"scope":"B","role":"viewer","subject":{"new":key}})).await, json!({"type":"saved"}));
+    for name in ["builder","builder-secondary"] {
+        let agent = as_key(s.port, &AGENT, name).await;
+        call(&agent, "members.mine", json!({})).await;
+    }
+    let entry = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let rows = call(&boss, "members.directory", json!({})).await;
+            assert!(!json!(rows).to_string().contains(&key));
+            if let Some(row) = rows.into_iter().find(|r| r["names"] == json!(["builder","builder-secondary"])) { break row; }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    }).await.unwrap();
+    let member = &entry["member"];
+    assert_eq!(one(&boss,"members.public_key",json!({"member":member})).await["principal"],key);
+    one(&boss,"members.grant",json!({"principal":principal(&OTHER),"scope":"A","role":"admin"})).await;
+    let scoped=as_key(s.port,&OTHER,"builder").await;
+    assert_eq!(one(&scoped,"members.public_key",json!({"member":member})).await["type"],"error");
+    assert_eq!(one(&scoped,"members.set_access",json!({"subject":{"member":member},"scope":"A","role":"editor"})).await["type"],"error");
+    // ACCESS-69: a person granted on B, and how they signed in as the store keeps it.
+    let ada = "idp:7d9f2c7e-1f0a-4b6e-9a51-3c2d8e4f6a10";
+    one(&boss,"members.grant",json!({"principal":ada,"scope":"B","role":"viewer"})).await;
+    drop(s);
+    rusqlite::Connection::open(&db).unwrap().execute(
+        "INSERT INTO member_identities (principal,username,email,provider,method,signed_in_at) VALUES (?1,'ada','ada@example.com','workos','githuboauth',100)", [ada]).unwrap();
+    let restarted=spawn(&db).await;
+    let boss=as_key(restarted.port,&BOSS,"owner").await;
+    let rows=call(&boss,"members.directory",json!({})).await;
+    assert!(rows.iter().any(|r| r["member"] == *member && r["names"] == entry["names"]));
+    // ACCESS-69: each of her entries (her grant on B, and V2-41's own organization) says how she
+    // signs in; a key's entry is what it was, with no such field.
+    let hers: Vec<&Value>=rows.iter().filter(|r| r.get("identity").is_some()).collect();
+    assert!(hers.iter().any(|r| r["scope"].as_str().is_some_and(|s| s.ends_with(":B"))),"{rows:?}");
+    for row in &hers {
+        assert_eq!(row["identity"],json!({"username":"ada","email":"ada@example.com","provider":"workos","method":"githuboauth"}));
+        assert_eq!((&row["has_key"],&row["member"]),(&json!(false),&hers[0]["member"]),"one member, no key: {rows:?}");
+    }
+    assert!(rows.iter().filter(|r| r["has_key"]==json!(true)).all(|r| r.get("identity").is_none()),"{rows:?}");
+    assert!(!json!(rows).to_string().contains(ada),"the directory names no principal");
+    // An admin of A alone is answered nothing of a member who holds a grant only on B.
+    let scoped=as_key(restarted.port,&OTHER,"builder").await;
+    assert!(!json!(call(&scoped,"members.directory",json!({})).await).to_string().contains("ada@example.com"));
+    assert_eq!(one(&boss,"members.set_access",json!({"subject":{"member":member},"scope":"B"})).await,json!({"type":"removed","existed":true}));
 }

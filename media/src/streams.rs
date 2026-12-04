@@ -75,6 +75,32 @@ async fn settle(allowance: &dyn Allowance, id: &str, put: Option<&crate::store::
     }
 }
 
+/// NOTES-21, `media.attach`: a kept file the caller sees made the ticket's or
+/// note's too, which the caller may edit. Seen first: a file out of reach is
+/// `not_found`, whatever it was to be attached to. Its bytes are charged to the
+/// caller when the file is new to them, as a put of the same bytes is.
+pub(crate) async fn attach(me: MediaActivation, user: Caller, hash: MediaHash, ticket: Option<TicketRef>, note: Option<NoteId>) -> MediaEvent {
+    if ticket.is_none() && note.is_none() {
+        return MediaEvent::Error { message: "say the ticket or the note to attach it to (nothing changed)".into() };
+    }
+    let info = match visible(&me.store, &me.seam, &user, &hash).await {
+        Ok(i) => i,
+        Err(ev) => return ev,
+    };
+    let on = match owner(&me.seam, &user, ticket.as_ref(), note.as_ref()).await {
+        Ok(on) => on,
+        Err(ev) => return ev,
+    };
+    let allowance = me.allowance();
+    let held = match allowance.reserve(user.principal(), source::BYTES, info.bytes).await {
+        Ok(r) => r,
+        Err(d) => return d.into(),
+    };
+    let put = me.store.attach(hash.as_str(), on, user.principal()).await;
+    settle(allowance.as_ref(), &held.id, put.as_ref().ok()).await;
+    stored(&put)
+}
+
 /// A store's answer to a put as the wire says it.
 fn stored(put: &Result<crate::store::Put, StoreError>) -> MediaEvent {
     match put {
