@@ -120,7 +120,8 @@ export default async (ctx) => {
       const ids = () => s.locator("[data-id]").evaluateAll((els) => els.map((e) => e.dataset.id));
       assert((await ids()).indexOf(top) < (await ids()).indexOf(low), "most urgent first");
       assert((await s.locator(`[data-id="${top}"] [data-field=reason]`).innerText()) === `why ${top}`, "why");
-      assert((await s.locator(`[data-id="${top}"] [data-field=asks]`).innerText()).startsWith("1"), "what it asks");
+      // APP-123: its open questions, all three the body declares, not only the one its entry names.
+      await eventually("what it asks", async () => (await s.locator(`[data-id="${top}"] [data-field=asks]`).innerText()).startsWith("3"));
       // Another queues: the row lands in its band, unread.
       q(mid, "now");
       await s.locator(`[data-id="${mid}"]`).waitFor();

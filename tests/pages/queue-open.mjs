@@ -1,4 +1,7 @@
 // APP-121. Exercise the whole queue, including its links into the actual question.
+// APP-123: a question is under its ticket or note — a row `[data-group]` saying how many
+// (`[data-field=asks]`), opened in place to one question (`[data-panel]`); tests/pages/queue-groups.mjs
+// has the opening and the answering.
 import { call,connect } from "../../deploy/menger-call.mjs";
 import { bearer,devPrincipal } from "../../scripts/throwaway-login.mjs";
 
@@ -30,8 +33,8 @@ export default async function ({test, assert, eventually, sy, openPage, server, 
         sy("tickets","queue","--id",root,"--urgency","now","--reason","Queued offline");
         const missed=sy("notes","ask","--id",note,"--from","0","--to","4","--text","Offline note?","--to-whom",reader).find(e=>e.thread).thread.thread;
         await context.setOffline(false);
-        await queue.locator("a[data-question]").filter({hasText:"During sleep?"}).waitFor();
-        await queue.locator("a[data-question]").filter({hasText:"Offline note?"}).waitFor();
+        await queue.locator("[data-group]").filter({hasText:"During sleep?"}).waitFor();
+        await queue.locator("[data-group]").filter({hasText:"Offline note?"}).waitFor();
         await queue.locator('[data-id="'+root+'"]').waitFor();
         await eventually("both lists resynced without a reload",async()=>{
           const actual=await queue.locator("[data-field=count]").innerText();
@@ -42,28 +45,41 @@ export default async function ({test, assert, eventually, sy, openPage, server, 
         sy("tickets","unqueue","--id",root);
         await eventually("still listening after reconnect",async()=>await queue.locator("[data-field=count]").innerText()==="0");
         const first = ask("When do we fire?");
-        const question = text => queue.locator("a[data-question]").filter({hasText:text});
+        const question = text => queue.locator("[data-group]").filter({hasText:text});
+        const asks = row => row.locator("[data-field=asks]").innerText();
         await question("When do we fire?").waitFor();
         assert((await question("When do we fire?").innerText()).includes("Firing schedule"),"ticket title");
         assert((await queue.locator("[data-field=count]").innerText()).includes("1 open question"),"head rises");
         const second = ask("Which kiln?");
-        await question("Which kiln?").waitFor();
-        assert((await queue.locator("a[data-question]").first().innerText()).includes("When do we fire?"),"oldest question first");
-        assert((await question("When do we fire?").locator(".q-meta").innerText()).includes("text · now"),"kind and age");
+        const group = queue.locator('[data-group="t:'+id+'"]');
+        await eventually("the ticket is one row, saying two",async()=>(await asks(group)).startsWith("2") && await queue.locator("[data-group]").count()===1);
+        assert((await queue.locator("[data-field=count]").innerText()).includes("2 open questions"),"the head counts questions");
+        assert(await queue.locator("[data-panel]").count()===0,"closed until pressed");
+        await group.locator("[data-field=title]").click();
+        const panel = group.locator("[data-panel]");
+        await panel.waitFor();
+        assert(await panel.locator("[data-field=question]").innerText()==="When do we fire?" && await panel.locator("[data-field=step]").innerText()==="1 of 2","oldest question first, alone");
+        assert((await panel.locator(".q-meta").innerText()).includes("text · now"),"kind and age");
+        await panel.locator("[data-action=next]").click();
+        assert(await panel.locator("[data-field=question]").innerText()==="Which kiln?" && await queue.locator("[data-field=question]").count()===1,"the second, alone");
+        await panel.locator("[data-action=before]").click();
         sy("tickets","queue","--id",id,"--urgency","now","--reason","Please decide","--input",first,"--input",second);
-        await eventually("queued once with both inputs",async () => (await queue.locator("[data-field=asks]").allTextContents()).includes("2 asked") && await queue.locator("[data-question]").count() === 0);
-        assert(await queue.locator("[data-field=asks]").isVisible(),"queued questions visible at this width");
+        const entry = queue.locator('[data-id="'+id+'"]');
+        await eventually("queued once with both inputs",async () => await entry.count()===1 && (await asks(entry)).startsWith("2") && await queue.locator("[data-group]").count() === 0);
+        assert(await entry.locator("[data-field=asks]").isVisible(),"queued questions visible at this width");
+        assert(await entry.locator("[data-field=question]").innerText()==="When do we fire?","the opened row stays open with its entry");
         sy("tickets","unqueue","--id",id);
         await question("When do we fire?").waitFor();
         const ticket = await context.newPage();
-        await ticket.goto(new URL(await question("When do we fire?").getAttribute("href"), page.url()).href);
+        await ticket.goto(new URL(await group.locator("[data-panel] a.q-there").getAttribute("href"), page.url()).href);
         const target = ticket.locator('[data-input="'+first+'"]');
         await eventually("ticket opened at its question", () => target.evaluate(e => e === document.activeElement));
         await target.locator("textarea").fill("Tomorrow");
         await target.locator("[data-action='tickets.inputs.answer']").click();
         await question("When do we fire?").waitFor({state:"detached"});
+        await eventually("the other is shown, and the count fell",async()=>(await asks(group)).startsWith("1") && await panel.locator("[data-field=question]").innerText()==="Which kiln?");
         sy("tickets","inputs","close","--ticket",id,"--input",second);
-        await question("Which kiln?").waitFor({state:"detached"});
+        await group.waitFor({state:"detached"});
         const thread = sy("notes","ask","--id",note,"--from","0","--to","4","--text","Which blue?","--to-whom",reader).find(e => e.thread).thread.thread;
         const row = question("Which blue?");
         await row.waitFor();
@@ -117,7 +133,7 @@ export default async function ({test, assert, eventually, sy, openPage, server, 
         await page.waitForTimeout(250);
         const initial=(await reads()).length;
         for(const [i,id] of ids.entries()) await rpc("tickets.inputs.ask",{ticket:id,question:"Burst question "+i});
-        await eventually("the five unqueued questions appear",async()=>await queue.locator("[data-question]").count()===5);
+        await eventually("the five unqueued questions appear",async()=>await queue.locator("[data-group]").count()===5);
         assert(!await queue.getByText("Queued out of view?").count(),"no duplicate from beyond the first page");
         const delta=(await reads()).slice(initial);
         assert(delta.length<=1 && !delta.some(m=>m.endsWith(".get")),"bounded burst reads: "+JSON.stringify(delta));
@@ -136,8 +152,10 @@ export default async function ({test, assert, eventually, sy, openPage, server, 
     sy("tickets","create","--epic",code,"--parent",root,"--title","Many questions","--body","@"+file);
     const {context,page}=await openPage("#/queue",{signedIn:true,as:reader});
     try {
-      const rows=page.locator("[data-surface=queue-page] [data-question]");
-      await eventually("the full first snapshot",async()=>await rows.count()===1001);
+      // One ticket asks them all: its row says how many are read.
+      const rows=page.locator("[data-surface=queue-page] [data-group]");
+      const said=async()=>await rows.count() ? parseInt(await rows.first().locator("[data-field=asks]").innerText(),10) : 0;
+      await eventually("the full first snapshot",async()=>await said()===1001);
       await page.evaluate(()=>{
         const send=WebSocket.prototype.send, held=[];
         WebSocket.prototype.send=function(data){
@@ -152,9 +170,9 @@ export default async function ({test, assert, eventually, sy, openPage, server, 
       sy("tickets","inputs","ask","--ticket",root,"--question","During the long snapshot?");
       await context.setOffline(false);
       await eventually("a replacement read is held",()=>page.evaluate(()=>heldInputReads.length>0));
-      assert(await rows.count()===1001,"the previous complete list stays on screen while the new read is held");
+      assert(await said()===1001 && await rows.count()===1,"the previous complete list stays on screen while the new read is held");
       await page.evaluate(()=>releaseReads());
-      await eventually("the second page and offline change both arrive",async()=>await rows.count()===1002);
+      await eventually("the second page and offline change both arrive",async()=>await rows.count()===2 && await said()===1001);
       assert(await rows.filter({hasText:"During the long snapshot?"}).count()===1,"new question from the replacement snapshot");
     } finally {await context.close();}
   });
@@ -180,7 +198,7 @@ export default async function ({test, assert, eventually, sy, openPage, server, 
         }});
       });
       await page.reload();
-      await page.locator("[data-question]").filter({hasText:"Principal question?"}).waitFor();
+      await page.locator("[data-group]").filter({hasText:"Principal question?"}).waitFor();
       assert(await page.evaluate(()=>window.sawNameless),"name removed in members.mine");
       assert(!await page.getByText("Someone else's question?").count(),"only questions for this principal");
     } finally {await context.close();}
