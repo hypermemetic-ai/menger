@@ -402,6 +402,7 @@ export default async function(ctx) {
       const pageWas=await bounds(p,art), propsWas=JSON.stringify(props(id));
       await pin(A).click();
       await chat(A).waitFor();
+      assert(await chat(A).evaluate(el => !!el.closest('[data-component="comment-thread"]')), "the pin opens the shared thread through its bound mark");
       const inside=async()=>{const c=await any.boundingBox(); return c.x>=d.x-.5&&c.y>=d.y-.5&&c.x+c.width<=d.x+d.width+.5&&c.y+c.height<=d.y+d.height+.5 ? c : null;};
       let c;
       await eventually("the chat is wholly inside the canvas",async()=>!!(c=await inside()));
@@ -521,6 +522,10 @@ export default async function(ctx) {
       assert(await p.evaluate(([x,y])=>!!document.elementFromPoint(x,y)?.closest("[data-comment-chat]"),[w/2,h/2]),"and is on top, "+name);
       const close=await chat.getByRole("button",{name:"Close comment"}).boundingBox(), field=await chat.getByLabel("Respond").boundingBox(), send=await chat.getByRole("button",{name:"Send response"}).boundingBox();
       assert(close.y>=0&&close.y+close.height<=60&&close.width>=44&&close.height>=44,"its close is at the top, a thumb's size, "+name+": "+JSON.stringify(close));
+      const small = await chat.locator("button, textarea, label:has(input[type=file])").evaluateAll(nodes =>
+        nodes.filter(node => { const r = node.getBoundingClientRect(); return r.width < 44 || r.height < 44; })
+          .map(node => node.getAttribute("aria-label") || node.textContent));
+      assert(small.length === 0, "every chat control has a 44 px touch target, "+name+": "+JSON.stringify(small));
       assert(field.y+field.height<=h+.5&&field.y>h-90&&field.height>=44&&send.height>=44&&send.y+send.height<=h+.5,"the field and Send are at the foot, a thumb's size, "+name+": "+JSON.stringify([field,send]));
       const talk=await chat.locator("[data-chat-talk]").boundingBox(), last=await chat.locator("[data-reply]").last().boundingBox();
       assert(last.y>=talk.y-1&&last.y+last.height<=talk.y+talk.height+1&&talk.y+talk.height<=field.y+1,"the last response is in view, above the field, "+name+": "+JSON.stringify([talk,last]));
