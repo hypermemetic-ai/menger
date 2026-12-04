@@ -33,6 +33,18 @@ export default async function(ctx) {
     await p.locator('[data-frame-id="'+id+'"][data-active]').waitFor();
   };
   const bounds=(p,s)=>p.locator(s).boundingBox();
+  // APP-123: on a phone a closed queue row holds no button; its actions are in the opened row. The row is
+  // opened in the page in use, and a press on the empty desk gives the page back its cover.
+  const openRow=async(p,id="phone")=>{
+    const row=frame(p,id).locator('[data-id="'+ticket+'"]');
+    await row.waitFor();
+    await take(p,id);
+    await row.locator('[data-action="open"]').click();
+    await frame(p,id).locator('[data-id="'+ticket+'"][data-open="true"] [data-action="tickets.snooze"]').waitFor();
+    const d=await bounds(p,viewport);
+    await p.mouse.click(Math.round(d.x+d.width-20),Math.round(d.y+d.height-20));
+    await p.locator('[data-frame-id="'+id+'"] [data-frame-cover]').waitFor();
+  };
   const near=(a,b,what,tol=.5)=>assert(Math.abs(a-b)<=tol,what+": "+a+" vs "+b);
   // What a press brings in rises into place (motion-watch: 6 px over .48 s). Its place is measured once it is there.
   const still=async l=>{await l.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)).then(()=>null)); return l;};
@@ -232,8 +244,8 @@ export default async function(ctx) {
     await visit(id,async p=>{
       const art='[data-frame-id="phone"]', cover=art+" [data-frame-cover]", toggle=p.getByRole("button",{name:"Comment",exact:true});
       const button=frame(p).locator('[data-id="'+ticket+'"] [data-action="tickets.snooze"]');
-      await button.waitFor(); await p.locator(cover).waitFor();
-      const e=await button.boundingBox();
+      await openRow(p); await p.locator(cover).waitFor();
+      const e=await (await still(button)).boundingBox();
       // A loop round the button as a hand draws it: a little outside it, all the way round.
       const cx=Math.round(e.x+e.width/2), cy=Math.round(e.y+e.height/2), rx=Math.round(e.width/2)+7, ry=Math.round(e.height/2)+7;
       const loop=Array.from({length:41},(_,i)=>[Math.round(cx+rx*Math.cos(i*Math.PI/20)),Math.round(cy+ry*Math.sin(i*Math.PI/20))]);
@@ -359,8 +371,8 @@ export default async function(ctx) {
       const tool=name=>p.getByRole("button",{name,exact:true}), count=p.locator("[data-resolved-count]");
       const onDesk=key=>p.locator('[data-ink-surface="canvas"] polyline[data-ink="'+key+'"]'), onNote=key=>p.locator('[data-ink-surface="note"] polyline[data-ink="'+key+'"]');
       const button=frame(p).locator('[data-id="'+ticket+'"] [data-action="tickets.snooze"]');
-      await button.waitFor(); await p.locator(cover).waitFor();
-      const e=await button.boundingBox();
+      await openRow(p); await p.locator(cover).waitFor();
+      const e=await (await still(button)).boundingBox();
       const cx=Math.round(e.x+e.width/2), cy=Math.round(e.y+e.height/2), rx=Math.round(e.width/2)+7, ry=Math.round(e.height/2)+7;
       // Three marks: a loop round a button, a line on the empty desk, a line over the note's text.
       await marker(p).click();
@@ -526,8 +538,8 @@ export default async function(ctx) {
       const tool=name=>p.getByRole("button",{name,exact:true});
       const onDesk=key=>p.locator('[data-ink-surface="canvas"] polyline[data-ink="'+key+'"]');
       const button=frame(p).locator('[data-id="'+ticket+'"] [data-action="tickets.snooze"]');
-      await button.waitFor(); await p.locator(cover).waitFor();
-      const e=await button.boundingBox();
+      await openRow(p); await p.locator(cover).waitFor();
+      const e=await (await still(button)).boundingBox();
       const cx=Math.round(e.x+e.width/2), cy=Math.round(e.y+e.height/2), rx=Math.round(e.width/2)+7, ry=Math.round(e.height/2)+7;
       const drawn=async pts=>{const before=keys(id); await draw(p,pts); let key; await eventually("the mark is kept",()=>!!(key=keys(id).find(k=>!before.includes(k)))); return key;};
       // With nothing done on the canvas, the marker's Undo has nothing to take back.
@@ -743,6 +755,7 @@ export default async function(ctx) {
       await marker(p).click(); await p.keyboard.press("m");
       assert(await p.locator(layer).getAttribute("data-active")==="false","marker off");
       await take(p);
+      await row.locator('[data-action="open"]').click();
       await row.locator('[data-action="tickets.snooze"]').click();
       await eventually("real server snooze",()=>sy("tickets","queued","--id",ticket).some(r=>r.entry?.snoozed_until_unix> Date.now()/1000));
     });
