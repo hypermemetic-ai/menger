@@ -589,6 +589,123 @@ export default async function(ctx) {
     }
   });
 
+  // APP-131. Owner, 2026-12-04, of the chat: "my name should be a commenter". The note's page hands the reader's name
+  // (members.mine) to both sections; what the reader pins, answers and resolves carries it as `by`.
+  await test("a_comment_a_response_and_a_resolving_made_on_the_page_say_the_reader_s_name",async()=>{
+    const id=make([cell()]);
+    const old="0ld00000-0001";
+    patch(id,{["menger.comment."+old]:{text:"Written before names",x:150,y:300,frame:null,at:Date.now()-600000},["menger.reply."+old+".r1"]:{text:"And an answer before names",at:Date.now()-500000}});
+    const kept=prefix=>Object.entries(props(id)).filter(([k,v])=>k.startsWith(prefix)&&v).map(([k,v])=>({...v,key:k}));
+    let cid;
+    await visit(id,async p=>{
+      const d=await bounds(p,viewport);
+      const toggle=p.getByRole("button",{name:/^Comment/});
+      await p.locator('[data-comment="'+old+'"]').waitFor();
+      await eventually("the page has the reader's name",async()=>(await p.locator("live-canvas").first().evaluate(el=>el.closest("[data-reader]")?.getAttribute("data-reader")??el.parentElement?.getAttribute("data-reader")??null))==="owner");
+      // The owner pins a comment.
+      await toggle.click();
+      await p.mouse.click(d.x+150,d.y+150);
+      await p.keyboard.type("Mine, by name"); await p.keyboard.press("Enter");
+      await eventually("the comment is kept with his name",()=>kept("menger.comment.").some(c=>c.text==="Mine, by name"&&c.by==="owner"));
+      cid=kept("menger.comment.").find(c=>c.text==="Mine, by name").key.slice("menger.comment.".length);
+      await p.keyboard.press("Escape");
+      await eventually("Comment is off",async()=>await toggle.getAttribute("aria-pressed")==="false");
+      const chat=await inChat(p,p.locator('[data-comment="'+cid+'"]'));
+      await eventually("the chat says his name on the comment",async()=>(await chat.locator(".turn.first .who i").textContent().catch(()=>""))==="owner"&&await chat.locator(".turn.first").getAttribute("data-comment-by")==="owner");
+      // He responds.
+      await chat.getByLabel("Respond").click();
+      await p.keyboard.type("And my answer"); await p.keyboard.press("Enter");
+      await eventually("the response is kept with his name",()=>kept("menger.reply."+cid+".").some(r=>r.text==="And my answer"&&r.by==="owner"));
+      await eventually("and the chat says it",async()=>(await chat.locator("[data-reply]").last().getAttribute("data-reply-by"))==="owner"&&(await chat.locator("[data-reply] .who i").last().textContent())==="owner");
+      // He resolves it.
+      await chat.getByRole("button",{name:"Resolve comment"}).click();
+      await eventually("the resolving carries his name",()=>props(id)["menger.resolved."+cid]?.by==="owner");
+    });
+    // After a reload, and to another reader, the same names; what was written before names says so.
+    {
+      // Another reader, on a page of their own: the same names; what was written before names says it has none.
+      const other=await opened(id,"canvas-reader");
+      try {
+        const p=other.page;
+        await p.locator('[data-comment="'+old+'"]').waitFor();
+        const before=await inChat(p,p.locator('[data-comment="'+old+'"]'));
+        assert((await before.locator(".turn.first .who").textContent()).includes("no name")&&(await before.locator("[data-reply] .who").first().textContent()).includes("no name")&&await before.locator(".who i").count()===0,"a comment and a response written before names say they have none");
+        await p.keyboard.press("Escape");
+        await p.locator("[data-resolved-count]").click();
+        const pin=p.locator('[data-comment="'+cid+'"]');
+        await pin.waitFor();
+        const chat=await inChat(p,pin);
+        assert((await chat.locator(".turn.first .who i").textContent())==="owner"&&(await chat.locator("[data-reply] .who i").last().textContent())==="owner","another reader, after a load of their own, reads his name on the comment and the response");
+        assert((await chat.locator("[data-comment-resolved]").textContent()).includes("resolved by owner"),"and who resolved it");
+        // What the other reader writes says their name, not his.
+        await chat.getByLabel("Respond").click();
+        await p.keyboard.type("From the other"); await p.keyboard.press("Enter");
+        let theirs;
+        await eventually("the other reader's response carries a name of their own",()=>{theirs=kept("menger.reply."+cid+".").find(r=>r.text==="From the other"); return !!theirs?.by&&theirs.by!=="owner";}).catch(e=>{throw Error(e.message+": "+JSON.stringify(theirs));});
+      } finally { await other.context.close(); }
+    }
+  });
+
+  // APP-131. Owner, 2026-12-04: "make sure this chat can accept media".
+  await test("a_picture_pasted_picked_or_dropped_into_the_chat_is_kept_for_the_note_and_shown_to_every_reader",async()=>{
+    const id=make([cell()]);
+    const cid="media000-0001";
+    patch(id,{["menger.comment."+cid]:{text:"Show me",x:150,y:150,frame:null,at:Date.now()-60000}});
+    // Three PNGs of their own bytes (1 by 1, a different colour each), so each is kept under its own hash.
+    const png=n=>["iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==","iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==","iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="][n];
+    const replies=()=>Object.entries(props(id)).filter(([k,v])=>k.startsWith("menger.reply."+cid+".")&&v).map(([,v])=>v).sort((a,b)=>a.at-b.at);
+    const give=(p,kind,b64,name)=>p.locator('[data-comment-chat="'+cid+'"]').evaluate((el,[kind,b64,name])=>{
+      const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0)), dt=new DataTransfer();
+      dt.items.add(new File([bytes],name,{type:"image/png"}));
+      if (kind==="paste") el.querySelector("textarea").dispatchEvent(new ClipboardEvent("paste",{clipboardData:dt,bubbles:true,cancelable:true}));
+      else el.querySelector(".talk").dispatchEvent(new DragEvent("drop",{dataTransfer:dt,bubbles:true,cancelable:true}));
+    },[kind,b64,name]);
+    const LINK=/^!\[(\w+)\]\(media:([0-9a-f]{64})\)$/;
+    const hashes=[];
+    await visit(id,async p=>{
+      const chat=await inChat(p,p.locator('[data-comment="'+cid+'"]')), field=chat.getByLabel("Respond");
+      const drawn=async l=>await l.evaluate(img=>img.decode().then(()=>img.naturalWidth,()=>0));
+      // Pasted into the field, with words already written: the words stay, the picture's link is under them.
+      await field.click(); await p.keyboard.type("Here it is");
+      await give(p,"paste",png(0),"pasted.png");
+      await eventually("the pasted picture's link is under the words",async()=>/^Here it is\n\n!\[pasted\]\(media:[0-9a-f]{64}\)\n$/.test(await field.inputValue()));
+      assert(replies().length===0,"nothing is sent yet");
+      await field.focus(); await p.keyboard.press("Enter");
+      await eventually("the message is kept with the picture's address",()=>replies().length===1&&/^Here it is\n\n!\[pasted\]\(media:[0-9a-f]{64}\)$/.test(replies()[0].text));
+      hashes.push(/media:([0-9a-f]{64})/.exec(replies()[0].text)[1]);
+      const first=chat.locator("[data-reply-text]").last().locator("img");
+      await eventually("the chat shows the picture",async()=>await first.count()===1&&(await first.getAttribute("src")).endsWith("/media/"+hashes[0])&&await drawn(first)===1);
+      // Picked with the field's own button.
+      await chat.locator("[data-chat-file]").setInputFiles({name:"picked.png",mimeType:"image/png",buffer:Buffer.from(png(1),"base64")});
+      await eventually("the picked picture's link is in the field",async()=>LINK.test((await field.inputValue()).trim())&&(await field.inputValue()).includes("![picked]"));
+      await chat.getByRole("button",{name:"Send response"}).click();
+      await eventually("and is sent",()=>replies().length===2&&LINK.test(replies()[1].text));
+      hashes.push(LINK.exec(replies()[1].text)[2]);
+      // Dropped on the chat.
+      await give(p,"drop",png(2),"dropped.png");
+      await eventually("the dropped picture's link is in the field",async()=>(await field.inputValue()).includes("![dropped](media:"));
+      await field.focus(); await p.keyboard.press("Enter");
+      await eventually("and is sent",()=>replies().length===3&&LINK.test(replies()[2].text));
+      hashes.push(LINK.exec(replies()[2].text)[2]);
+      assert(new Set(hashes).size===3,"three pictures, three addresses: "+hashes.map(h=>h.slice(0,8)));
+      assert(new URL(p.url()).hash==="#/note/"+id&&await p.evaluate(()=>performance.getEntriesByType("navigation").length)===1,"the drop did not take the page elsewhere");
+      // One too large for a message is not sent; it says so, and the words written stay.
+      await field.click(); await p.keyboard.type("Too big, this one");
+      await chat.locator("[data-chat-file]").setInputFiles({name:"huge.bin",mimeType:"application/octet-stream",buffer:Buffer.alloc(7*1024*1024+1)});
+      await eventually("it says the file was not sent",async()=>(await chat.locator("[data-chat-unsent]").textContent().catch(()=>""))?.includes("huge.bin is larger than 7 MiB"));
+      assert(await field.inputValue()==="Too big, this one"&&replies().length===3,"the words written stay, and nothing was sent");
+    });
+    // Another reader, on a load of their own: the three pictures, from the media service, kept for the note.
+    const other=await opened(id,"canvas-reader");
+    try {
+      const p=other.page;
+      const chat=await inChat(p,p.locator('[data-comment="'+cid+'"]'));
+      const imgs=chat.locator("[data-reply-text] img");
+      await eventually("another reader sees the three pictures",async()=>await imgs.count()===3&&(await imgs.evaluateAll(els=>Promise.all(els.map(i=>i.decode().then(()=>i.naturalWidth,()=>0))))).every(w=>w===1));
+      assert((await imgs.evaluateAll(els=>els.map(i=>new URL(i.src).pathname))).join()===hashes.map(h=>"/media/"+h).join(),"each from the media service by its address");
+    } finally { await other.context.close(); }
+  });
+
   // APP-128. Owner, 2026-12-04: "comment needs a hotkey".
   await test("c_turns_comment_on_and_off_and_is_a_letter_in_the_text",async()=>{
     const id=make([cell()]);
@@ -712,7 +829,7 @@ export default async function(ctx) {
       await count.click();
       await eventually("the resolved are shown",async()=>await pin.getAttribute("data-resolved")===""&&await onDesk(loop).first().getAttribute("data-resolved")===""&&
         await onDesk(line).first().getAttribute("data-resolved")===""&&await onNote(words).first().getAttribute("data-resolved")==="");
-      assert(await count.getAttribute("aria-pressed")==="true"&&(await (await inChat(p,pin)).locator("[data-comment-resolved]").textContent()).trim()==="resolved","the opened pin says it is resolved");
+      assert(await count.getAttribute("aria-pressed")==="true"&&(await (await inChat(p,pin)).locator("[data-comment-resolved]").textContent()).trim()==="resolved by owner","the opened pin says it is resolved, and by whom");
       near(Number(await onDesk(line).first().evaluate(l=>getComputedStyle(l).opacity)),.3,"a resolved mark is faint",.01);
       // Open again: the comment takes its marking with it.
       await (await inChat(p,pin)).getByRole("button",{name:"Open comment again"}).click();
@@ -768,7 +885,7 @@ export default async function(ctx) {
       await p.keyboard.press("Enter");
       await eventually("the reader's response is kept",()=>thread().length===2);
       const mine=thread()[1];
-      assert(mine.key.startsWith("menger.reply."+cid+".")&&mine.text==="Which of the two?\nThe upper one"&&Number.isFinite(mine.at)&&mine.by===undefined,"the record: its comment, the words, when, and no name from the page");
+      assert(mine.key.startsWith("menger.reply."+cid+".")&&mine.text==="Which of the two?\nThe upper one"&&Number.isFinite(mine.at)&&mine.by==="owner","the record: its comment, the words, when, and the reader's name: "+JSON.stringify(mine));
       await eventually("it is under the agent's",async()=>same(await words(chat),["Filed as APP-123","Which of the two?\nThe upper one"]));
       assert(await field.inputValue()==="","the field is empty again");
       // Escape closes the chat and keeps nothing; the reader is still on the note, and the words wait in the field.

@@ -147,7 +147,8 @@
 </script>
 <script>
   import {bus} from "plexus-ui/host";
-  let {note,props}=$props();
+  // `reader` (APP-131): the reader's name, handed down by the note's page; a mark resolved here carries it as `by`.
+  let {note,props,reader=""}=$props();
   const b=bus();
   const stored=$derived(JSON.parse(props));
   let sending=$state.raw({});
@@ -269,7 +270,7 @@
   function erase(p) { const key=hit(p); if (key) drop(key); }
   async function resolve(p) {
     const key=hit(p); if (!key) return;
-    const at=resolvedKey(key), was=stored[at] ?? null, now=isResolved(key) ? null : {at:Date.now()};
+    const at=resolvedKey(key), was=stored[at] ?? null, now=isResolved(key) ? null : {at:Date.now(),...(typeof reader==="string"&&reader.trim() ? {by:reader.trim().slice(0,60)} : {})};
     if (await patch(at,now)) did({[at]:was},{[at]:now});
   }
   function start(e) {
