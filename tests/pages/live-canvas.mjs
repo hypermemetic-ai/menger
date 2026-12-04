@@ -131,7 +131,7 @@ export default async function(ctx) {
     await visit(id,async p=>{
       const other=await opened(id,"canvas-reader");
       try {
-        const art='[data-frame-id="phone"]', cover=art+" [data-frame-cover]", toggle=p.getByRole("button",{name:"Comment",exact:true});
+        const art='[data-frame-id="phone"]', cover=art+" [data-frame-cover]", toggle=p.getByRole("button",{name:/^Comment/});
         await frame(p).locator('[data-id="'+ticket+'"]').waitFor();
         await p.locator(cover).waitFor();
         assert(await toggle.getAttribute("aria-pressed")==="false","Comment starts off");
@@ -242,7 +242,7 @@ export default async function(ctx) {
     const id=make([cell()]);
     const kept=()=>Object.entries(props(id)).filter(([k,v])=>k.startsWith("menger.comment.")&&v&&typeof v.text==="string").map(([k,v])=>({...v,id:k.slice("menger.comment.".length)}));
     await visit(id,async p=>{
-      const art='[data-frame-id="phone"]', cover=art+" [data-frame-cover]", toggle=p.getByRole("button",{name:"Comment",exact:true});
+      const art='[data-frame-id="phone"]', cover=art+" [data-frame-cover]", toggle=p.getByRole("button",{name:/^Comment/});
       const button=frame(p).locator('[data-id="'+ticket+'"] [data-action="tickets.snooze"]');
       await openRow(p); await p.locator(cover).waitFor();
       const e=await (await still(button)).boundingBox();
@@ -318,7 +318,7 @@ export default async function(ctx) {
   await test("escape_leaves_the_open_tool",async()=>{
     const id=make([cell()]);
     await visit(id,async p=>{
-      const cover='[data-frame-id="phone"] [data-frame-cover]', toggle=p.getByRole("button",{name:"Comment",exact:true});
+      const cover='[data-frame-id="phone"] [data-frame-cover]', toggle=p.getByRole("button",{name:/^Comment/});
       await p.locator(cover).waitFor();
       const commenting=async()=>await p.locator(viewport+"[data-commenting]").count()===1;
       const marking=async()=>await p.locator(layer).getAttribute("data-active")==="true";
@@ -361,13 +361,76 @@ export default async function(ctx) {
     });
   });
 
+  // APP-128. Owner, 2026-12-04: "comment needs a hotkey".
+  await test("c_turns_comment_on_and_off_and_is_a_letter_in_the_text",async()=>{
+    const id=make([cell()]);
+    await visit(id,async p=>{
+      const cover='[data-frame-id="phone"] [data-frame-cover]', toggle=p.getByRole("button",{name:/^Comment/});
+      await p.locator(cover).waitFor();
+      const commenting=async()=>await p.locator(viewport+"[data-commenting]").count()===1&&await toggle.getAttribute("aria-pressed")==="true";
+      const marking=async()=>await p.locator(layer).getAttribute("data-active")==="true";
+      const text=()=>p.locator(col+" .cm-content").textContent();
+      const d=await bounds(p,viewport), dx=Math.round(d.x+d.width-150), dy=Math.round(d.y+d.height-120);
+      assert((await toggle.textContent()).replace(/\s+/g," ").trim()==="Comment C"&&await toggle.locator("kbd").textContent()==="C","the button says its key");
+      // The key, with the focus on the page and in no field: on, and off again.
+      await p.mouse.click(dx,dy+60);
+      await p.keyboard.press("c");
+      await eventually("C turns Comment on",commenting);
+      await p.keyboard.press("c");
+      await eventually("C again turns it off",async()=>!await commenting());
+      // Escape leaves it, as by the button, and the reader is still on the note.
+      await p.keyboard.press("c");
+      await eventually("on again",commenting);
+      await p.keyboard.press("Escape");
+      await eventually("Escape leaves Comment",async()=>!await commenting());
+      assert(new URL(p.url()).hash==="#/note/"+id,"still on the note");
+      // With the marker on: Comment is on and the marker is off. A mark made first is the reader's to take back after.
+      await marker(p).click();
+      await draw(p,[[dx,dy],[dx+50,dy],[dx+100,dy]]);
+      await eventually("a mark is kept",()=>keys(id).length===1);
+      await p.keyboard.press("c");
+      await eventually("C with the marker on: Comment on, the marker off",async()=>await commenting()&&!await marking());
+      await p.keyboard.press("m");
+      await eventually("M with Comment on: the marker on, Comment off",async()=>await marking()&&!await commenting());
+      await p.keyboard.press("Escape");
+      // In the note's text the key is a letter, and Comment does not change.
+      await p.locator(col+" .cm-content").click({position:{x:60,y:8}});
+      await p.keyboard.press("Control+End");
+      await p.keyboard.type(" cccc");
+      await eventually("the letters are typed",async()=>(await text()).includes(" cccc"));
+      assert(!await commenting(),"Comment did not change while the letters were typed in the text");
+      // In a field of the canvas, the same.
+      await p.getByLabel("App route").click();
+      await p.keyboard.type("c");
+      assert(await p.getByLabel("App route").inputValue()==="c"&&!await commenting(),"in the route's field the key is a letter");
+      await p.getByLabel("App route").fill("");
+      // In a comment's own field, the same: the words keep their letters.
+      await toggle.click();
+      await p.mouse.click(dx,dy+40);
+      await p.locator("[data-comment-draft] textarea").waitFor();
+      await p.keyboard.type("cc");
+      assert(await p.locator("[data-comment-draft] textarea").inputValue()==="cc"&&await commenting(),"in a comment's field the key is a letter and Comment stays on");
+      await p.keyboard.press("Escape"); await p.keyboard.press("Escape");
+      await eventually("Comment is left",async()=>!await commenting());
+      // In a page in use the key is the page's.
+      await take(p);
+      await p.keyboard.press("c");
+      await p.waitForTimeout(400);
+      assert(!await commenting(),"a key pressed in a page in use does not reach the canvas");
+      // The history is as it was: Ctrl+Z still takes back the mark.
+      await p.mouse.click(dx,dy+60);
+      await p.keyboard.press("Control+z");
+      await eventually("the mark is taken back",()=>keys(id).length===0);
+    });
+  });
+
   // Owner, 2026-12-04: "make it so comments and marks can be \"resolved\"".
   await test("a_comment_and_a_mark_are_resolved_kept_and_opened_again",async()=>{
     const id=make([cell()]);
     const comment=()=>Object.entries(props(id)).filter(([k,v])=>k.startsWith("menger.comment.")&&v).map(([k,v])=>({...v,id:k.slice("menger.comment.".length)}))[0];
     const done=key=>{const v=props(id)["menger.resolved."+key.replace(/^menger\.ink\./,"")]; return v!=null&&v!==false;};
     await visit(id,async p=>{
-      const art='[data-frame-id="phone"]', cover=art+" [data-frame-cover]", toggle=p.getByRole("button",{name:"Comment",exact:true});
+      const art='[data-frame-id="phone"]', cover=art+" [data-frame-cover]", toggle=p.getByRole("button",{name:/^Comment/});
       const tool=name=>p.getByRole("button",{name,exact:true}), count=p.locator("[data-resolved-count]");
       const onDesk=key=>p.locator('[data-ink-surface="canvas"] polyline[data-ink="'+key+'"]'), onNote=key=>p.locator('[data-ink-surface="note"] polyline[data-ink="'+key+'"]');
       const button=frame(p).locator('[data-id="'+ticket+'"] [data-action="tickets.snooze"]');
@@ -534,7 +597,7 @@ export default async function(ctx) {
     const done=key=>{const v=props(id)["menger.resolved."+key.replace(/^menger\.ink\./,"")]; return v!=null&&v!==false;};
     const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     await visit(id,async p=>{
-      const art='[data-frame-id="phone"]', cover=art+" [data-frame-cover]", toggle=p.getByRole("button",{name:"Comment",exact:true});
+      const art='[data-frame-id="phone"]', cover=art+" [data-frame-cover]", toggle=p.getByRole("button",{name:/^Comment/});
       const tool=name=>p.getByRole("button",{name,exact:true});
       const onDesk=key=>p.locator('[data-ink-surface="canvas"] polyline[data-ink="'+key+'"]');
       const button=frame(p).locator('[data-id="'+ticket+'"] [data-action="tickets.snooze"]');
