@@ -59,13 +59,11 @@ m-step::before{content:attr(date) " · " attr(status) " · " attr(by) "  ";font-
 </script>
 
 <script>
-  import { mount, unmount } from "svelte";
   import { markdown } from "plexus-ui/host";
-  import Diagram from "plexus-ui:mermaid-diagram";
   import MMockup from "./m-mockup.svelte";
 
   /** `source`: the body. `pieces`: its pieces as ticket-view split it, else the source as one. */
-  let { source = "", pieces = null } = $props();
+  let { source = "", pieces = null, diagramVersion = null } = $props();
   const doc = $derived(rawDoc(pieces ?? [{ text: source, page: false, md: source }], markdown));
 
   /** EDITOR-15, COMPS-2: a raw body's ```mermaid fences drawn before the frame is handed it — each by the diagram's
@@ -79,8 +77,11 @@ m-step::before{content:attr(date) " · " attr(status) " · " attr(by) "  ";font-
     const at = document.createElement("div");
     at.setAttribute("aria-hidden", "true");
     at.style.cssText = "position:absolute;left:0;top:0;width:100%;opacity:0;pointer-events:none;z-index:-1";
+    at.dataset.slot = "diagram";
+    at.dataset.component = "mermaid-diagram";
+    if (diagramVersion) at.dataset.version = diagramVersion;
+    at.dataset.source = source;
     within.appendChild(at);
-    const app = mount(Diagram, { target: at, props: { source } });
     try {
       for (const t0 = Date.now(); Date.now() - t0 < 8000; await new Promise((r) => setTimeout(r, 50))) {
         const fig = at.querySelector("[data-surface=mermaid-diagram]");
@@ -90,7 +91,6 @@ m-step::before{content:attr(date) " · " attr(status) " · " attr(by) "  ";font-
       }
       return null;
     } finally {
-      unmount(app);
       at.remove();
     }
   }
