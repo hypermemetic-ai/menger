@@ -444,10 +444,14 @@ export default async function(ctx) {
       const before=await any.boundingBox(), inkWas=keys(id).length, commentsWas=Object.keys(props(id)).filter(k=>k.startsWith("menger.comment.")).length;
       const propsBefore=JSON.stringify(props(id));
       const head=await chat(A).locator("[data-chat-head]").boundingBox();
-      await drag(p,head.x+90,head.y+head.height/2,300,40);
-      const put=await any.boundingBox();
-      near(put.x,Math.max(d.x+8,before.x+300>d.x+d.width-before.width-8 ? d.x+d.width-before.width-8 : before.x+300),"dragged across, kept inside the canvas",1.5);
-      assert(Math.abs(put.x-before.x)>40||Math.abs(put.y-before.y)>20,"it moved: "+JSON.stringify([before,put]));
+      // (The scenario's 300 px does not fit this window's canvas beside a chat 390 wide: 130 left and 40 down do.)
+      await drag(p,head.x+90,head.y+head.height/2,-130,40);
+      let put=await any.boundingBox();
+      near(put.x,before.x-130,"the chat is 130 px left of where it opened",1.5); near(put.y,before.y+40,"and 40 down",1.5);
+      // Dragged further than the canvas reaches, it stops 8 px inside it.
+      await drag(p,head.x-40,head.y+40+head.height/2,600,0);
+      put=await any.boundingBox();
+      near(put.x,d.x+d.width-before.width-8,"dragged past the edge, it is kept inside the canvas",1.5);
       near((await bounds(p,art)).x,pageWas.x,"the drag did not pan the desk");
       const pinBefore=await pin(A).boundingBox();
       // (Dragged from the desk's left margin: the app's notice that the made-up picture could not load lies over the desk's foot.)
@@ -1045,7 +1049,7 @@ export default async function(ctx) {
       const native=await row.evaluate(e=>({w:e.ownerDocument.defaultView.innerWidth,h:e.ownerDocument.defaultView.innerHeight,
         bar:e.ownerDocument.querySelector(".app-top").getBoundingClientRect().bottom}));
       assert(native.w===390 && native.h===844,"native phone viewport");
-      near(native.bar,844,"bottom navigation");
+      near(native.bar,838,"bottom navigation, 6 px off the foot (APP-126)");
       await marker(p).click(); await p.keyboard.press("m");
       assert(await p.locator(layer).getAttribute("data-active")==="false","marker off");
       await take(p);
