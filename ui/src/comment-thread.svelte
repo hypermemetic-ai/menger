@@ -6,8 +6,15 @@
 <script module>
   export const uses = ["media.put"];
   const CHAT_W = 390, CHAT_H = 640;
-  // A file kept by the media service, as a body names it: `](media:<64 hex>)` is its address on this origin.
-  const MEDIA = /\]\(\s*media:([0-9a-fA-F]{64})\s*\)/g;
+  const SIZE_KEY = "menger.comment-thread.size";
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  function savedSize() {
+    try {
+      const size = JSON.parse(localStorage.getItem(SIZE_KEY));
+      if (size === "full" || (Number.isFinite(size?.w) && Number.isFinite(size?.h))) return size;
+    } catch { /* Storage can be unavailable. */ }
+    return null;
+  }
   // How long ago, in a few letters.
   function ago(at, now) {
     const s = Math.max(0,(now-at)/1000);
@@ -18,13 +25,15 @@
 <script>
   import { tick } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
-  import { bus, markdown } from "plexus-ui/host";
+  import { bus } from "plexus-ui/host";
 
   let { channel, entry = "null", replies = "[]", area = "null", reader = "", note = "", ticket = "" } = $props();
   const b = bus();
   const c = $derived(JSON.parse(entry)), said = $derived(JSON.parse(replies));
   const bounds = $derived(JSON.parse(area)), chat = $derived(c?.id);
-  const body = text => markdown(String(text ?? "").replace(MEDIA, (_,hash) => "]("+location.origin+"/media/"+hash.toLowerCase()+")"));
+  // The thread can be pinned to a named bundle. Its body renderer belongs to the
+  // interface serving this page, including in preview. Each mark gets its own bus.
+  const rendererVersion = document.querySelector('meta[name="menger-ui-version"]')?.content;
   const act = (action, detail = {}) => b.emit(channel, {action, id:chat, ...detail});
   const drafts = new SvelteMap(), pending = new SvelteMap();
   let tall = $state.raw(null), clock = $state(Date.now());
@@ -104,22 +113,51 @@
     if (!files.length) return;
     e.preventDefault(); e.stopPropagation(); attach(c,files);
   }
-  // In a phone's window the chat is the window's, not the canvas's: it is drawn in the page's body, so nothing
-  // the canvas sits in can clip it, hide it or offset it.
+  // A phone dialog can be opened from a clipped or hidden slot. Move the
+  // component element with it: the engine observes this element for bound marks.
+  // Its parent's mark stays in place to deliver replies and close the thread.
   function windowed(node, on) {
-    if (on) document.body.appendChild(node);
-    return { destroy() { node.remove(); } };
+    if (!on) return;
+    let root, home, frame;
+    function move(parent) {
+      if (parent.moveBefore && parent.isConnected && root.isConnected) parent.moveBefore(root, null);
+      else parent.appendChild(root);
+    }
+    const show = () => {
+      if (!node.isConnected) { frame = requestAnimationFrame(show); return; }
+      root = node.closest("comment-thread");
+      if (root) { home = root.parentElement; move(document.body); }
+    };
+    show();
+    return {destroy() { cancelAnimationFrame(frame); if (home) move(home); }};
   }
 
+  let size = $state.raw(savedSize());
   let chatMoved = $state.raw(null), chatDrag = null;
   $effect(() => { void chat; chatMoved = null; chatDrag = null; });
   const chatAt = $derived.by(() => {
     if (!bounds || bounds.id !== chat || phone) return null;
-    const w = Math.min(CHAT_W, bounds.width-16), h = Math.min(CHAT_H, bounds.height-16);
+    const maxW = Math.max(1, bounds.width-16), maxH = Math.max(1, bounds.height-16);
+    const w = size === "full" ? maxW : clamp(size?.w ?? CHAT_W, CHAT_W, maxW);
+    const h = size === "full" ? maxH : clamp(size?.h ?? CHAT_H, CHAT_H, maxH);
     const at = chatMoved ?? bounds;
-    return {w, h, x:Math.round(Math.max(8, Math.min(bounds.width-w-8, at.x))),
-      y:Math.round(Math.max(8, Math.min(bounds.height-h-8, at.y)))};
+    return {w, h, x:Math.round(clamp(at.x, 8, maxW-w+8)), y:Math.round(clamp(at.y, 8, maxH-h+8))};
   });
+  function rememberSize() {
+    try { localStorage.setItem(SIZE_KEY, JSON.stringify(size)); } catch { /* Private storage. */ }
+  }
+  function toggleSize() {
+    size = size === "full" ? null : "full";
+    rememberSize();
+  }
+  // The opposite edge stays put while sizing. Only the reader's dimensions
+  // survive a close. A maximized preference follows subsequent canvas resizes.
+  function resizeGrab(e, edge) {
+    if (e.button !== 0 || !chatAt) return;
+    e.preventDefault(); e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    chatDrag = {id:e.pointerId, edge, at:chatAt, x:e.clientX, y:e.clientY};
+  }
   // Dragged by its head, anywhere inside the canvas. The press is the head's alone: the desk does not pan,
   // no stroke or comment starts, and no text is selected.
   function chatGrab(e) {
@@ -131,9 +169,20 @@
   function chatDragged(e) {
     if (!chatDrag || chatDrag.id !== e.pointerId) return;
     e.stopPropagation();
-    chatMoved = {x:e.clientX-chatDrag.x, y:e.clientY-chatDrag.y};
+    const {edge, at, x, y} = chatDrag;
+    const dx = e.clientX-x, dy = e.clientY-y;
+    if (!edge) { chatMoved = {x:dx, y:dy}; return; }
+    const right = at.x+at.w, bottom = at.y+at.h;
+    const minW = Math.min(CHAT_W, bounds.width-16), minH = Math.min(CHAT_H, bounds.height-16);
+    const left = edge.includes("w") ? clamp(at.x+dx, 8, right-minW) : at.x;
+    const top = edge.includes("n") ? clamp(at.y+dy, 8, bottom-minH) : at.y;
+    const w = edge.includes("e") ? clamp(at.w+dx, minW, bounds.width-left-8) : right-left;
+    const h = edge.includes("s") ? clamp(at.h+dy, minH, bounds.height-top-8) : bottom-top;
+    if (w === chatAt.w && h === chatAt.h && left === chatAt.x && top === chatAt.y) return;
+    size = {w, h};
+    chatMoved = {x:left, y:top};
   }
-  function chatDropped(e) { if (chatDrag?.id === e.pointerId) { e.stopPropagation(); chatDrag = null; } }
+  function chatDropped(e) { if (chatDrag?.id === e.pointerId) { e.stopPropagation(); if (chatDrag.edge) rememberSize(); chatDrag = null; } }
   $effect(() => {
     if (chat) return b.keys({escape:{to:() => act("close"), in_inputs:true, only:true, label:"Close the comment"}});
   });
@@ -148,20 +197,35 @@
     vv?.addEventListener("resize", fit); vv?.addEventListener("scroll", fit); window.addEventListener("resize", fit);
     return () => { vv?.removeEventListener("resize", fit); vv?.removeEventListener("scroll", fit); window.removeEventListener("resize", fit); };
   });
-  // The flex list can shrink after visualViewport reports the keyboard. Scroll after its
-  // actual layout change, and after a different thread or a new reply is drawn.
+  // Body marks, images and frames can draw after the reply itself. Follow their
+  // final height while reading at the bottom, and leave a scrolled-up reader be.
   function followNewest(list) {
-    const scroll = () => { list.scrollTop = list.scrollHeight; };
-    const size = new ResizeObserver(scroll);
-    size.observe(list);
-    return {update() { tick().then(scroll); }, destroy() { size.disconnect(); }};
+    let following = true, previousTop = 0;
+    const scroll = () => {
+      if (!following) return;
+      list.scrollTop = list.scrollHeight;
+      previousTop = list.scrollTop;
+    };
+    const onScroll = () => {
+      if (list.scrollHeight-list.clientHeight-list.scrollTop < 2) following = true;
+      else if (list.scrollTop < previousTop) following = false;
+      previousTop = list.scrollTop;
+    };
+    list.addEventListener("scroll", onScroll);
+    const layout = new ResizeObserver(scroll);
+    layout.observe(list);
+    layout.observe(list.firstElementChild);
+    return {
+      update() { following = true; tick().then(scroll); },
+      destroy() { layout.disconnect(); list.removeEventListener("scroll", onScroll); }
+    };
   }
 </script>
 
 <style>
   /* The open chat: a phone's screen on the desk, the window on a phone. */
   .chat { position:absolute; z-index:6; box-sizing:border-box; display:flex; flex-direction:column; max-width:calc(100% - 16px); max-height:calc(100% - 16px); font:14px/1.45 var(--font-text); color:var(--ink); background:var(--card); border:1px solid var(--ink); border-radius:var(--radius); box-shadow:0 6px 18px var(--shadow); cursor:default; touch-action:auto; }
-  .chat[data-phone] { position:fixed; z-index:1000; left:0; right:0; top:0; width:auto; height:100dvh; max-width:none; max-height:none; border:0; border-radius:0; box-shadow:none; font-size:16px; }
+  .chat[data-phone] { position:fixed; margin:0; padding:0; bottom:auto; z-index:1000; left:0; right:0; top:0; width:auto; height:100dvh; max-width:none; max-height:none; border:0; border-radius:0; box-shadow:none; font-size:16px; }
   .chat header { display:flex; align-items:center; flex:none; gap:6px; padding:8px 10px; border-bottom:1px solid var(--line); cursor:grab; background:none; font:inherit; user-select:none; touch-action:none; }
   .chat[data-phone] header { cursor:default; touch-action:auto; }
   .chat header b { flex:none; min-width:1.5em; padding:0 3px; text-align:center; font:12px/1.5 var(--mono); color:var(--bg); background:var(--ink); border-radius:var(--radius-sm); }
@@ -171,7 +235,7 @@
   .chat header button:hover { border-color:var(--line); color:var(--ink); }
   .chat[data-phone] header { padding:6px 6px 6px 12px; padding-top:max(6px, env(safe-area-inset-top)); }
   .chat[data-phone] header button { min-width:44px; height:44px; font-size:20px; }
-  .chat .talk { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; touch-action:pan-y; padding:10px 12px; }
+  .chat .talk { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; overflow-x:hidden; padding:10px 12px; }
   .chat .turn { padding:8px 0; border-top:1px solid var(--line); }
   .chat .turn.first { padding-top:0; border-top:0; }
   .chat .who { display:flex; align-items:center; gap:6px; min-height:20px; }
@@ -180,16 +244,19 @@
   .chat small { font:11px/1.4 var(--mono); color:var(--muted); }
   .chat .who button { margin-left:auto; padding:0 6px; font:14px/1.2 var(--font-text); color:var(--muted); background:none; border:0; cursor:pointer; }
   .chat[data-phone] .who button { min-width:44px; min-height:44px; }
-  .chat .md { overflow-wrap:anywhere; }
-  .chat .md :global(p) { margin:2px 0 6px; }
-  .chat .md :global(img) { max-width:100%; height:auto; border-radius:var(--radius-sm); }
-  .chat .md :global(a) { color:var(--accent); }
-  .chat .md :global(ul), .chat .md :global(ol) { margin:2px 0 6px; padding-left:1.4em; }
-  .chat .md :global(pre) { margin:4px 0 6px; padding:6px 8px; overflow-x:auto; font:12px/1.45 var(--mono); background:var(--hover); border-radius:var(--radius-sm); }
-  .chat .md :global(code) { font-family:var(--mono); font-size:.92em; }
-  .chat .md :global(blockquote) { margin:2px 0 6px; padding-left:8px; border-left:2px solid var(--line); color:var(--muted); }
-  .chat .md :global(table) { border-collapse:collapse; display:block; max-width:100%; overflow-x:auto; }
-  .chat .md :global(td), .chat .md :global(th) { padding:2px 6px; border:1px solid var(--line); }
+  .message { min-width:0; max-width:100%; overflow-x:auto; overscroll-behavior-x:contain; overflow-wrap:anywhere; }
+  .chat[data-phone] .message :global(:is(button,input,select,textarea)) { min-width:44px; min-height:44px; }
+  .grip { position:absolute; z-index:1; touch-action:none; }
+  .grip.n, .grip.s { left:8px; right:8px; height:8px; cursor:ns-resize; }
+  .grip.e, .grip.w { top:8px; bottom:8px; width:8px; cursor:ew-resize; }
+  .grip.n, .grip.ne, .grip.nw { top:-4px; }
+  .grip.s, .grip.se, .grip.sw { bottom:-4px; }
+  .grip.e, .grip.ne, .grip.se { right:-4px; }
+  .grip.w, .grip.nw, .grip.sw { left:-4px; }
+  .grip:is(.ne,.se,.sw,.nw) { width:14px; height:14px; }
+  .grip.ne, .grip.sw { cursor:nesw-resize; }
+  .grip.nw, .grip.se { cursor:nwse-resize; }
+  .grip.se::after { content:""; position:absolute; right:5px; bottom:5px; width:6px; height:6px; border-right:2px solid var(--muted); border-bottom:2px solid var(--muted); }
   .chat footer { flex:none; display:flex; align-items:flex-end; gap:6px; padding:8px 10px; border-top:1px solid var(--line); }
   .chat[data-phone] footer { padding-bottom:max(8px, env(safe-area-inset-bottom)); }
   .chat footer textarea { flex:1; min-width:0; box-sizing:border-box; max-height:9em; padding:6px 8px; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); resize:none; }
@@ -222,7 +289,10 @@
           onclick={()=>act("delete-reply", {reply:message.id})}>×</button>
       {/if}
     </div>
-    <div class="md" data-chat-words={first ? "" : undefined} data-reply-text={first ? undefined : ""}>{@html body(message.text)}</div>
+    <div class="message" data-chat-words={first ? "" : undefined} data-reply-text={first ? undefined : ""}>
+      <div data-slot="message-body" data-component="ticket-body" data-version={rendererVersion}
+        data-body={message.text}></div>
+    </div>
   </div>
 {/snippet}
 
@@ -236,14 +306,17 @@
     <header data-chat-head onpointerdown={chatGrab} onpointermove={chatDragged} onpointerup={chatDropped} onpointercancel={chatDropped}>
       <b>{c.number}</b>
       <span class="about">{#if c.about}<span data-comment-on>{c.about}</span>{/if}{#if c.missing}<span data-comment-lost> {c.missing}</span>{/if}{#if r}<span data-comment-resolved>resolved{r.by ? " by "+r.by : ""}{r.say ? ": "+r.say : ""}</span>{/if}</span>
+      {#if !phone}<button type="button" title={size === "full" ? "Phone size" : "Fill canvas"} aria-label={size === "full" ? "Phone size" : "Fill canvas"} onclick={toggleSize}>{size === "full" ? "↙" : "⛶"}</button>{/if}
       {#if r}<button type="button" title="Open again" aria-label="Open comment again" onclick={()=>act("reopen")}>↺</button>
       {:else}<button type="button" title="Resolve comment" aria-label="Resolve comment" onclick={()=>act("resolve")}>✓</button>{/if}
       <button type="button" title="Delete comment" class="word" aria-label="Delete comment" onclick={()=>act("delete")}>Delete</button>
       <button type="button" class="close" title="Close (Escape)" aria-label="Close comment" onclick={()=>act("close")}>×</button>
     </header>
     <div class="talk" data-chat-talk use:followNewest={[c.id, said.length]}>
-      {@render turn(c, true)}
-      {#each said as reply (reply.id)}{@render turn(reply, false)}{/each}
+      <div>
+        {@render turn(c, true)}
+        {#each said as reply (reply.id)}{@render turn(reply, false)}{/each}
+      </div>
     </div>
     {#if sending.get(c.id)}<p class="media" data-chat-sending role="status">Sending {sending.get(c.id)}…<span class="bar"></span></p>{/if}
     {#if unsent.get(c.id)}<p class="media" data-chat-unsent role="alert">{unsent.get(c.id)}</p>{/if}
@@ -252,6 +325,11 @@
       <textarea rows={phone ? 1 : 2} aria-label="Respond" placeholder={phone ? "Respond" : "Respond, then enter"} value={drafts.get(c.id) ?? ""} oninput={e=>drafts.set(c.id,e.currentTarget.value)} onkeydown={e=>replyKey(e,c)} onpaste={e=>pastedInto(e,c)}></textarea>
       <button type="button" class="send" aria-label="Send response" disabled={!(drafts.get(c.id) ?? "").trim() || !!sending.get(c.id) || !!pending.get(c.id)} onclick={()=>saveReply(c)}>Send</button>
     </footer>
+    {#if !phone}
+      {#each ["n","s","e","w","ne","nw","se","sw"] as edge}
+        <div class={"grip "+edge} data-resize={edge} aria-hidden="true" onpointerdown={e=>resizeGrab(e,edge)} onpointermove={chatDragged} onpointerup={chatDropped} onpointercancel={chatDropped}></div>
+      {/each}
+    {/if}
   </section>
 {/key}
 {/if}

@@ -100,7 +100,7 @@
       const box = Array.isArray(c.box) && c.box.length === 4 && c.box.every(Number.isFinite) ? c.box : null;
       const el = box && typeof c.frame === "string" ? readElement(c.el) : null;
       out.push({id:key.slice(commentPrefix.length),x:c.x,y:c.y,frame:typeof c.frame === "string" ? c.frame : null,
-        text:c.text.slice(0,1000),at:Number.isFinite(c.at) ? c.at : 0,el,box:el ? box : null,
+        text:c.text,at:Number.isFinite(c.at) ? c.at : 0,el,box:el ? box : null,
         mark:typeof c.mark === "string" ? c.mark : null, by:typeof c.by === "string" ? c.by.slice(0,60) : ""});
     }
     return out.sort((a,b)=>a.at-b.at || a.id.localeCompare(b.id)).slice(0,200);
@@ -114,7 +114,7 @@
       if (dot < 1 || dot === rest.length-1) continue;
       const to = rest.slice(0,dot);
       if (!out.has(to)) out.set(to,[]);
-      out.get(to).push({key, id:rest.slice(dot+1), text:v.text.slice(0,1000), at:Number.isFinite(v.at) ? v.at : 0,
+      out.get(to).push({key, id:rest.slice(dot+1), text:v.text, at:Number.isFinite(v.at) ? v.at : 0,
         by:typeof v.by === "string" ? v.by.slice(0,60) : ""});
     }
     for (const list of out.values()) { list.sort((a,b)=>a.at-b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)); list.splice(0,Math.max(0,list.length-200)); }
@@ -500,7 +500,7 @@
     draft = null;
     if (!text) return;
     const id = crypto.randomUUID().slice(0,13);
-    const patch = {[commentPrefix+id]:{text:text.slice(0,1000),x:held.x,y:held.y,frame:held.frame,at:Date.now(),...signed,
+    const patch = {[commentPrefix+id]:{text,x:held.x,y:held.y,frame:held.frame,at:Date.now(),...signed,
       ...(held.el ? {el:held.el,box:held.box} : {}), ...(held.mark ? {mark:held.mark} : {})}};
     const r = await b.call("notes.props",{id:note,patch});
     error = refusal(r);
@@ -573,7 +573,7 @@
       }
       case "reply": {
         const at = Date.now(), id = at.toString(36).padStart(9,"0")+crypto.randomUUID().slice(0,6);
-        const record = {text:e.text.slice(0,1000), at, ...signed};
+        const record = {text:e.text, at, ...signed};
         let message;
         try { message = await undoable({[replyPrefix+c.id+"."+id]:record}); }
         catch (err) { message = String(err?.message ?? err); }

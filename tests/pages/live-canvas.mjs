@@ -2,6 +2,7 @@
 // project the persisted polylines and SVG clips back through the browser's CTM.
 import { browserSession, devPrincipal } from "../../scripts/throwaway-login.mjs";
 import { push } from "../../scripts/ui-throwaway.mjs";
+import { execFileSync } from "node:child_process";
 import http from "node:http";
 
 export default async function(ctx) {
@@ -66,8 +67,8 @@ export default async function(ctx) {
     await doc.page.locator('[data-ink-surface="canvas"]').waitFor({state:"attached"});
     return doc;
   }
-  async function visit(id,fn) {
-    const {page,context}=await opened(id);
+  async function visit(id,fn,as) {
+    const {page,context}=await opened(id,as);
     try {await fn(page);} finally {await context.close();}
   }
   async function drag(p,x,y,dx,dy) {
@@ -379,6 +380,12 @@ export default async function(ctx) {
   // window"; "comments should be able to render any element"; "I should be able to move the comment chat".
   const shots=process.env.CANVAS_SHOTS;
   const shot=async(p,name)=>{ if(shots){ await p.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>null))).then(()=>null)); fs.mkdirSync(shots,{recursive:true}); await p.screenshot({path:path.join(shots,ctx.browser.browserType().name()+"-"+name+".png")}); } };
+  // The note page hides its canvas in portrait. Exercise the actual thread at
+  // this viewport while changing only the host page's decision to place it.
+  const allowPortraitCanvas = p => p.addInitScript(()=>{
+    const real=window.matchMedia.bind(window);
+    window.matchMedia=q=>q==="(max-width: 760px)" ? {matches:false,media:q,onchange:null,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){},dispatchEvent(){return false;}} : real(q);
+  });
   const HASH="ab".repeat(32);
   const longWords="The bottom menu covers the last row of the queue when the list is longer than the screen. ".repeat(7).trim();
   const threadOf=(cid,at0)=>Object.fromEntries(Array.from({length:10},(_,i)=>["menger.reply."+cid+".r"+String(i).padStart(2,"0"),{text:"Response number "+(i+1)+" of ten, long enough to take a line or two in a chat as wide as a phone.",at:at0+1000*(i+1),...(i%2 ? {} : {by:"builder"})}]));
@@ -429,17 +436,29 @@ export default async function(ctx) {
       await p.keyboard.type("And an eleventh"); await p.keyboard.press("Enter");
       await eventually("the eleventh is under the ten",async()=>await chat(A).locator("[data-reply]").count()===11&&(await chat(A).locator("[data-reply-text]").last().textContent()).trim()==="And an eleventh"&&await lastSeen());
       assert((await pin(A).locator("[data-reply-count]").textContent()).trim()==="11","the pin counts eleven"); near((await pin(A).boundingBox()).width,a.width,"and is the size it was");
-      // Drawn as a body is: an image and a list; nothing runs.
-      patch(id,{["menger.reply."+A+".zmd"]:{at:Date.now()+5,by:"builder",text:"Here is the **row**:\n\n![the row](media:"+HASH+")\n\n- one\n- two\n\n`code` and [a link](https://example.com/x)\n\n<script>window.__ran=1</script>\n\n<img src=\"/nothing.png\" onerror=\"window.__ran=2\" onclick=\"window.__ran=3\">\n\n<a href=\"javascript:window.__ran=4\">press</a>"}});
-      const md=chat(A).locator("[data-reply-text]").last();
-      await eventually("the image and the list are drawn",async()=>await md.locator("img").count()>=1&&await md.locator("li").count()===2);
-      assert((await md.locator("img").first().getAttribute("src")).endsWith("/media/"+HASH)&&await md.locator("strong").count()===1&&await md.locator("code").count()===1&&(await md.locator("a").first().getAttribute("href"))==="https://example.com/x","an image by its media address, emphasis, code and a link");
-      const ran=await md.evaluate(async el=>{
-        for (const n of el.querySelectorAll("a:not([href^='https:'])")) { try { n.click(); } catch {} } // (a press on the image would open the app's image zoom)
-        await new Promise(r=>setTimeout(r,300));
-        return {ran:window.__ran??null,scripts:el.querySelectorAll("script").length,handlers:[...el.querySelectorAll("*")].filter(n=>[...n.attributes].some(a=>/^on/i.test(a.name))).length,js:[...el.querySelectorAll("a")].filter(n=>/^\s*javascript:/i.test(n.getAttribute("href")??"")).length};
-      });
-      assert(ran.ran===null&&ran.scripts===0&&ran.handlers===0&&ran.js===0,"neither the script nor a handler ran, and none is in the page: "+JSON.stringify(ran));
+      // Raw HTML now follows a ticket body: script and handler run in its opaque frame only.
+      const raw = ["Here is the **row**:", "![the row](media:"+HASH+")", "- one\n- two",
+        "`code` and [a link](https://example.com/x)",
+        '<button id="raw-click" onclick="document.body.dataset.clicked=1">Press</button>',
+        '<script>window.__chatRaw=1;document.body.dataset.ran=1</script>',
+        '<img src="/nothing.png" onerror="window.__chatHandler=2" onclick="window.__chatHandler=3">',
+        '<a href="javascript:window.__chatHandler=4">press</a>'].join("\n\n");
+      patch(id,{["menger.reply."+A+".zmd"]:{at:Date.now()+5,by:"builder",text:raw}});
+      const md=chat(A).locator('[data-reply="zmd"]');
+      const iframe=md.locator('[data-kind=body] iframe[data-buffer=shown]');
+      await iframe.waitFor();
+      const fr=iframe.contentFrame();
+      await fr.locator("body[data-ran]").waitFor();
+      await fr.locator("#raw-click").click();
+      assert(await fr.locator("body").getAttribute("data-clicked")==="1","the handler ran in the same frame as the script");
+      assert((await fr.locator("img").first().getAttribute("src")).endsWith("/media/"+HASH)&&await fr.locator("li").count()===2&&
+        await fr.locator("strong").count()===1&&await fr.locator("code").count()===1&&await fr.locator("a").first().getAttribute("href")==="https://example.com/x",
+        "the image, list, emphasis, code and link are in the raw body's frame");
+      const sandbox=(await iframe.getAttribute("sandbox")).split(/\s+/);
+      assert(sandbox.includes("allow-scripts")&&!sandbox.includes("allow-same-origin")&&
+        await fr.locator("body").evaluate(el=>el.ownerDocument.defaultView.origin==="null"),"the frame has an opaque origin");
+      assert(await p.evaluate(()=>window.__chatRaw===undefined&&window.__chatHandler===undefined&&!document.body.dataset.clicked&&!document.body.dataset.ran)&&
+        await md.locator("script,[onclick],a[href^='javascript:'],#raw-click").count()===0,"the app has neither the frame's code nor its effects");
       assert(new URL(p.url()).hash==="#/note/"+id,"and the page is where it was");
       // Moved by its head, it stays where it was put while the canvas pans under it; its pin stays marked.
       const before=await any.boundingBox(), inkWas=keys(id).length, commentsWas=Object.keys(props(id)).filter(k=>k.startsWith("menger.comment.")).length;
@@ -510,6 +529,144 @@ export default async function(ctx) {
     });
   });
 
+  await test("a_named_canvas_draws_ticket_bodies_without_an_owning_ticket",async()=>{
+    const id=make([cell()]), cid="body-01", now=Date.now();
+    const reader="thread-viewer";
+    sy("members","grant","--principal",devPrincipal(reader),"--role","viewer","--scope","*");
+    const [fileInfo]=sy("media","put","--note",id,"--name","review.txt","--data",Buffer.from("Review notes").toString("base64"));
+    assert(fileInfo.type==="stored","the chat fixture file is kept for the note");
+    const opening=['<m-summary><m-answer>Ready for review</m-answer></m-summary>','',
+      '| Field | Result |','| --- | --- |','| Layout | Ready |','','[Review notes](media:'+fileInfo.hash+')'].join('\n');
+    const text=['<m-input><m-question>Which layout?</m-question><m-option>Wide</m-option></m-input>',
+      '- [ ] Review '+ticket,'<m-details summary="Details">\nA folded answer.\n</m-details>',
+      '```mermaid\nflowchart LR\n  A --> B\n```',
+      `<m-mockup>\n<p id="fluid">Fluid preview</p><script>plexus.call("tickets.get",{id:${JSON.stringify(ticket)}}).then(r=>document.querySelector("#fluid").textContent=r.find(e=>e.ticket)?.ticket.title)</script>\n</m-mockup>`].join('\n\n');
+    patch(id,{["menger.comment."+cid]:{text:opening,x:30,y:120,at:now},
+      ["menger.reply."+cid+".body"]:{text,at:now+1,by:"builder"}});
+    // One call against the actual authoring compiler and its fuel allowance.
+    const file=path.join(path.dirname(session),"thread-sources.json");
+    const sources=["comment-thread","live-canvas"].map(name=>({name,profile:"svelte/1",
+      source:fs.readFileSync(new URL("../../ui/src/"+name+".svelte",import.meta.url),"utf8")}));
+    fs.writeFileSync(file,JSON.stringify({bundle:"notes",sources}));
+    const result=execFileSync("synapse",["--no-hold","--token-file",session,"-j","-p","@"+file,"-P",String(server.ws),"menger","ui","author"],
+      {encoding:"utf8",env:{...process.env,XDG_CACHE_HOME:path.join(path.dirname(session),"cache")}});
+    const version=result.trim().split("\n").map(line=>JSON.parse(line).content).find(e=>e?.type==="authored")?.version;
+    assert(version,"author the named canvas and thread together: "+result.slice(-1500));
+    const assigned=sy("ui","slots","set","--layout","editor-screen","--slot","live-canvas","--component","live-canvas","--version",version);
+    assert(assigned.some(e=>e.type==="set"&&e.version===version),"the page places the authored canvas");
+    try {
+      await visit(id,async p=>{
+        const pin=p.locator('[data-comment="'+cid+'"]');
+        await pin.click();
+        const chat=p.locator("[data-comment-chat]"), first=chat.locator("[data-chat-words]"), reply=chat.locator("[data-reply-text]");
+        await first.locator("m-summary m-answer").waitFor();
+        assert((await first.locator("td").allTextContents()).join(" ")==="Layout Ready","the opening has the house answer and the table");
+        const placed=await first.locator('[data-component="ticket-body"]').getAttribute("data-version");
+        assert(placed===ctx.v2.version&&placed!==version,"the notes version uses the page's body renderer");
+        await first.locator('[data-media="file"] a[download="review.txt"]').waitFor();
+        const input=reply.locator("m-input");
+        assert((await input.innerText()).includes("Which layout?")&&(await input.innerText()).includes("Wide")&&
+          await input.locator("button,input,textarea,select,[contenteditable]").count()===0,"the input shows question and option with no answer control");
+        assert((await reply.innerText()).includes("[ ] Review "+ticket)&&await reply.locator('input[type=checkbox],a[data-pill]').count()===0,"a task marker and ticket ID remain text");
+        await reply.getByText("Details",{exact:true}).click();
+        await reply.getByText("A folded answer.").waitFor();
+        await reply.locator('[data-surface=mermaid-diagram][data-state=drawn] svg').waitFor();
+        const iframe=reply.locator('[data-kind=page] iframe[data-buffer=shown]');
+        await iframe.contentFrame().getByText("Review phone navigation",{exact:true}).waitFor();
+        const fits=async()=>near((await iframe.boundingBox()).width,(await reply.boundingBox()).width,"a fluid mockup fills the message",3);
+        await fits();
+        await chat.getByRole("button",{name:"Fill canvas"}).click();
+        await eventually("the same frame grows with the message",async()=>Math.abs((await iframe.boundingBox()).width-(await reply.boundingBox()).width)<3);
+      },reader);
+    } finally { sy("ui","slots","clear","--layout","editor-screen","--slot","live-canvas"); }
+  });
+
+  await test("a_reader_sizes_the_chat_by_corner_edge_and_head_and_keeps_it",async()=>{
+    const id=make([cell()]), cid="sized";
+    const mock='<m-mockup width="800" height="120">\n<h2>800 pixels</h2>\n</m-mockup>';
+    patch(id,{["menger.comment."+cid]:{text:mock,x:25,y:90,at:Date.now()}});
+    await visit(id,async p=>{
+      await p.setViewportSize({width:2200,height:1200});
+      const pin=p.locator('[data-comment="'+cid+'"]'), chat=p.locator("[data-comment-chat]");
+      const open=async()=>{await pin.click(); await chat.waitFor();};
+      const grip=async(edge,dx,dy)=>{
+        const r=await chat.locator('[data-resize="'+edge+'"]').boundingBox();
+        await drag(p,r.x+r.width/2,r.y+r.height/2,dx,dy);
+      };
+      const dimensions=async(w,h)=>{
+        const r=await chat.boundingBox();
+        near(r.width,w,"chat width",1); near(r.height,h,"chat height",1);
+      };
+      await open(); await dimensions(390,640);
+      await grip("se",160,80); await dimensions(550,720);
+      await grip("e",60,0); await dimensions(610,720);
+      await chat.getByRole("button",{name:"Close comment"}).click();
+      await open(); await dimensions(610,720);
+      await p.reload(); await open(); await dimensions(610,720);
+      await grip("se",-300,-160); await dimensions(390,640);
+      const desk=await bounds(p,viewport);
+      await chat.getByRole("button",{name:"Fill canvas"}).click();
+      const filled=await chat.boundingBox();
+      near(filled.x,desk.x+8,"left bound"); near(filled.y,desk.y+8,"top bound");
+      await dimensions(desk.width-16,desk.height-16);
+      const words=chat.locator("[data-chat-words]"), frame=words.locator('iframe[data-buffer=shown]');
+      await frame.contentFrame().getByText("800 pixels").waitFor();
+      near((await frame.boundingBox()).width,800,"whole fixed-width mockup at natural size");
+      assert(await words.evaluate(el=>el.scrollWidth===el.clientWidth),"the full mockup fits inline");
+      await grip("se",100,100); await dimensions(desk.width-16,desk.height-16);
+      await p.keyboard.press("Escape"); await open();
+      await dimensions(desk.width-16,desk.height-16);
+      // Full still follows the canvas after another reload.
+      await p.reload(); await open();
+      await p.setViewportSize({width:1440,height:960});
+      await eventually("the maximized preference follows a smaller canvas",async()=>{
+        const d=await bounds(p,viewport), r=await chat.boundingBox();
+        return Math.abs(r.width-d.width+16)<1&&Math.abs(r.height-d.height+16)<1;
+      });
+      await chat.getByRole("button",{name:"Phone size"}).click(); await dimensions(390,640);
+    });
+  });
+
+  await test("wide_content_scrolls_inside_the_phone_message_at_both_heights",async()=>{
+    const id=make([cell()]), cid="rich-phone", now=Date.now();
+    const logo=fs.readFileSync(new URL("../../landing/icons/apple-touch-icon.png",import.meta.url)).toString("base64");
+    const raw=['<figure style="margin:0"><img width="54" alt="Menger" src="data:image/png;base64,'+logo+'"></figure>',
+      '| Review | State |\n| --- | --- |\n| Mobile layout | Ready |',
+      '<m-mockup height="64" label="Inline mockup">\n<button>Open review</button>\n</m-mockup>',
+      '<p id="raw-state">Loading review</p><script>document.querySelector("#raw-state").textContent="Review loaded inside the frame"</script>'].join('\n\n');
+    const wide='<m-mockup width="800" height="90" label="Wide layout">\n<h3>Queue overview</h3><p>Owner · Status · Updated</p>\n</m-mockup>';
+    patch(id,{["menger.comment."+cid]:{text:wide,x:100,y:160,at:now},
+      ["menger.reply."+cid+".mixed"]:{text:raw,at:now+1,by:"builder"}});
+    const {page:p,context}=await openPage("#/note/"+id);
+    try {
+      await allowPortraitCanvas(p);
+      await p.setViewportSize({width:390,height:844}); await p.reload();
+      const pin=p.locator('[data-comment="'+cid+'"]');
+      await pin.waitFor({state:"attached"}); await pin.evaluate(el=>el.click());
+      const chat=p.locator("[data-comment-chat]"), words=chat.locator("[data-chat-words]");
+      const fixed=words.locator('iframe[data-buffer=shown]');
+      const fr=chat.locator('[data-reply-text] iframe[data-buffer=shown]').contentFrame();
+      await fr.getByText("Review loaded inside the frame",{exact:true}).waitFor();
+      await fr.frameLocator("iframe").getByRole("button",{name:"Open review"}).waitFor();
+      assert(await fr.locator("img").evaluate(img=>img.complete&&img.naturalWidth>0)&&await fr.locator("td").count()===2,"the mixed raw message drew its picture, table, nested mockup and script");
+      for(const height of [844,508]){
+        await p.setViewportSize({width:390,height});
+        if(height===508) await chat.getByLabel("Respond").focus();
+        await eventually("the phone fills the available height",async()=>(await chat.boundingBox()).height===height);
+        const field=chat.getByLabel("Respond"), before=await field.boundingBox();
+        near((await fixed.boundingBox()).width,800,"the fixed-width frame keeps its width");
+        assert(await words.evaluate(el=>{el.scrollLeft=150; return el.scrollLeft===150;}),"the reader can pan the wide message");
+        assert(await p.evaluate(()=>document.documentElement.scrollWidth===innerWidth)&&await chat.evaluate(el=>el.scrollWidth===el.clientWidth),"the page and dialog fit");
+        const after=await field.boundingBox();
+        near(after.x,before.x,"field stays put");
+        assert(after.y+after.height<=height&&after.y>height-90,"composer at the foot");
+        await words.evaluate(el=>{el.scrollLeft=0;});
+        await chat.locator("[data-chat-talk]").evaluate(el=>{el.scrollTop=el.scrollHeight;});
+        await shot(p,"rich-phone-390x"+height);
+      }
+    } finally {await context.close();}
+  });
+
   await test("in_a_phone_s_window_the_chat_is_the_whole_window_and_its_field_is_on_the_keyboard",async()=>{
     const id=make([cell()]);
     const at0=Date.now()-3600000, A="aaaaaaaa-0001";
@@ -527,8 +684,13 @@ export default async function(ctx) {
           .map(node => node.getAttribute("aria-label") || node.textContent));
       assert(small.length === 0, "every chat control has a 44 px touch target, "+name+": "+JSON.stringify(small));
       assert(field.y+field.height<=h+.5&&field.y>h-90&&field.height>=44&&send.height>=44&&send.y+send.height<=h+.5,"the field and Send are at the foot, a thumb's size, "+name+": "+JSON.stringify([field,send]));
-      const talk=await chat.locator("[data-chat-talk]").boundingBox(), last=await chat.locator("[data-reply]").last().boundingBox();
-      assert(last.y>=talk.y-1&&last.y+last.height<=talk.y+talk.height+1&&talk.y+talk.height<=field.y+1,"the last response is in view, above the field, "+name+": "+JSON.stringify([talk,last]));
+      // Body marks mount asynchronously. Measure the last drawn reply after that layout.
+      const lastReply=chat.locator("[data-reply]").last();
+      await lastReply.locator("[data-surface=ticket-view]").waitFor();
+      await eventually("the last response is in view above the field, "+name,async()=>{
+        const talk=await chat.locator("[data-chat-talk]").boundingBox(), last=await lastReply.boundingBox();
+        return last.y>=talk.y-1&&last.y+last.height<=talk.y+talk.height+1&&talk.y+talk.height<=field.y+1;
+      });
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"nothing runs off the side, "+name);
       return chat;
     };
@@ -565,10 +727,7 @@ export default async function(ctx) {
     {
       const {page:p,context}=await openPage("#/note/"+id,{signedIn:true});
       try {
-        await p.addInitScript(()=>{
-          const real=window.matchMedia.bind(window);
-          window.matchMedia=q=>q==="(max-width: 760px)" ? {matches:false,media:q,onchange:null,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){},dispatchEvent(){return false;}} : real(q);
-        });
+        await allowPortraitCanvas(p);
         await p.setViewportSize({width:390,height:844});
         await p.reload();
         const pin=p.locator('[data-comment="'+A+'"]');
