@@ -529,6 +529,27 @@
     opened = true;
     chat = chat === id ? null : id;
   }
+  // A following slot mounts its replacement while the old canvas is still on
+  // screen. Carry its selected pin across this author call, including from a
+  // canvas that only kept the selection on its DOM. A fresh visit starts closed.
+  const openPins = new WeakMap();
+  for (const pin of document.querySelectorAll('[data-canvas-world] .pin[data-comment][data-open]')) {
+    const place = pin.closest('[data-slot="live-canvas"]');
+    if (place) openPins.set(place, {note:place.dataset.note, id:pin.dataset.comment});
+  }
+  $effect(() => {
+    if (!viewport || !kept) return;
+    // The engine mounts into a detached fragment before inserting the view.
+    const frame = requestAnimationFrame(() => {
+      const place = viewport?.closest('[data-slot="live-canvas"]');
+      const prior = openPins.get(place);
+      if (!prior || prior.note !== note || opened || !kept?.[commentPrefix+prior.id]) return;
+      openPins.delete(place);
+      if (resolved.has(prior.id)) showResolved = true;
+      openChat(prior.id);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
   const chatOf = $derived(chat == null ? null : seenComments.find(c => c.id === chat) ?? null);
   $effect(() => { if (chat != null && !chatOf) chat = null; });
   const entry = $derived(chatOf && {

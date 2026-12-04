@@ -624,9 +624,9 @@ export default async function(ctx) {
       `<m-mockup>\n<p id="fluid">Fluid preview</p><script>plexus.call("tickets.get",{id:${JSON.stringify(ticket)}}).then(r=>document.querySelector("#fluid").textContent=r.find(e=>e.ticket)?.ticket.title)</script>\n</m-mockup>`].join('\n\n');
     patch(id,{["menger.comment."+cid]:{text:opening,x:30,y:120,at:now},
       ["menger.reply."+cid+".body"]:{text,at:now+1,by:"builder"}});
-    // One call against the actual authoring compiler and its fuel allowance.
+    // The authored frame renderer and shared Markdown parser travel with the canvas.
     const file=path.join(path.dirname(session),"thread-sources.json");
-    const sources=["comment-thread","live-canvas"].map(name=>({name,profile:"svelte/1",
+    const sources=["comment-thread","live-canvas","note-marker","comment-words","comment-body","body-blocks","tag-source","m-page","m-mockup","m-live","ticket-links"].map(name=>({name,profile:"svelte/1",
       source:fs.readFileSync(new URL("../../ui/src/"+name+".svelte",import.meta.url),"utf8")}));
     fs.writeFileSync(file,JSON.stringify({bundle:"notes",sources}));
     const result=execFileSync("synapse",["--no-hold","--token-file",session,"-j","-p","@"+file,"-P",String(server.ws),"menger","ui","author"],
@@ -642,7 +642,7 @@ export default async function(ctx) {
         const chat=p.locator("[data-comment-chat]"), first=chat.locator("[data-chat-words]"), reply=chat.locator("[data-reply-text]");
         await first.locator("m-summary m-answer").waitFor();
         assert((await first.locator("td").allTextContents()).join(" ")==="Layout Ready","the opening has the house answer and the table");
-        const placed=await first.locator('[data-component="ticket-body"]').getAttribute("data-version");
+        const placed=await first.locator('[data-component="media-draw"]').getAttribute("data-version");
         assert(placed===ctx.v2.version&&placed!==version,"the notes version uses the page's body renderer");
         await first.locator('[data-media="file"] a[download="review.txt"]').waitFor();
         const input=reply.locator("m-input");
@@ -660,6 +660,57 @@ export default async function(ctx) {
         await eventually("the same frame grows with the message",async()=>Math.abs((await iframe.boundingBox()).width-(await reply.boundingBox()).width)<3);
       },reader);
     } finally { sy("ui","slots","clear","--layout","editor-screen","--slot","live-canvas"); }
+  });
+
+  await test("messages_keep_their_words_until_the_renderer_draws_and_when_it_is_missing",async()=>{
+    const cid="waiting", id=make([cell()]), at=Date.now();
+    patch(id,{["menger.comment."+cid]:{text:"Read the **opening**",x:25,y:90,at},
+      ["menger.reply."+cid+".later"]:{text:"Earlier **reply**",at:at+1}});
+    for (const missing of [false,true]) {
+      // The normal app caches immutable modules in its service worker. Exercise the
+      // actual network request in a fresh browser context for each response.
+      const context=await ctx.browser.newContext({serviceWorkers:"block",viewport:{width:1440,height:960}});
+      await context.addCookies((await browserSession(server.origin,"owner")).cookies);
+      const page=await context.newPage();
+      let requested=false;
+      const resume=Promise.withResolvers();
+      try {
+        await page.goto(server.origin+"/app/#/note/"+id);
+        await page.locator('[data-comment="'+cid+'"]').waitFor();
+        const moduleURL=await page.evaluate(()=>{
+          const version=document.querySelector('meta[name="menger-ui-version"]').content;
+          const file="/app/"+version+"/components/comment-body.js";
+          const imports=JSON.parse(document.getElementById("plexus-ui-files")?.textContent??"{}").imports;
+          return new URL(imports?.[file]??file,location.href).href;
+        });
+        await page.route(moduleURL,async route=>{
+          requested=true;
+          await resume.promise;
+          if (missing) await route.fulfill({status:404,body:"Version unavailable"});
+          else await route.continue();
+        });
+        await page.locator('[data-comment="'+cid+'"]').click();
+        await eventually("the rich module request is held",()=>requested);
+        const chat=page.locator("[data-comment-chat]");
+        const fallback=chat.locator(".fallback");
+        assert((await fallback.locator("strong").allTextContents()).join(" ")==="opening reply","both visible turns start as sanitized Markdown");
+        assert(await fallback.first().isVisible()&&await fallback.last().isVisible(),"opening and reply have layout during the request");
+        if (missing) {
+          const failed=page.waitForResponse(r=>r.url()===moduleURL&&r.status()===404);
+          resume.resolve(); await failed;
+          assert(await fallback.count()===2&&await fallback.first().isVisible()&&await fallback.last().isVisible(),"the missing renderer leaves both messages readable");
+        } else {
+          resume.resolve();
+          await chat.locator("[data-ticket-body] strong").first().waitFor();
+          await eventually("both drawn bodies have replaced their fallback",async()=>await fallback.count()===0&&
+            (await chat.locator("[data-ticket-body] strong").allTextContents()).join(" ")==="opening reply");
+          // A mounted component can lose its drawing. Its element alone cannot replace the words.
+          await chat.locator("[data-ticket-body]").first().evaluate(el=>el.replaceChildren());
+          await fallback.getByText("opening",{exact:true}).waitFor();
+          assert(await fallback.count()===1,"the other, still drawn turn is untouched");
+        }
+      } finally { resume.resolve(); await context.close(); }
+    }
   });
 
   await test("a_reader_sizes_the_chat_by_corner_edge_and_head_and_keeps_it",async()=>{

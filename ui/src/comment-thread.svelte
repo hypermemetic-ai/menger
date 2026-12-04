@@ -24,6 +24,7 @@
 
 <script>
   import { tick } from "svelte";
+  import Words from "./comment-words.svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { bus } from "plexus-ui/host";
 
@@ -31,9 +32,6 @@
   const b = bus();
   const c = $derived(JSON.parse(entry)), said = $derived(JSON.parse(replies));
   const bounds = $derived(JSON.parse(area)), chat = $derived(c?.id);
-  // The thread can be pinned to a named bundle. Its body renderer belongs to the
-  // interface serving this page, including in preview. Each mark gets its own bus.
-  const rendererVersion = document.querySelector('meta[name="menger-ui-version"]')?.content;
   const act = (action, detail = {}) => b.emit(channel, {action, id:chat, ...detail});
   const drafts = new SvelteMap(), pending = new SvelteMap();
   let tall = $state.raw(null), clock = $state(Date.now());
@@ -199,17 +197,20 @@
   });
   // Body marks, images and frames can draw after the reply itself. Follow their
   // final height while reading at the bottom, and leave a scrolled-up reader be.
+  let talk, earlier = $state(false);
   function followNewest(list) {
     let following = true, previousTop = 0;
     const scroll = () => {
       if (!following) return;
       list.scrollTop = list.scrollHeight;
       previousTop = list.scrollTop;
+      earlier = list.scrollTop >= list.firstElementChild.firstElementChild.offsetHeight;
     };
     const onScroll = () => {
       if (list.scrollHeight-list.clientHeight-list.scrollTop < 2) following = true;
       else if (list.scrollTop < previousTop) following = false;
       previousTop = list.scrollTop;
+      earlier = list.scrollTop >= list.firstElementChild.firstElementChild.offsetHeight;
     };
     list.addEventListener("scroll", onScroll);
     const layout = new ResizeObserver(scroll);
@@ -290,8 +291,7 @@
       {/if}
     </div>
     <div class="message" data-chat-words={first ? "" : undefined} data-reply-text={first ? undefined : ""}>
-      <div data-slot="message-body" data-component="ticket-body" data-version={rendererVersion}
-        data-body={message.text}></div>
+      {#key message.text}<Words text={message.text}/>{/key}
     </div>
   </div>
 {/snippet}
@@ -306,13 +306,14 @@
     <header data-chat-head onpointerdown={chatGrab} onpointermove={chatDragged} onpointerup={chatDropped} onpointercancel={chatDropped}>
       <b>{c.number}</b>
       <span class="about">{#if c.about}<span data-comment-on>{c.about}</span>{/if}{#if c.missing}<span data-comment-lost> {c.missing}</span>{/if}{#if r}<span data-comment-resolved>resolved{r.by ? " by "+r.by : ""}{r.say ? ": "+r.say : ""}</span>{/if}</span>
+      {#if earlier}<button type="button" class="word" aria-label="Read earlier messages" title="Read from the opening comment" onclick={() => { talk.scrollTop = 0; }}>↑ Earlier</button>{/if}
       {#if !phone}<button type="button" title={size === "full" ? "Phone size" : "Fill canvas"} aria-label={size === "full" ? "Phone size" : "Fill canvas"} onclick={toggleSize}>{size === "full" ? "↙" : "⛶"}</button>{/if}
       {#if r}<button type="button" title="Open again" aria-label="Open comment again" onclick={()=>act("reopen")}>↺</button>
       {:else}<button type="button" title="Resolve comment" aria-label="Resolve comment" onclick={()=>act("resolve")}>✓</button>{/if}
       <button type="button" title="Delete comment" class="word" aria-label="Delete comment" onclick={()=>act("delete")}>Delete</button>
       <button type="button" class="close" title="Close (Escape)" aria-label="Close comment" onclick={()=>act("close")}>×</button>
     </header>
-    <div class="talk" data-chat-talk use:followNewest={[c.id, said.length]}>
+    <div class="talk" data-chat-talk bind:this={talk} use:followNewest={[c.id, said.length]}>
       <div>
         {@render turn(c, true)}
         {#each said as reply (reply.id)}{@render turn(reply, false)}{/each}

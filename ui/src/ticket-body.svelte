@@ -14,19 +14,14 @@
   import { bus, live } from "plexus-ui/host";
   import TicketView from "./ticket-view.svelte";
   // EDITOR-20: the bodies drawn below give their ticket ids as pills (ticket-pills).
-  import PillTable, { PILLS, drawPills } from "./ticket-pills.svelte";
+  import PillTable, { providePills } from "./ticket-pills.svelte";
+  providePills();
   import { drawMedia } from "./media-draw.svelte";
 
-  // A placed message supplies its whole body. Keep the same renderer, media
-  // pass and frame bridge, with no ticket lookup, owner context or pill table.
-  let { id = null, body = null } = $props();
-  const message = $derived(body != null);
-  setContext(PILLS, node => message ? null : drawPills(node));
-  setContext("menger:inline-pages", () => message);
+  let { id } = $props();
   // COMPS-16: what ticket-view's drawn tags sit in — this ticket (a tweet-writer saves itself back into it).
-  setContext("menger:body-of", () => message ? null : ({ kind: "ticket", id }));
+  setContext("menger:body-of", () => ({ kind: "ticket", id }));
   const ticket = live({ snapshot: "tickets.get", params: () => ({ id }), changes: "tickets.watch", key: "id",
-                        when: () => !message && !!id,
                         on: { amended: "upsert:ticket", status_changed: "upsert:ticket", kind_changed: "upsert:ticket", updated: "upsert:ticket",
                               labels_changed: "upsert:ticket", severity_changed: "upsert:ticket", frozen_changed: "upsert:ticket", hidden_changed: "upsert:ticket",
                               blockers_changed: "upsert:ticket", unlocks_changed: "upsert:ticket", unlocks_removed: "upsert:ticket", parent_changed: "upsert:ticket",
@@ -38,17 +33,14 @@
   let drawnFor = null;
   $effect(() => {
     const s = ticket.status;
-    if (!message && t && s !== "pending" && s !== "resyncing" && drawnFor !== id) { drawnFor = id; untrack(() => b.emit("ticket.drawn", { id }, { sticky: true })); }
+    if (t && s !== "pending" && s !== "resyncing" && drawnFor !== id) { drawnFor = id; untrack(() => b.emit("ticket.drawn", { id }, { sticky: true })); }
   });
   // NOTES-9: a ticket's page no longer names itself the editor's last (EDITOR-4 did): `#/` opens the
   // note last opened and never a ticket, so the note a person was writing is still what it opens on.
 </script>
 
-<section class:ticket-body={!message} data-surface={message ? "message-body" : "ticket-body"} use:drawMedia={{ bus: b, text: body ?? t?.body }}>
-  {#if !message}<PillTable/>{/if}
-  {#key message}
-    {#if message || t}<TicketView body={body ?? t?.body}/>{/if}
-  {/key}
+<section class="ticket-body" data-surface="ticket-body" use:drawMedia={{ bus: b, text: t?.body }}>
+  <PillTable/>{#if t}<TicketView body={t.body}/>{/if}
 </section>
 
 <style>
