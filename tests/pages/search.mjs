@@ -1,3 +1,9 @@
+// APP-130: the search page is the app's one search now — `jump-palette-sv` drawn in the page
+// (`[data-place=page]`), one list of pages, tickets and notes; search-page's two lists are no longer
+// placed at #/search. Its rows: `[data-palette-hit=<id>]` (found by id or title), `[data-search-hit=<id>]`
+// (found in a title or a body, with `[data-field=snippet]`; a ticket already listed is not listed
+// again), `[data-note-hit=<id>]`; `more` where the pager was. tests/pages/search-one.mjs holds APP-130's
+// own scenarios. What follows is the older text, kept for the marks it still names.
 // SURFACE-8: search and the palette — `search-page` (svelte/1) at
 // #/search/:q (#/search and #/search/:q/f/:filter too) and the Svelte
 // board's palette, `jump-palette-sv`, with FRAME-36's keys and its `>`
@@ -45,8 +51,14 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     const out = sy("tickets", "search", "--query", q, "--limit", "8", "--order", "recent", ...f);
     return { ids: out.filter((e) => e.type === "hit").map((e) => e.summary.id), hits: out.filter((e) => e.type === "hit"), searched: out.find((e) => e.type === "searched") };
   };
-  const sp = (page) => page.locator("[data-surface=search-page]");
-  const resultIds = (page, kind) => attrs(sp(page).locator(`[data-result=${kind}][data-id]`), "data-id");
+  // APP-130: the search page is the one search, drawn in the page; find's rows and search's are rows of its one list.
+  const sp = (page) => page.locator("[data-surface=jump-palette-sv][data-place=page]");
+  const MARK = { find: "data-palette-hit", search: "data-search-hit", note: "data-note-hit" };
+  const resultIds = (page, kind) => attrs(sp(page).locator(`[data-results] [${MARK[kind]}]`), MARK[kind]);
+  const result = (page, kind, id) => sp(page).locator(`[data-results] [${MARK[kind]}="${id}"]`);
+  /** search's ids that find has not already listed: a ticket is in the one list once. */
+  const rest = (ids, found) => ids.filter((id) => !found.includes(id));
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const hash = (page) => page.evaluate(() => location.hash);
   async function pressed(page, combo) {
     const before = await page.evaluate(() => window.__reached.length);
@@ -76,7 +88,7 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     const note = sy("notes", "create", "--title", "Firing chart", "--body", "The ceruleankiln needs more time.")[0].note;
     const { page, context } = await openPage("#/search/ceruleankiln");
     try {
-      const link = sp(page).locator(`[data-result=note][data-id="${note.id}"]`);
+      const link = result(page, "note", note.id);
       await link.waitFor();
       assert((await link.textContent()).includes("ceruleankiln"), "search displays the matching passage");
       await page.keyboard.press("Control+k");
@@ -88,23 +100,23 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
   });
 
   await test("find_and_search_both_answer", async () => {
-    const found = findIds("qorvex");
+    const found = palFind("qorvex");
     const { ids, hits } = searchOf("qorvex");
     assert(found.includes(titled) && ids.includes(bodied), `find answers the title (${found}) and search the body (${ids})`);
     const { page } = await openPage("#/search/qorvex");
-    await eventually("the search page draws", async () => (await sp(page).count()) === 1 && (await sp(page).getAttribute("data-q")) === "qorvex");
-    await eventually("find's rows, in find's order", async () => JSON.stringify(await resultIds(page, "find")) === JSON.stringify(found));
-    await eventually("search's rows, in search's order", async () => JSON.stringify(await resultIds(page, "search")) === JSON.stringify(ids));
-    // The match highlighted: find's title, search's snippet as the method marked it.
-    const t = sp(page).locator(`[data-result=find][data-id="${titled}"] [data-field=title] mark`);
+    await eventually("the search page draws, the route's words in its field", async () => (await sp(page).count()) === 1 && (await sp(page).locator("input[data-palette-input]").inputValue()) === "qorvex");
+    await eventually("find's rows, in find's order", async () => same(await resultIds(page, "find"), found));
+    await eventually("search's rows not already listed, in search's order", async () => same(await resultIds(page, "search"), rest(ids, found)));
+    // The match highlighted: the title's word, search's snippet as the method marked it.
+    const t = result(page, "find", titled).locator("[data-field=title] mark");
     assert(trimmed(await t.textContent()).toLowerCase() === "qorvex", `the title's match is marked: ${await t.textContent()}`);
     const marked = hits.find((h) => h.summary.id === bodied).snippet.filter((m) => m.hit).map((m) => m.text);
-    const drawn = await sp(page).locator(`[data-result=search][data-id="${bodied}"] [data-field=snippet] mark`).allTextContents();
+    const drawn = await result(page, "search", bodied).locator("[data-field=snippet] mark").allTextContents();
     assert(marked.length > 0 && JSON.stringify(drawn) === JSON.stringify(marked), `the snippet's marks are search's: ${JSON.stringify(drawn)} vs ${JSON.stringify(marked)}`);
-    const snippet = trimmed(await sp(page).locator(`[data-result=search][data-id="${bodied}"] [data-field=snippet]`).textContent());
+    const snippet = trimmed(await result(page, "search", bodied).locator("[data-field=snippet]").textContent());
     assert(snippet.includes("qorvex wash"), `the passage is drawn: ${snippet}`);
     // A row opens its ticket.
-    await sp(page).locator(`[data-result=find][data-id="${titled}"]`).click();
+    await result(page, "find", titled).click();
     await eventually(`${titled}'s page`, async () => ticketAt(await hash(page), titled), 3_000);
   });
 
@@ -114,66 +126,68 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     const older = make("a zentrix shelf, first", "zentrix once");
     await sleep(1_100);
     const newer = make("a zentrix shelf, second", "zentrix again");
-    const { ids } = searchOf("zentrix");
-    assert(JSON.stringify(ids.slice(0, 2)) === JSON.stringify([newer, older]), `search recent answers the newer first: ${ids}`);
+    const found = palFind("zentrix");
+    assert(JSON.stringify(found.slice(0, 2)) === JSON.stringify([newer, older]), `find recent answers the newer first: ${found}`);
     const { page } = await openPage("#/search/zentrix");
-    await eventually("search's rows, newest first", async () => JSON.stringify(await resultIds(page, "search")) === JSON.stringify(ids), 5_000);
-    assert((await sp(page).locator("[data-named]").count()) === 0, "words name no ticket: no group");
-    const calls = (await sentCalls(page)).filter((c) => c.method === "tickets.search");
-    assert(calls.length > 0 && calls.every((c) => c.params.order === "recent"), `search asks order recent: ${JSON.stringify(calls.map((c) => c.params))}`);
-    // A number: the tickets of it, in find's ranked order, numbered all.
+    await eventually("the rows, newest first", async () => same(await resultIds(page, "find"), found), 5_000);
+    const calls = (await sentCalls(page)).filter((c) => c.method === "tickets.search" || c.method === "tickets.find");
+    assert(calls.length > 1 && calls.every((c) => c.params.order === "recent"), `find and search ask order recent: ${JSON.stringify(calls.map((c) => c.params))}`);
+    // A number: the tickets of it first, in find's ranked order.
     const num = newer.slice(newer.lastIndexOf("-") + 1);
-    const ofNumber = palFind(num).filter((id) => id.slice(id.lastIndexOf("-") + 1) === num).slice(0, 5);
-    assert(ofNumber[0] === newer, `the newest of ${num} is ${newer}: ${ofNumber}`);
+    const ranked = palFind(num);
+    const ofNumber = ranked.filter((id) => id.slice(id.lastIndexOf("-") + 1) === num);
+    assert(ofNumber[0] === newer && same(ranked.slice(0, ofNumber.length), ofNumber), `the tickets of ${num} lead, the newest first: ${ranked}`);
     await page.evaluate((n) => (location.hash = "#/search/" + n), num);
-    await eventually(`the tickets numbered ${num}, newest first`, async () => JSON.stringify(await resultIds(page, "named")) === JSON.stringify(ofNumber), 5_000);
-    // An id with a space for its dash: that ticket.
+    await eventually(`the tickets numbered ${num} first, newest first`, async () => same((await resultIds(page, "find")).slice(0, ofNumber.length), ofNumber), 5_000);
+    // An id with a space for its dash: that ticket, the first row of the whole list.
     const spaced = newer.replace(/-(?=[^-]*$)/, " ").toLowerCase();
     await page.evaluate((q) => (location.hash = "#/search/" + encodeURIComponent(q)), spaced);
-    await eventually(`${spaced} names ${newer}`, async () => JSON.stringify(await resultIds(page, "named")) === JSON.stringify([newer]), 5_000);
+    await eventually(`${spaced} names ${newer}`, async () => (await sp(page).locator("[data-results] [data-kind]").first().getAttribute("data-palette-hit", { timeout: 500 }).catch(() => null)) === newer, 5_000);
   });
 
   await test("search_pages_through_results", async () => {
-    // Eleven in one root and three in another: `under` the first is the filter.
+    // Fifteen in one root, five of them saying the word in the body alone, and three in another: `under` the first is the filter.
     const made = [];
-    for (let i = 1; i <= 11; i++) made.push(make(`plumbix note ${i}`, `the plumbix line number ${i} of the batch`));
+    for (let i = 1; i <= 10; i++) made.push(make(`plumbix note ${i}`, `the plumbix line number ${i} of the batch`));
+    for (let i = 1; i <= 15; i++) made.push(make(`a batch line ${i}`, `the plumbix wash, line ${i}`));
     for (let i = 1; i <= 3; i++) make(`plumbix elsewhere ${i}`, `plumbix outside the root, ${i}`, other);
     const filter = `under ${root.root}`;
     const all = sy("tickets", "search", "--query", "plumbix", "--filter", filter, "--limit", "100").filter((e) => e.type === "hit").map((e) => e.summary.id);
+    const found = palFind("plumbix", "--filter", filter);
     const p1 = searchOf("plumbix", "--filter", filter);
-    const p2 = searchOf("plumbix", "--filter", filter, "--offset", "8");
-    assert(p1.searched.matched === all.length && all.length >= 11 && p2.ids.length > 0, `the method pages (${all.length}; ${p1.ids.length} + ${p2.ids.length})`);
+    const p2 = sy("tickets", "search", "--query", "plumbix", "--limit", "16", "--order", "recent", "--filter", filter).filter((e) => e.type === "hit").map((e) => e.summary.id);
+    assert(p1.searched.matched === all.length && all.length >= 25 && p1.searched.next != null, `the method has more than a page (${all.length})`);
     const { page } = await openPage(`#/search/plumbix/f/${encodeURIComponent(filter)}`);
-    await eventually("page one: search's first eight", async () => JSON.stringify(await resultIds(page, "search")) === JSON.stringify(p1.ids));
+    await eventually("find's rows under the filter", async () => same(await resultIds(page, "find"), found));
+    await eventually("search's first eight, those not already listed", async () => same(await resultIds(page, "search"), rest(p1.ids, found)));
     assert(trimmed(await sp(page).locator("[data-field=filter]").textContent()).includes(filter), "the page says the filter it honours");
-    assert(Number(trimmed(await sp(page).locator("[data-pager] [data-field=matched]").textContent())) === all.length, "the pager says how many match");
-    assert(await sp(page).locator("[data-pager] [data-action=prev]").isDisabled(), "prev is disabled on the first page");
     let calls = await sentCalls(page);
-    assert(calls.some((c) => c.method === "tickets.search" && c.params.filter === filter && c.params.offset === 0 && c.params.limit === 8), `search asks under the filter, offset 0: ${JSON.stringify(calls.filter((c) => c.method === "tickets.search").map((c) => c.params))}`);
+    assert(calls.some((c) => c.method === "tickets.search" && c.params.filter === filter && c.params.limit === 8), `search asks under the filter, eight: ${JSON.stringify(calls.filter((c) => c.method === "tickets.search").map((c) => c.params))}`);
     assert(calls.some((c) => c.method === "tickets.find" && c.params.filter === filter), "find asks under the filter");
     const asked = calls.length;
-    await sp(page).locator("[data-pager] [data-action=next]").click();
-    await eventually("page two: offset 8", async () => JSON.stringify(await resultIds(page, "search")) === JSON.stringify(p2.ids));
+    // More: each list is asked for as many again.
+    await sp(page).locator("[data-action=more]").click();
+    await eventually("more: search's first sixteen, those not already listed", async () => {
+      const got = await resultIds(page, "search");
+      return got.length > rest(p1.ids, found).length && same(got, rest(p2, await resultIds(page, "find")));
+    });
     calls = (await sentCalls(page)).slice(asked);
-    assert(calls.some((c) => c.method === "tickets.search" && c.params.offset === 8), `next asks offset 8: ${JSON.stringify(calls.map((c) => c.params))}`);
-    assert(await sp(page).locator("[data-pager] [data-action=next]").isDisabled() === (p2.searched.next == null), "next is disabled on the last page");
-    await sp(page).locator("[data-pager] [data-action=prev]").click();
-    await eventually("back to page one", async () => JSON.stringify(await resultIds(page, "search")) === JSON.stringify(p1.ids));
+    assert(calls.some((c) => c.method === "tickets.search" && c.params.limit === 16) && calls.some((c) => c.method === "tickets.find" && c.params.limit === 24), `more asks sixteen and twenty-four: ${JSON.stringify(calls.map((c) => c.params))}`);
     // Search everything: the route without the filter.
     await sp(page).locator("[data-action=everything]").click();
     await eventually("the route drops the filter", async () => (await hash(page)) === "#/search/plumbix", 3_000);
-    const wide = searchOf("plumbix");
-    await eventually("everything's first page", async () => JSON.stringify(await resultIds(page, "search")) === JSON.stringify(wide.ids));
+    const wide = palFind("plumbix");
+    await eventually("everything's rows", async () => same(await resultIds(page, "find"), wide) && (await sp(page).locator("[data-field=filter]").count()) === 0);
   });
 
   await test("an_empty_query_says_so", async () => {
     const { page } = await openPage("#/search");
     await eventually("#/search says to type", async () => (await sp(page).locator("[data-empty]").count()) === 1);
-    const calls = (await sentCalls(page)).filter((c) => c.method === "tickets.find" || c.method === "tickets.search");
+    const calls = (await sentCalls(page)).filter((c) => c.method === "tickets.find" || c.method === "tickets.search" || c.method === "notes.search");
     assert(calls.length === 0, `an empty query asks nothing: ${JSON.stringify(calls)}`);
     await page.evaluate(() => (location.hash = "#/search/zzqxwvnothing"));
-    await eventually("both columns say none", async () => (await sp(page).locator("[data-empty]").count()) === 2, 5_000);
-    assert((await sp(page).locator("[data-result]").count()) === 0, "no rows");
+    await eventually("the one list says none", async () => trimmed(await sp(page).locator("[data-empty]").textContent({ timeout: 500 }).catch(() => "")) === "Nothing says “zzqxwvnothing”.", 5_000);
+    assert((await sp(page).locator("[data-results] [data-kind]").count()) === 0, "no rows");
     // A filter the service refuses is said where it was asked, in its words.
     await page.evaluate(() => (location.hash = "#/search/qorvex/f/text%20foo"));
     await eventually("the refusal is drawn", async () => trimmed(await sp(page).locator("[data-refused]").first().textContent({ timeout: 1000 })).length > 0, 5_000);
@@ -202,27 +216,31 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     const { ids } = searchOf("qorvex");
     await palInput(page).fill("qorvex");
     await eventually("the find hits are drawn", async () => JSON.stringify(await attrs(pal(page).locator("[data-palette-hit]"), "data-palette-hit")) === JSON.stringify(found), 3_000);
-    await eventually("the search hits below", async () => JSON.stringify(await attrs(pal(page).locator("[data-search-hit]"), "data-search-hit")) === JSON.stringify(ids), 3_000);
+    await eventually("the search hits below, those not already listed", async () => JSON.stringify(await attrs(pal(page).locator("[data-search-hit]"), "data-search-hit")) === JSON.stringify(rest(ids, found)), 3_000);
     const selected = async () => (await pal(page).locator("[data-selected]").first().getAttribute("data-palette-hit")) ?? (await pal(page).locator("[data-selected]").first().getAttribute("data-search-hit"));
     assert((await pal(page).locator("[data-selected]").count()) === 1 && (await selected()) === found[0], "the first hit is selected");
-    const order = [...found, ...ids];
+    const order = [...found, ...rest(ids, found)];
     taken(await pressed(page, "ArrowDown"), "arrowdown");
     await eventually("arrowdown moves the selection", async () => (await selected()) === order[1], 2_000);
     taken(await pressed(page, "ArrowDown"), "arrowdown");
     taken(await pressed(page, "ArrowUp"), "arrowup");
-    await eventually("arrowup moves it back", async () => (await selected()) === order[1], 2_000);
+    // APP-130: a ticket is in the one list once, so the list may end at its second row: the second arrowdown stays there.
+    const back = order[order.length > 2 ? 1 : 0];
+    await eventually("arrowup moves it back", async () => (await selected()) === back, 2_000);
     taken(await pressed(page, "Enter"), "enter");
-    await eventually(`enter opens ${order[1]}`, async () => ticketAt(await hash(page), order[1]), 3_000);
+    await eventually(`enter opens ${back}`, async () => ticketAt(await hash(page), back), 3_000);
 
     // Escape closes; the bus's palette.open opens (the page's top's jump button emits it; STUDIO-12: app-top's, the one on the page).
-    await page.evaluate(() => (location.hash = "#/search/qorvex"));
-    await eventually("the search page draws", async () => (await sp(page).count()) === 1);
+    // APP-130: on the queue — at #/search the search is in the page, and the button puts the caret in it.
+    await page.evaluate(() => (location.hash = "#/queue"));
+    await eventually("the queue draws, its search shut", async () => (await page.locator("[data-surface=queue-page]").count()) === 1 && (await palInput(page).count()) === 0);
     await page.locator('[data-surface=app-top] [data-action="palette.open"]').click();
     await eventually("palette.open on the bus opens it", async () => (await palInput(page).count()) === 1, 2_000);
     await palInput(page).focus();
     taken(await pressed(page, "Escape"), "escape");
     await eventually("escape closes it", async () => (await palInput(page).count()) === 0, 2_000);
-    free(await pressed(page, "Enter"), "enter (closed again)");
+    await pressed(page, "Enter"); // the queue's own, or the browser's: never the closed search's
+    assert((await palInput(page).count()) === 0, "enter leaves the closed search shut");
   });
 
   // APP-119: `>` finds any page of the app — the live routes (page-list's everyPage), matched anywhere, an argument
@@ -407,8 +425,9 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     };
     await blank();
     const closed = await chords();
-    // ctrl+k is the global keys' (keys-global emits palette.open): closed, the palette holds no key.
-    assert(JSON.stringify(closed) === JSON.stringify([]), `closed, the palette holds no key: ${JSON.stringify(closed)}`);
+    // ctrl+k is the global keys' (keys-global emits palette.open): closed, the palette holds one key, APP-130's `/`
+    // (it opens the search where the page keeps `/` for no list of its own).
+    assert(JSON.stringify(closed) === JSON.stringify(["/"]), `closed, the palette holds the slash alone: ${JSON.stringify(closed)}`);
     // Ten opens and closes: nothing left behind.
     for (let i = 0; i < 10; i++) {
       taken(await pressed(page, "Control+k"), `ctrl+k (${i + 1})`);
@@ -427,7 +446,7 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     await pal(page).locator(".palette-foot").click();
     const open = await chords();
     // ARCHIVE-9: and ctrl+i, the archive switch.
-    assert(JSON.stringify(open) === JSON.stringify(["arrowdown", "arrowup", "ctrl+i", "enter", "escape"]), `open, its five keys once each: ${JSON.stringify(open)}`);
+    assert(JSON.stringify(open) === JSON.stringify(["/", "arrowdown", "arrowup", "ctrl+i", "enter", "escape"]), `open, its five keys and the slash, once each: ${JSON.stringify(open)}`);
   });
 
   await test("a_corrected_query_says_so", async () => {
@@ -439,22 +458,21 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     const note = sp(page).locator("p[data-corrected]");
     await eventually("the correction is said", async () => trimmed(await note.textContent({ timeout: 1000 })).includes(also[0].also[0]), 5_000);
     assert(trimmed(await note.textContent()).includes(typo), "it names the word typed");
-    await eventually("the corrected rows are marked", async () => (await sp(page).locator(`[data-result=search][data-id="${bodied}"][data-corrected]`).count()) === 1, 5_000);
+    await eventually("the corrected rows are marked", async () => (await sp(page).locator(`[data-search-hit="${bodied}"][data-corrected]`).count()) === 1, 5_000);
     // A query the index knows is not corrected.
     await page.evaluate(() => (location.hash = "#/search/qorvex"));
     const known = searchOf("qorvex");
     assert(!(known.searched?.words ?? []).some((w) => w.also?.length), `qorvex is no typo: ${JSON.stringify(known.searched?.words)}`);
-    await eventually("qorvex's rows, uncorrected", async () => JSON.stringify(await resultIds(page, "search")) === JSON.stringify(known.ids) && (await sp(page).locator("[data-result][data-corrected]").count()) === 0, 5_000);
+    await eventually("qorvex's rows, uncorrected", async () => same(await resultIds(page, "search"), rest(known.ids, palFind("qorvex"))) && (await sp(page).locator("[data-results] [data-corrected]").count()) === 0, 5_000);
     await eventually("no correction for a known word", async () => (await note.count()) === 0, 5_000);
   });
 
   await test("a_title_is_text_never_markup", async () => {
     const id = make('<img src=x onerror="window.__xss=1">qorvex', "<b>bold</b> qorvex body");
     const { page } = await openPage("#/search/qorvex");
-    await eventually("the row is drawn", async () => (await sp(page).locator(`[data-result=find][data-id="${id}"]`).count()) === 1, 5_000);
-    await eventually("and in search", async () => (await sp(page).locator(`[data-result=search][data-id="${id}"]`).count()) === 1, 5_000);
-    assert((await sp(page).locator("img, [data-result] [data-field=title] b, [data-field=snippet] b").count()) === 0, "no element from a title or a body");
-    const title = trimmed(await sp(page).locator(`[data-result=find][data-id="${id}"] [data-field=title]`).textContent());
+    await eventually("the row is drawn", async () => (await result(page, "find", id).count()) === 1, 5_000);
+    assert((await sp(page).locator("img, [data-results] [data-field=title] b, [data-field=snippet] b").count()) === 0, "no element from a title or a body");
+    const title = trimmed(await result(page, "find", id).locator("[data-field=title]").textContent());
     assert(title.startsWith("<img"), `the title is its text: ${title}`);
     await sleep(300);
     assert(!(await page.evaluate(() => window.__xss)), "nothing ran");
@@ -499,14 +517,15 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
     await box.focus();
     await page.keyboard.press(" ");
     await eventually("the address holds the choice", async () => (await hash(page)) === "#/search/zembla/include/archived", 3_000);
-    await eventually("find's rows, the archived too", async () => JSON.stringify(await resultIds(page, "find")) === JSON.stringify(found), 5_000);
-    await eventually("search's rows, the archived too", async () => JSON.stringify(await resultIds(page, "search")) === JSON.stringify(searched), 5_000);
+    const foundRecent = palFind("zembla", "--filter", EITHER);
+    await eventually("find's rows, the archived too", async () => same(await resultIds(page, "find"), foundRecent), 5_000);
+    await eventually("search's rows, the archived too", async () => same(await resultIds(page, "search"), rest(searched, foundRecent)), 5_000);
     assert(await box.isChecked(), "the switch is on");
     for (const [kind, id] of [["find", goneTitle], ["search", goneBody]]) {
-      const row = sp(page).locator(`[data-result=${kind}][data-id="${id}"]`);
+      const row = result(page, kind, id);
       assert((await row.getAttribute("data-archived")) === "" && trimmed(await row.locator("[data-field=archived]").textContent()) === "archived", `${kind}: ${id}'s row says it is archived`);
     }
-    assert((await sp(page).locator(`[data-result=find][data-id="${live}"][data-archived]`).count()) === 0 && (await sp(page).locator(`[data-result=find][data-id="${live}"] [data-field=archived]`).count()) === 0, "a live row carries no mark");
+    assert((await sp(page).locator(`[data-palette-hit="${live}"][data-archived]`).count()) === 0 && (await result(page, "find", live).locator("[data-field=archived]").count()) === 0, "a live row carries no mark");
     assert(await page.evaluate(() => document.scrollingElement.scrollWidth <= document.scrollingElement.clientWidth), "the page does not scroll sideways");
 
     // A reload keeps it; under a filter too; off again is as before.
@@ -558,7 +577,7 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
       assert(await inField(), "the caret stays in the field");
       assert((await palInput(page).inputValue()) === "vexlor", "nothing typed into the field");
       await eventually("find's hits, the archived too", async () => JSON.stringify(await palHits()) === JSON.stringify(found), 5_000);
-      await eventually("search's hits, the archived too", async () => JSON.stringify(await palBest()) === JSON.stringify(searched), 5_000);
+      await eventually("search's hits, the archived too, those not already listed", async () => JSON.stringify(await palBest()) === JSON.stringify(rest(searched, found)), 5_000);
       for (const [mark, id] of [["data-palette-hit", goneTitle], ["data-search-hit", goneBody]]) {
         const row = pal(page).locator(`[${mark}="${id}"]`);
         assert((await row.getAttribute("data-archived")) === "" && trimmed(await row.locator("[data-field=archived]").textContent()) === "archived", `${mark}: ${id}'s row says it is archived`);
@@ -568,7 +587,7 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
       // Typing goes on in the field; the arrows move to the archived title; enter opens it.
       await page.keyboard.type(" ");
       await page.keyboard.press("Backspace");
-      const order = [...found, ...searched];
+      const order = [...found, ...rest(searched, found)];
       for (let i = 0; i < order.indexOf(goneTitle); i++) taken(await pressed(page, "ArrowDown"), "arrowdown");
       await eventually("the archived title is selected", async () => (await pal(page).locator("[data-selected]").getAttribute("data-palette-hit", { timeout: 500 })) === goneTitle, 2_000);
       taken(await pressed(page, "Enter"), "enter");
@@ -599,8 +618,11 @@ export default async ({ test, assert, eventually, sleep, openPage, sy, groupsNow
       await eventually(">search keeps the archive", async () => (await hash(page)) === "#/search/vexlor/include/archived", 3_000);
 
       // A reload: off again.
+      // APP-130: at the search page the switch is the address's (on, here); the opened search's own is off again.
       await page.reload();
-      await eventually("the search page draws", async () => (await sp(page).count()) === 1);
+      await eventually("the search page draws, its switch on as its address says", async () => (await sp(page).count()) === 1 && (await sp(page).locator("input[data-action=archived]").isChecked()));
+      await page.evaluate((r) => (location.hash = r), SV.route);
+      await eventually("the board's palette", async () => (await page.locator("[data-layout=board-frame][data-slot=palette] [data-surface=jump-palette-sv]").count()) === 1);
       await page.locator('[data-surface=app-top] [data-action="palette.open"]').click();
       await eventually("open after a reload", async () => (await palInput(page).count()) === 1, 2_000);
       assert(!(await box().isChecked()), "a reload turns it off");

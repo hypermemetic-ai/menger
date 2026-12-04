@@ -173,7 +173,7 @@
     x: { to: check, label: "check the row" },
     "shift+x": { to: range, label: "check the range to here" },
     c: { to: () => b.navigate(base + "new"), label: "a new ticket" },
-    "/": { to: () => b.emit("filter.focus", {}), label: "the filter line" },
+    "/": { to: () => b.emit("filter.focus", {}), only: true, label: "the filter line" },
     "g b": { to: () => b.navigate(board), label: "the board" },
     "g r": { to: () => b.navigate("#/ready"), label: "ready" },
     "g q": { to: () => b.navigate("#/queue"), label: "the queue" },

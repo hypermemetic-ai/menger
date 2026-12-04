@@ -135,20 +135,20 @@ export default async (ctx) => {
     // between the tickets found by id and title and those found by their
     // bodies, with the passage that matched; the arrows reach it and enter
     // opens it. The empty box and a command list no note.
-    // Marks: `[data-palette-notes] [data-note-hit=<id>]`, `[data-field=snippet] mark`.
+    // Marks: `[data-results] [data-note-hit=<id>]` (APP-130: a row of the one list), `[data-field=snippet] mark`.
     await test("a_word_a_note_holds_lists_the_note_and_enter_opens_it", async () => {
       const word = "quartzglint";
       const made = sy("notes", "create", "--title", "Glaze trials", "--body", `The ${word} batch ran clear at cone six.`).find((e) => e.type === "created")?.note;
       assert(made?.id, `made a note: ${JSON.stringify(made)}`);
       const also = make(`the ${word} shelf`, p);   // a ticket whose title holds the word too
-      const noteIds = () => attrs(pal(page).locator("[data-palette-notes] [data-note-hit]"), "data-note-hit");
+      const noteIds = () => attrs(pal(page).locator("[data-results] [data-note-hit]"), "data-note-hit");
       const hitIds = () => attrs(pal(page).locator("[data-palette-hit]"), "data-palette-hit");
       await openPalette(page);
-      assert((await pal(page).locator("[data-palette-notes]").count()) === 0, "no note is listed on the empty box");
+      assert((await pal(page).locator("[data-note-hit]").count()) === 0, "no note is listed on the empty box");
       // A command asks for no note.
       await input(page).fill(">" + word);
       await sleep(500);
-      assert((await pal(page).locator("[data-palette-notes]").count()) === 0, "no note is listed for a command");
+      assert((await pal(page).locator("[data-note-hit]").count()) === 0, "no note is listed for a command");
       await input(page).fill(word);
       await eventually("the note is listed under notes", async () => same(await noteIds(), [made.id]), 10_000);
       await eventually("and the ticket whose title holds the word among the tickets", async () => (await hitIds()).includes(also), 10_000);
@@ -156,8 +156,9 @@ export default async (ctx) => {
       assert((await row.locator(".row-title").textContent()) === "Glaze trials", "the row carries the note's title");
       await eventually("the passage that matched, the word marked in it", async () => (await row.locator("[data-field=snippet] mark").allTextContents()).some((t) => t.toLowerCase() === word), 5_000);
       // The notes sit between the tickets by id and title and the tickets by their bodies.
-      const groups = await pal(page).locator("[data-palette-hits], [data-palette-notes], [data-search-hits]").evaluateAll((els) => els.map((e) => (e.hasAttribute("data-palette-notes") ? "notes" : e.hasAttribute("data-search-hits") ? "bodies" : "ids")));
-      assert(same(groups, ["ids", "notes", "bodies"]), `the groups in their order: ${groups}`);
+      // APP-130: one list now, in that order: its rows' kinds, runs folded.
+      const runs = (await pal(page).locator("[data-results] [data-kind]").evaluateAll((els) => els.map((e) => (e.hasAttribute("data-note-hit") ? "notes" : e.hasAttribute("data-search-hit") ? "bodies" : e.hasAttribute("data-palette-hit") ? "ids" : "pages")))).filter((k, i, a) => k !== a[i - 1]);
+      assert(same(runs.filter((k) => k !== "pages"), ["ids", "notes", "bodies"].filter((k) => runs.includes(k))) && runs.includes("ids") && runs.includes("notes"), `the kinds in their order: ${runs}`);
       await shoot(page, "quick-notes");
       // The arrows pass the tickets found by id and title and reach the note; enter opens it.
       const before = (await hitIds()).length;
