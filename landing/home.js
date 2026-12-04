@@ -240,6 +240,6 @@
   const lift = () => (line = null);
   ikSvg.addEventListener("pointerup", lift); ikSvg.addEventListener("pointercancel", lift);
 
-  // DESIGN-72: the page is built; the loading tile (tile.js) hands it over once its face is in too.
+  // DESIGN-72: the page is built; the loading tile (tile.js) hands it over.
   document.dispatchEvent(new Event("menger:built"));
 })();

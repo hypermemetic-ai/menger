@@ -8,13 +8,16 @@
 // little further, so its edges split.
 //
 // This file is the first thing in the page's body, so it runs before any of the page is drawn,
-// and it covers the page with its ground at once. The page is ready when home.js has built it
-// (it says `menger:built`) and Archivo has arrived; the pictures are not waited for. Ready within
-// 200 ms: the cover goes and no lens was drawn. Otherwise the lens is drawn at page size over the
-// word, and on ready the zoom comes to rest (its speed falling evenly to nothing over 0.8 s), the
-// rim's colour calms, and the page opens out from the lens as a widening circle while the drawing
-// fades: the page starts at 1.0 s and is whole at 1.9 s. `mengerTile.done` settles then, and the
-// hero's build starts on it.
+// and it covers the page with its ground at once. home.js says when it has built the page
+// (`menger:built`). Built within 200 ms: the cover goes and no lens was drawn; nothing else is
+// waited for, so a load that is not slow is as it was. Otherwise the lens is drawn at page size
+// over the word, and it stays until the page is built and its title face, Archivo, is in: someone
+// already watching the lens is shown the page whole, not a headline that changes face a moment
+// later. (The face alone never brings the lens: it is 76 KB, the script 18, and waiting for it
+// drew the lens on a fast phone link.) The pictures are not waited for. On ready the zoom comes
+// to rest (its speed falling evenly to nothing over 0.8 s), the rim's colour calms, and the page
+// opens out from the lens as a widening circle while the drawing fades: the page starts at 1.0 s
+// and is whole at 1.9 s. `mengerTile.done` settles then, and the hero's build starts on it.
 //
 // It never holds the page: without this file the page draws as it did; a home.js that fails or
 // throws, a face that fails, a tab hidden when the page is ready, or 15 s under the lens each hand
@@ -230,15 +233,14 @@
   const safe = (f) => (...a) => { try { return f(...a); } catch (e) { console.warn("tile:", e?.message ?? e); finish(); } };
 
   const step = safe(() => {
-    if (!(built && face)) return;
-    if (tile.state === "idle") finish(); // ready within 200 ms: never drawn
-    else if (tile.state === "shown") leave();
+    if (tile.state === "idle") { if (built) finish(); } // built within 200 ms: never drawn, and its face is not waited for
+    else if (tile.state === "shown" && built && face) leave();
   });
 
   // Shown only once loading has taken 200 ms: measured, then drawn.
   const show = safe(() => {
     wait = 0;
-    if ((built && face) || tile.state !== "idle") return;
+    if (built || tile.state !== "idle") return;
     reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     say("shown");
     tile.shown = true;
@@ -305,7 +307,7 @@
     const over = () => { if (!built) { built = true; face = true; step(); } };
     document.addEventListener("menger:built", () => { built = true; step(); });
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", over); else over();
-    // The face the page's titles are set in; one that fails is not waited for.
+    // The face the page's titles are set in, waited for only under a lens already drawn; one that fails is not.
     const got = () => { face = true; step(); };
     if (document.fonts?.load) document.fonts.load('1em "Archivo"').then(got, got); else face = true;
     // This is the first thing in the body: nothing of the page is drawn yet.
