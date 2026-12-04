@@ -119,8 +119,9 @@
   });
   $("[data-act=again]").addEventListener("click", () => { touched = false; still ? settle() : play(); });
   pick(0, true);
+  // DESIGN-72: the build starts once the loading tile is done (tile.js; at once where there is none), not under it.
   if (still || !("IntersectionObserver" in window)) settle();
-  else { const seen = new IntersectionObserver((es) => { if (es[0].isIntersecting) { seen.disconnect(); play(); } }, { threshold: .3 }); seen.observe(win); }
+  else (globalThis.mengerTile?.done ?? Promise.resolve()).then(() => { const seen = new IntersectionObserver((es) => { if (es[0].isIntersecting) { seen.disconnect(); play(); } }, { threshold: .3 }); seen.observe(win); });
 
   // swipe-deck: a card at a time; right keeps, left passes. What is kept is the canvas's `kept`.
   const DECK = [0, 5, 10, 14, 19, 22, 9, 26], kept = new Set(), done = [];
@@ -238,4 +239,7 @@
   ikSvg.addEventListener("pointermove", (e) => { if (!line) return; const [x, y] = at(e); line.d += `L${x} ${y}`; line.p.setAttribute("d", line.d); });
   const lift = () => (line = null);
   ikSvg.addEventListener("pointerup", lift); ikSvg.addEventListener("pointercancel", lift);
+
+  // DESIGN-72: the page is built; the loading tile (tile.js) hands it over once its face is in too.
+  document.dispatchEvent(new Event("menger:built"));
 })();

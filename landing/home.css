@@ -15,6 +15,7 @@
   --glow: 0 0 0 1px #b9b3a6, 0 0 60px 10px #ffffff, 0 0 180px 60px #ffffffd9, 0 40px 110px #2f4fd038;
   --glow-lit: 0 0 0 1px var(--ink), 0 0 80px 20px #ffffff, 0 0 220px 80px #ffffff, 0 40px 130px #2f4fd059;
   --study: .42;
+  --tile-glass: #ffffff; --tile-light: #141412; --tile-stroke: #1d1c1a; --tile-hi: #ffffffcc; --tile-lo: #0000001a; --tile-drop: #1d1c1a24; --tile-veil: #ffffff8c;
   --text: "Archivo", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace;
   --title-stretch: 112%; --title-weight: 620; --title-track: -.035em; --data-stretch: 84%;
   --m-touch: 160ms; --m-small: 320ms; --m-panel: 480ms; --m-page: 680ms;
@@ -30,6 +31,7 @@
   --glow: 0 0 0 1px #3d434c, 0 0 28px 2px #ffffff40, 0 0 110px 18px #9db1ff73, 0 0 340px 90px #9db1ff40;
   --glow-lit: 0 0 0 1px #8f99a8, 0 0 44px 6px #ffffff73, 0 0 150px 30px #9db1ffa6, 0 0 400px 120px #9db1ff66;
   --study: .6;
+  --tile-glass: #0b0b0a; --tile-light: #ffffff; --tile-stroke: #f4f3ee; --tile-hi: #ffffff66; --tile-lo: #00000080; --tile-drop: #00000099; --tile-veil: #0b0b0a99;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -40,6 +42,7 @@
     --glow: 0 0 0 1px #3d434c, 0 0 28px 2px #ffffff40, 0 0 110px 18px #9db1ff73, 0 0 340px 90px #9db1ff40;
     --glow-lit: 0 0 0 1px #8f99a8, 0 0 44px 6px #ffffff73, 0 0 150px 30px #9db1ffa6, 0 0 400px 120px #9db1ff66;
     --study: .6;
+    --tile-glass: #0b0b0a; --tile-light: #ffffff; --tile-stroke: #f4f3ee; --tile-hi: #ffffff66; --tile-lo: #00000080; --tile-drop: #00000099; --tile-veil: #0b0b0a99;
     color-scheme: dark;
   }
 }
@@ -287,10 +290,38 @@ footer a:hover { color: var(--ink); }
   footer { margin: 96px 20px 0; padding-bottom: 32px; }
   .cmd { flex-basis: 100%; font-size: 12.5px; }
 }
+/* The loading tile (DESIGN-72): the app's own, UI-20's lens, drawn by tile.js over a load that is
+   slow. Its colours are ui/theme.toml's --tile-* (set with the tokens above); these rules are
+   ui/src/menger-tile.svelte's, with the cover over the whole window. The cover is the page's ground
+   from the first moment; the lens is drawn in it only once a load has taken 200 ms. */
+.mt-cover { position: fixed; z-index: 100; inset: 0; background: var(--bg); animation: mt-giveup 1ms linear 20s forwards !important; }
+.mt-cover.leaving { pointer-events: none; }
+.mt-cover.fading { opacity: 0; transition: opacity .2s linear; }
+.mt-stage { position: absolute; inset: 0; display: grid; place-items: center; }
+.mt-stack { display: flex; flex-direction: column; align-items: center; gap: 22px; }
+.mt-host { position: relative; animation: mt-in .3s linear both; }
+/* The word in the system's mono: the page's own faces are what is being waited for. */
+.mt-word { font: 500 12px ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .06em; color: var(--muted); animation: mt-in .6s linear .35s both; }
+.leaving .mt-word { animation: mt-out .2s linear both; }
+/* No WebGL: the same window in lines, in a lens of CSS; still. The light falls off toward the rim. */
+.mt-flat { position: absolute; inset: 0; overflow: hidden; border-radius: 50%; background: var(--tile-glass);
+           box-shadow: inset 1.5px 1.5px 0 var(--tile-hi), inset -1px -1px 0 var(--tile-lo), 0 6px 16px var(--tile-drop); }
+.mt-flat svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.mt-flat rect { fill: none; stroke: var(--tile-stroke); stroke-width: 1.1px; vector-effect: non-scaling-stroke; }
+.mt-flat .dot { fill: var(--accent); }
+.mt-flat::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(closest-side, transparent 50%, var(--tile-veil) 100%); }
+.mt-flat.going { opacity: 0; transform: translateY(-8px); transition: opacity .4s ease .3s, transform .4s ease .3s; }
+@keyframes mt-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mt-out { from { opacity: 1; } to { opacity: 0; } }
+/* It never holds the page: a cover still here after 20 s hides itself, with no script (and under
+   reduced motion too, so the rule is marked over that block's). */
+@keyframes mt-giveup { to { visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: 1ms !important; transition-delay: 0s !important; }
   html { scroll-behavior: auto; }
   button:active { transform: none; }
   .js .rv { opacity: 1; transform: none; }
   .caret { display: none; }
+  /* The tile under reduced motion: one still frame, and a plain 0.2 s cross-fade. */
+  .mt-cover.fading { transition-duration: .2s !important; }
 }

@@ -16,7 +16,8 @@
      beside the agent's draft from them) and plexus-types (7nhhg7fp). The
      pictures (media/study/) are 28 of the 120 on the design study's
      Applications board; each is somebody's screen, saved from a post on X.
-     Static: this file, home.css, home.js, favicon.svg, icons/, fonts/ (Archivo
+     Static: this file, home.css, home.js, tile.js (DESIGN-72: the app's
+     loading tile, over a slow load), favicon.svg, icons/, fonts/ (Archivo
      and JetBrains Mono, OFL, latin) and media/. No inline style or script: the
      CSP (menger.sh.caddy) allows neither, and nothing from another origin.
      The guide (guide/) keeps style.css, main.js and its own pictures. -->
@@ -55,6 +56,8 @@
 <script src="home.js" defer></script>
 </head>
 <body>
+<!-- DESIGN-72: the loading tile, first, so it runs before any of the page is drawn (tile.js says what it does) -->
+<script src="tile.js"></script>
 
 <header class="bar">
   <a class="brand wide" href="#top">menger</a>

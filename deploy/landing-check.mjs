@@ -9,7 +9,8 @@
 // refuse is refused here and fails the gate: an inline style written by a
 // script is in no file a grep reads. The home page must also have drawn its
 // parts: with motion reduced it shows the slot built, the study's pictures
-// loaded, and each of the four notes' apps. Playwright comes from
+// loaded, and each of the four notes' apps, and its loading tile (tile.js,
+// DESIGN-72) must be done with no cover left over the page. Playwright comes from
 // perf/node_modules (PLAYWRIGHT_FROM points elsewhere).
 //
 //   node deploy/landing-check.mjs DIR
@@ -89,6 +90,10 @@ for (const route of ['/', '/guide/']) {
             'the icon\'s sketch and draft': n('[data-ik-ink] path') > 0 && n('[data-ik-draft] path') > 0,
             'the quiz\'s question': n('[data-ty-body] .opt') > 0,
             'the page\'s face (Archivo)': [...document.fonts].some((f) => f.family.includes('Archivo') && f.status === 'loaded'),
+            // DESIGN-72: the loading tile ran, said it is done, and left no cover or canvas over the page
+            'the loading tile done, its cover gone': globalThis.mengerTile?.state === 'done' && !document.querySelector('.mt-cover') && !document.querySelector('canvas'),
+            // the script finds its parts by attribute, and the tile's cover comes before them in the body: a part it finds must be the page's
+            'the note\'s state line is the page\'s own': !!document.querySelector('[data-state]')?.closest('[data-win]'),
           };
         });
         for (const [part, there] of Object.entries(home)) if (!there) problems.push(`${tag}: not drawn: ${part}`);
