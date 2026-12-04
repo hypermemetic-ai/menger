@@ -1,6 +1,12 @@
 <!-- APP-122: one pointer path across the note and canvas. Simplify it once,
      then project that same path and its capture-time clip into each touched
-     surface. The live viewport clips each copy again as its surface moves. -->
+     surface. The live viewport clips each copy again as its surface moves.
+     Layers (owner, 2026-12-04: "we should be building layers. if a commend comes after a mark it
+     should be on top"): the part of a stroke on the desk is drawn by live-canvas, in the desk's own
+     stack with its comments, in the order they were made. This component takes the pointer, writes
+     the stroke, says it to the canvas as the pen lifts (`canvas.ink`), and draws the part over the
+     note's text and the stroke being drawn. A stroke's id begins with the time it was made.
+     One tool is open at a time and Escape leaves it (owner: "esc should exit an open tool"). -->
 <script module>
   export const uses = ["notes.props"];
   const UNIT = 256; // SVG user units, also the unit of the original stroke format.
@@ -8,6 +14,10 @@
   const sides = ["note","canvas"];
   const prefix = "menger.ink.";
   const pointList = pts => pts.map(p => p.join(",")).join(" ");
+  // A stroke's id: `t`, the time in base 36 (nine places), then ten random hex. One written
+  // before layers has no time and lies under the rest.
+  const inkId = () => "t"+Date.now().toString(36).padStart(9,"0")+crypto.randomUUID().replaceAll("-","").slice(0,10);
+  const inkTime = key => { const id=key.slice(prefix.length); return /^t[0-9a-z]{9}/.test(id) ? parseInt(id.slice(1,10),36) : 0; };
   function distance(p,a,b) {
     const dx=b[0]-a[0], dy=b[1]-a[1];
     const t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy || 1)));
@@ -129,8 +139,10 @@
   const b=bus();
   const stored=$derived(JSON.parse(props));
   let sending=$state.raw({}), history=$state([]);
+  // Oldest first, so the newest is drawn last and is the first the eraser meets.
   const ink=$derived(Object.entries({...sending,...stored}).filter(([key])=>key.startsWith(prefix))
-    .map(([key,value])=>[key,strokeOf(value)]).filter(([,v])=>v));
+    .map(([key,value])=>[key,strokeOf(value)]).filter(([,v])=>v)
+    .sort(([a],[b])=>inkTime(a)-inkTime(b) || (a<b ? -1 : a>b ? 1 : 0)));
   const newest=$derived(history.findLast(key=>Object.hasOwn(stored,key) || Object.hasOwn(sending,key)));
   const lastOwn=$derived(Object.hasOwn(stored,newest) ? newest : null);
   $effect(()=>{
@@ -141,8 +153,10 @@
   let layer=$state(null), geometry=$state(null), pending=$state([]), error=$state("");
   let pointer=null, captured, editor, column, desk, navigating=false;
   let glyphLocations=new Map();
-  function toggle() { active=!active; eraser=false; pending=[]; pointer=null; }
+  function toggle() { active=!active; eraser=false; pending=[]; pointer=null; if (active) b.emit("canvas.tool",{note,tool:"marker"}); }
   b.keys({m:{to:toggle,label:"Toggle note marker"}});
+  b.on("canvas.tool",e=>{ if (e.note===note && e.tool!=="marker" && active) toggle(); });
+  $effect(()=>{ if (active) return b.keys({escape:{to:()=>{ if (active) toggle(); },in_inputs:true,only:true,label:"Leave the marker"}}); });
   function measure() {
     if (!layer) return;
     const page=layer.closest("[data-two]"), col=page?.querySelector('[data-col="note"]'),
@@ -256,15 +270,17 @@
     }
     pending=[]; pointer=null;
     if (!n.length && !c.length) return;
-    const key=prefix+crypto.randomUUID().replaceAll("-","").slice(0,20);
+    const key=prefix+inkId();
     const value=[Object.keys(colors).indexOf(color)+(width===7 ? 3 : 0),anchor,n.length ? capture(n,surface) : null];
     if(c.length) { value.push(capture(c,captured.canvas)); if(captured.canvas.z!==1) value.push(captured.canvas.z); }
     history.push(key);
     sending={...sending,[key]:value};
+    b.emit("canvas.ink",{note,key,value});
     patch(key,value).then(ok=>{
       if (ok) return;
       const next={...sending}; delete next[key]; sending=next;
       history=history.filter(id=>id!==key);
+      b.emit("canvas.ink",{note,key,value:null});
     });
   }
   function cancel(e) { if(e.pointerId===pointer){pending=[];pointer=null;} }
@@ -309,7 +325,7 @@
 <svg class="ink" aria-label="Note drawings" data-ink-layer data-active={active} bind:this={layer} use:gestures
   onpointerdown={start} onpointermove={move} onpointerup={end} onpointercancel={cancel} onlostpointercapture={cancel}>
   {#if geometry}
-    {#each sides as side}
+    {#each ["note"] as side}
       {@const s=geometry[side]}
       <svg data-ink-surface={side} x={s.x} y={s.y} width={s.w} height={s.h} overflow="hidden">
         {#each ink as [key,stroke] (key)}
@@ -333,7 +349,7 @@
 </svg>
 <div class="tools" role="group" aria-label="Draw on note and Live pages" data-marker-tools bind:clientWidth={toolsW}
   style:left={dock.left} style:right={dock.right} style:top={dock.top}>
-  <button aria-pressed={active} title="Toggle marker (M)" onclick={toggle}>Marker <kbd>M</kbd></button>
+  <button aria-pressed={active} title="Toggle marker (M). Escape leaves." onclick={toggle}>Marker <kbd>M</kbd></button>
   {#if active}
     {#each Object.entries(colors) as [token,label]}
       <button class="swatch" style:--swatch={'var(--'+token+')'} aria-label={label} aria-pressed={color===token && !eraser} onclick={()=>{color=token;eraser=false;}}></button>

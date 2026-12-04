@@ -34,6 +34,8 @@ export default async function(ctx) {
   };
   const bounds=(p,s)=>p.locator(s).boundingBox();
   const near=(a,b,what,tol=.5)=>assert(Math.abs(a-b)<=tol,what+": "+a+" vs "+b);
+  // What a press brings in rises into place (motion-watch: 6 px over .48 s). Its place is measured once it is there.
+  const still=async l=>{await l.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)).then(()=>null)); return l;};
   async function opened(id,as) {
     const doc=await openPage("#/note/"+id,{signedIn:true,as});
     if(initialZoom.has(id)) {
@@ -71,6 +73,8 @@ export default async function(ctx) {
   const epic="CANVAS";
   const ticket=sy("tickets","create","--epic",epic,"--kind","scope","--title","Review phone navigation").find(e=>e.ticket).ticket.id;
   sy("tickets","queue","--id",ticket,"--urgency","now","--reason","Check the bottom menu");
+  // The second reader of the two-reader cases, an editor everywhere.
+  sy("members","grant","--principal",devPrincipal("canvas-reader"),"--role","editor","--scope","*");
 
   await test("a_page_takes_no_input_until_it_is_clicked",async()=>{
     const id=make([cell()]);
@@ -109,6 +113,283 @@ export default async function(ctx) {
       await eventually("M reaches the marker after the release",async()=>await p.locator(layer).getAttribute("data-active")==="true");
     });
   });
+  await test("a_comment_is_pinned_to_its_place_on_a_page_or_the_desk_and_reaches_another_reader",async()=>{
+    const id=make([cell()]);
+    const kept=()=>Object.entries(props(id)).filter(([k,v])=>k.startsWith("menger.comment.")&&v&&typeof v.text==="string").map(([,v])=>v);
+    await visit(id,async p=>{
+      const other=await opened(id,"canvas-reader");
+      try {
+        const art='[data-frame-id="phone"]', cover=art+" [data-frame-cover]", toggle=p.getByRole("button",{name:"Comment",exact:true});
+        await frame(p).locator('[data-id="'+ticket+'"]').waitFor();
+        await p.locator(cover).waitFor();
+        assert(await toggle.getAttribute("aria-pressed")==="false","Comment starts off");
+        await toggle.click();
+        await p.locator(viewport+"[data-commenting]").waitFor();
+        // On a page: the click opens a composer at that place and does not take the page.
+        const c=await bounds(p,cover);
+        await p.mouse.click(c.x+100,c.y+200);
+        const box=p.locator(art+" [data-comment-draft] textarea");
+        await box.waitFor();
+        assert(await p.locator(art+"[data-active]").count()===0,"a click with Comment on takes no page");
+        await eventually("the composer has the focus",()=>box.evaluate(el=>el.ownerDocument.activeElement===el));
+        await p.keyboard.type("The tab bar hides this row");
+        await p.keyboard.press("Enter");
+        const pin=p.locator(art+" [data-comment]");
+        await pin.waitFor();
+        assert((await pin.textContent()).includes("The tab bar hides this row"),"the pin shows its words");
+        assert(await p.locator("[data-comment-draft]").count()===0,"the composer is gone once the comment is kept");
+        await eventually("kept in the note's slot, in the page's own pixels",()=>{const [k]=kept(); return !!k&&k.frame==="phone"&&Math.abs(k.x-100)<=1&&Math.abs(k.y-200)<=1;});
+        // Against the page as it stands now: the note's page may have moved since the press.
+        const at=await (await still(pin)).boundingBox(), cNow=await bounds(p,cover);
+        near(at.x-cNow.x,100,"the pin's corner is where the press was, across",1); near(at.y-cNow.y,200,"the pin's corner is where the press was, down",1);
+        // It is kept with the element it is on: its tag, a path that finds it, the page's route, its box.
+        const [first]=kept();
+        assert(first.el&&typeof first.el.tag==="string"&&typeof first.el.path==="string"&&first.el.route==="#/queue","the comment names its element: "+JSON.stringify(first));
+        assert(Array.isArray(first.box)&&first.box[0]<=100&&first.box[1]<=200&&first.box[0]+first.box[2]>=100&&first.box[1]+first.box[3]>=200,"the element's box holds the press: "+JSON.stringify(first.box));
+        const el=frame(p).locator(first.el.path);
+        assert(await el.count()===1&&await el.evaluate((n,tag)=>n.localName===tag,first.el.tag),"the path finds that element again");
+        // Its outline is the element's box; an element that is most of its page has none.
+        const elBox=await el.boundingBox(), ring=p.locator(art+" [data-comment-target]");
+        if (elBox.width*elBox.height>=.7*390*844) assert(await ring.count()===0,"an element that is most of its page is not outlined");
+        else { const outline=await (await still(ring)).boundingBox(); for (const side of ["x","y","width","height"]) near(outline[side],elBox[side],"the outline is the element's box, "+side,1.5); }
+        assert((await pin.textContent()).includes("on "+first.el.tag),"the pin says what it is on");
+        // The other reader gets it, on the same page at the same place.
+        const theirs=other.page.locator(art+" [data-comment]");
+        await theirs.waitFor();
+        const oc=await bounds(other.page,cover), oat=await (await still(theirs)).boundingBox();
+        near(oat.x-oc.x,100,"the other reader's pin, across",2); near(oat.y-oc.y,200,"the other reader's pin, down",2);
+        // It moves with its page.
+        const h=await bounds(p,art+" header");
+        await drag(p,h.x+20,h.y+8,40,30);
+        let seen;
+        await eventually("the pin moved with its page",async()=>{
+          const pinNow=await pin.boundingBox(), page=await bounds(p,art), glass=await bounds(p,cover);
+          seen={pin:pinNow,page,glass,was:{pin:at,header:h}};
+          return Math.abs(page.x-h.x-40)<1&&Math.abs(page.y-h.y-30)<1&&Math.abs(pinNow.x-glass.x-100)<=1&&Math.abs(pinNow.y-glass.y-200)<=1;
+        }).catch(e=>{throw Error(e.message+": "+JSON.stringify(seen));});
+        // Escape drops a draft and keeps nothing.
+        const c2=await bounds(p,cover);
+        await p.mouse.click(c2.x+200,c2.y+400);
+        await box.waitFor();
+        await p.keyboard.type("not this");
+        await p.keyboard.press("Escape");
+        await eventually("Escape drops the draft",async()=>await p.locator("[data-comment-draft]").count()===0);
+        assert(kept().length===1,"a dropped draft keeps nothing");
+        assert(await p.locator(viewport+"[data-commenting]").count()===1,"Escape in the composer leaves Comment on");
+        // On the empty desk: kept with no page, in the desk's pixels, and drawn where the press was. Near the desk's
+        // right edge the field and the pin are drawn to the left of the press, so that all of them is on the desk.
+        const v=await bounds(p,viewport), dx=v.x+Math.min(640,v.width-140), dy=v.y+420;
+        await p.mouse.click(dx,dy);
+        const deskBox=p.locator("[data-canvas-world] > [data-comment-draft] textarea");
+        await deskBox.waitFor();
+        const field=await deskBox.boundingBox();
+        assert(field.x>=v.x&&field.x+field.width<=v.x+v.width,"the field near the right edge is all on the desk: "+JSON.stringify({field,v}));
+        await p.keyboard.type("Room for a tablet frame here");
+        await p.keyboard.press("Enter");
+        const deskPin=p.locator("[data-canvas-world] > [data-comment]");
+        await deskPin.waitFor();
+        await eventually("the desk's comment names no page",()=>kept().some(k=>k.frame===null&&k.text==="Room for a tablet frame here"));
+        const dat=await (await still(deskPin)).boundingBox();
+        const vNow=await bounds(p,viewport);
+        // Typing in a field near the desk's edge never scrolls the desk inside its own box.
+        assert((await p.locator(viewport).evaluate(el=>[el.scrollLeft,el.scrollTop])).every(v=>v===0),"the desk is never scrolled");
+        near(dat.x+dat.width-vNow.x,dx-v.x,"the desk's pin ends where the press was, across",1); near(dat.y-vNow.y,dy-v.y,"the desk's pin is where the press was, down",1);
+        assert(dat.x>=vNow.x&&dat.x+dat.width<=vNow.x+vNow.width,"a pin near the right edge is all on the desk");
+        assert(kept().find(k=>k.frame===null).el===undefined,"a comment on the desk names no element");
+        await other.page.locator("[data-canvas-world] > [data-comment]").waitFor();
+        // Comment off: a click on the page takes it again, and comments nothing.
+        await toggle.click();
+        await eventually("Comment is off",async()=>await p.locator(viewport+"[data-commenting]").count()===0);
+        await take(p);
+        assert(await p.locator("[data-comment-draft]").count()===0 && kept().length===2,"with Comment off a click comments nothing");
+        const v2=await bounds(p,viewport);
+        await p.mouse.click(v2.x+v2.width-12,v2.y+v2.height-12);
+        await p.locator(cover).waitFor();
+        // Both are there after a reload.
+        await p.reload();
+        await p.locator(art+" [data-comment]").waitFor();
+        await p.locator("[data-canvas-world] > [data-comment]").waitFor();
+        // A comment whose page is removed is kept, and says so.
+        await p.locator(art).getByLabel("Remove frame").click();
+        await eventually("the page's comment is drawn on the desk and says its page was removed",async()=>{
+          const words=await p.locator("[data-canvas-world] > [data-comment]").allTextContents();
+          return words.length===2&&words.some(w=>w.includes("The tab bar hides this row")&&w.includes("its page was removed"));
+        });
+        // Deleting one takes it from the slot and from the other reader.
+        await p.locator("[data-canvas-world] > [data-comment]",{hasText:"Room for a tablet frame here"}).getByLabel("Delete comment").click();
+        await eventually("the deleted comment left the slot",()=>kept().length===1&&kept()[0].text==="The tab bar hides this row");
+        await eventually("and the other reader's desk",async()=>await other.page.locator("[data-comment]",{hasText:"Room for a tablet frame here"}).count()===0);
+      } finally { await other.context.close(); }
+    });
+  });
+
+  // Owner, 2026-12-04: "we should be building layers. if a commend comes after a mark it should be on top";
+  // "attach comments to the ui; I circle an element then put a comment on it; it should select the biggest
+  // element that spans the marking I made".
+  await test("a_comment_on_a_marking_takes_the_biggest_element_in_it_and_lies_in_the_order_it_was_made",async()=>{
+    const id=make([cell()]);
+    const kept=()=>Object.entries(props(id)).filter(([k,v])=>k.startsWith("menger.comment.")&&v&&typeof v.text==="string").map(([k,v])=>({...v,id:k.slice("menger.comment.".length)}));
+    await visit(id,async p=>{
+      const art='[data-frame-id="phone"]', cover=art+" [data-frame-cover]", toggle=p.getByRole("button",{name:"Comment",exact:true});
+      const button=frame(p).locator('[data-id="'+ticket+'"] [data-action="tickets.snooze"]');
+      await button.waitFor(); await p.locator(cover).waitFor();
+      const e=await button.boundingBox();
+      // A loop round the button as a hand draws it: a little outside it, all the way round.
+      const cx=Math.round(e.x+e.width/2), cy=Math.round(e.y+e.height/2), rx=Math.round(e.width/2)+7, ry=Math.round(e.height/2)+7;
+      const loop=Array.from({length:41},(_,i)=>[Math.round(cx+rx*Math.cos(i*Math.PI/20)),Math.round(cy+ry*Math.sin(i*Math.PI/20))]);
+      await marker(p).click();
+      await draw(p,loop);
+      await eventually("the loop is kept",()=>keys(id).length===1);
+      const stroke=keys(id)[0];
+      assert(/^menger\.ink\.t[0-9a-z]{9}[0-9a-f]{10}$/.test(stroke),"a stroke's id begins with the time it was made: "+stroke);
+      // The Live pages bar is pressed through the marker, and one tool is open at a time.
+      await toggle.click();
+      await eventually("Comment is on and the marker is off",async()=>await p.locator(viewport+"[data-commenting]").count()===1&&await p.locator(layer).getAttribute("data-active")==="false");
+      // A press inside the loop: the field opens there and the button is outlined before a word is typed.
+      await p.mouse.click(cx,cy);
+      await p.locator(art+" [data-comment-draft] textarea").waitFor();
+      const chosen=await (await still(p.locator(art+' [data-comment-target="draft"]'))).boundingBox();
+      for (const side of ["x","y","width","height"]) near(chosen[side],e[side],"the outline while writing is the button's box, "+side,1.5);
+      await p.keyboard.type("Move this");
+      await p.keyboard.press("Enter");
+      await eventually("kept with its element",()=>!!kept()[0]?.el);
+      const [k]=kept();
+      assert(k.el.tag==="button"&&k.el.attrs?.["data-action"]==="tickets.snooze","the biggest element in the loop is the button, not a part of it nor its row: "+JSON.stringify(k.el));
+      assert(k.el.route==="#/queue"&&k.el.in.length>0&&typeof k.el.text==="string","the record names the route, the components it is in and its words: "+JSON.stringify(k.el));
+      assert(k.mark===stroke.slice("menger.ink.".length),"the comment names the marking it was put on");
+      const again=frame(p).locator(k.el.path);
+      assert(await again.count()===1&&await again.evaluate(n=>n.dataset.action==="tickets.snooze"),"the path finds the button again: "+k.el.path);
+      const pin=p.locator(art+' [data-comment="'+k.id+'"]'), outline=p.locator(art+' [data-comment-target="'+k.id+'"]');
+      await pin.waitFor();
+      const o=await (await still(outline)).boundingBox();
+      for (const side of ["x","y","width","height"]) near(o[side],e[side],"the outline is the button's box, "+side,1.5);
+      // Layers. What the browser draws on top at a point, the newest first: the pin, or a stroke's key.
+      const stack=(x,y)=>p.evaluate(([x,y])=>{
+        const lines=[...document.querySelectorAll("polyline[data-ink]")];
+        for (const l of lines) l.style.pointerEvents="visibleStroke";
+        try { return document.elementsFromPoint(x,y).map(el=>el.closest("[data-comment]") ? "pin" : el.matches("polyline[data-ink]") ? el.dataset.ink : null).filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i); }
+        finally { for (const l of lines) l.style.removeProperty("pointer-events"); }
+      },[x,y]);
+      const pinBox=await (await still(pin)).boundingBox();
+      assert(pinBox.width>rx+4&&pinBox.height>14,"the pin covers the loop's right side: "+JSON.stringify(pinBox));
+      const under=await stack(cx+rx,cy+2);
+      assert(under[0]==="pin"&&under.includes(stroke),"a comment made after a mark lies above it: "+JSON.stringify(under));
+      // A mark made after the comment lies above the comment.
+      await marker(p).click();
+      await eventually("turning the marker on turns Comment off",async()=>await p.locator(viewport+"[data-commenting]").count()===0&&await p.locator(layer).getAttribute("data-active")==="true");
+      await draw(p,[[cx+6,cy+8],[cx+20,cy+8],[cx+Math.min(60,Math.round(pinBox.width)-6),cy+8]]);
+      await eventually("the second mark is kept",()=>keys(id).length===2);
+      const second=keys(id).find(key=>key!==stroke);
+      await eventually("a mark made after a comment lies above it",async()=>{const over=await stack(cx+20,cy+8); return over[0]===second&&over.includes("pin");});
+      const steps=await p.evaluate(()=>({pin:Number(getComputedStyle(document.querySelector("[data-comment]")).zIndex),bands:[...document.querySelectorAll("[data-ink-band]")].map(b=>Number(getComputedStyle(b).zIndex))}));
+      assert(steps.bands.length===2&&Math.min(...steps.bands)<steps.pin&&steps.pin<Math.max(...steps.bands),"mark, comment, mark: three steps of one stack: "+JSON.stringify(steps));
+      await p.keyboard.press("Escape");
+      await eventually("Escape leaves the marker",async()=>await p.locator(layer).getAttribute("data-active")==="false");
+      // The comment follows its element: a wider page lays the queue out again and the button moves.
+      await p.locator(art).getByLabel("Frame size").selectOption({label:"768×1024"});
+      let seen;
+      await eventually("the outline and the pin follow the button",async()=>{
+        const b=await button.boundingBox(), o=await outline.boundingBox(), at=await pin.boundingBox();
+        seen={b,o,at,was:{e,pinBox}};
+        return !!b&&!!o&&(Math.abs(b.x-e.x)>4||Math.abs(b.y-e.y)>4||Math.abs(b.width-e.width)>4)&&["x","y","width","height"].every(side=>Math.abs(o[side]-b[side])<=1.5)&&
+          // as far from the button as it was put: by its left edge, or by its right where it is drawn to the left of its place
+          (Math.abs((at.x-b.x)-(pinBox.x-e.x))<=1.5||Math.abs((at.x+at.width-b.x)-(pinBox.x-e.x))<=1.5)&&Math.abs((at.y-b.y)-(pinBox.y-e.y))<=1.5;
+      }).catch(err=>{throw Error(err.message+": "+JSON.stringify(seen));});
+      // Its element gone from the page: the pin stays where it was put and says so.
+      await p.locator(art+" [data-frame-cover]").click({position:{x:40,y:500}});
+      await frame(p).locator("body").evaluate(()=>{location.hash="#/board";});
+      await eventually("on another route the comment says its element is not there",async()=>(await pin.textContent()).includes("not on this page now")&&await outline.count()===0);
+    });
+  });
+
+  // Owner, 2026-12-04: "esc should exit an open tool".
+  await test("escape_leaves_the_open_tool",async()=>{
+    const id=make([cell()]);
+    await visit(id,async p=>{
+      const cover='[data-frame-id="phone"] [data-frame-cover]', toggle=p.getByRole("button",{name:"Comment",exact:true});
+      await p.locator(cover).waitFor();
+      const commenting=async()=>await p.locator(viewport+"[data-commenting]").count()===1;
+      const marking=async()=>await p.locator(layer).getAttribute("data-active")==="true";
+      const draft=p.locator("[data-comment-draft] textarea");
+      await toggle.click();
+      assert(await commenting(),"Comment is on");
+      await p.keyboard.press("Escape");
+      await eventually("Escape leaves Comment",async()=>!await commenting()&&await toggle.getAttribute("aria-pressed")==="false");
+      // An empty field: one Escape closes it and leaves Comment.
+      await toggle.click();
+      const c=await bounds(p,cover);
+      await p.mouse.click(c.x+120,c.y+300);
+      await draft.waitFor();
+      await eventually("the field has the focus",()=>draft.evaluate(el=>el.ownerDocument.activeElement===el));
+      await p.keyboard.press("Escape");
+      await eventually("Escape in an empty field closes it and leaves Comment",async()=>await draft.count()===0&&!await commenting());
+      // Words in the field: the first Escape drops them, the second leaves Comment.
+      await toggle.click();
+      await p.mouse.click(c.x+120,c.y+300);
+      await draft.waitFor();
+      await p.keyboard.type("not this");
+      await p.keyboard.press("Escape");
+      await eventually("Escape drops the words",async()=>await draft.count()===0);
+      assert(await commenting(),"Comment is still on after the words are dropped");
+      await p.keyboard.press("Escape");
+      await eventually("the second Escape leaves Comment",async()=>!await commenting());
+      assert(!Object.keys(props(id)).some(k=>k.startsWith("menger.comment.")),"nothing was kept");
+      // The marker, from the button and from its key.
+      await marker(p).click();
+      assert(await marking(),"the marker is on");
+      await p.keyboard.press("Escape");
+      await eventually("Escape leaves the marker",async()=>!await marking());
+      await p.keyboard.press("m");
+      await eventually("M turns the marker on",marking);
+      await p.keyboard.press("Escape");
+      await eventually("Escape leaves the marker again",async()=>!await marking());
+      // Escape with no tool open is the page's own: it does nothing here.
+      await p.keyboard.press("Escape");
+      assert(!await marking()&&!await commenting(),"no tool opens on Escape");
+    });
+  });
+
+  await test("the_marker_s_tools_float_over_the_desk_beside_the_live_pages_bar_or_under_it",async()=>{
+    const id=make([cell()]);
+    await visit(id,async p=>{
+      const tools="[data-marker-tools]", form=viewport+" form";
+      await p.locator(tools).waitFor();
+      // The component's own rule, on the width it measures (the box inside its border).
+      const read=async()=>({t:await bounds(p,tools),f:await bounds(p,form),v:await bounds(p,viewport),inner:await p.locator(tools).evaluate(el=>el.clientWidth)});
+      const fits=({inner,f,v})=>f.x+f.width+8+inner<=v.x+v.width-10;
+      const beside=({t,f})=>Math.abs(t.x-(f.x+f.width+8))<=2&&Math.abs(t.y-f.y)<=2;
+      const below=({t,f,v})=>Math.abs(t.y-(f.y+f.height+6))<=2&&Math.abs(t.x-(v.x+10))<=2;
+      let last;
+      const settle=async(what,ok)=>eventually(what,async()=>ok(last=await read())).catch(e=>{throw Error(e.message+": "+JSON.stringify(last));});
+      await settle("beside the bar where they fit",s=>fits(s)&&beside(s));
+      const {t,v}=last;
+      assert(t.x>=v.x&&t.x+t.width<=v.x+v.width&&t.y>=v.y&&t.y+t.height<=v.y+v.height,"the tools are over the desk, not above it: "+JSON.stringify(last));
+      // The section that holds them covers the page and takes no pointer: the desk under it still pans,
+      await frame(p).locator('[data-id="'+ticket+'"]').waitFor();
+      const art='[data-frame-id="phone"]', a0=await bounds(p,art);
+      await drag(p,v.x+v.width-60,t.y+t.height+80,-50,0);
+      await eventually("a drag on the desk below the tools pans it",async()=>Math.abs((await bounds(p,art)).x-(a0.x-50))<1);
+      // and the tools themselves take it. With the marker on they are at their widest.
+      await marker(p).click();
+      await eventually("Marker turns on from the floating tools",async()=>await p.locator(layer).getAttribute("data-active")==="true");
+      await p.waitForTimeout(300);
+      const wide=await read(), row=wide.t.height;
+      assert(beside(wide)||below(wide),"with the marker on the tools are beside the bar or under it: "+JSON.stringify(wide));
+      // Narrower: beside the bar they stay one row and inside the desk; once they no longer fit, under it.
+      let under=below(wide);
+      for (const width of [1300,1200,1100,1000,920,840]) {
+        await p.setViewportSize({width,height:960});
+        await p.waitForTimeout(350);
+        const s=await read();
+        assert(s.t.x>=s.v.x&&s.t.x+s.t.width<=s.v.x+s.v.width+1,"at "+width+" px the tools are inside the desk: "+JSON.stringify(s));
+        if (below(s)) { under=true; continue; }
+        assert(beside(s),"at "+width+" px the tools are beside the bar or under it: "+JSON.stringify(s));
+        assert(s.t.height<=row+1,"at "+width+" px the tools beside the bar are one row, not squeezed: "+JSON.stringify(s)+" against "+row);
+      }
+      assert(under,"no width down to 840 px put the tools under the bar: "+JSON.stringify(await read()));
+    });
+  });
+
   await test("phone_queue_and_marker_off_make_a_real_write",async()=>{
     const id=make([cell()]);
     await visit(id,async p=>{
@@ -166,7 +447,6 @@ export default async function(ctx) {
     });
   });
 
-  sy("members","grant","--principal",devPrincipal("canvas-reader"),"--role","editor","--scope","*");
   await test("two_readers_move_resize_reload_open_and_remove_a_frame",async()=>{
     const id=make([cell(),cell("#/board",9000,0,"far")]);
     await visit(id,async p=>{
@@ -268,7 +548,8 @@ export default async function(ctx) {
     const screen=(el,x,y)=>{const pt=new DOMPoint(x,y).matrixTransform(el.getScreenCTM());return [pt.x,pt.y];};
     const result={};
     for (const s of ["note","canvas"]) {
-      const outer=svg.querySelector('[data-ink-surface="'+s+'"]'), line=outer.querySelector("polyline");
+      // The note's ink is a nested SVG of the marker's layer; the desk's is drawn by the canvas, in the desk's own stack.
+      const outer=s==="note" ? svg.querySelector('[data-ink-surface="note"]') : document.querySelector('[data-canvas-world] [data-ink-surface="canvas"]'), line=outer?.querySelector("polyline");
       if(!line) return null;
       const runs=[...outer.querySelectorAll("polyline")].map(l=>[...l.points].map(pt=>screen(l,pt.x,pt.y)));
       const points=runs.flat();
@@ -276,10 +557,18 @@ export default async function(ctx) {
       const x=Number(clip.getAttribute("x")),y=Number(clip.getAttribute("y")),w=Number(clip.getAttribute("width")),h=Number(clip.getAttribute("height"));
       // Nested SVG getBoundingClientRect() encloses its graphics in Chromium.
       // Its clipping viewport is the specified rectangle in its parent SVG space.
-      const corner=screen(svg,outer.x.baseVal.value,outer.y.baseVal.value);
-      const end=screen(svg,outer.x.baseVal.value+outer.width.baseVal.value,outer.y.baseVal.value+outer.height.baseVal.value);
-      result[s]={points,runs, clip:[screen(line,x,y),screen(line,x+w,y+h)],viewport:[...corner,...end],
-        clipped:line.getAttribute("clip-path")==="url(#"+clip.parentNode.id+")" && getComputedStyle(outer).overflow==="hidden"};
+      let view, held;
+      if (s==="note") {
+        const corner=screen(svg,outer.x.baseVal.value,outer.y.baseVal.value);
+        const end=screen(svg,outer.x.baseVal.value+outer.width.baseVal.value,outer.y.baseVal.value+outer.height.baseVal.value);
+        view=[...corner,...end]; held=getComputedStyle(outer).overflow==="hidden";
+      } else {
+        // The desk clips its own stack.
+        const desk=outer.closest("[data-canvas-view]"), r=desk.getBoundingClientRect();
+        view=[r.left,r.top,r.right,r.bottom]; held=["clip","hidden"].includes(getComputedStyle(desk).overflow);
+      }
+      result[s]={points,runs, clip:[screen(line,x,y),screen(line,x+w,y+h)],viewport:view,
+        clipped:line.getAttribute("clip-path")==="url(#"+clip.parentNode.id+")" && held};
     }
     return result;
   });
@@ -362,7 +651,7 @@ export default async function(ctx) {
       console.log("crossings after movement",JSON.stringify(checkSeam(moved,200,-100)));
       const hits=await p.locator(layer).evaluate((svg,{x,y,r})=>{
         // Ask the browser's hit tester about the painted strokes, including both clips.
-        const lines=Array.from(svg.querySelectorAll("polyline"));
+        const lines=Array.from(document.querySelectorAll("polyline[data-ink]"));
         for(const line of lines) line.style.pointerEvents="visibleStroke";
         const at=(px,py)=>document.elementsFromPoint(px,py).filter(el=>lines.includes(el)).map(el=>el.closest("[data-ink-surface]").dataset.inkSurface);
         try {return [at(x-r,y-100),at(x+r,y-100),at(x+200+r,y),at(x+200-r,y)];}
@@ -680,7 +969,7 @@ export default async function(ctx) {
       const c=await bounds(p,viewport), x=c.x,y=c.y+180;
       await marker(p).click();
       const toolbar=await marker(p).boundingBox(), note=await bounds(p,col);
-      assert(toolbar.y+toolbar.height<=note.y,"toolbar is outside the text column");
+      assert(toolbar.x>=note.x+note.width&&toolbar.x>=c.x,"the marker's tools are over the desk, off the text column");
       await p.evaluate(()=>{
         const hold=[],proto=WebSocket.prototype,old=proto.send;
         proto.send=function(data){if(typeof data==="string" && data.includes("notes.props"))hold.push([this,data]);else old.call(this,data);};
