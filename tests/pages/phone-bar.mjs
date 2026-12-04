@@ -81,7 +81,7 @@ export default async (ctx) => {
     await shot(page, "phone-bar-more");
     assert((await more.getAttribute("aria-expanded")) === "true", "More says it is open");
     for (const name of ["search", "studio", "queue", "board"]) assert((await menu.locator(`[data-page='${name}']`).count()) === 1, `${name} is listed under More`);
-    const row = await menu.locator("[data-page='search']").evaluate((e) => e.getBoundingClientRect().height);
+    const row = await menu.locator("[data-page='search']").evaluate((e) => e.offsetHeight); // its laid-out height: the menu scales in as it opens
     assert(row >= 44, `a page's row is at least 44 px: ${row}`);
     // The tools are under the list: the note window, the jump, the theme, the count.
     assert(await page.locator(`${BAR} [data-action='note.open']`).isVisible(), "the note button is under More");
