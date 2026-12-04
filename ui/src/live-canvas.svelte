@@ -25,6 +25,12 @@
      faint, each with *open again*. A pin has the tick; a mark is resolved with the marker's Resolve
      (note-marker). Resolving a comment resolves the marking it was put on, unless another open
      comment is on it.
+     Responses (APP-127; owner, 2026-12-04: "need responses on comments"): a pin shows the responses
+     to its comment under its words, oldest first, and a field that adds one. Each is a prop of its
+     own, `menger.reply.<comment id>.<id>` = `{text, at, by?}`, so two made at once are both kept and
+     an agent responds with one `notes.props` write, naming itself in `by`. The page's own carry no
+     name: this component may not ask who the reader is. A pin shows the newest three and a count
+     that opens the rest. A comment that goes takes its responses with it.
      Undo and redo (APP-124; owner, 2026-12-04: "give me ctrl z to undo comment and marks. also ctrl
      shift z to redo."): what this reader did on the canvas in this page is one history, kept here: a
      mark drawn or erased and a mark resolved or opened (note-marker says each, `canvas.act`), a
@@ -47,6 +53,7 @@
   const commentPrefix = "menger.comment.";
   const inkPrefix = "menger.ink.";
   const resolvedPrefix = "menger.resolved.";
+  const replyPrefix = "menger.reply.";
   const UNIT = 256; // note-marker's: a stroke's points are desk pixels times this
   const pens = ["accent","warn","live"];
   function read(config) {
@@ -91,6 +98,26 @@
         mark:typeof c.mark === "string" ? c.mark : null});
     }
     return out.sort((a,b)=>a.at-b.at || a.id.localeCompare(b.id)).slice(0,200);
+  }
+  // The responses to each comment, oldest first: `menger.reply.<comment id>.<id>`.
+  function readReplies(props) {
+    const out = new Map();
+    for (const [key,v] of Object.entries(props ?? {})) {
+      if (!key.startsWith(replyPrefix) || !v || typeof v.text !== "string" || !v.text.trim()) continue;
+      const rest = key.slice(replyPrefix.length), dot = rest.indexOf(".");
+      if (dot < 1 || dot === rest.length-1) continue;
+      const to = rest.slice(0,dot);
+      if (!out.has(to)) out.set(to,[]);
+      out.get(to).push({key, id:rest.slice(dot+1), text:v.text.slice(0,1000), at:Number.isFinite(v.at) ? v.at : 0,
+        by:typeof v.by === "string" ? v.by.slice(0,60) : ""});
+    }
+    for (const list of out.values()) { list.sort((a,b)=>a.at-b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)); list.splice(0,Math.max(0,list.length-200)); }
+    return out;
+  }
+  // How long ago, in a few letters.
+  function ago(at, now) {
+    const s = Math.max(0,(now-at)/1000);
+    return !at ? "" : s < 60 ? "now" : s < 3600 ? Math.floor(s/60)+"m" : s < 86400 ? Math.floor(s/3600)+"h" : Math.floor(s/86400)+"d";
   }
   // What is resolved, by the id of the comment or the mark: when, and by whom and with what words
   // where the writer said. A key set to null or false is open again.
@@ -251,6 +278,11 @@
   // note-marker draws the marks over the note's text, and hides and shows its resolved with these.
   $effect(() => { b.emit("canvas.resolved",{note,show:showResolved}); });
   b.on("canvas.resolved.ask", e => { if (e.note === note) b.emit("canvas.resolved",{note,show:showResolved}); });
+  // Responses: what each pin shows, the words being typed under each, and which pins show them all.
+  const replies = $derived(readReplies(kept));
+  const repliesOf = id => replies.get(id) ?? [];
+  let answers = $state({}), wholeThreads = $state.raw(new Set()), answering = $state(null), clock = $state(Date.now());
+  $effect(() => { const timer = setInterval(() => { clock = Date.now(); },30000); return () => clearInterval(timer); });
   const seenComments = $derived(showResolved ? comments : comments.filter(c => !resolved.has(c.id)));
   // Ink: what the note holds, and what note-marker has drawn and is still sending (it says each
   // stroke as the pen lifts, so the stroke is on the desk before the write is back).
@@ -327,14 +359,20 @@
     const entry = (redo ? redos : undos).at(-1);
     if (!entry) return;
     const patch = {...(redo ? entry.redo : entry.undo)};
-    // A comment or a mark that goes takes what said it was resolved, whoever resolved it.
+    // A comment or a mark that goes takes what said it was resolved, and a comment its responses,
+    // whoever made them. The step the other way puts them back with it.
+    const more = {};
     for (const [key,v] of Object.entries(patch)) {
-      const id = v != null ? null : key.startsWith(commentPrefix) ? key.slice(commentPrefix.length) : key.startsWith(inkPrefix) ? key.slice(inkPrefix.length) : null;
-      if (id && kept?.[resolvedPrefix+id] != null && !Object.hasOwn(patch,resolvedPrefix+id)) patch[resolvedPrefix+id] = null;
+      const comment = v == null && key.startsWith(commentPrefix) ? key.slice(commentPrefix.length) : null;
+      const id = comment ?? (v == null && key.startsWith(inkPrefix) ? key.slice(inkPrefix.length) : null);
+      if (id && kept?.[resolvedPrefix+id] != null && !Object.hasOwn(patch,resolvedPrefix+id)) more[resolvedPrefix+id] = null;
+      if (comment) for (const r of repliesOf(comment)) if (!Object.hasOwn(patch,r.key)) more[r.key] = null;
     }
-    try { error = refusal(await b.call("notes.props",{id:note,patch})); }
+    const back = before(more);
+    try { error = refusal(await b.call("notes.props",{id:note,patch:{...patch,...more}})); }
     catch (e) { error = e.message || "Could not save."; }
     if (error) return;
+    if (redo) entry.undo = {...entry.undo,...back}; else entry.redo = {...entry.redo,...back};
     if (redo) { redos = redos.slice(0,-1); undos = [...undos,entry]; }
     else { undos = undos.slice(0,-1); redos = [...redos,entry]; }
   }));
@@ -464,7 +502,8 @@
     if (!error) act(undo,patch);
   }
   async function removeComment(id) {
-    await undoable({[commentPrefix+id]:null, ...(resolved.has(id) ? {[resolvedPrefix+id]:null} : {})});
+    await undoable({[commentPrefix+id]:null, ...(resolved.has(id) ? {[resolvedPrefix+id]:null} : {}),
+      ...Object.fromEntries(repliesOf(id).map(r=>[r.key,null]))});
   }
   // Resolve a comment, or open it again. The marking it was put on goes with it, unless another
   // comment that is still open is on that marking.
@@ -474,6 +513,24 @@
         !(on && comments.some(o => o.id !== c.id && o.mark === c.mark && !resolved.has(o.id)))) patch[resolvedPrefix+c.mark] = value;
     await undoable(patch);
   }
+  // A response: enter keeps it, shift+enter is a new line. Its id begins with the time, so the keys sort as they were made.
+  async function saveReply(c) {
+    const text = (answers[c.id] ?? "").trim();
+    if (!text) return;
+    answers[c.id] = "";
+    const at = Date.now(), id = at.toString(36).padStart(9,"0")+crypto.randomUUID().slice(0,6);
+    await undoable({[replyPrefix+c.id+"."+id]:{text:text.slice(0,1000),at}});
+    if (error && !answers[c.id]) answers[c.id] = text;
+  }
+  function replyKey(e, c) {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveReply(c); }
+  }
+  // Escape in a response's field drops its words and leaves the field, and nothing else hears it.
+  function dropReply() {
+    if (answering != null) answers[answering] = "";
+    if (viewport?.contains(document.activeElement)) viewport.focus({preventScroll:true});
+  }
+  $effect(() => { if (answering != null) return b.keys({ escape: { to: dropReply, in_inputs: true, only: true, label: "Drop the response" } }); });
   function draftKey(e) {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveComment(); }
   }
@@ -666,10 +723,17 @@
   polyline { fill:none; stroke-linecap:round; stroke-linejoin:round; }
   .pin { position:absolute; display:flex; align-items:flex-start; gap:6px; width:max-content; max-width:240px; padding:5px 7px; transform-origin:0 0; font:13px/1.35 var(--font-text); color:var(--ink); background:var(--card); border:1px solid var(--ink); border-radius:var(--radius-sm); cursor:default; }
   .pin b { flex:none; min-width:1.5em; padding:0 3px; text-align:center; font:12px/1.5 var(--mono); color:var(--bg); background:var(--ink); border-radius:var(--radius-sm); }
-  .pin .words { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .pin .words { overflow-wrap:anywhere; }
+  .pin .said, .pin .reply > span { white-space:pre-wrap; }
   .pin small { display:block; margin-top:2px; font:11px/1.35 var(--mono); color:var(--muted); white-space:normal; }
   .pin button { flex:none; padding:0 4px; border:0; background:none; color:var(--muted); }
   .pin textarea { width:210px; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); padding:3px 5px; resize:vertical; }
+  .pin .reply { display:flex; align-items:flex-start; gap:4px; margin-top:4px; padding-top:4px; border-top:1px solid var(--line); }
+  .pin .reply > span { flex:1; min-width:0; }
+  .pin .reply i { font:11px/1.35 var(--mono); font-style:normal; color:var(--muted); }
+  .pin .reply small { display:inline; margin-left:5px; }
+  .pin .more { display:block; margin-top:4px; padding:0; font:11px/1.35 var(--mono); text-decoration:underline; }
+  .pin .answer { display:block; margin-top:5px; resize:none; }
   .pin[data-resolved] { border-style:dashed; border-color:var(--muted); color:var(--muted); }
   .pin[data-resolved] b { background:var(--muted); }
   .target[data-resolved] { border-color:var(--muted); }
@@ -679,9 +743,17 @@
 {#snippet pin(c, lost)}
   {@const at = place(c, lost)}
   {@const r = resolved.get(c.id)}
+  {@const said = repliesOf(c.id)}
+  {@const shown = wholeThreads.has(c.id) ? said : said.slice(-3)}
   {#if at.box}<div class="target" data-comment-target={c.id} data-resolved={r ? "" : undefined} style:left={at.box[0]+'px'} style:top={at.box[1]+'px'} style:width={at.box[2]+'px'} style:height={at.box[3]+'px'} style:z-index={layers.z.get(c.id)}></div>{/if}
   <div class="pin" data-comment={c.id} data-resolved={r ? "" : undefined} data-flipped={at.flip ? "" : undefined} style:left={at.x+'px'} style:top={at.y+'px'} style:z-index={layers.z.get(c.id)} style:transform={'scale('+1/view.zoom+')'+(at.flip ? ' translateX(-100%)' : '')}>
-    <b>{comments.indexOf(c)+1}</b><span class="words">{c.text}{lost ? " (its page was removed)" : ""}{#if c.el}<small data-comment-on>on {on(c.el)}{at.gone ? " (not on this page now)" : ""}</small>{/if}{#if r}<small data-comment-resolved>resolved{r.by ? " by "+r.by : ""}{r.say ? ": "+r.say : ""}</small>{/if}</span>
+    <b>{comments.indexOf(c)+1}</b><span class="words"><span class="said">{c.text}{lost ? " (its page was removed)" : ""}</span>{#if c.el}<small data-comment-on>on {on(c.el)}{at.gone ? " (not on this page now)" : ""}</small>{/if}{#if r}<small data-comment-resolved>resolved{r.by ? " by "+r.by : ""}{r.say ? ": "+r.say : ""}</small>{/if}
+      {#if said.length > shown.length}<button type="button" class="more" data-replies-more onclick={()=>wholeThreads=new Set([...wholeThreads,c.id])}>{said.length-shown.length} earlier</button>{/if}
+      {#each shown as a (a.key)}
+        <span class="reply" data-reply={a.id} data-reply-by={a.by || undefined}><span>{#if a.by}<i>{a.by}</i> {/if}<span data-reply-text>{a.text}</span><small title={a.at ? new Date(a.at).toLocaleString() : undefined}>{ago(a.at,clock)}</small></span><button type="button" title="Delete response" aria-label="Delete response" onclick={()=>undoable({[a.key]:null})}>×</button></span>
+      {/each}
+      <textarea rows="1" class="answer" aria-label="Respond" placeholder="Respond, then enter" value={answers[c.id] ?? ""} oninput={e=>answers[c.id]=e.currentTarget.value}
+        onkeydown={e=>replyKey(e,c)} onfocus={()=>answering=c.id} onblur={()=>{ if (answering===c.id) answering=null; }}></textarea></span>
     {#if r}<button type="button" title="Open again" aria-label="Open comment again" onclick={()=>setResolved(c,false)}>↺</button>
     {:else}<button type="button" title="Resolve comment" aria-label="Resolve comment" onclick={()=>setResolved(c,true)}>✓</button>{/if}
     <button type="button" title="Delete comment" aria-label="Delete comment" onclick={()=>removeComment(c.id)}>×</button>

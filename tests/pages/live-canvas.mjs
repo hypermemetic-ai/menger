@@ -437,6 +437,84 @@ export default async function(ctx) {
     });
   });
 
+  // APP-127. Owner, 2026-12-04: "need responses on comments".
+  await test("a_comment_takes_responses_from_an_agent_and_from_readers_and_keeps_or_takes_them",async()=>{
+    const id=make([cell()]);
+    const cid="c0ffee00-0001", at0=Date.now()-600000;
+    patch(id,{["menger.comment."+cid]:{text:"Move this",x:560,y:220,frame:null,at:at0}});
+    const thread=()=>Object.entries(props(id)).filter(([k,v])=>k.startsWith("menger.reply.")&&v).map(([k,v])=>({...v,key:k})).sort((a,b)=>a.at-b.at);
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    await visit(id,async p=>{
+      const pin=p.locator('[data-comment="'+cid+'"]'), said=pin.locator("[data-reply]"), field=pin.getByLabel("Respond");
+      const words=l=>l.locator("[data-reply-text]").evaluateAll(els=>els.map(e=>e.textContent));
+      await pin.waitFor();
+      assert(await said.count()===0&&await field.count()===1,"a pin with no responses shows the field alone");
+      // An agent responds with one write, naming itself; the open page shows it without a reload.
+      patch(id,{["menger.reply."+cid+".agent1"]:{text:"Filed as APP-123",at:at0+60000,by:"builder"}});
+      await eventually("the agent's response is under the comment, said to be the builder's",async()=>
+        await said.count()===1&&(await said.first().getAttribute("data-reply-by"))==="builder"&&(await said.first().textContent()).includes("Filed as APP-123")&&(await said.first().locator("i").textContent())==="builder");
+      assert(await p.evaluate(()=>performance.getEntriesByType("navigation").length)===1,"no reload");
+      // The reader answers: enter keeps it, under the agent's, in the props under that comment.
+      await field.click();
+      await p.keyboard.type("Which of the two?");
+      await p.keyboard.down("Shift"); await p.keyboard.press("Enter"); await p.keyboard.up("Shift");
+      await p.keyboard.type("The upper one");
+      assert(thread().length===1,"shift+enter is a new line and keeps nothing");
+      await p.keyboard.press("Enter");
+      await eventually("the reader's response is kept",()=>thread().length===2);
+      const mine=thread()[1];
+      assert(mine.key.startsWith("menger.reply."+cid+".")&&mine.text==="Which of the two?\nThe upper one"&&Number.isFinite(mine.at)&&mine.by===undefined,"the record: its comment, the words, when, and no name from the page");
+      await eventually("it is under the agent's",async()=>same(await words(pin),["Filed as APP-123","Which of the two?\nThe upper one"]));
+      assert(await field.inputValue()==="","the field is empty again");
+      // Escape drops the words being typed, and the reader is still on the note.
+      await p.keyboard.type("not this");
+      await p.keyboard.press("Escape");
+      await eventually("the words are dropped",async()=>await field.inputValue()==="");
+      await p.waitForTimeout(300);
+      assert(new URL(p.url()).hash==="#/note/"+id&&thread().length===2,"Escape kept nothing and left the note's page open");
+      // Two readers at the same moment: both are kept, and each sees both.
+      const other=await opened(id,"canvas-reader");
+      try {
+        const pin2=other.page.locator('[data-comment="'+cid+'"]'), field2=pin2.getByLabel("Respond");
+        await field2.click(); await other.page.keyboard.type("From the second reader");
+        await field.click(); await p.keyboard.type("From the first reader");
+        await Promise.all([p.keyboard.press("Enter"),other.page.keyboard.press("Enter")]);
+        await eventually("both are kept",()=>thread().length===4);
+        // Four responses: the newest three and a count that opens the rest.
+        for (const l of [pin,pin2]) {
+          await eventually("the newest three are shown, and one earlier is counted",async()=>await l.locator("[data-reply]").count()===3&&(await l.locator("[data-replies-more]").textContent()).trim()==="1 earlier");
+          await l.locator("[data-replies-more]").click();
+          await eventually("each reader sees both, oldest first",async()=>{const w=await words(l); return w.length===4&&w[0]==="Filed as APP-123"&&w.includes("From the first reader")&&w.includes("From the second reader")&&same(w,thread().map(t=>t.text));});
+        }
+      } finally { await other.context.close(); }
+      // A response is deleted on its own.
+      await said.filter({hasText:"From the second reader"}).getByRole("button",{name:"Delete response"}).click();
+      await eventually("that response is gone and the others stay",async()=>thread().length===3&&!thread().some(t=>t.text==="From the second reader")&&await said.count()===3);
+      // APP-124: the reader's own response is taken back and put back by the keys, and so is one they deleted.
+      await p.mouse.click(...await (async()=>{const d=await bounds(p,viewport); return [Math.round(d.x+d.width-150),Math.round(d.y+d.height-60)];})());
+      const was=thread();
+      await p.keyboard.press("Control+z");
+      await eventually("the deleted response is back",()=>thread().length===4&&thread().some(t=>t.text==="From the second reader"));
+      await p.keyboard.press("Control+z");
+      await eventually("the reader's own newest response is taken back",()=>thread().length===3&&!thread().some(t=>t.text==="From the first reader"));
+      await p.keyboard.press("Control+Shift+z"); await p.keyboard.press("Control+Shift+z");
+      await eventually("both steps are put back",()=>same(thread(),was));
+      // Resolved, the comment keeps its responses and shows them when the resolved are shown.
+      await pin.getByRole("button",{name:"Resolve comment"}).click();
+      await eventually("the pin is not drawn",async()=>await pin.count()===0);
+      assert(thread().length===3,"a resolved comment keeps its responses");
+      await p.locator("[data-resolved-count]").click();
+      await eventually("shown, its pin shows its responses",async()=>await pin.getAttribute("data-resolved")===""&&await said.count()===3);
+      // Deleted, it takes them with it; taken back, they come back with it.
+      await pin.getByRole("button",{name:"Delete comment"}).click();
+      await eventually("no response is left in the note's props",()=>thread().length===0&&!Object.keys(props(id)).some(k=>k.startsWith("menger.reply.")||k.startsWith("menger.comment.")));
+      await p.keyboard.press("Control+z");
+      await eventually("the comment is back with its responses",()=>same(thread(),was)&&props(id)["menger.comment."+cid]?.text==="Move this");
+      await p.keyboard.press("Control+Shift+z");
+      await eventually("and gone again, all of it",()=>thread().length===0&&props(id)["menger.comment."+cid]==null);
+    });
+  });
+
   // APP-124. Owner, 2026-12-04: "give me ctrl z to undo comment and marks. also ctrl shift z to redo."
   await test("ctrl_z_takes_back_a_mark_or_a_comment_and_ctrl_shift_z_puts_it_back",async()=>{
     const id=make([cell()]);
