@@ -10,7 +10,11 @@
 // keeps its lines in the slot's props (`notes.props`), which reach a second
 // page's mounted component in place and a reload; a build said shows its
 // steps with the component still usable, a failure its refusal under it; at
-// 390 px the note and the slot are two tabs and nothing scrolls sideways; a
+// 390 px (APP-125) a filled note opens on its slot, the component the whole
+// page from its top to the app's bar, the text one press away and the slot one
+// press back, the side left kept for the tab, the versions behind the capsule;
+// a note with no fill opens on its text with its two tabs, and a fill that
+// arrives moves nobody; nothing scrolls sideways; a
 // ticket on the surface has no slot. KAYOKEN-16: the component is drawn in a
 // sandboxed frame — it finds nothing of the page, connects nowhere, and a
 // call its `uses` does not name is refused by the page, outside its reach;
@@ -602,32 +606,205 @@ export default async (ctx) => {
     const { page, context } = await shared("One column");
     await drag(page, -300);
     const wide = await boxes(page);
+    // APP-125: in one column a filled note is its slot, the whole page; the text is the capsule's press away.
     await page.setViewportSize({ width: 700, height: 900 });
-    await eventually("one column, no divider", async () => (await divider(page).count()) === 0 && (await page.locator("[role=tab][data-tab=note]").isVisible()), 5_000);
-    const b = await boxes(page);
-    assert(b.slot === null && near(b.note.w, b.page.w) && b.note.x === b.page.x, `the note across the page, the slot its tab: ${JSON.stringify(b)}`);
+    await eventually("one column, no divider, the slot across the page", async () => { const x = await boxes(page); return (await divider(page).count()) === 0 && x.slot && near(x.slot.w, x.page.w) && x.note === null; }, 5_000);
     assert((await page.locator(".page[data-two]").getAttribute("style")) == null || !/grid-template-columns/.test(await page.locator(".page[data-two]").getAttribute("style")), "no columns set inline");
-    await page.locator("[role=tab][data-tab=slot]").click();
-    await eventually("the slot's tab, as wide as the page", async () => { const x = await boxes(page); return x.slot && near(x.slot.w, x.page.w) && x.note === null; }, 5_000);
+    await page.locator("[data-field=capsule] [data-action=to-note]").click();
+    await eventually("the note across the page", async () => { const x = await boxes(page); return x.slot === null && x.note && near(x.note.w, x.page.w) && x.note.x === x.page.x; }, 5_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await eventually("two columns again, the share kept", async () => { const x = await boxes(page); return x.divider && x.note && near(x.note.w, wide.note.w); }, 5_000);
     await context.close();
   });
 
-  await test("at_390_the_note_and_its_slot_are_two_tabs", async () => {
+  // APP-125: the owner, of a note's slot at 390 px: "the size of the slot here show be the full screen by default
+  // on mobile. the slot should be considered a micro application living inside the note".
+  const SIDES = "menger.note.sides";
+  const capsule = (page) => page.locator("[data-field=slot] [data-field=capsule]");
+  const toSlot = (page) => page.locator("[data-surface=editor-screen] [data-action=to-slot]");
+  const tabs = (page) => page.getByRole("tablist", { name: /note and its slot/ });
+  const seen = async (l) => (await l.count()) > 0 && (await l.first().isVisible());
+  /** PAGES_SHOTS: the phone as it stands, once what a press brought in has settled. */
+  const shot = async (page, name) => { if (process.env.PAGES_SHOTS) { await sleep(700); await page.screenshot({ path: path.join(process.env.PAGES_SHOTS, `${name}.png`) }); } };
+  /** A phone: the app opened at `width` by 844, then the note by its address. */
+  async function phone(id, { width = 390, height = 844 } = {}) {
+    const opened = await openPage("#/board");
+    await opened.page.setViewportSize({ width, height });
+    await opened.page.evaluate((h) => (location.hash = h), `#/note/${id}`);
+    await opened.page.locator(`[data-surface=editor-screen][data-ticket="${id}"]`).waitFor({ timeout: 15_000 });
+    return opened;
+  }
+  /** Where the page, the app's bar, the slot's column and the component's frame are, in the window. */
+  const whole = (page) => page.evaluate(() => {
+    const box = (e) => { if (!e || !e.getClientRects().length) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, b: r.bottom }; };
+    return { view: { w: innerWidth, h: innerHeight }, page: box(document.querySelector("[data-surface=editor-screen] .page")), screen: box(document.querySelector(".page-editor")),
+      bar: box(document.querySelector("[data-surface=app-top]")), slot: box(document.querySelector("[data-col=slot]")), note: box(document.querySelector("[data-col=note]")),
+      frame: box(document.querySelector("[data-field=fill]:not(.coming) iframe")), capsule: box(document.querySelector("[data-field=capsule] [data-action=to-note]")),
+      head: box(document.querySelector("[data-field=slot] .head")), list: box(document.querySelector("[data-field=fills]")),
+      sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth || document.body.scrollWidth > document.documentElement.clientWidth };
+  });
+  /** The slot's column is the page, and the component's frame the column: nothing over it, beside it or under it. */
+  const isPage = (x) => x.slot && x.frame && x.page && x.note === null && x.head === null && x.list === null
+    && near(x.slot.x, x.page.x, 0.5) && near(x.slot.w, x.page.w, 0.5) && near(x.slot.y, x.screen.y, 0.5) && near(x.slot.b, x.screen.b, 0.5)
+    && near(x.frame.x, x.slot.x, 0.5) && near(x.frame.w, x.slot.w, 0.5) && near(x.frame.y, x.slot.y, 0.5) && near(x.frame.b, x.slot.b, 0.5);
+  /** On a phone the page is the window's width, from its top to the app's bar. */
+  const isWhole = (x) => isPage(x) && x.bar && near(x.slot.x, 0, 0.5) && near(x.slot.w, x.view.w, 0.5) && near(x.slot.b, x.bar.y, 1);
+
+  await test("at_390_a_filled_note_opens_on_its_slot_the_whole_page_and_its_text_is_one_press_away", async () => {
     const id = note("Narrow", "One sentence.");
     fill(id, v2, "click two nodes to connect");
-    const { page, context } = await openPage(`#/note/${id}`);
-    await page.setViewportSize({ width: 390, height: 844 });
+    const { page, context } = await phone(id);
+    await eventually("the component, drawn", async () => (await graph(page).count()) === 1 && (await graph(page).isVisible()), 15_000);
+    let x = await whole(page);
+    assert(isWhole(x), `the component from the page's top to the app's bar, the full width, nothing over it: ${JSON.stringify(x)}`);
+    assert(near(x.screen.y, 0, 0.5) && near(x.bar.b, x.view.h, 1), `the page starts at the top of the window and the bar ends it: ${JSON.stringify(x)}`);
+    assert(!(await seen(tabs(page))) && !(await seen(toSlot(page))), "no tab row and no row over it");
+    assert(x.capsule && x.capsule.y >= x.slot.y && x.capsule.b <= x.slot.y + 48 && x.capsule.x + x.capsule.w <= x.view.w && x.capsule.x > x.view.w - 130, `the capsule in its top right corner: ${JSON.stringify(x.capsule)}`);
+    assert(!x.sideways, "nothing scrolls sideways");
+    assert((await capsule(page).locator("[data-action=versions]").textContent()).trim() === "v1", "the capsule says the version drawn");
+    await shot(page, "phone-slot");
+    // The component is used where it is.
+    const self = await graph(page).getAttribute("data-self");
+    await inside(page).locator("[data-node=notes]").click();
+    await inside(page).locator("[data-node=quota]").click();
+    await eventually("a line drawn", async () => (await lines(page)) === 1, 5_000);
+    // One press to the text.
+    await capsule(page).locator("[data-action=to-note]").click();
+    await eventually("the note's text", async () => { const y = await whole(page); return y.note && y.slot === null && near(y.note.w, y.view.w, 0.5); }, 5_000);
+    await editorUp(page);
+    assert(await seen(toSlot(page)) && !(await seen(tabs(page))), "over the text, the row back and no tabs");
+    assert(/^v1 of 1 · \d\d:\d\d · /.test((await toSlot(page).locator("[data-field=which]").textContent()).trim()) && (await toSlot(page).locator("[data-field=component]").textContent()).trim() === "graph-nodes", "the row names the component, its version, when and by whom");
+    const row = await toSlot(page).boundingBox();
+    assert(row.height >= 44 && near(row.width, 390, 0.5), `the row is the page's width and 44 px to press: ${JSON.stringify(row)}`);
+    // The text is written in.
+    await page.evaluate(() => { const v = document.querySelector("[data-surface=editor-body] [data-field=body]").editorView; v.focus(); v.dispatch({ selection: { anchor: v.state.doc.length } }); });
+    await page.keyboard.type(" And more.");
+    await eventually("the typing is kept", async () => (sy("notes", "get", "--id", id).find((e) => e.type === "note")?.note.body ?? "").includes("One sentence. And more."), 5_000);
+    assert(!(await whole(page)).sideways, "nothing scrolls sideways over the text");
+    await shot(page, "phone-text");
+    // One press back: the same component, as it was left.
+    await toSlot(page).click();
+    await eventually("the slot again, whole", async () => isWhole(await whole(page)), 5_000);
+    assert((await graph(page).getAttribute("data-self")) === self && (await lines(page)) === 1, "the component was not drawn again");
+    await shot(page, "phone-slot-again");
+    await context.close();
+  });
+
+  await test("at_390_the_side_a_reader_left_is_kept_for_the_tab_and_a_new_tab_opens_on_the_slot", async () => {
+    const id = note("Kept side", "One sentence.");
+    fill(id, v2, "click two nodes to connect");
+    const other = note("Another filled", "Two sentences.");
+    fill(other, v1, "nodes on a ring");
+    const { page, context } = await phone(id);
+    await eventually("opened on the slot", async () => isWhole(await whole(page)), 15_000);
+    await capsule(page).locator("[data-action=to-note]").click();
+    await eventually("the text", async () => seen(toSlot(page)), 5_000);
+    assert(JSON.parse(await page.evaluate((k) => sessionStorage.getItem(k), SIDES))[id] === "note", "kept in the tab's session storage");
+    // A reload, and coming back from another note: the text again.
+    await page.reload();
+    await editorUp(page);
+    await eventually("the text after a reload", async () => (await seen(toSlot(page))) && (await whole(page)).slot === null, 10_000);
+    await page.evaluate((h) => (location.hash = h), `#/note/${other}`);
+    await eventually("another filled note opens on its slot", async () => (await page.locator(`[data-surface=editor-screen][data-ticket="${other}"]`).count()) === 1 && isWhole(await whole(page)), 15_000);
+    await page.evaluate((h) => (location.hash = h), `#/note/${id}`);
+    await eventually("the first note, on its text still", async () => (await page.locator(`[data-surface=editor-screen][data-ticket="${id}"]`).count()) === 1 && (await seen(toSlot(page))) && (await whole(page)).slot === null, 15_000);
+    // Back on the slot, nothing is kept.
+    await toSlot(page).click();
+    await eventually("the slot", async () => isWhole(await whole(page)), 5_000);
+    assert(JSON.parse(await page.evaluate((k) => sessionStorage.getItem(k), SIDES))[id] === undefined, "the slot is the default: nothing kept for it");
+    await capsule(page).locator("[data-action=to-note]").click();
+    await eventually("the text", async () => seen(toSlot(page)), 5_000);
+    await context.close();
+    // A new tab opens it on its slot.
+    const again = await phone(id);
+    await eventually("a new tab opens on the slot", async () => isWhole(await whole(again.page)), 15_000);
+    await again.context.close();
+  });
+
+  await test("at_390_the_capsule_brings_the_versions_and_says_a_build", async () => {
+    const id = note("Versions", "One sentence.");
+    fill(id, v1, "nodes on a ring");
+    fill(id, v2, "click two nodes to connect");
+    const { page, context } = await phone(id);
+    await eventually("opened on the slot", async () => isWhole(await whole(page)), 15_000);
+    const versions = capsule(page).locator("[data-action=versions]");
+    assert((await versions.textContent()).trim() === "v2" && (await versions.getAttribute("aria-pressed")) === "false" && (await versions.locator(".dot").count()) === 0, "v2, and no build");
+    const at0 = await versions.boundingBox();
+    await versions.click();
+    await eventually("the head and the list", async () => { const x = await whole(page); return x.head && x.list && x.frame; }, 5_000);
+    let x = await whole(page);
+    const at1 = await versions.boundingBox();
+    assert(near(at0.x, at1.x, 0.5) && near(at0.y, at1.y, 0.5), `the capsule stays where it was: ${JSON.stringify({ at0, at1 })}`);
+    assert(x.head.y >= x.capsule.b && !x.sideways, `the head starts under the capsule: ${JSON.stringify(x)}`);
+    assert(/v2 of 2/.test(await page.locator("[data-field=slot] .head [data-field=which]").textContent()), "which fill, said in the head");
+    await shot(page, "phone-versions");
+    // An earlier one, picked: the capsule says it.
+    await page.locator("[data-field=fills] [data-fill='1']").click();
+    await eventually("v1 drawn on this page", async () => (await mark(page).getAttribute("data-fill-version")) === v1, 5_000);
+    assert((await versions.textContent()).trim() === "v1 of 2", "the capsule says the one drawn");
+    await page.locator("[data-field=fills] [data-fill='2']").click();
+    await eventually("v2 again", async () => (await mark(page).getAttribute("data-fill-version")) === v2, 5_000);
+    await versions.click();
+    await eventually("the component alone again", async () => isWhole(await whole(page)), 5_000);
+    // A build is a dot on the capsule, red when it did not compile; the refusal is with the versions.
+    sy("notes", "building", "--id", id, "--component", "graph-nodes", "--step", "written", "--say", "drag a node");
+    await eventually("a dot while it builds", async () => (await versions.locator(".dot:not([data-failed])").count()) === 1, 5_000);
+    assert(isWhole(await whole(page)), "the component is still the whole page");
+    sy("notes", "building", "--id", id, "--component", "graph-nodes", "--step", "written", "--failed", "true", "--say", "graph-nodes.svelte:9:54 · `drag` is not defined");
+    await eventually("the dot, failed", async () => (await versions.locator(".dot[data-failed]").count()) === 1, 5_000);
+    assert(isWhole(await whole(page)) && !(await seen(page.locator("[data-field=refusal]"))), "no refusal over the component");
+    await versions.click();
+    await eventually("the refusal, with the versions", async () => ((await page.locator("[data-field=refusal]").textContent().catch(() => "")) ?? "").includes("`drag` is not defined") && (await seen(page.locator("[data-field=refusal]"))), 5_000);
+    await context.close();
+  });
+
+  await test("at_390_a_note_with_no_fill_opens_on_its_text_and_a_fill_that_arrives_moves_nobody", async () => {
+    const id = note("No fill", "One sentence.");
+    const { page, context } = await phone(id);
     await editorUp(page);
     await eventually("two tabs, the note first", async () => (await page.locator("[role=tab][data-tab=note]").isVisible()) && (await page.locator("[role=tab][data-tab=note]").getAttribute("aria-selected")) === "true", 5_000);
-    assert(!(await page.locator("[data-col=slot]").isVisible()), "the slot is the other tab");
+    let x = await whole(page);
+    assert(x.note && x.slot === null && x.capsule === null && !(await seen(toSlot(page))), `the text, as it was: ${JSON.stringify(x)}`);
+    // The empty slot is the other tab, as it was.
     await page.locator("[role=tab][data-tab=slot]").click();
-    await eventually("the slot's tab draws the component", async () => (await page.locator("[data-col=slot]").isVisible()) && (await graph(page).isVisible()), 5_000);
-    assert(!(await page.locator("[data-col=note]").isVisible()), "the note is the other tab");
-    const wide = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, view: document.documentElement.clientWidth, body: document.body.scrollWidth }));
-    assert(wide.doc <= wide.view && wide.body <= wide.view, `nothing scrolls sideways: ${JSON.stringify(wide)}`);
+    await eventually("the empty slot", async () => (await slotOf(page).getAttribute("data-state")) === "empty" && (await page.locator("[data-col=slot] [data-empty]").isVisible()), 5_000);
+    assert((await capsule(page).count()) === 0, "no capsule over an empty slot");
+    await page.locator("[role=tab][data-tab=note]").click();
+    await editorUp(page);
+    // Typing when the fill arrives: the text stays, the caret in it, and the row to the slot appears.
+    await page.evaluate(() => { const v = document.querySelector("[data-surface=editor-body] [data-field=body]").editorView; v.focus(); v.dispatch({ selection: { anchor: v.state.doc.length } }); });
+    await page.keyboard.type(" Typing");
+    fill(id, v2, "click two nodes to connect");
+    await eventually("the row to the slot", async () => seen(toSlot(page)), 5_000);
+    x = await whole(page);
+    assert(x.note && x.slot === null && !(await seen(tabs(page))), `still on the text, the tabs gone: ${JSON.stringify(x)}`);
+    assert(await page.evaluate(() => document.activeElement?.closest(".cm-content") != null), "the caret is still in the text");
+    await page.keyboard.type(" on.");
+    await eventually("the typing went on", async () => (sy("notes", "get", "--id", id).find((e) => e.type === "note")?.note.body ?? "").includes("One sentence. Typing on."), 5_000);
+    await toSlot(page).click();
+    await eventually("the slot, whole", async () => (await graph(page).count()) === 1 && isWhole(await whole(page)), 10_000);
     await context.close();
+  });
+
+  await test("at_760_the_slot_is_the_page_and_from_761_the_note_and_its_slot_are_side_by_side", async () => {
+    const id = note("A desk", "One sentence.");
+    fill(id, v2, "click two nodes to connect");
+    const { page, context } = await phone(id, { width: 760, height: 900 });
+    // At 760 the app's nav is still beside the page (its bar is a phone's, 720 and under): the slot is the page it has.
+    await eventually("at 760, the slot is the page", async () => (await graph(page).count()) === 1 && isPage(await whole(page)), 15_000);
+    for (const width of [761, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await eventually(`side by side at ${width}`, async () => { const x = await whole(page); return x.note && x.slot && x.head && x.note.x < x.slot.x && near(x.note.y, x.slot.y, 0.5) && x.capsule === null && (await divider(page).count()) === 1; }, 5_000);
+      assert(!(await seen(tabs(page))) && !(await seen(toSlot(page))), `no tabs and no row at ${width}`);
+      assert(/v1 of 1/.test(await page.locator("[data-field=slot] .head [data-field=which]").textContent()), "the head over the slot, as it was");
+    }
+    await context.close();
+    // Opened at 1280: side by side from the start.
+    const desk = await openPage(`#/note/${id}`);
+    await desk.page.setViewportSize({ width: 1280, height: 900 });
+    await editorUp(desk.page);
+    await eventually("side by side, opened at 1280", async () => { const x = await whole(desk.page); return x.note && x.slot && x.head && x.frame && x.note.x < x.slot.x && x.capsule === null; }, 10_000);
+    await desk.context.close();
   });
 
   await test("a_ticket_on_the_surface_has_no_slot", async () => {

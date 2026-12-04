@@ -40,7 +40,17 @@
      columns set inline by the page; in one column there is no divider and
      the share is not used. UI-20: once
      what is on the surface is drawn it says `editor.ready { id }` (sticky)
-     for page-editor's loading tile. -->
+     for page-editor's loading tile.
+     APP-125 (the owner, 2026-12-04, of a note's slot at 390 px: "the size of the slot here show be the full
+     screen by default on mobile. the slot should be considered a micro application living inside the note"):
+     at 760 px or less a note whose slot is filled opens on its slot, and the slot is the whole page: no tab
+     row, no padding (note-slot, placed `whole`, draws the component alone and a capsule over its corner, whose
+     `note` says `note.side` on the bus). The note's text is that one press away, and over it a row names what
+     is built — the component, its version, when and by whom — and is the press back. The side a reader left a
+     note on is this tab's (`menger.note.sides`, session storage): the note opens there again until the tab is
+     closed, and on its slot in a new one. A fill that arrives while a note is read moves nobody. A note with
+     no fill, a text-only note and a note of live pages keep the two tabs, the note first. The page's loading
+     tile stays until the side is known, so the text is never shown first and taken away. -->
 <script module>
   export const uses = ["tickets.get", "tickets.watch", "notes.list", "notes.watch", "notes.create", "notes.search", "notes.slot", "members.mine"];
   export const LAST = "menger.editor.last";
@@ -54,6 +64,8 @@
   export const SPLIT_DEFAULT = 0.42;
   export const SPLIT_MIN = 280;
   /** A kept share: a number strictly between 0 and 1, else none. */
+  /** APP-125: the side of each note a reader chose on a phone, this tab's: `{ <note>: "note" | "slot" }`. */
+  export const SIDES = "menger.note.sides";
   export const splitOf = (v) => { if (typeof v !== "string" || !v.trim()) return null; const n = Number(v); return Number.isFinite(n) && n > 0 && n < 1 ? n : null; };
 </script>
 
@@ -95,7 +107,8 @@
   const slot = live({ snapshot: "notes.slot", params: () => ({ id: current }), changes: "notes.watch",
     changes_params: () => ({ id: current }), key: "id", when: () => !!current && isNote,
     on: { slot_changed: "upsert:slot", props_changed: "upsert:slot" } });
-  const slotProps = $derived(slot.rows.find(r => r.id === current)?.props ?? {});
+  const slotRow = $derived(slot.rows.find(r => r.id === current) ?? null);
+  const slotProps = $derived(slotRow?.props ?? {});
   const canvas = $derived(slotProps["menger.canvas"]);
   const nested = window.self !== window.top;
   // How many pages a reader may have loaded: the server holds a person to four sockets unless they are an
@@ -171,7 +184,7 @@
     else if (e.key === "ArrowUp") { e.preventDefault(); searchBox?.focus(); }
   }
   let drawer = $state(false);
-  // NOTES-4: under 760 px the note and its slot are two tabs, the note first.
+  // NOTES-4: at 760 px or less the note and its slot are two tabs, the note first.
   let tab = $state("note");
   $effect(() => {
     const target = current;
@@ -183,6 +196,31 @@
     window.addEventListener("menger.open-work", reveal);
     return () => window.removeEventListener("menger.open-work", reveal);
   });
+  // APP-125: a filled note opens on its slot, unless the reader left it on its text in this tab. Chosen once
+  // a note, when its slot is first known; a fill that arrives later moves nobody.
+  const fill = $derived(slotRow?.fill ?? null);
+  const textOnly = $derived(slotProps["menger.noteLayout"] === "text");
+  const slotKnown = $derived(!!slotRow || ["error", "refused", "closed"].includes(slot.status));
+  const sides = () => { try { const v = JSON.parse(sessionStorage.getItem(SIDES) || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+  let sideOf = $state(null);
+  $effect(() => {
+    const target = current;
+    if (!target || !isNote || sheet || sideOf === target || !slotKnown) return;
+    const opensOnSlot = !!fill && !canvas && !textOnly;
+    untrack(() => {
+      if (opensOnSlot && (nested || sides()[target] !== "note")) tab = "slot";
+      sideOf = target;
+    });
+  });
+  /** A reader's press: the side shown, and kept for this note while the tab lives. */
+  function side(to) {
+    tab = to;
+    if (!current || !isNote || nested) return;
+    try { const kept = sides(); if (to === "note") kept[current] = "note"; else delete kept[current]; sessionStorage.setItem(SIDES, JSON.stringify(kept)); }
+    catch { /* Storage is optional. */ }
+  }
+  b.on("note.side", (d) => { if (d?.note === current && (d.side === "note" || d.side === "slot")) side(d.side); });
+  const hm = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   let searchBox = $state(null);
 
   // NOTES-17: the divider between the note and its slot. The page sets its own columns inline, so a rule a
@@ -191,7 +229,7 @@
   let split = $state(splitOf((() => { try { return localStorage.getItem(SPLIT); } catch { return null; } })()));
   let pageBox = $state(null);
   const pageW = $derived(pageBox?.width ?? 0);
-  const narrowQuery = typeof matchMedia === "function" ? matchMedia("(max-width: 759px)") : null;
+  const narrowQuery = typeof matchMedia === "function" ? matchMedia("(max-width: 760px)") : null;
   let narrow = $state(narrowQuery?.matches ?? false);
   $effect(() => {
     if (!narrowQuery) return;
@@ -201,6 +239,9 @@
   });
   let dragW = $state(null);
   const sideBySide = $derived(!!(current && isNote) && !narrow);
+  // APP-125: on a phone a filled slot is the whole page, and the tabs are gone.
+  const whole = $derived(narrow && !!(current && isNote) && !!fill && !canvas && !textOnly);
+  const showing = $derived(textOnly ? "note" : tab);
   const fit = (w) => (pageW < 2 * SPLIT_MIN ? pageW / 2 : Math.min(pageW - SPLIT_MIN, Math.max(SPLIT_MIN, w)));
   const noteW = $derived(dragW ?? fit((split ?? SPLIT_DEFAULT) * pageW));
   const cols = $derived(!sideBySide ? undefined
@@ -274,7 +315,9 @@
   let readySaid = undefined;
   $effect(() => {
     const c = current;
-    if ((c == null || drawnId === c) && readySaid !== c) { readySaid = c; untrack(() => b.emit("editor.ready", { id: c }, { sticky: true })); }
+    // APP-125: on a phone a note's side is chosen before the tile lifts.
+    const sided = c == null || !isNote || !narrow || !!sheet || sideOf === c;
+    if ((c == null || drawnId === c) && sided && readySaid !== c) { readySaid = c; untrack(() => b.emit("editor.ready", { id: c }, { sticky: true })); }
   });
   b.keys({
     escape: { to: () => (drawer ? (drawer = false) : b.navigate("#/board")), label: "the board" },
@@ -332,12 +375,22 @@
       {/if}
     </nav>
     <button type="button" class="scrim" aria-label="close the notes" tabindex="-1" onclick={() => (drawer = false)}></button>
-    <div class="page" data-two={current && isNote ? "" : undefined} data-tab={current && isNote ? tab : undefined} data-dragging={dragW != null ? "" : undefined} style:grid-template-columns={cols} bind:contentRect={pageBox}>
+    <div class="page" data-two={current && isNote ? "" : undefined} data-tab={current && isNote ? showing : undefined} data-whole={whole ? "" : undefined} data-dragging={dragW != null ? "" : undefined} style:grid-template-columns={cols} bind:contentRect={pageBox}>
       {#if current && isNote}
+        {#if whole}
+          {#if showing === "note"}
+            <button type="button" class="to-slot" data-action="to-slot" aria-label={`${fill.component}, v${fill.n} of ${slotRow.fills?.length ?? fill.n}, built ${hm(fill.at)} by ${fill.by}: show it`} onclick={() => side("slot")}>
+              <span class="ts-name" data-field="component">{fill.component}</span>
+              <span class="ts-meta" data-field="which">v{fill.n} of {slotRow.fills?.length ?? fill.n} · {hm(fill.at)} · {fill.by}</span>
+              <span class="ts-go" aria-hidden="true">›</span>
+            </button>
+          {/if}
+        {:else}
         <div class="tabs" role="tablist" aria-label="the note and its slot">
-          <button type="button" role="tab" class="tab" data-tab="note" aria-selected={tab === "note"} onclick={() => (tab = "note")}>note</button>
-          <button type="button" role="tab" class="tab" data-tab="slot" aria-selected={tab === "slot"} onclick={() => (tab = "slot")}>{canvas ? "Live pages" : "slot"}</button>
+          <button type="button" role="tab" class="tab" data-tab="note" aria-selected={showing === "note"} onclick={() => (tab = "note")}>note</button>
+          <button type="button" role="tab" class="tab" data-tab="slot" aria-selected={showing === "slot"} onclick={() => (tab = "slot")}>{canvas ? "Live pages" : "slot"}</button>
         </div>
+        {/if}
         <div class="col note-col" data-col="note">
           <div class="sheet">{#key `${cur.kind}:${current}`}<Editor id={current} kind={cur.kind} {sheet}/>{/key}
             {#if sheet == null}<div class="note-share">{#key current}<ShareControl note={current}/>{/key}</div>{/if}</div>
@@ -347,7 +400,7 @@
             {#if canvas && nested}<p class="canvas-message">Pages are not drawn inside a page.</p>
             {:else if canvas && narrow}<p class="canvas-message">Live pages need a wider window.</p>
             {:else if canvas}<div data-slot="live-canvas" data-note={current} data-seats={seats} data-config={JSON.stringify(Object.fromEntries(Object.entries(slotProps).filter(([key]) => key === "menger.canvas" || key.startsWith("menger.canvas.frame."))))}></div>
-            {:else}<NoteSlot note={current}/>{/if}
+            {:else}<NoteSlot note={current} whole={whole ? "phone" : ""}/>{/if}
           {/key}
         </div>
         {#if canvas && !nested && !narrow}
@@ -485,9 +538,18 @@
   .page[data-two]:has(> .slot-col :global([data-field=slot][data-text-only])) > :is(.tabs, .slot-col, .divider) {
     display: none;
   }
-  .tabs { display: none; }
-  @media (max-width: 759px) {
+  .tabs, .to-slot { display: none; }
+  @media (max-width: 760px) {
     .page[data-two] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    /* APP-125: a filled slot is the page, from its top to the app's bar; over the text, one row names it and goes back. */
+    .page[data-two][data-whole][data-tab=slot] { grid-template-rows: minmax(0, 1fr); }
+    .page[data-whole] .slot-col { padding: 0; }
+    .to-slot { display: flex; gap: 10px; align-items: center; box-sizing: border-box; width: 100%; min-height: 44px; padding: env(safe-area-inset-top, 0px) 12px 0 14px; font: inherit; font-family: var(--mono); font-size: 13px; text-align: left; color: var(--muted); background: var(--panel); border: 0; border-bottom: var(--border) solid var(--line); border-radius: 0; cursor: pointer; }
+    .to-slot:hover, .to-slot:global([data-sheet~=hover]) { background: var(--hover); }
+    .to-slot:focus-visible, .to-slot:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
+    .ts-name { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+    .ts-meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ts-go { flex: none; font-size: 16px; line-height: 1; color: var(--ink); }
     .tabs { display: flex; gap: 0; margin: 8px 12px; padding: 2px; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); }
     .tab { flex: 1; padding: 3px 0; font: inherit; font-family: var(--mono); font-size: 13px; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
     .tab[aria-selected=true] { color: var(--ink); background: var(--bg); }
