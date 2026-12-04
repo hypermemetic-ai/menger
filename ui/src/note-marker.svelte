@@ -10,6 +10,12 @@
      Erase, and a press on a mark writes `menger.resolved.<its id>`: the mark is kept and not drawn.
      live-canvas counts the resolved and says when they are shown (`canvas.resolved`); shown, they
      are faint, and a press with Resolve opens one again. Erase and Undo take a mark's key with it.
+     Undo and redo (APP-124; owner: "give me ctrl z to undo comment and marks. also ctrl shift z to
+     redo."): the history is live-canvas's, one for marks and comments. Each mark drawn, erased,
+     resolved or opened here is said to it once the note has it (`canvas.act`: the patch that takes
+     it back and the patch that puts it back). Undo here asks it (`canvas.undo`), as Ctrl+Z does.
+     A press on the layer takes the caret out of the note's text, as a press on any other part of
+     the page does, so the keys after a mark are the canvas's.
      One tool is open at a time and Escape leaves it (owner: "esc should exit an open tool"). -->
 <script module>
   export const uses = ["notes.props"];
@@ -144,7 +150,7 @@
   let {note,props}=$props();
   const b=bus();
   const stored=$derived(JSON.parse(props));
-  let sending=$state.raw({}), history=$state([]);
+  let sending=$state.raw({});
   // Oldest first, so the newest is drawn last and is the first the eraser meets.
   const ink=$derived(Object.entries({...sending,...stored}).filter(([key])=>key.startsWith(prefix))
     .map(([key,value])=>[key,strokeOf(value)]).filter(([,v])=>v)
@@ -155,8 +161,11 @@
   b.on("canvas.resolved",e=>{ if(e.note===note) showResolved=!!e.show; });
   b.emit("canvas.resolved.ask",{note});
   const seen=$derived(showResolved ? ink : ink.filter(([key])=>!isResolved(key)));
-  const newest=$derived(history.findLast(key=>Object.hasOwn(stored,key) || Object.hasOwn(sending,key)));
-  const lastOwn=$derived(Object.hasOwn(stored,newest) ? newest : null);
+  // What this reader did here is in live-canvas's history; it says how much there is to take back.
+  let canUndo=$state(false);
+  b.on("canvas.history",e=>{ if(e.note===note) canUndo=e.undo>0; });
+  b.emit("canvas.history.ask",{note});
+  const did=(undo,redo)=>b.emit("canvas.act",{note,undo,redo});
   $effect(()=>{
     const left=Object.entries(sending).filter(([key])=>!Object.hasOwn(stored,key));
     if (left.length!==Object.keys(sending).length) sending=Object.fromEntries(left);
@@ -239,7 +248,11 @@
     error=/65536|64\s*ki?b|too.large|held to/i.test(message) ? "This note’s drawings are full." : message;
   }
   // A mark that goes takes what said it was resolved.
-  const drop=key=>patch(key,null,isResolved(key) ? {[resolvedKey(key)]:null} : undefined);
+  async function drop(key) {
+    const was={[key]:stored[key]}, gone={[key]:null};
+    if (isResolved(key)) { was[resolvedKey(key)]=stored[resolvedKey(key)]; gone[resolvedKey(key)]=null; }
+    if (await patch(key,null,gone) && was[key]!=null) did(was,gone);
+  }
   // The newest mark drawn under a point.
   function hit(p) {
     for (const [key,stroke] of [...seen].reverse()) for (const side of sides) {
@@ -254,11 +267,19 @@
     return null;
   }
   function erase(p) { const key=hit(p); if (key) drop(key); }
-  function resolve(p) { const key=hit(p); if (key) patch(resolvedKey(key),isResolved(key) ? null : {at:Date.now()}); }
+  async function resolve(p) {
+    const key=hit(p); if (!key) return;
+    const at=resolvedKey(key), was=stored[at] ?? null, now=isResolved(key) ? null : {at:Date.now()};
+    if (await patch(at,now)) did({[at]:was},{[at]:now});
+  }
   function start(e) {
     if (navigating || e.button!==0 || pointer!==null) return;
     measure(); if(!geometry) return;
     e.preventDefault();
+    // The press is kept from the page, so the caret would stay in the note's text; a press on the layer takes it out.
+    let held=document.activeElement;
+    while (held?.shadowRoot?.activeElement) held=held.shadowRoot.activeElement;
+    if (held && held!==document.body && (held.isContentEditable || held.matches?.("input, textarea, select"))) held.blur();
     if (eraser) { erase(pos(e)); return; }
     if (resolver) { resolve(pos(e)); return; }
     captured=geometry; pointer=e.pointerId; pending=[pos(e)];
@@ -290,13 +311,11 @@
     const key=prefix+inkId();
     const value=[Object.keys(colors).indexOf(color)+(width===7 ? 3 : 0),anchor,n.length ? capture(n,surface) : null];
     if(c.length) { value.push(capture(c,captured.canvas)); if(captured.canvas.z!==1) value.push(captured.canvas.z); }
-    history.push(key);
     sending={...sending,[key]:value};
     b.emit("canvas.ink",{note,key,value});
     patch(key,value).then(ok=>{
-      if (ok) return;
+      if (ok) { did({[key]:null},{[key]:value}); return; }
       const next={...sending}; delete next[key]; sending=next;
-      history=history.filter(id=>id!==key);
       b.emit("canvas.ink",{note,key,value:null});
     });
   }
@@ -374,7 +393,7 @@
     <select aria-label="Marker width" bind:value={width}><option value={3}>Fine</option><option value={7}>Broad</option></select>
     <button aria-pressed={eraser} onclick={()=>{eraser=!eraser;resolver=false;}}>Erase</button>
     <button aria-pressed={resolver} title="Press a mark to resolve it: it is kept and not drawn. With the resolved shown, a press opens one again." onclick={()=>{resolver=!resolver;eraser=false;}}>Resolve</button>
-    <button disabled={!lastOwn} onclick={()=>drop(lastOwn)}>Undo</button>
+    <button disabled={!canUndo} title="Take back your last mark or comment (Ctrl+Z; Ctrl+Shift+Z puts it back)" onclick={()=>b.emit("canvas.undo",{note})}>Undo</button>
   {/if}
   {#if error}<span role="alert">{error}</span>{/if}
 </div>

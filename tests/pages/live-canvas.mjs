@@ -437,6 +437,181 @@ export default async function(ctx) {
     });
   });
 
+  // APP-124. Owner, 2026-12-04: "give me ctrl z to undo comment and marks. also ctrl shift z to redo."
+  await test("ctrl_z_takes_back_a_mark_or_a_comment_and_ctrl_shift_z_puts_it_back",async()=>{
+    const id=make([cell()]);
+    const comments=()=>Object.entries(props(id)).filter(([k,v])=>k.startsWith("menger.comment.")&&v).map(([k,v])=>({...v,id:k.slice("menger.comment.".length)}));
+    const done=key=>{const v=props(id)["menger.resolved."+key.replace(/^menger\.ink\./,"")]; return v!=null&&v!==false;};
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    await visit(id,async p=>{
+      const art='[data-frame-id="phone"]', cover=art+" [data-frame-cover]", toggle=p.getByRole("button",{name:"Comment",exact:true});
+      const tool=name=>p.getByRole("button",{name,exact:true});
+      const onDesk=key=>p.locator('[data-ink-surface="canvas"] polyline[data-ink="'+key+'"]');
+      const button=frame(p).locator('[data-id="'+ticket+'"] [data-action="tickets.snooze"]');
+      await button.waitFor(); await p.locator(cover).waitFor();
+      const e=await button.boundingBox();
+      const cx=Math.round(e.x+e.width/2), cy=Math.round(e.y+e.height/2), rx=Math.round(e.width/2)+7, ry=Math.round(e.height/2)+7;
+      const drawn=async pts=>{const before=keys(id); await draw(p,pts); let key; await eventually("the mark is kept",()=>!!(key=keys(id).find(k=>!before.includes(k)))); return key;};
+      // With nothing done on the canvas, the marker's Undo has nothing to take back.
+      await marker(p).click();
+      assert(await tool("Undo").isDisabled(),"Undo is off before anything is done");
+      // A loop, then a comment on it.
+      const loop=await drawn(Array.from({length:41},(_,i)=>[Math.round(cx+rx*Math.cos(i*Math.PI/20)),Math.round(cy+ry*Math.sin(i*Math.PI/20))]));
+      const loopWas=props(id)[loop];
+      await eventually("Undo is on once a mark is the reader's",async()=>!(await tool("Undo").isDisabled()));
+      await toggle.click();
+      await p.mouse.click(cx,cy);
+      await p.locator(art+" [data-comment-draft] textarea").waitFor();
+      await p.keyboard.type("Move this"); await p.keyboard.press("Enter");
+      await eventually("the comment is kept, on its marking",()=>comments()[0]?.mark===loop.slice("menger.ink.".length));
+      const c=comments()[0], pin=p.locator(art+' [data-comment="'+c.id+'"]');
+      await still(pin);
+      const pinWas=await pin.boundingBox();
+      await p.keyboard.press("Escape");
+      // Ctrl+Z twice: the comment goes first, then the loop.
+      await p.keyboard.press("Control+z");
+      await eventually("the comment is taken back",async()=>comments().length===0&&await pin.count()===0);
+      assert(same(props(id)[loop],loopWas)&&await onDesk(loop).count()>0,"the loop is still there after one press");
+      await p.keyboard.press("Control+z");
+      await eventually("the loop is taken back",async()=>keys(id).length===0&&await onDesk(loop).count()===0);
+      // A third press has nothing to take back.
+      await p.keyboard.press("Control+z");
+      // Ctrl+Shift+Z twice: the loop, then the comment, each as it was and where it was.
+      await p.keyboard.press("Control+Shift+z");
+      await eventually("the loop is back, the same mark",async()=>same(props(id)[loop],loopWas)&&await onDesk(loop).count()>0);
+      assert(comments().length===0,"the comment is not back yet");
+      await p.keyboard.press("Control+Shift+z");
+      await eventually("the comment is back, the same comment",()=>same(comments(),[c]));
+      await still(pin);
+      const pinNow=await pin.boundingBox();
+      near(pinNow.x,pinWas.x,"the pin is where it was, across",1); near(pinNow.y,pinWas.y,"the pin is where it was, down",1);
+      // Both at once, the keys pressed before the first write is back: taken in order, none lost.
+      await p.keyboard.press("Control+z"); await p.keyboard.press("Control+z");
+      await eventually("both are taken back",()=>comments().length===0&&keys(id).length===0);
+      await p.keyboard.press("Control+y"); await p.keyboard.press("Meta+Shift+z");
+      await eventually("both are back: Ctrl+Y and Cmd+Shift+Z put back too",()=>same(comments(),[c])&&same(props(id)[loop],loopWas));
+      // A new act empties what could be put back.
+      await p.keyboard.press("Meta+z");
+      await eventually("Cmd+Z takes back the comment",()=>comments().length===0);
+      await marker(p).click();
+      const d=await bounds(p,viewport), dx=Math.round(d.x+d.width-150), dy=Math.round(d.y+d.height-120);
+      const line=await drawn([[dx,dy],[dx+50,dy],[dx+100,dy]]);
+      const lineWas=props(id)[line];
+      await p.keyboard.press("Control+Shift+z");
+      await p.waitForTimeout(500);
+      assert(comments().length===0&&keys(id).length===2,"after a new mark, nothing is put back");
+      // An erased mark is back, the same mark.
+      await tool("Erase").click();
+      await p.mouse.click(dx+50,dy);
+      await eventually("the line is erased",()=>!keys(id).includes(line));
+      await p.keyboard.press("Control+z");
+      await eventually("the erased line is back",async()=>same(props(id)[line],lineWas)&&await onDesk(line).count()>0);
+      await p.keyboard.press("Control+Shift+z");
+      await eventually("and erased again",()=>!keys(id).includes(line));
+      await p.keyboard.press("Control+z");
+      await eventually("and back",()=>same(props(id)[line],lineWas));
+      // A resolution made, taken back, made again.
+      await tool("Resolve").click();
+      await p.mouse.click(dx+50,dy);
+      await eventually("the line is resolved",()=>done(line));
+      const resolvedWas=props(id)["menger.resolved."+line.slice("menger.ink.".length)];
+      await p.keyboard.press("Control+z");
+      await eventually("the resolution is taken back: the line is drawn",async()=>!done(line)&&await onDesk(line).count()>0);
+      await p.keyboard.press("Control+Shift+z");
+      await eventually("the resolution is back as it was",()=>same(props(id)["menger.resolved."+line.slice("menger.ink.".length)],resolvedWas));
+      // A resolved mark that is erased comes back resolved.
+      await p.locator("[data-resolved-count]").click();
+      await tool("Erase").click();
+      await p.mouse.click(dx+50,dy);
+      await eventually("the resolved line and its resolution are erased",()=>!keys(id).includes(line)&&!done(line));
+      await p.keyboard.press("Control+z");
+      await eventually("it is back, resolved",()=>same(props(id)[line],lineWas)&&same(props(id)["menger.resolved."+line.slice("menger.ink.".length)],resolvedWas));
+      // The marker's Undo does what the key does: it takes back the newest act left, the resolution.
+      await p.locator("[data-resolved-count]").click();
+      await tool("Undo").click();
+      await eventually("Undo takes back the resolution",()=>!done(line)&&keys(id).includes(line));
+      await p.keyboard.press("Escape");
+      // A deleted comment is back, the same comment.
+      await toggle.click();
+      await p.mouse.click(cx,cy);
+      await p.locator(art+" [data-comment-draft] textarea").waitFor();
+      await p.keyboard.type("And this"); await p.keyboard.press("Enter");
+      await eventually("a second comment is kept",()=>comments().length===1);
+      await p.keyboard.press("Escape");
+      const c2=comments()[0], pin2=p.locator(art+' [data-comment="'+c2.id+'"]');
+      await pin2.getByRole("button",{name:"Delete comment"}).click();
+      await eventually("it is deleted",()=>comments().length===0);
+      await p.keyboard.press("Control+z");
+      await eventually("the deleted comment is back",()=>same(comments(),[c2]));
+      // Resolved by its tick, with its marking; one press takes both back.
+      await pin2.getByRole("button",{name:"Resolve comment"}).click();
+      await eventually("the comment and its marking are resolved",()=>done(c2.id)&&done(loop));
+      await p.keyboard.press("Control+z");
+      await eventually("both are open again",()=>!done(c2.id)&&!done(loop));
+    });
+  });
+
+  await test("ctrl_z_in_the_note_s_text_is_the_text_s_and_another_reader_s_mark_stays",async()=>{
+    const id=make([cell()]);
+    await visit(id,async p=>{
+      const text=()=>p.locator(col+" .cm-content").textContent();
+      const d=await bounds(p,viewport), dx=Math.round(d.x+d.width-150), dy=Math.round(d.y+d.height-120);
+      // The reader has done nothing on the canvas: off the text, Ctrl+Z is still the text's (EDITOR-26).
+      await p.locator(col+" .cm-content").click({position:{x:60,y:8}});
+      await p.keyboard.press("Control+End");
+      await p.keyboard.type(" Firstword");
+      await eventually("the words are in the text",async()=>(await text()).includes("Firstword"));
+      await p.waitForTimeout(700);
+      await p.mouse.click(dx,dy+60);
+      await p.keyboard.press("Control+z");
+      await eventually("with nothing done on the canvas, the text's last edit is undone from the desk",async()=>!(await text()).includes("Firstword"));
+      // A mark of the reader's own.
+      await marker(p).click();
+      await draw(p,[[dx,dy],[dx+50,dy],[dx+100,dy]]);
+      await eventually("the mark is kept",()=>keys(id).length===1);
+      const [mine]=keys(id);
+      await p.keyboard.press("Escape");
+      // The caret in the note's text: the keys are the text's, and nothing on the canvas changes.
+      await p.locator(col+" .cm-content").click({position:{x:60,y:8}});
+      await p.keyboard.press("Control+End");
+      await p.keyboard.type(" Secondword");
+      await eventually("the words are in the text",async()=>(await text()).includes("Secondword"));
+      await p.keyboard.press("Control+z");
+      await eventually("the text's last edit is undone",async()=>!(await text()).includes("Secondword"));
+      await p.keyboard.press("Control+Shift+z");
+      await eventually("and redone",async()=>(await text()).includes("Secondword"));
+      await p.waitForTimeout(400);
+      assert(keys(id).length===1&&keys(id)[0]===mine,"the mark is untouched by the text's undo and redo");
+      // In a field of the canvas, the keys are the field's.
+      await p.getByLabel("App route").click();
+      await p.keyboard.type("#/que");
+      await p.keyboard.press("Control+z");
+      await p.waitForTimeout(400);
+      assert(keys(id).length===1,"Ctrl+Z in the route's field takes back no mark");
+      await p.getByLabel("App route").fill("");
+      // Another reader draws a newer mark.
+      const other=await opened(id,"canvas-reader");
+      try {
+        await marker(other.page).click();
+        await draw(other.page,[[dx,dy-60],[dx+50,dy-60],[dx+100,dy-60]]);
+        await eventually("the other reader's mark is kept",()=>keys(id).length===2);
+        const theirs=keys(id).find(k=>k!==mine);
+        await eventually("this reader sees it",async()=>await p.locator('[data-ink-surface="canvas"] polyline[data-ink="'+theirs+'"]').count()>0);
+        // A press on the desk takes the caret out of the field; Ctrl+Z takes back this reader's own mark, not the newest.
+        await p.mouse.click(dx,dy+60);
+        await p.keyboard.press("Control+z");
+        await eventually("this reader's own mark is taken back",()=>!keys(id).includes(mine));
+        await p.keyboard.press("Control+z");
+        await p.waitForTimeout(500);
+        assert(same(keys(id),[theirs]),"the other reader's mark stays, however often the key is pressed");
+        assert((await text()).includes("Secondword"),"and the text is not undone from the desk once the reader has acted on the canvas");
+        await p.keyboard.press("Control+Shift+z");
+        await eventually("this reader's mark is put back",()=>keys(id).includes(mine)&&keys(id).includes(theirs));
+      } finally { await other.context.close(); }
+    });
+    function same(a,b){return JSON.stringify(a)===JSON.stringify(b);}
+  });
+
   await test("the_marker_s_tools_float_over_the_desk_beside_the_live_pages_bar_or_under_it",async()=>{
     const id=make([cell()]);
     await visit(id,async p=>{

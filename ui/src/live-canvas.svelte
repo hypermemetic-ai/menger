@@ -25,6 +25,15 @@
      faint, each with *open again*. A pin has the tick; a mark is resolved with the marker's Resolve
      (note-marker). Resolving a comment resolves the marking it was put on, unless another open
      comment is on it.
+     Undo and redo (APP-124; owner, 2026-12-04: "give me ctrl z to undo comment and marks. also ctrl
+     shift z to redo."): what this reader did on the canvas in this page is one history, kept here: a
+     mark drawn or erased and a mark resolved or opened (note-marker says each, `canvas.act`), a
+     comment kept or deleted, resolved or opened. Each is the patch that takes it back and the patch
+     that puts it back, the same ids. Ctrl+Z (Cmd+Z) takes back the newest, Ctrl+Shift+Z (Ctrl+Y)
+     puts it back; a new act empties what could be redone. The keys are bound here only while there
+     is something of the reader's to take back or put back and the caret is in no field: in the
+     note's text and in a field they stay the editor's (EDITOR-26), as they do for a reader who has
+     done nothing on the canvas.
      Escape leaves Comment (owner: "esc should exit an open tool"), and one tool is open at a time:
      turning the marker on turns Comment off, and the other way round.
      Written through `ui.author`: the styles stand before the markup so that a save in the middle
@@ -301,6 +310,64 @@
     try { localStorage.setItem("menger.livePages.view."+note, JSON.stringify(v)); } catch {}
   }
   const refusal = r => r.events.find(e=>e.type==="error" || e.type==="refused")?.message || (!r.ok && r.message) || "";
+  // APP-124: this reader's own acts on the canvas, in this page. `undo` and `redo` are patches of
+  // the note's props. Nobody else's act is ever in here, so none is taken back.
+  let undos = $state.raw([]), redos = $state.raw([]);
+  const plain = v => JSON.parse(JSON.stringify(v));
+  // What a patch would overwrite, read before it is written: the patch that takes it back.
+  const before = patch => Object.fromEntries(Object.keys(patch).map(key => [key, kept?.[key] == null ? null : plain(kept[key])]));
+  function act(undo, redo) { undos = [...undos.slice(-199), {undo:plain(undo),redo:plain(redo)}]; redos = []; }
+  b.on("canvas.act", e => { if (e.note === note && e.undo && e.redo) act(e.undo,e.redo); });
+  $effect(() => { void note; undos = []; redos = []; });
+  $effect(() => { b.emit("canvas.history",{note,undo:undos.length,redo:redos.length}); });
+  b.on("canvas.history.ask", e => { if (e.note === note) b.emit("canvas.history",{note,undo:undos.length,redo:redos.length}); });
+  // One step at a time, in the order the keys were pressed. A step the note refuses stays where it was.
+  let steps = Promise.resolve();
+  const step = redo => (steps = steps.then(async () => {
+    const entry = (redo ? redos : undos).at(-1);
+    if (!entry) return;
+    const patch = {...(redo ? entry.redo : entry.undo)};
+    // A comment or a mark that goes takes what said it was resolved, whoever resolved it.
+    for (const [key,v] of Object.entries(patch)) {
+      const id = v != null ? null : key.startsWith(commentPrefix) ? key.slice(commentPrefix.length) : key.startsWith(inkPrefix) ? key.slice(inkPrefix.length) : null;
+      if (id && kept?.[resolvedPrefix+id] != null && !Object.hasOwn(patch,resolvedPrefix+id)) patch[resolvedPrefix+id] = null;
+    }
+    try { error = refusal(await b.call("notes.props",{id:note,patch})); }
+    catch (e) { error = e.message || "Could not save."; }
+    if (error) return;
+    if (redo) { redos = redos.slice(0,-1); undos = [...undos,entry]; }
+    else { undos = undos.slice(0,-1); redos = [...redos,entry]; }
+  }));
+  b.on("canvas.undo", e => { if (e.note === note) step(false); });
+  b.on("canvas.redo", e => { if (e.note === note) step(true); });
+  // The keys. In a field or in the note's text they are the text's own: they are not bound here
+  // while the focus is in one, so the editor's binding hears them. Bound again after each act and
+  // each press on the desk, so this binding is the newest and is the one that runs.
+  const inField = () => {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    // The drawing canvas a note opens keeps a history of its own, and the editor's binding presses its buttons.
+    return !!el && (el.isContentEditable || !!el.matches?.("input, textarea, select, iframe") || !!el.closest?.("[data-drawing-canvas]"));
+  };
+  // Where the focus is, looked at when it moves, at each press, and after each act and each change of
+  // the comment's field (a field that is taken off the page says nothing as it goes).
+  let typing = $state(false), claimed = $state(0);
+  const see = () => { typing = inField(); };
+  $effect(() => {
+    const claim = e => { if (viewport?.contains(e.target)) claimed++; setTimeout(see); };
+    see();
+    document.addEventListener("focusin", see, true); document.addEventListener("focusout", see, true);
+    document.addEventListener("pointerdown", claim, true);
+    return () => { document.removeEventListener("focusin", see, true); document.removeEventListener("focusout", see, true); document.removeEventListener("pointerdown", claim, true); };
+  });
+  $effect(() => { void draft; void undos; void redos; tick().then(see); });
+  $effect(() => {
+    void claimed;
+    if (typing || !(undos.length || redos.length)) return;
+    const undo = { to: () => { if (!inField()) step(false); }, only: true, label: "Take back the last mark or comment" };
+    const redo = { to: () => { if (!inField()) step(true); }, only: true, label: "Put back what was taken back" };
+    return b.keys({ "ctrl+z": undo, "meta+z": undo, "ctrl+shift+z": redo, "meta+shift+z": redo, "ctrl+y": redo });
+  });
   async function write(id,frame) {
     const r = await b.call("notes.props",{id:note,patch:{[framePrefix+id]:frame}});
     error = refusal(r);
@@ -383,13 +450,21 @@
     draft = null;
     if (!text) return;
     const id = crypto.randomUUID().slice(0,13);
-    const r = await b.call("notes.props",{id:note,patch:{[commentPrefix+id]:{text:text.slice(0,1000),x:held.x,y:held.y,frame:held.frame,at:Date.now(),
-      ...(held.el ? {el:held.el,box:held.box} : {}), ...(held.mark ? {mark:held.mark} : {})}}});
+    const patch = {[commentPrefix+id]:{text:text.slice(0,1000),x:held.x,y:held.y,frame:held.frame,at:Date.now(),
+      ...(held.el ? {el:held.el,box:held.box} : {}), ...(held.mark ? {mark:held.mark} : {})}};
+    const r = await b.call("notes.props",{id:note,patch});
     error = refusal(r);
-    if (error && !draft) draft = held;
+    if (error) { if (!draft) draft = held; }
+    else act({[commentPrefix+id]:null},patch);
+  }
+  // A write of the reader's own that can be taken back: what it overwrites is read first.
+  async function undoable(patch) {
+    const undo = before(patch);
+    error = refusal(await b.call("notes.props",{id:note,patch}));
+    if (!error) act(undo,patch);
   }
   async function removeComment(id) {
-    error = refusal(await b.call("notes.props",{id:note,patch:{[commentPrefix+id]:null, ...(resolved.has(id) ? {[resolvedPrefix+id]:null} : {})}}));
+    await undoable({[commentPrefix+id]:null, ...(resolved.has(id) ? {[resolvedPrefix+id]:null} : {})});
   }
   // Resolve a comment, or open it again. The marking it was put on goes with it, unless another
   // comment that is still open is on that marking.
@@ -397,7 +472,7 @@
     const value = on ? {at:Date.now()} : null, patch = {[resolvedPrefix+c.id]:value};
     if (c.mark && kept?.[inkPrefix+c.mark] != null &&
         !(on && comments.some(o => o.id !== c.id && o.mark === c.mark && !resolved.has(o.id)))) patch[resolvedPrefix+c.mark] = value;
-    error = refusal(await b.call("notes.props",{id:note,patch}));
+    await undoable(patch);
   }
   function draftKey(e) {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveComment(); }
@@ -455,7 +530,9 @@
     const cover = f ? null : e.target.closest("[data-frame-cover]")?.closest("article")?.dataset.frameId ?? null;
     if (!f && !cover && e.target.closest("article")) return;
     e.preventDefault(); e.stopPropagation();
-
+    // The press is kept from the page, so the caret would stay where it was: a press on the desk takes
+    // the focus, as a press on any other part of the page does, and the keys after it are the desk's.
+    if (inField()) viewport.focus({preventScroll:true});
     viewport.setPointerCapture(e.pointerId);
     touches.set(e.pointerId, local(e));
     if (touches.size === 2) gesture = {pair:[...touches.values()],view:{...view}};
