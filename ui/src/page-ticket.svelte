@@ -30,7 +30,7 @@
      (ui/retired-rhx/).
      The tree is the sidebar's (Tickets pressed again, app-top): none is drawn beside the ticket.
      The column right of the body collapses (the owner: "the information section should also be
-     collapsed"): the actions, the commits, the history and the revisions. `hide ›` above it takes the column
+     collapsed"): the actions, the commits and the revisions. History ends the main column. `hide ›` above it takes the column
      away and gives the body the width; hidden, its parts are not placed, so they read nothing. Hidden by hand
      is kept in this browser (`menger.ticket.side`) and holds at every width. The page also collapses the
      column by itself when the window is under 1360px wide; its button
@@ -117,7 +117,8 @@
     return title ?? ticket.rows.find((r) => r.title != null)?.title ?? null;
   });
   const loading = $derived(sheet === "loading" || ticket.status === "pending" || (ticket.status === "resyncing" && ticket.rows.length === 0));
-  const found = $derived(ticket.rows.some((r) => r.title != null));
+  const current = $derived(ticket.rows.find((r) => r.title != null));
+  const found = $derived(!!current);
   // UI-20: ready — the ticket answered for this id (not resyncing from the one before), and its body
   // drawn (ticket-body says `ticket.drawn { id }`, sticky) when there is one to draw; until then the
   // loading tile covers the ticket (the `tile` section, menger-tile by ui/slots.json).
@@ -153,7 +154,7 @@
         <p class="tp empty" data-empty data-not-found>{"No ticket " + id + " here" + (ticket.message == null ? "" : " — " + ticket.message) + "."}</p>
       {/if}
     {:else}
-      <p class="tp-tools"><button type="button" class="tp-nav-toggle" data-side-hide aria-expanded={side} title={side ? "Hide the actions, commits and history" : "Show the actions, commits and history"} onclick={toggleSide}>{side ? "hide ›" : "‹ details"}</button></p>
+      <p class="tp-tools"><button type="button" class="tp-nav-toggle" data-side-hide aria-expanded={side} title={side ? "Hide the actions, commits and revisions" : "Show the actions, commits and revisions"} onclick={toggleSide}>{side ? "hide ›" : "‹ details"}</button></p>
       <div class="tp" data-side={side ? "open" : "closed"} data-side-why={sideWhy}>
         <div class="cell head"><TicketHead {id}/></div>
         <div class="cell main">
@@ -161,12 +162,12 @@
           <TicketQuestions {id}/>
           <div class={knocked === 0 ? "hole" : knocked % 2 === 1 ? "hole heard" : "hole heard-again"} data-mark="ticket-edit" data-id={id}><TicketEdit {id}/></div>
           <TicketRelations {id}/>
+          <div class="history"><TicketHistory {id} uid={current.uid} ticket={current.id}/></div>
         </div>
         {#if side}
         <aside class="cell side">
           <div class="hole" data-mark="ticket-actions" data-id={id}><TicketActions {id}/></div>
           <TicketCommits {id}/>
-          <TicketHistory {id}/>
         </aside>
         <div class="cell revs"><TicketRevisions {id}/></div>
         {/if}
@@ -221,8 +222,11 @@
   .gone-line { margin: 0 0 10px; }
   .badge { padding: 0 6px; font-size: 13px; line-height: 16px; text-transform: uppercase; letter-spacing: .06em; color: var(--warn); border: var(--border) dashed var(--warn); border-radius: var(--radius-sm); }
   @media (max-width: 960px) {
-    .tp { grid-template-columns: minmax(0, 1fr); padding: 12px 16px 40px; }
+    .tp { grid-template-columns: minmax(0, 1fr); padding: 12px 16px max(40px, var(--foot, 0px)); }
     .crumbs { display: none; }
+    /* When details are opened beneath the body, keep History below them too. */
+    .tp[data-side=open] .cell.main { display: contents; }
+    .history { order: 1; }
     .head, .main, .side, .revs, .revs:has(:global([data-open="true"])) { grid-column: 1; grid-row: auto; }
   }
   @media (prefers-reduced-motion: reduce) {
