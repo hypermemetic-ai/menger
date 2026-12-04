@@ -62,11 +62,12 @@ menger.sh {
 	# in the background for a day
 	@assets path /style.css /main.js /favicon.svg /grain.svg /icons/*
 	header @assets Cache-Control "public, max-age=3600, stale-while-revalidate=86400"
-	# DESIGN-70: the home page's style and script are revalidated on every
+	# DESIGN-70: the home page's style and script (DESIGN-72: and its loading
+	# tile) are revalidated on every
 	# visit, as the page is: its markup and its script change together, and an
 	# hour-old script under new markup draws a broken page. file_server
 	# answers 304 while the ETag holds.
-	@home path /home.css /home.js
+	@home path /home.css /home.js /tile.js
 	header @home Cache-Control "no-cache"
 	# the faces (DESIGN-37: Geist and Geist Mono, the guide's; DESIGN-70: Archivo
 	# and JetBrains Mono, the home page's and the app's; self-hosted under fonts/):

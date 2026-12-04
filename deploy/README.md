@@ -551,7 +551,7 @@ commit there in one run:
 
 1. **Export.** `landing/` at the commit, into a scratch directory.
 2. **Gate.** Every script of the site's own parses (`main.js`, the guide's;
-   `home.js`, the home page's); neither page carries an inline style or
+   `home.js` and `tile.js`, the home page's); neither page carries an inline style or
    script (the CSP allows none); every file a page names on its own origin
    is in the commit; `deploy/landing-check.mjs` serves the export under the
    Content-Security-Policy `menger.sh.caddy` declares and loads `/` and
@@ -560,7 +560,7 @@ commit there in one run:
    or style or script the policy refused (DESIGN-70: one a script writes is
    in no file a grep reads); and the home page has drawn its parts — the
    slot built, the study's pictures loaded, each of the four notes' apps,
-   its own face.
+   its own face, and its loading tile done with no cover left (DESIGN-72).
 3. **Pin and apply.** The pin set to the commit, `bin/infra edge.yml` run
    with this checkout as infra's menger source. The role validates, writes,
    reloads, and on a failed check puts the old files back by itself; then
@@ -580,7 +580,16 @@ v1's app and stay as committed (`media` is retired, above); the guide shows
 them. The home page (DESIGN-70: `index.html`, `home.css`, `home.js`) shows
 none of them: its pictures are `media/study/`, 28 of the design study's,
 640 px wide, and its faces `fonts/archivo-latin.woff2` and
-`fonts/jetbrains-mono-latin.woff2`, the app's own. Infra copies the files it
+`fonts/jetbrains-mono-latin.woff2`, the app's own. `tile.js` (DESIGN-72) is
+the app's loading tile, UI-20's lens ported from `ui/src/menger-tile.svelte`:
+the first thing in the page's body, it covers a load that takes more than
+200 ms and opens the page from the lens once `home.js` has built it and
+Archivo is in; a change to the component's lens is made there too, by hand.
+Its cases (a fast load, a slow one, each way it hands the page over, reduced
+motion, no WebGL, the policy) are `node deploy/landing-tile.mjs landing
+[chromium] [firefox] [webkit]`, run when it changes; the gate only checks
+that a load leaves no cover.
+Infra copies the files it
 is told to (`edge_www` in its `inventory/group_vars/all/main.yml`: each
 file by name, `media/`, `fonts/` and `icons/` whole) and checks what it is
 told to (`edge_checks`: the home page's title among them), so a new
