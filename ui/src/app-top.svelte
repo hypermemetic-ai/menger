@@ -30,7 +30,7 @@
      APP-126: on a phone (720 px or less) the bar says its own height (`--foot`, set on the root, so every
      page ends above it), is out of the way while a field outside it is typed in on a touch screen
      (`[data-typing]`, `--foot` 0), and, drawn alone in a frame (a ticket's drafts view), stands at the
-     foot of an empty stage. Take A: on a phone the bar floats, inset from the edges with the page's ground around it, and its five places (Tickets, Notes, Queue, Search, More) are icons alone; Studio is under More. -->
+     foot of an empty stage. Take A: on a phone the bar floats, inset from the edges with the page's ground around it, and its four places (Tickets, Notes, Queue, More) are icons alone; Search and Studio are under More (owner, 2026-12-04: "search can also be in the ..."). -->
 <script module>
   export const suite = "core";
   export const uses = ["tickets.health", "tickets.watch", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history", "orgs.list", "tickets.nav.groups", "tickets.nav.counts", "tickets.nav.member", "tickets.filters.list", "tickets.list"];
@@ -399,7 +399,7 @@
     .side-link, .top-pages { flex: 1 1 0; min-width: 0; }
     .side-link, .top-pages-toggle { height: 46px; justify-content: center; gap: 0; padding: 0; }
     .side-link span, .top-pages-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .side-link[href="#/studio"] { display: none; }
+    .side-link[href="#/search"], .side-link[href="#/studio"] { display: none; }
     .side-mark { left: 0; top: auto; bottom: 0; width: 28px; height: 3px; margin: 0; }
     .top-pages-menu { left: 0; right: 0; width: auto; top: 64px; bottom: calc(var(--foot) + 168px); }
     .top-pages-list { max-height: none; }
