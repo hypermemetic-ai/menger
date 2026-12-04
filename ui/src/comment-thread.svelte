@@ -28,7 +28,7 @@
   import { SvelteMap } from "svelte/reactivity";
   import { bus } from "plexus-ui/host";
 
-  let { channel, entry = "null", replies = "[]", area = "null", reader = "", note = "", ticket = "" } = $props();
+  let { channel, entry = "null", replies = "[]", area = "null", access = "read", reader = "", note = "", ticket = "" } = $props();
   const b = bus();
   const c = $derived(JSON.parse(entry)), said = $derived(JSON.parse(replies));
   const bounds = $derived(JSON.parse(area)), chat = $derived(c?.id);
@@ -246,7 +246,7 @@
   .chat .who button { margin-left:auto; padding:0 6px; font:14px/1.2 var(--font-text); color:var(--muted); background:none; border:0; cursor:pointer; }
   .chat[data-phone] .who button { min-width:44px; min-height:44px; }
   .message { min-width:0; max-width:100%; overflow-x:auto; overscroll-behavior-x:contain; overflow-wrap:anywhere; }
-  .chat[data-phone] .message :global(:is(button,input,select,textarea)) { min-width:44px; min-height:44px; }
+  .chat[data-phone] .message :global(:is(button,input:not([type=checkbox]),select,textarea)) { min-width:44px; min-height:44px; }
   .grip { position:absolute; z-index:1; touch-action:none; }
   .grip.n, .grip.s { left:8px; right:8px; height:8px; cursor:ns-resize; }
   .grip.e, .grip.w { top:8px; bottom:8px; width:8px; cursor:ew-resize; }
@@ -291,7 +291,8 @@
       {/if}
     </div>
     <div class="message" data-chat-words={first ? "" : undefined} data-reply-text={first ? undefined : ""}>
-      {#key message.text}<Words text={message.text}/>{/key}
+      {#key message.text}<Words text={message.text} {channel} comment={c.id} message={first ? "open" : message.id} {access}
+        answers={JSON.stringify(message.answers ?? {})}/>{/key}
     </div>
   </div>
 {/snippet}
@@ -313,7 +314,7 @@
       <button type="button" title="Delete comment" class="word" aria-label="Delete comment" onclick={()=>act("delete")}>Delete</button>
       <button type="button" class="close" title="Close (Escape)" aria-label="Close comment" onclick={()=>act("close")}>×</button>
     </header>
-    <div class="talk" data-chat-talk bind:this={talk} use:followNewest={[c.id, said.length]}>
+    <div class="talk" data-chat-talk bind:this={talk} use:followNewest={c.id+":"+said.length}>
       <div>
         {@render turn(c, true)}
         {#each said as reply (reply.id)}{@render turn(reply, false)}{/each}

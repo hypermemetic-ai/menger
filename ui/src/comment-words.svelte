@@ -8,7 +8,7 @@
 <script>
   import { markdown } from "plexus-ui/host";
 
-  let { text } = $props();
+  let { text, answers, channel, comment, message, access } = $props();
   const html = $derived(markdown(text.replace(MEDIA, (_, hash) => "]("+location.origin+"/media/"+hash.toLowerCase()+")")));
   let drawn = $state(false);
 
@@ -20,6 +20,7 @@
         if (part.dataset.messagePart === "page") {
           return part.querySelector('[data-state=drawn] iframe[data-buffer=shown], [data-kind=live] iframe[data-loaded], [data-state=note] [data-field=note]');
         }
+        if (part.dataset.questions && part.querySelectorAll("m-input[data-message-question] > .tq-item").length < Number(part.dataset.questions)) return false;
         const body = part.querySelector("[data-ticket-body]");
         return body?.getBoundingClientRect().height > 0 &&
           (body.innerText.trim() || body.querySelector("img, svg, hr, video, audio, iframe"));
@@ -45,7 +46,7 @@
 <div class="words">
   {#if !drawn}<div class="fallback" use:readable>{@html html}</div>{/if}
   <div class:pending={!drawn} inert={!drawn} use:watch>
-    <div data-slot="message-body" data-component="comment-body" data-body={text}></div>
+    <div data-slot="message-body" data-component="comment-body" data-body={text} data-answers={answers} data-channel={channel} data-thread={comment} data-message={message} data-access={access}></div>
   </div>
 </div>
 

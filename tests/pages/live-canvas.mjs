@@ -545,7 +545,7 @@ export default async function(ctx) {
       ["menger.reply."+cid+".body"]:{text,at:now+1,by:"builder"}});
     // The authored frame renderer and shared Markdown parser travel with the canvas.
     const file=path.join(path.dirname(session),"thread-sources.json");
-    const sources=["comment-thread","live-canvas","note-marker","comment-words","comment-body","body-blocks","tag-source","m-page","m-mockup","m-live","ticket-links"].map(name=>({name,profile:"svelte/1",
+    const sources=["comment-thread","live-canvas","note-marker","comment-words","comment-body","body-blocks","tag-source","m-page","m-mockup","m-live","ticket-links","message-question","question-card"].map(name=>({name,profile:"svelte/1",
       source:fs.readFileSync(new URL("../../ui/src/"+name+".svelte",import.meta.url),"utf8")}));
     fs.writeFileSync(file,JSON.stringify({bundle:"notes",sources}));
     const result=execFileSync("synapse",["--no-hold","--token-file",session,"-j","-p","@"+file,"-P",String(server.ws),"menger","ui","author"],
@@ -564,9 +564,10 @@ export default async function(ctx) {
         const placed=await first.locator('[data-component="media-draw"]').getAttribute("data-version");
         assert(placed===ctx.v2.version&&placed!==version,"the notes version uses the page's body renderer");
         await first.locator('[data-media="file"] a[download="review.txt"]').waitFor();
-        const input=reply.locator("m-input");
-        assert((await input.innerText()).includes("Which layout?")&&(await input.innerText()).includes("Wide")&&
-          await input.locator("button,input,textarea,select,[contenteditable]").count()===0,"the input shows question and option with no answer control");
+        const input=reply.locator("[data-input=q1]");
+        assert(await input.locator("[data-field=question]").innerText()==="Which layout?" &&
+          await input.getByRole("button",{name:"Wide"}).isDisabled(),"the viewer sees the choice disabled");
+        await input.getByText(/editing access is required/i).waitFor();
         assert((await reply.innerText()).includes("[ ] Review "+ticket)&&await reply.locator('input[type=checkbox],a[data-pill]').count()===0,"a task marker and ticket ID remain text");
         await reply.getByText("Details",{exact:true}).click();
         await reply.getByText("A folded answer.").waitFor();
@@ -581,10 +582,167 @@ export default async function(ctx) {
     } finally { sy("ui","slots","clear","--layout","editor-screen","--slot","live-canvas"); }
   });
 
+  const choiceQuestion='<m-input><m-question>Ship the sidebars now?</m-question><m-option recommended>Yes</m-option><m-option>Wait</m-option></m-input>';
+  const multiQuestion='<m-input id="surfaces" kind="multi">\n<m-question>Which surfaces?</m-question>\n<m-choice value="desk">Desktop</m-choice>\n<m-choice value="phone">Phone</m-choice>\n</m-input>';
+  const textQuestion='<m-input kind="text"><m-question>What should change?</m-question></m-input>';
+  async function questionShot(locator,name) {
+    if (!shots) return;
+    fs.mkdirSync(shots,{recursive:true});
+    await locator.evaluate(el=>Promise.all(el.ownerDocument.getAnimations().map(a=>a.finished.catch(()=>null))));
+    await locator.screenshot({path:path.join(shots,"question-"+name+".png")});
+  }
+
+  await test("thread_questions_use_ticket_controls_and_watch_undoable_note_answers",async()=>{
+    const id=make([cell()]), cid="review", at=Date.now();
+    patch(id,{["menger.comment."+cid]:{text:choiceQuestion,x:25,y:90,by:"builder",at},
+      ["menger.reply."+cid+".checks"]:{text:["```html\n"+choiceQuestion+"\n```",multiQuestion,textQuestion].join("\n\n"),by:"builder",at:at+1}});
+    const viewer="question-viewer";
+    sy("members","grant","--principal",devPrincipal(viewer),"--role","viewer","--scope","*");
+    const writer=await opened(id), other=await opened(id,viewer);
+    try {
+      const card=(chat,input)=>chat.locator('[data-input="'+input+'"]');
+      const chats=await Promise.all([writer,other].map(({page})=>inChat(page,page.locator('[data-comment="review"]'))));
+      const [edit,read]=chats, one=card(edit,"q1"), many=card(edit,"surfaces"), free=card(edit,"q2");
+      await eventually("editor controls ready",()=>one.getByRole("button",{name:"Yes"}).isEnabled());
+      assert(await one.locator("[data-option=Yes]").getAttribute("data-recommended")==="true","recommended option marked");
+      for(const [kind,input] of [["choice",one],["multi",many],["text",free]]) await questionShot(input,"message-"+kind);
+      assert(await edit.locator(".tq-item").count()===3,"example in code adds no control or ordinal");
+      const readonly=read.locator(".tq-item");
+      await eventually("three viewer explanations",async()=>await readonly.getByText(/editing access is required/i).count()===3);
+      assert(await readonly.locator("button:enabled,input:enabled,textarea:enabled").count()===0,"all viewer inputs disabled");
+      const key="menger.answer.review.";
+      async function answer(suffix,input,value,by="owner") {
+        await eventually("stored answer "+suffix,()=>JSON.stringify(props(id)[key+suffix]?.value)===JSON.stringify(value));
+        const record=props(id)[key+suffix];
+        assert(Object.keys(record).sort().join()==="at,by,value" && record.by===by && record.at>=at,"answer envelope");
+        const seen=card(read,input);
+        await eventually("watched value, author and timestamp",async()=>{
+          const time=seen.locator("[data-field=answer] time");
+          return await time.count()===1 && (await time.getAttribute("datetime"))===new Date(record.at).toISOString()
+            && (await seen.locator("[data-field=answer]").innerText()).split("·").slice(0,2).map(s=>s.trim()).join("|")===
+              (Array.isArray(value) ? value.join(", ") : value)+"|"+by;
+        });
+        return record;
+      }
+      await one.locator("[data-option=Yes]").click(); await answer("open.q1","q1","Yes");
+      await many.getByLabel("Desktop").check(); await many.getByLabel("Phone").check();
+      await many.getByRole("button",{name:"save"}).click(); await answer("checks.surfaces","surfaces",["desk","phone"]);
+      await free.getByRole("textbox").fill("Leave the notes visible.");
+      await free.getByRole("textbox").press("Control+Enter"); await answer("checks.q2","q2","Leave the notes visible.");
+      await questionShot(free,"message-answered");
+      await one.locator("[data-option=Wait]").click(); const changed=await answer("open.q1","q1","Wait");
+      await one.getByRole("button",{name:"clear"}).click();
+      await eventually("clear removes the key and reopens both cards",async()=>!Object.hasOwn(props(id),key+"open.q1")
+        && await one.getAttribute("data-state")==="open" && await card(read,"q1").getAttribute("data-state")==="open");
+      await writer.page.keyboard.press("Control+z");
+      await eventually("undo restores the same answer",()=>JSON.stringify(props(id)[key+"open.q1"])===JSON.stringify(changed));
+      await answer("open.q1","q1","Wait");
+      assert(await card(read,"q1").getByRole("button",{name:"clear"}).isDisabled(),"viewer cannot clear a written answer");
+      // A failed answer keeps the draft. The total JSON of the note is limited to 64 KiB.
+      await free.getByRole("textbox").fill("x".repeat(65000));
+      await free.getByRole("button",{name:"save"}).click();
+      await free.getByText(/65536|64 KiB/).waitFor();
+      assert((await free.getByRole("textbox").inputValue()).length===65000 && props(id)[key+"checks.q2"].value==="Leave the notes visible.","size refusal preserves draft and answer");
+    } finally { await writer.context.close(); await other.context.close(); }
+  });
+
+  await test("deleting_a_response_and_undoing_it_preserves_its_siblings_answers",async()=>{
+    const id=make([cell()]), at=Date.now(), root="menger.answer.review.", reply="menger.reply.review.";
+    const a={value:"One",by:"builder",at}, b={value:"Two",by:"builder",at:at+1};
+    patch(id,{"menger.comment.review":{text:"Review the sidebars",at,x:30,y:120},
+      [reply+"part"]:{text:textQuestion,at},[reply+"part.2"]:{text:textQuestion,at:at+1},
+      [root+"part.q1"]:a,[root+"part.2.q1"]:b});
+    await visit(id,async page=>{
+      const chat=await inChat(page,page.locator('[data-comment="review"]'));
+      await chat.locator('[data-reply="part"] button[aria-label="Delete response"]').click();
+      await eventually("only the first response and its answer were removed",()=>{
+        const kept=props(id); return !kept[reply+"part"] && !kept[root+"part.q1"] && kept[root+"part.2.q1"]?.value==="Two";
+      });
+      await page.keyboard.press("Control+z");
+      await eventually("undo restores the first response and answer",()=>{
+        const kept=props(id); return kept[reply+"part"]?.text===textQuestion && kept[root+"part.q1"]?.at===at && kept[root+"part.2.q1"]?.at===at+1;
+      });
+    });
+  });
+
+  await test("a_question_inside_a_fold_stays_in_the_fold_and_saves",async()=>{
+    const id=make([cell()]), cid="folded";
+    const text=['<m-details summary="Review the sidebar">',"Before the question.",textQuestion,"After the question.","</m-details>"].join("\n\n");
+    patch(id,{["menger.comment."+cid]:{text,at:Date.now(),x:30,y:120}});
+    await visit(id,async page=>{
+      const chat=await inChat(page,page.locator('[data-comment="folded"]'));
+      const fold=chat.getByRole("button",{name:"Review the sidebar"});
+      await fold.waitFor();
+      await eventually("the closed fold is readable",async()=>await chat.locator(".fallback").count()===0);
+      const box=chat.locator(".det-body textarea");
+      assert(await fold.getAttribute("aria-expanded")==="false" && await box.count()===1,"question in the folded body");
+      await fold.click();
+      await box.fill("Keep the outline."); await box.press("Control+Enter");
+      await eventually("answer to folded question",()=>props(id)["menger.answer.folded.open.q1"]?.value==="Keep the outline.");
+      assert(await fold.getAttribute("aria-expanded")==="true" && (await chat.locator(".det-body").innerText()).includes("After the question."),"surrounding prose and disclosure survive the answer");
+    });
+  });
+
+  await test("a_phone_reader_answers_at_full_and_keyboard_height",async()=>{
+    const id=make([cell()]);
+    patch(id,{"menger.comment.phoneask":{x:25,y:90,text:[choiceQuestion,multiQuestion,textQuestion].join("\n\n"),at:Date.now()}});
+    const {page,context}=await openPage("#/note/"+id);
+    try {
+      await allowPortraitCanvas(page);
+      await page.setViewportSize({width:390,height:844}); await page.reload();
+      const pin=page.locator('[data-comment="phoneask"]');
+      await pin.waitFor({state:"attached"}); await pin.evaluate(el=>el.click());
+      const chat=page.locator("[data-comment-chat]");
+      await chat.getByRole("button",{name:"Yes",exact:true}).click();
+      await eventually("phone choice saved",()=>props(id)["menger.answer.phoneask.open.q1"]?.value==="Yes");
+      const targets=chat.locator(".tq-item button, .tq-item .tq-tick, .tq-item textarea");
+      for(const target of await targets.all()) {
+        const b=await target.boundingBox(); assert(b.width>=44 && b.height>=44,"44px question target "+JSON.stringify(b));
+      }
+      const input=chat.locator(".tq-item textarea");
+      await input.focus(); await input.fill("Save with the keyboard up");
+      await shot(page,"questions-390x844");
+      await page.setViewportSize({width:390,height:508});
+      await eventually("short viewport",async()=>(await chat.boundingBox()).height===508);
+      await input.scrollIntoViewIfNeeded();
+      assert(await input.evaluate(el=>el===document.activeElement),"keyboard field stays focused");
+      const save=chat.locator('[data-input=q3] button[data-action=answer]');
+      await save.scrollIntoViewIfNeeded();
+      for(const el of [input,save]) {
+        const r=await el.boundingBox(); assert(r.x>=0 && r.x+r.width<=390 && r.y>=0 && r.y+r.height<=508,"controls fit above keyboard");
+      }
+      await shot(page,"questions-390x508");
+      await save.click(); await eventually("phone text saved",()=>props(id)["menger.answer.phoneask.open.q3"]?.value==="Save with the keyboard up");
+    } finally {await context.close();}
+  });
+
+  await test("the_ticket_questions_panel_shares_all_three_message_controls",async()=>{
+    const file=path.join(path.dirname(session),"reference-questions.md");
+    const decision=choiceQuestion.replace("<m-input>",'<m-decision id="ship">').replace("</m-input>","</m-decision>")
+      .replace("<m-option recommended>Yes",'<m-option name="Yes" recommended>Yes').replace("<m-option>Wait",'<m-option name="Wait">Wait');
+    fs.writeFileSync(file,[decision,multiQuestion,textQuestion.replace("<m-input ",'<m-input id="detail" ')].join("\n\n"));
+    const t=sy("tickets","create","--epic",epic,"--parent",ticket,"--title","Sidebar review","--body","@"+file).find(e=>e.ticket).ticket.id;
+    const {page,context}=await openPage("#/ticket/"+t);
+    try {
+      const panel=page.locator("[data-surface=ticket-questions]");
+      for(const kind of ["choice","multi","text"]) {
+        const card=panel.locator('[data-kind="'+kind+'"]');
+        await card.waitFor();
+        assert(await card.locator("button:enabled").count()>0,"real ticket "+kind+" has controls");
+        await questionShot(card,"ticket-"+kind);
+      }
+      const text=panel.locator('[data-kind=text]');
+      await text.getByRole("textbox").fill("Leave the notes visible.");
+      await text.getByRole("button",{name:"save"}).click();
+      await text.locator("[data-field=answer]").waitFor();
+      await questionShot(text,"ticket-answered");
+    } finally {await context.close();}
+  });
+
   await test("messages_keep_their_words_until_the_renderer_draws_and_when_it_is_missing",async()=>{
     const cid="waiting", id=make([cell()]), at=Date.now();
     patch(id,{["menger.comment."+cid]:{text:"Read the **opening**",x:25,y:90,at},
-      ["menger.reply."+cid+".later"]:{text:"Earlier **reply**",at:at+1}});
+      ["menger.reply."+cid+".later"]:{text:"Earlier **reply**\n\n"+choiceQuestion,at:at+1}});
     for (const missing of [false,true]) {
       // The normal app caches immutable modules in its service worker. Exercise the
       // actual network request in a fresh browser context for each response.
@@ -614,6 +772,7 @@ export default async function(ctx) {
         const fallback=chat.locator(".fallback");
         assert((await fallback.locator("strong").allTextContents()).join(" ")==="opening reply","both visible turns start as sanitized Markdown");
         assert(await fallback.first().isVisible()&&await fallback.last().isVisible(),"opening and reply have layout during the request");
+        assert((await fallback.last().innerText()).includes("Ship the sidebars now?"),"question words precede the controls");
         if (missing) {
           const failed=page.waitForResponse(r=>r.url()===moduleURL&&r.status()===404);
           resume.resolve(); await failed;

@@ -50,7 +50,7 @@
      Written through `ui.author`: the styles stand before the markup so that a save in the middle
      of writing does not compile and nothing half-written is drawn. -->
 <script module>
-  export const uses = ["notes.props", "notes.slot", "notes.watch"];
+  export const uses = ["notes.props", "notes.slot", "notes.watch", "notes.may"];
   const sizes = [[390,844], [768,1024], [1280,800]];
   const validRoute = route => typeof route === "string" && /^#\/[^\s#]*$/.test(route);
   const clamp = z => Math.min(4, Math.max(.125, z));
@@ -58,6 +58,7 @@
   const commentPrefix = "menger.comment.";
   const inkPrefix = "menger.ink.";
   const resolvedPrefix = "menger.resolved.";
+  const answerPrefix = "menger.answer.";
   const replyPrefix = "menger.reply.";
   const PIN_W = 176;
   const UNIT = 256; // note-marker's: a stroke's points are desk pixels times this
@@ -289,6 +290,33 @@
   const replies = $derived(readReplies(kept));
   const repliesOf = id => replies.get(id) ?? [];
   let chat = $state(null), opened = $state(false), area = $state.raw(null);
+  // The canvas owns the records and checks the note's editing grant when a thread opens.
+  let access = $state("checking");
+  $effect(() => {
+    const id = note;
+    let current = true;
+    access = "checking";
+    if (chat) b.call("notes.may", {id, role:"editor"}).then(r => {
+      if (current) access = r.events?.some(e => e.type === "may" && e.held) ? "write" : "read";
+    }).catch(() => { if (current) access = "read"; });
+    return () => { current = false; };
+  });
+  function answerEntries(comment, message) {
+    const prefix = answerPrefix+comment+"."+(message === undefined ? "" : message+".");
+    // A response id can itself contain dots. Its answers belong to the longest
+    // existing response prefix (e.g. "review.2" beside "review").
+    return Object.entries(kept ?? {}).filter(([key]) => {
+      if (!key.startsWith(prefix)) return false;
+      if (message === undefined) return true;
+      for (let dot = key.indexOf(".", prefix.length); dot !== -1; dot = key.indexOf(".", dot+1)) {
+        if (kept[replyPrefix+key.slice(answerPrefix.length,dot)] != null) return false;
+      }
+      return true;
+    });
+  }
+  const answersOf = (comment, message) => Object.fromEntries(answerEntries(comment, message)
+    .map(([key, record]) => [key.slice((answerPrefix+comment+"."+message+".").length), record]));
+  const clearAnswers = (comment, message) => Object.fromEntries(answerEntries(comment, message).map(([key]) => [key, null]));
   const channel = "comment.thread."+crypto.randomUUID();
   const seenComments = $derived(showResolved ? comments : comments.filter(c => !resolved.has(c.id)));
   // Ink: what the note holds, and what note-marker has drawn and is still sending (it says each
@@ -373,6 +401,11 @@
       const comment = v == null && key.startsWith(commentPrefix) ? key.slice(commentPrefix.length) : null;
       const id = comment ?? (v == null && key.startsWith(inkPrefix) ? key.slice(inkPrefix.length) : null);
       if (id && kept?.[resolvedPrefix+id] != null && !Object.hasOwn(patch,resolvedPrefix+id)) more[resolvedPrefix+id] = null;
+      if (v == null && (comment || key.startsWith(replyPrefix))) {
+        const response = key.slice(replyPrefix.length), dot = response.indexOf(".");
+        const answers = comment ? answerEntries(comment) : answerEntries(response.slice(0,dot),response.slice(dot+1));
+        for (const [k] of answers) if (!Object.hasOwn(patch,k)) more[k] = null;
+      }
       if (comment) for (const r of repliesOf(comment)) if (!Object.hasOwn(patch,r.key)) more[r.key] = null;
     }
     const back = before(more);
@@ -510,13 +543,15 @@
   // A write of the reader's own that can be taken back: what it overwrites is read first.
   async function undoable(patch) {
     const undo = before(patch);
-    error = refusal(await b.call("notes.props",{id:note,patch}));
+    const result = await b.call("notes.props",{id:note,patch});
+    error = refusal(result);
+    if (result.events.some(e => e.reason === "forbidden")) access = "read";
     if (!error) act(undo,patch);
     return error;
   }
   async function removeComment(id) {
     await undoable({[commentPrefix+id]:null, ...(resolved.has(id) ? {[resolvedPrefix+id]:null} : {}),
-      ...Object.fromEntries(repliesOf(id).map(r=>[r.key,null]))});
+      ...clearAnswers(id), ...Object.fromEntries(repliesOf(id).map(r=>[r.key,null]))});
   }
   // Resolve a comment, or open it again. The marking it was put on goes with it, unless another
   // comment that is still open is on that marking.
@@ -554,7 +589,7 @@
   const chatOf = $derived(chat == null ? null : seenComments.find(c => c.id === chat) ?? null);
   $effect(() => { if (chat != null && !chatOf) chat = null; });
   const entry = $derived(chatOf && {
-    id: chatOf.id, text: chatOf.text, by: chatOf.by, at: chatOf.at,
+    id: chatOf.id, answers:answersOf(chatOf.id,"open"), text: chatOf.text, by: chatOf.by, at: chatOf.at,
     number: comments.indexOf(chatOf)+1, resolved: resolved.get(chatOf.id),
     about: chatOf.el ? "on "+on(chatOf.el)+(boxes.get(chatOf.id) === null ? " (not on this page now)" : "")
       : chatOf.frame == null ? "on the desk" : "",
@@ -579,7 +614,7 @@
   b.on(channel, async e => {
     const c = chatOf;
     if (!c || c.id !== e.id) {
-      if (e.action === "reply") b.emit(channel+".saved", {id:e.id, request:e.request, error:"The thread has closed."});
+      if (e.action === "reply" || e.action === "answer") b.emit(channel+".saved", {id:e.id, request:e.request, error:"The thread has closed."});
       return;
     }
     switch (e.action) {
@@ -589,7 +624,20 @@
       case "delete": await removeComment(c.id); break;
       case "delete-reply": {
         const reply = repliesOf(c.id).find(r => r.id === e.reply);
-        if (reply) await undoable({[reply.key]:null});
+        if (reply) await undoable({[reply.key]:null, ...clearAnswers(c.id,reply.id)});
+        break;
+      }
+      case "answer": {
+        let reason = "";
+        if (access !== "write") reason = "Editing access is required to answer.";
+        else if (e.message !== "open" && !repliesOf(c.id).some(r => r.id === e.message)) reason = "The message was removed.";
+        else {
+          const key = answerPrefix+c.id+"."+e.message+"."+e.input;
+          const record = e.value === null ? null : {value:e.value, at:Date.now(), by:signed.by ?? ""};
+          try { reason = await undoable({[key]:record}); }
+          catch (err) { reason = String(err?.message ?? err); }
+        }
+        b.emit(channel+".saved", {id:c.id, request:e.request, error:reason});
         break;
       }
       case "reply": {
@@ -886,7 +934,7 @@
     {#if draft && draft.frame==null}{@render composer()}{/if}
   </div>
   {#if opened}
-    <Thread {channel} {note} {reader} entry={JSON.stringify(entry)} replies={JSON.stringify(repliesOf(chat))}
+    <Thread {channel} {note} {reader} {access} entry={JSON.stringify(entry)} replies={JSON.stringify(repliesOf(chat).map(r => ({...r, answers:answersOf(chat,r.id)})))}
       area={JSON.stringify(area)}/>
   {/if}
   <form onsubmit={add}>
