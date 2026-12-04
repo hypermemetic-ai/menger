@@ -2,6 +2,7 @@
      mark, the palette in its own section; a full-height column, so
      the list scrolls in its own box under its head. #/queue: queue-page.
      APP-121: the page supplies the signed-in reader’s waiting note threads and their titles.
+     APP-123: each with its note and thread, so the queue groups them by note and answers in place.
      SV-4: real Svelte (svelte/1), page-queue.rhx's port (ui/retired-rhx/). -->
 <script module>
   export const suite = "questions";
@@ -54,7 +55,7 @@
     return all;
   });
   const threads=$derived(waiting.rows.filter(t=>!t.resolved && (t.to_whom===reader || t.to_whom===identity?.principal) && names.has(t.id)).map(t=>({
-    key:"note:"+t.thread,place:names.get(t.id),question:t.question,kind:"note thread",time:t.at,
+    key:"note:"+t.thread,note:t.id,thread:t.thread,place:names.get(t.id),question:t.question,kind:"note thread",time:t.at,
     href:"#/note/"+t.id+"?thread="+encodeURIComponent(t.thread)
   })));
 </script>

@@ -349,6 +349,94 @@ export default async function(ctx) {
     });
   });
 
+  // Owner, 2026-12-04: "make it so comments and marks can be \"resolved\"".
+  await test("a_comment_and_a_mark_are_resolved_kept_and_opened_again",async()=>{
+    const id=make([cell()]);
+    const comment=()=>Object.entries(props(id)).filter(([k,v])=>k.startsWith("menger.comment.")&&v).map(([k,v])=>({...v,id:k.slice("menger.comment.".length)}))[0];
+    const done=key=>{const v=props(id)["menger.resolved."+key.replace(/^menger\.ink\./,"")]; return v!=null&&v!==false;};
+    await visit(id,async p=>{
+      const art='[data-frame-id="phone"]', cover=art+" [data-frame-cover]", toggle=p.getByRole("button",{name:"Comment",exact:true});
+      const tool=name=>p.getByRole("button",{name,exact:true}), count=p.locator("[data-resolved-count]");
+      const onDesk=key=>p.locator('[data-ink-surface="canvas"] polyline[data-ink="'+key+'"]'), onNote=key=>p.locator('[data-ink-surface="note"] polyline[data-ink="'+key+'"]');
+      const button=frame(p).locator('[data-id="'+ticket+'"] [data-action="tickets.snooze"]');
+      await button.waitFor(); await p.locator(cover).waitFor();
+      const e=await button.boundingBox();
+      const cx=Math.round(e.x+e.width/2), cy=Math.round(e.y+e.height/2), rx=Math.round(e.width/2)+7, ry=Math.round(e.height/2)+7;
+      // Three marks: a loop round a button, a line on the empty desk, a line over the note's text.
+      await marker(p).click();
+      const drawn=async pts=>{const before=keys(id); await draw(p,pts); let key; await eventually("the mark is kept",()=>!!(key=keys(id).find(k=>!before.includes(k)))); return key;};
+      const loop=await drawn(Array.from({length:41},(_,i)=>[Math.round(cx+rx*Math.cos(i*Math.PI/20)),Math.round(cy+ry*Math.sin(i*Math.PI/20))]));
+      const d=await bounds(p,viewport), n=await bounds(p,col);
+      const dx=Math.round(d.x+d.width-150), dy=Math.round(d.y+d.height-120), nx=Math.round(n.x+60), ny=Math.round(n.y+220);
+      const line=await drawn([[dx,dy],[dx+50,dy],[dx+100,dy]]);
+      const words=await drawn([[nx,ny],[nx+50,ny],[nx+100,ny]]);
+      await eventually("all three are drawn",async()=>await onDesk(loop).count()>0&&await onDesk(line).count()>0&&await onNote(words).count()>0);
+      assert(await count.count()===0,"nothing is resolved, and the bar counts nothing");
+      // A comment on the loop.
+      await toggle.click();
+      await p.mouse.click(cx,cy);
+      await p.locator(art+" [data-comment-draft] textarea").waitFor();
+      await p.keyboard.type("Move this"); await p.keyboard.press("Enter");
+      await eventually("the comment names its marking",()=>comment()?.mark===loop.slice("menger.ink.".length));
+      const c=comment(), pin=p.locator(art+' [data-comment="'+c.id+'"]');
+      await pin.waitFor();
+      await p.keyboard.press("Escape");
+      // Its tick resolves it and the marking it is on: both are kept, neither is drawn.
+      await pin.getByRole("button",{name:"Resolve comment"}).click();
+      await eventually("the comment and its marking are resolved",()=>done(c.id)&&done(loop));
+      await eventually("neither is drawn",async()=>await pin.count()===0&&await onDesk(loop).count()===0&&await p.locator(art+" [data-comment-target]").count()===0);
+      assert(comment()?.text==="Move this"&&keys(id).includes(loop),"both are still in the note");
+      assert(Number.isFinite(props(id)["menger.resolved."+c.id].at),"the record says when");
+      await eventually("the bar counts them",async()=>(await count.textContent()).trim()==="2 resolved");
+      assert(await onDesk(line).count()>0&&await onNote(words).count()>0,"the open marks are still drawn");
+      // The marker's Resolve: a press on a mark, on the desk and over the note's text.
+      await marker(p).click();
+      await tool("Resolve").click();
+      await p.mouse.click(dx+50,dy);
+      await eventually("the desk's line is resolved and not drawn",async()=>done(line)&&await onDesk(line).count()===0);
+      await p.mouse.click(nx+50,ny);
+      await eventually("the line over the text is resolved and not drawn",async()=>done(words)&&await onNote(words).count()===0);
+      await eventually("four are counted",async()=>(await count.textContent()).trim()==="4 resolved");
+      assert(keys(id).length===3,"no mark was erased by resolving it");
+      // A press with Resolve where nothing is drawn does nothing, and the eraser does not meet a mark that is not drawn.
+      await p.mouse.click(dx+50,dy);
+      await tool("Erase").click();
+      await p.mouse.click(dx+50,dy);
+      await p.waitForTimeout(400);
+      assert(keys(id).length===3&&done(line),"a resolved mark that is not shown is neither erased nor opened");
+      await p.keyboard.press("Escape");
+      // The count shows them, faint, each said to be resolved.
+      await count.click();
+      await eventually("the resolved are shown",async()=>await pin.getAttribute("data-resolved")===""&&await onDesk(loop).first().getAttribute("data-resolved")===""&&
+        await onDesk(line).first().getAttribute("data-resolved")===""&&await onNote(words).first().getAttribute("data-resolved")==="");
+      assert(await count.getAttribute("aria-pressed")==="true"&&(await pin.locator("[data-comment-resolved]").textContent()).trim()==="resolved","the pin says it is resolved");
+      near(Number(await onDesk(line).first().evaluate(l=>getComputedStyle(l).opacity)),.3,"a resolved mark is faint",.01);
+      // Open again: the comment takes its marking with it.
+      await pin.getByRole("button",{name:"Open comment again"}).click();
+      await eventually("the comment and its marking are open",async()=>!done(c.id)&&!done(loop)&&await pin.getAttribute("data-resolved")===null&&await onDesk(loop).first().getAttribute("data-resolved")===null);
+      // And a mark, by a press with Resolve while the resolved are shown.
+      await marker(p).click();
+      await tool("Resolve").click();
+      await p.mouse.click(dx+50,dy);
+      await eventually("the desk's line is open again",async()=>!done(line)&&await onDesk(line).first().getAttribute("data-resolved")===null);
+      await eventually("one is left",async()=>(await count.textContent()).trim()==="1 resolved");
+      // A resolved mark that is shown is erased whole: what said it was resolved goes with it.
+      await tool("Erase").click();
+      await p.mouse.click(nx+50,ny);
+      await eventually("the mark and its resolution are gone",()=>!keys(id).includes(words)&&!done(words));
+      await eventually("nothing is resolved: the count is gone",async()=>await count.count()===0);
+      await p.keyboard.press("Escape");
+      // Another writer, an agent, resolves by the same key and may say who and what was done.
+      patch(id,{["menger.resolved."+c.id]:{at:Date.now(),by:"builder",say:"moved under the title"}});
+      await eventually("the comment is not drawn and is counted",async()=>await pin.count()===0&&(await count.textContent()).trim()==="1 resolved");
+      await count.click();
+      await eventually("shown, it says who resolved it and what was done",async()=>(await pin.locator("[data-comment-resolved]").textContent()).trim()==="resolved by builder: moved under the title");
+      // Deleted, it takes its resolution with it.
+      await pin.getByRole("button",{name:"Delete comment"}).click();
+      await eventually("the comment and its resolution are gone",()=>!comment()&&!done(c.id));
+    });
+  });
+
   await test("the_marker_s_tools_float_over_the_desk_beside_the_live_pages_bar_or_under_it",async()=>{
     const id=make([cell()]);
     await visit(id,async p=>{

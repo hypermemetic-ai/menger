@@ -6,6 +6,10 @@
      stack with its comments, in the order they were made. This component takes the pointer, writes
      the stroke, says it to the canvas as the pen lifts (`canvas.ink`), and draws the part over the
      note's text and the stroke being drawn. A stroke's id begins with the time it was made.
+     Resolved (owner, 2026-12-04: "make it so comments and marks can be \"resolved\""): Resolve, beside
+     Erase, and a press on a mark writes `menger.resolved.<its id>`: the mark is kept and not drawn.
+     live-canvas counts the resolved and says when they are shown (`canvas.resolved`); shown, they
+     are faint, and a press with Resolve opens one again. Erase and Undo take a mark's key with it.
      One tool is open at a time and Escape leaves it (owner: "esc should exit an open tool"). -->
 <script module>
   export const uses = ["notes.props"];
@@ -13,6 +17,8 @@
   const colors = {accent:"Blue", warn:"Red", live:"Green"};
   const sides = ["note","canvas"];
   const prefix = "menger.ink.";
+  const resolvedPrefix = "menger.resolved.";
+  const resolvedKey = key => resolvedPrefix+key.slice(prefix.length);
   const pointList = pts => pts.map(p => p.join(",")).join(" ");
   // A stroke's id: `t`, the time in base 36 (nine places), then ten random hex. One written
   // before layers has no time and lies under the rest.
@@ -143,6 +149,12 @@
   const ink=$derived(Object.entries({...sending,...stored}).filter(([key])=>key.startsWith(prefix))
     .map(([key,value])=>[key,strokeOf(value)]).filter(([,v])=>v)
     .sort(([a],[b])=>inkTime(a)-inkTime(b) || (a<b ? -1 : a>b ? 1 : 0)));
+  // A resolved mark is kept and not drawn, nor met by the eraser, until live-canvas says they are shown.
+  const isResolved=key=>{ const v=stored[resolvedKey(key)]; return v!=null && v!==false; };
+  let showResolved=$state(false), resolver=$state(false);
+  b.on("canvas.resolved",e=>{ if(e.note===note) showResolved=!!e.show; });
+  b.emit("canvas.resolved.ask",{note});
+  const seen=$derived(showResolved ? ink : ink.filter(([key])=>!isResolved(key)));
   const newest=$derived(history.findLast(key=>Object.hasOwn(stored,key) || Object.hasOwn(sending,key)));
   const lastOwn=$derived(Object.hasOwn(stored,newest) ? newest : null);
   $effect(()=>{
@@ -153,7 +165,7 @@
   let layer=$state(null), geometry=$state(null), pending=$state([]), error=$state("");
   let pointer=null, captured, editor, column, desk, navigating=false;
   let glyphLocations=new Map();
-  function toggle() { active=!active; eraser=false; pending=[]; pointer=null; if (active) b.emit("canvas.tool",{note,tool:"marker"}); }
+  function toggle() { active=!active; eraser=false; resolver=false; pending=[]; pointer=null; if (active) b.emit("canvas.tool",{note,tool:"marker"}); }
   b.keys({m:{to:toggle,label:"Toggle note marker"}});
   b.on("canvas.tool",e=>{ if (e.note===note && e.tool!=="marker" && active) toggle(); });
   $effect(()=>{ if (active) return b.keys({escape:{to:()=>{ if (active) toggle(); },in_inputs:true,only:true,label:"Leave the marker"}}); });
@@ -216,34 +228,39 @@
     const r=layer.getBoundingClientRect();
     return [e.clientX-r.left,e.clientY-r.top];
   };
-  async function patch(key,value) {
+  async function patch(key,value,more) {
     error="";
     let r;
-    try { r=await b.call("notes.props",{id:note,patch:{[key]:value}}); }
+    try { r=await b.call("notes.props",{id:note,patch:{[key]:value,...more}}); }
     catch (e) { error=e.message || "Could not save drawing."; return false; }
     const refusal=r.events.find(e=>["refused","error"].includes(e.type));
     if (r.ok && !refusal) return true;
     const message=refusal?.message ?? r.message ?? "Could not save drawing.";
     error=/65536|64\s*ki?b|too.large|held to/i.test(message) ? "This note’s drawings are full." : message;
   }
-  function erase(p) {
-    for (const [key,stroke] of [...ink].reverse()) for (const side of sides) {
+  // A mark that goes takes what said it was resolved.
+  const drop=key=>patch(key,null,isResolved(key) ? {[resolvedKey(key)]:null} : undefined);
+  // The newest mark drawn under a point.
+  function hit(p) {
+    for (const [key,stroke] of [...seen].reverse()) for (const side of sides) {
       const s=projection(side,stroke);
       if (!s || !inside(p,s)) continue;
       for (const part of stroke[side]) {
       const q=project(p,s), [x,y,w,h]=part.clip;
       if (!inside(q,{x,y,w,h})) continue;
-      if (part.p.some((v,i)=>distance(q,v,part.p[i-1]??v)<=part.w/2+5*UNIT/s.z)) {
-        patch(key,null); return;
-      }
+      if (part.p.some((v,i)=>distance(q,v,part.p[i-1]??v)<=part.w/2+5*UNIT/s.z)) return key;
       }
     }
+    return null;
   }
+  function erase(p) { const key=hit(p); if (key) drop(key); }
+  function resolve(p) { const key=hit(p); if (key) patch(resolvedKey(key),isResolved(key) ? null : {at:Date.now()}); }
   function start(e) {
     if (navigating || e.button!==0 || pointer!==null) return;
     measure(); if(!geometry) return;
     e.preventDefault();
     if (eraser) { erase(pos(e)); return; }
+    if (resolver) { resolve(pos(e)); return; }
     captured=geometry; pointer=e.pointerId; pending=[pos(e)];
     layer.setPointerCapture(pointer);
   }
@@ -328,7 +345,7 @@
     {#each ["note"] as side}
       {@const s=geometry[side]}
       <svg data-ink-surface={side} x={s.x} y={s.y} width={s.w} height={s.h} overflow="hidden">
-        {#each ink as [key,stroke] (key)}
+        {#each seen as [key,stroke] (key)}
           {@const surface=projection(side,stroke)}
           {#if surface && stroke[side].length}
               {@const clip='ink-'+note+'-'+side+'-'+encodeURIComponent(key)}
@@ -336,7 +353,7 @@
             <g transform={'translate('+(surface.ox-s.x)+' '+(surface.oy-s.y)+') scale('+s.z/UNIT+')'}>
               <defs><clipPath id={clip}><rect x={box[0]} y={box[1]} width={box[2]} height={box[3]}/></clipPath></defs>
               {#each stroke[side] as part}
-                <polyline data-ink={key} points={pointList(part.p)} clip-path={'url(#'+clip+')'}
+                <polyline data-ink={key} data-resolved={isResolved(key) ? "" : undefined} points={pointList(part.p)} clip-path={'url(#'+clip+')'}
                   stroke={'var(--'+stroke.color+')'} stroke-width={part.w}/>
               {/each}
             </g>
@@ -352,11 +369,12 @@
   <button aria-pressed={active} title="Toggle marker (M). Escape leaves." onclick={toggle}>Marker <kbd>M</kbd></button>
   {#if active}
     {#each Object.entries(colors) as [token,label]}
-      <button class="swatch" style:--swatch={'var(--'+token+')'} aria-label={label} aria-pressed={color===token && !eraser} onclick={()=>{color=token;eraser=false;}}></button>
+      <button class="swatch" style:--swatch={'var(--'+token+')'} aria-label={label} aria-pressed={color===token && !eraser && !resolver} onclick={()=>{color=token;eraser=false;resolver=false;}}></button>
     {/each}
     <select aria-label="Marker width" bind:value={width}><option value={3}>Fine</option><option value={7}>Broad</option></select>
-    <button aria-pressed={eraser} onclick={()=>eraser=!eraser}>Erase</button>
-    <button disabled={!lastOwn} onclick={()=>patch(lastOwn,null)}>Undo</button>
+    <button aria-pressed={eraser} onclick={()=>{eraser=!eraser;resolver=false;}}>Erase</button>
+    <button aria-pressed={resolver} title="Press a mark to resolve it: it is kept and not drawn. With the resolved shown, a press opens one again." onclick={()=>{resolver=!resolver;eraser=false;}}>Resolve</button>
+    <button disabled={!lastOwn} onclick={()=>drop(lastOwn)}>Undo</button>
   {/if}
   {#if error}<span role="alert">{error}</span>{/if}
 </div>
@@ -364,6 +382,7 @@
   .ink { z-index:2; position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
   .ink[data-active=true] { pointer-events:all; touch-action:none; cursor:crosshair; }
   polyline { fill:none; stroke-linecap:round; stroke-linejoin:round; }
+  polyline[data-resolved] { opacity:.3; }
   .tools { box-sizing:border-box; position:absolute; z-index:3; display:flex; align-items:center; flex-wrap:wrap; gap:5px; padding:6px 9px; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius); pointer-events:auto; }
   button, select { font:13px var(--font-text); color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); padding:4px 7px; cursor:pointer; }
   button[aria-pressed=true] { border-color:var(--ink); }
