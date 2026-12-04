@@ -149,6 +149,7 @@ export default async (ctx) => {
     // The bar's button, on the queue.
     await page.evaluate(() => (location.hash = "#/queue"));
     await eventually("the queue", async () => (await page.locator("[data-surface=queue-page]").count()) > 0, 8_000);
+    await page.locator(`${BAR} [data-action="side.fold"]`).click();
     await page.locator(`${BAR} [data-action="palette.open"]`).click();
     await field(page).waitFor();
     await page.keyboard.type("zimvar");
@@ -165,13 +166,12 @@ export default async (ctx) => {
     await page.keyboard.press("Escape");
     // The sidebar's field: enter goes to the search page with the words.
     const side = page.locator(`${BAR} [data-form=search] input`);
-    if (await side.count()) {
-      await side.fill("zimvar");
-      await side.press("Enter");
-      await eventually("the sidebar's field opens the search page", async () => (await hash(page)) === "#/search/zimvar" && (await pal(page).getAttribute("data-place")) === "page", 8_000);
-      const bySide = await settled(page, "from the sidebar", all);
-      assert(JSON.stringify(bySide) === JSON.stringify(inPage), `the sidebar's: ${JSON.stringify(bySide)} vs ${JSON.stringify(inPage)}`);
-    }
+    await page.locator(`${BAR} [data-action="side.fold"]`).click();
+    await side.fill("zimvar");
+    await side.press("Enter");
+    await eventually("the sidebar's field opens the search page", async () => (await hash(page)) === "#/search/zimvar" && (await pal(page).getAttribute("data-place")) === "page", 8_000);
+    const bySide = await settled(page, "from the sidebar", all);
+    assert(JSON.stringify(bySide) === JSON.stringify(inPage), `the sidebar's: ${JSON.stringify(bySide)} vs the page's ${JSON.stringify(inPage)}`);
     for (const [name, got] of [["ctrl+k", byKey], ["the button", byButton], ["the slash", bySlash]]) assert(JSON.stringify(got) === JSON.stringify(inPage), `${name}: ${JSON.stringify(got)} vs the page's ${JSON.stringify(inPage)}`);
     await context.close();
   });

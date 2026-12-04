@@ -46,6 +46,8 @@ export default async (ctx) => {
   /** The route, with the spy in before the page's scripts. */
   async function at(route, ready) {
     const { context, page } = await openPage(route);
+    // The sweep focuses the full sidebar’s input and jump button on each route.
+    await context.addInitScript(() => localStorage.setItem("menger.side", "wide"));
     await context.addInitScript(SPY);
     await page.reload();
     await eventually(`${route} is drawn`, () => ready(page), 8_000);
@@ -59,8 +61,11 @@ export default async (ctx) => {
   async function focus(page, where) {
     await page.evaluate(() => document.activeElement?.blur?.());
     if (where === "editor") await page.evaluate((s) => { const v = document.querySelector(s).editorView; v.focus(); v.dispatch({ selection: { anchor: v.state.doc.length } }); }, BODY);
-    else if (where === "input") await page.locator("[data-surface=app-top] [data-form=search] input").focus();
-    else if (where === "button") await page.locator('[data-surface=app-top] [data-action="palette.open"]').focus();
+    else if (where === "input" || where === "button") {
+      const el = page.locator(where === "input" ? "[data-surface=app-top] [data-form=search] input" : '[data-surface=app-top] [data-action="palette.open"]');
+      await el.focus();
+      assert(await el.evaluate(e => e === document.activeElement), `focus reached the sidebar ${where}`);
+    }
     else await page.evaluate(() => document.body.focus());
   }
   /** One press: what the spy saw. */
@@ -179,8 +184,14 @@ export default async (ctx) => {
   await test("the_global_keys_are_one_registry_on_every_page", async () => {
     const ui = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "..", "ui");
     const slots = JSON.parse(fs.readFileSync(path.join(ui, "slots.json"), "utf8"));
-    const bare = Object.entries(slots).filter(([, s]) => "palette" in s && s.top !== "app-top").map(([l]) => l);
-    assert(bare.length === 0, `a layout's top is not app-top, so it has no global keys: ${bare.join(", ")}`);
+    const routes = JSON.parse(fs.readFileSync(path.join(ui, "routes.json"), "utf8"));
+    assert(slots["app-frame"].top === "app-top", "the shared frame carries the global keys");
+    for (const [layout, sections] of Object.entries(slots)) {
+      if (!sections.palette) continue;
+      const plain = Object.entries(routes).filter(([route, page]) => route.startsWith("#/alone/") && page === layout);
+      assert(plain.length && plain.every(([route]) => routes[route.replace("#/alone/", "#/")] === "app-frame"),
+        `every framed route for ${layout} carries the global keys`);
+    }
     assert(fs.readFileSync(path.join(ui, "src", "app-top.svelte"), "utf8").includes('"plexus-ui:keys-global"'), "app-top places keys-global");
     const GLOBAL = ["ctrl+k", "ctrl+shift+l", "shift+meta+l", "g n", "ctrl+alt+n", "alt+meta+n", "ctrl+s", "meta+s", "ctrl+e", "ctrl+\\", "meta+\\"];
     const id = make("keys everywhere", "a body\n");

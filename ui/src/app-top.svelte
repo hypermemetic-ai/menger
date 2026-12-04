@@ -31,7 +31,7 @@
      page ends above it), is out of the way while a field outside it is typed in on a touch screen
      (`[data-typing]`, `--foot` 0), and, drawn alone in a frame (a ticket's drafts view), stands at the
      foot of an empty stage. Take A: on a phone the bar floats, inset from the edges with the page's ground around it, and its four places (Tickets, Notes, Queue, More) are icons alone; Search and Studio are under More (owner, 2026-12-04: "search can also be in the ...").
-     APP-132 (owner, 2026-12-04: "sidebars generally neex to be custom and really tiny or hidden"): from 721 px the
+     APP-132 (owner, 2026-12-04: "sidebars generally neex to be custom and really tiny or hidden"): above 721 px the
      sidebar is a 48 px rail of icons unless the reader pinned it (`menger.side` = `wide`, as the fold kept it
      before; anything else is the rail). Its control, or ctrl+\ (`side.toggle`, keys-global), opens it to its
      full width over the page (`[data-over]`: the body's padding does not change, so nothing moves); there
@@ -41,8 +41,7 @@
      said is not read for the next. `none` draws no sidebar whatever the pin says, and one control at the top
      left corner (`[data-action=side.show]`) that opens it over the page; `full` draws it wide for a reader who
      has not folded it by hand; `holds` names a bundle component placed under the places while the bar is open
-     (`[data-field=own]`, a bound mark: the board its tree, a ticket its sections). The root wears `.wide` or
-     `.noside` (ui/index.html: `--side` 224 px, 0, else 48 px). Marks: `[data-side=rail|wide|none]`,
+     (`[data-field=own]`, a bound mark: the board its tree, a ticket its sections). Its desktop mode sets the frame’s existing `--side` width. Marks: `[data-side=rail|wide|none]`,
      `[data-over]`, `[data-thin]` (the words are not shown). The phone's bar is not changed. -->
 <script module>
   export const suite = "core";
@@ -68,11 +67,11 @@
   import MediaPicker from "plexus-ui:media-picker";
   import TicketMenu from "plexus-ui:ticket-menu";
   import WaitingNote from "plexus-ui:waiting-note";
-  import { capsOf } from "./keys-global.svelte";
+  import { capsOf, sidebarMedia } from "./keys-global.svelte";
   import { livePages, pagesOf } from "./page-list.svelte";
   import { resolvePage } from "./app-frame.svelte";
 
-  let { here = "board", filter = null } = $props();
+  let { here = "board", filter = null, frametop = null } = $props();
   const b = bus();
   // APP-126: alone in a frame the bar has no page above it: an empty stage gives it one to stand under.
   const framed = /^\/frame(\/|$)/.test(location.pathname);
@@ -89,14 +88,6 @@
     read();
     return () => { removeEventListener("focusin", later); removeEventListener("focusout", later); touch.removeEventListener("change", read); };
   });
-  $effect(() => {
-    const phone = matchMedia("(max-width: 720px)"), root = document.documentElement.style;
-    const foot = typing ? "0px" : FOOT ? `calc(${FOOT}px + env(safe-area-inset-bottom, 0px))` : "0px";
-    const set = () => (phone.matches ? root.setProperty("--foot", foot) : root.removeProperty("--foot"));
-    set();
-    phone.addEventListener("change", set);
-    return () => { phone.removeEventListener("change", set); root.removeProperty("--foot"); };
-  });
   // APP-132: the sidebar is a rail of icons unless the reader pinned it wide; kept in this browser, worn on the
   // root so every page's width follows. A page may say its own (`side.page`): none at all, or what it holds.
   let kept = $state(null);
@@ -104,23 +95,90 @@
   let over = $state(false);
   let said = $state(null);
   b.on("side.page", (d) => (said = d ?? null), { last: true });
-  const want = $derived(said && said.here === here ? said : null);
-  const mode = $derived(want?.mode === "none" ? "none" : kept === "wide" || (want?.mode === "full" && kept !== "thin") ? "wide" : "rail");
-  const lies = $derived(over && mode !== "wide");
+  const want = $derived(said?.here === here ? said : null);
+  const desk = matchMedia(sidebarMedia);
+  let desktop = $state(desk.matches);
+  $effect(() => {
+    const resize = () => { desktop = desk.matches; if (!desktop) over = false; };
+    desk.addEventListener("change", resize);
+    return () => desk.removeEventListener("change", resize);
+  });
+  const embedded = window.parent !== window && !framed;
+  const mode = $derived.by(() => {
+    if (embedded || want?.mode === "none") return "none";
+    if (kept === "wide" || (want?.mode === "full" && kept !== "thin")) return "wide";
+    return "rail";
+  });
+  const lies = $derived(desktop && over && mode !== "wide");
   // The words are not shown: the rail, or nothing at all.
   const thin = $derived(mode !== "wide" && !over);
-  const own = $derived(!thin && want?.holds?.component ? want.holds : null);
-  const ownProps = $derived(Object.fromEntries(Object.entries(own?.props ?? {}).filter(([, v]) => v != null).map(([k, v]) => ["data-" + k.toLowerCase(), String(v)])));
-  $effect(() => { const c = document.documentElement.classList; c.toggle("wide", mode === "wide"); c.toggle("noside", mode === "none"); });
-  const desk = matchMedia("(min-width: 721px) and (min-height: 521px)");
+  const own = $derived(desktop && !thin && want?.holds?.component ? want.holds : null);
+  const ownProps = $derived.by(() => {
+    const attrs = {};
+    for (const [key, value] of Object.entries(own?.props ?? {})) {
+      if (value != null) attrs["data-" + key.toLowerCase()] = String(value);
+    }
+    return attrs;
+  });
   let top = $state(null);
-  b.on("side.toggle", () => { if (desk.matches) fold(); });
+  // The frame owns the page's reserved space. A sample top on the sheet cannot resize the real page.
+  $effect(() => {
+    if (!frametop && !framed) return;
+    const root = document.documentElement.style;
+    const phone = matchMedia("(max-width: 721px)");
+    const landscape = matchMedia("(max-height: 520px) and (orientation: landscape)");
+    const width = { rail: "48px", wide: "224px", none: "0px" }[mode];
+    const foot = typing ? "0px" : `calc(${FOOT}px + env(safe-area-inset-bottom, 0px))`;
+    function size() {
+      if (desk.matches && !framed) root.setProperty("--side", width);
+      else if (phone.matches && !landscape.matches) root.setProperty("--side", "0px");
+      else root.removeProperty("--side");
+      if (phone.matches) root.setProperty("--foot", foot);
+      else root.removeProperty("--foot");
+    }
+    const queries = [desk, phone, landscape];
+    size();
+    for (const query of queries) query.addEventListener("change", size);
+    return () => {
+      for (const query of queries) query.removeEventListener("change", size);
+      root.removeProperty("--side");
+      root.removeProperty("--foot");
+    };
+  });
+  b.on("palette.open", () => { over = false; });
+  b.on("note.open", () => { over = false; });
+  b.on("side.toggle", () => { if (desktop && frametop) fold(); });
   $effect(() => {
     if (!lies) return;
-    const away = (e) => { if (!e.composedPath().includes(top)) over = false; };
+    const away = e => { if (!e.composedPath().includes(top)) over = false; };
+    // A press inside the canvas iframe lands in its own document.
+    let timer;
+    const intoFrame = () => { timer = setTimeout(() => { if (document.activeElement instanceof HTMLIFrameElement) over = false; }, 0); };
     addEventListener("pointerdown", away, true);
-    const off = b.keys({ escape: { to: () => (over = false), in_inputs: true, only: true, label: "close the sidebar" } });
-    return () => { removeEventListener("pointerdown", away, true); off?.(); };
+    addEventListener("blur", intoFrame);
+    const off = b.keys({ escape: { to: closeSidebar, in_inputs: true, only: true, label: "close the sidebar" } });
+    return () => {
+      removeEventListener("pointerdown", away, true);
+      removeEventListener("blur", intoFrame);
+      clearTimeout(timer);
+      off();
+    };
+  });
+  // Where the page hides the places, each still has a single key. Use their rail order.
+  // The engine leaves plain digits to a field or editor and lists these bindings under ?.
+  $effect(() => {
+    if (!desktop || mode !== "none" || lies || !frametop || !top) return;
+    const keys = {};
+    for (const [i, place] of [...top.querySelectorAll(".side-link, .top-pages-toggle")].entries()) {
+      keys[String(i + 1)] = {
+        label: place.title || place.textContent.trim(),
+        to: () => {
+          if (place === toggle || (onTickets && place.getAttribute("href") === "#/board")) over = true;
+          place.click();
+        },
+      };
+    }
+    return b.keys(keys);
   });
   // The mark of where you are slides to it; it never jumps.
   let sideNav = $state(null), mark = $state("none"), markOn = $state(false);
@@ -175,8 +233,22 @@
   });
   const keep = (v) => { kept = v; try { localStorage.setItem("menger.side", v); } catch { /* this page only */ } };
   /** The control and its key: pinned, it folds to the rail; else it opens over the page, and closes. */
-  function fold() { if (mode === "wide") { keep("thin"); over = false; } else over = !over; }
-  function pin() { keep("wide"); over = false; }
+  function closeSidebar() {
+    over = false;
+    open = false;
+    tree = false;
+    tick().then(() => top?.querySelector(".side-fold")?.focus({ preventScroll: true }));
+  }
+  function fold() {
+    if (!over && mode !== "wide") {
+      over = true;
+      tick().then(() => top?.querySelector(".side-fold")?.focus({ preventScroll: true }));
+      return;
+    }
+    if (mode === "wide") keep("thin");
+    closeSidebar();
+  }
+  function pin() { keep("wide"); closeSidebar(); }
   const born = live({ snapshot: "tickets.health", params: {}, changes: "tickets.watch", changes_params: { membership: true },
                       key: "id", on: { health: "upsert:.", entered: "upsert:." } });
   const gone = live({ snapshot: "tickets.health", params: {}, changes: "tickets.watch", changes_params: { membership: true },
@@ -255,6 +327,11 @@
     open = false;
     if (refocus) toggle?.focus();
   }
+  function openTool(topic) {
+    hide(false);
+    over = false;
+    b.emit(topic, {});
+  }
   function go(p) {
     if (!p) return;
     hide(false);
@@ -304,9 +381,9 @@
 {#if framed}<div class="frame-stage" aria-hidden="true"></div>{/if}
 <header class="app-top" data-surface="app-top" bind:this={top} data-side={mode} data-over={lies ? "" : undefined} data-thin={thin ? "" : undefined} data-open={open ? "" : undefined} data-typing={typing ? "" : undefined}>
   <div class="side-head">
-    <button class="side-fold" type="button" data-action="side.fold" aria-expanded={!thin} aria-label={thin ? "Open sidebar" : "Fold sidebar"} title={(thin ? "open the sidebar (" : "fold the sidebar (") + capsOf("side.toggle").join("+") + ")"} onclick={fold}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path class="fold-bar" d="M9 5v14"/></svg></button>
+    <button class="side-fold" type="button" data-action={desktop && mode === "none" && !lies ? "side.show" : "side.fold"} aria-expanded={!thin} aria-label={thin ? "Open sidebar" : lies ? "Close sidebar" : "Fold sidebar"} title={mode === "none" && thin ? "Open sidebar (" + capsOf("side.toggle").join("+") + "). Keys 1–6 open its places." : "Toggle sidebar (" + capsOf("side.toggle").join("+") + ")"} onclick={fold}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path class="fold-bar" d="M9 5v14"/></svg></button>
     <a class="brand" href="#/">menger</a>
-    {#if lies && mode === "rail"}<button class="side-pin" type="button" data-action="side.pin" aria-label="Keep the sidebar open" title="keep the sidebar open, beside the page" onclick={pin}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg></button>{/if}
+    {#if lies && mode === "rail"}<button class="side-pin" type="button" data-action="side.pin" aria-label="Keep the sidebar open" title="Keep the sidebar open beside the page" onclick={pin}>Keep open</button>{/if}
   </div>
   <div class="top-org"><SearchSelect label="Active organization" value={chosen} disabled={!orgReady} onpick={chooseOrg}
     options={organizationChoices(options, { value: "", label: "All organizations" }, principal)}/></div>
@@ -316,7 +393,7 @@
   <nav class="side-main" aria-label="Main" bind:this={sideNav}>
     <i class="side-mark" aria-hidden="true" style:transform={mark} style:opacity={markOn ? 1 : 0}></i>
     <a class="side-link" href="#/board" aria-expanded={onTickets ? tree : undefined} onclick={(e) => { if (onTickets && !e.metaKey && !e.ctrlKey) { e.preventDefault(); tree = !tree; } }} aria-current={/^#\/(board|f|ticket|t)\b/.test(hash) ? "page" : undefined} title={thin ? "Tickets" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Tickets</span></a>
-    <a class="side-link" href="#/" onclick={(e) => { if (/^#\/note\b/.test(hash)) { e.preventDefault(); b.emit("notes.list", {}); } }} aria-current={hash === "#/" || /^#\/(note|edit|doc)\b/.test(hash) ? "page" : undefined} title={thin ? "Notes" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg><span>Notes</span></a>
+    <a class="side-link" href="#/" onclick={(e) => { if (!e.metaKey && !e.ctrlKey && (want?.notes || /^#\/note\b/.test(hash))) { e.preventDefault(); over = false; b.emit("notes.list", {}); } }} aria-current={hash === "#/" || /^#\/(note|edit|doc)\b/.test(hash) ? "page" : undefined} title={thin ? "Notes" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg><span>Notes</span></a>
     <a class="side-link" href="#/queue" aria-current={hash === "#/queue" || hash.startsWith("#/queue") ? "page" : undefined} title={thin ? "Queue" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Queue</span></a>
     <a class="side-link" href="#/search" aria-current={hash === "#/search" || hash.startsWith("#/search") ? "page" : undefined} title={thin ? "Search" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5"/></svg><span>Search</span></a>
     <a class="side-link" href="#/studio" aria-current={hash === "#/studio" || hash.startsWith("#/studio") ? "page" : undefined} title={thin ? "Studio" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z"/></svg><span>Studio</span></a>
@@ -350,8 +427,8 @@
     </section>
   {/if}
   <div class="side-tools">
-  <button class="top-jump" type="button" data-action="note.open" title={"write a note (" + capsOf("note.open").join("+") + ")"} onclick={() => { hide(false); b.emit("note.open", {}); }}>note {#each capsOf("note.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
-  <button class="top-jump" type="button" data-action="palette.open" onclick={() => { hide(false); b.emit("palette.open", {}); }}>jump {#each capsOf("palette.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
+  <button class="top-jump" type="button" data-action="note.open" title={"write a note (" + capsOf("note.open").join("+") + ")"} onclick={() => openTool("note.open")}>note {#each capsOf("note.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
+  <button class="top-jump" type="button" data-action="palette.open" onclick={() => openTool("palette.open")}>jump {#each capsOf("palette.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
   <StudioOpen/>
   <ThemePicker/>
   <a class="top-health" href="#/board" data-field="health" data-action="tickets.open" data-loading={loading ? "" : undefined} data-state={born.status === "live" ? "live" : "offline"} title={"open the tickets (" + born.status + ")"}><b data-health-count>{loading ? 0 : count}</b>tickets</a>
@@ -371,7 +448,6 @@
       <NavTree filter={filter} current={ticketHere}/>
     </aside>
   {/if}
-  {#if mode === "none" && !lies}<button class="side-edge" type="button" data-action="side.show" aria-label="Show the sidebar" title={"show the sidebar (" + capsOf("side.toggle").join("+") + ")"} onclick={fold}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M9 5v14"/></svg></button>{/if}
 </header>
 <!-- ACCESS-73: someone who holds nothing is told so under the bar of every page, with a note for the admins. -->
 <WaitingNote/>
@@ -429,23 +505,21 @@
   .top-pages-list a[aria-current=page] .top-page-name { font-weight: var(--weight-bold); }
   .top-page-href { font-size: 13px; color: var(--muted); }
   .top-pages-none { margin: 4px 8px; font-size: 13px; color: var(--muted); }
-  .side-pin, .side-edge, .side-own { display: none; }
-  @media (min-width: 721px) and (min-height: 521px) {
-    .app-top[data-thin] .side-link span, .app-top[data-thin] .top-pages-lbl, .app-top[data-thin] .brand { opacity: 0; }
-    .app-top[data-thin] .top-org, .app-top[data-thin] .top-search, .app-top[data-thin] .side-tools { opacity: 0; visibility: hidden; }
-    /* APP-132: the rail is 48 px, and the bar's own width (`--w`) is the root's unless it lies over the page. */
-    .app-top { --w: var(--side); width: var(--w); }
-    .app-top[data-over] { --w: 224px; box-shadow: 10px 0 30px var(--shadow); }
-    .app-top[data-side=none]:not([data-over]) { border-right: 0; }
-    .app-top[data-side=none]:not([data-over]) > :is(.side-head, .side-main) { visibility: hidden; }
-    .side-fold { width: 48px; }
+  .side-pin, .side-own { display: none; }
+  @media (width > 721px) and (min-height: 521px) {
+    .app-top { --w: 48px; width: var(--w); overflow-y: auto; scrollbar-width: none; }
+    .app-top[data-side=wide], .app-top[data-over] { --w: 224px; }
+    .app-top[data-over] { box-shadow: 10px 0 30px var(--shadow); }
+    .app-top[data-side=none]:not([data-over]) { --w: 0px; border: 0; overflow: visible; }
+    .app-top[data-side=none]:not([data-over]) .side-main { display: none; }
+    .app-top[data-thin] :is(.brand, .top-org, .top-search, .side-tools) { display: none; }
+    .app-top[data-thin] :is(.side-link span, .top-pages-lbl) { position: absolute; width: 1px; clip-path: inset(50%); opacity: 0; }
+    .side-fold { width: 46px; }
+    .side-fold[data-action="side.show"] { position: fixed; left: 0; top: 0; width: 44px; height: 44px; color: var(--muted); background: var(--panel); }
     .brand { flex: 1; margin-left: 2px; }
-    .side-pin, .side-edge { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; color: var(--muted); background: none; border: 0; }
-    .side-pin { margin-right: 4px; }
-    .side-pin:hover, .side-edge:hover, .side-fold:hover { color: var(--ink); background: var(--hover); }
-    .side-pin:focus-visible, .side-edge:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
-    .side-edge { position: fixed; left: 0; top: 0; }
-    .side-edge svg { width: 18px; height: 18px; }
+    .side-pin { display: grid; place-items: center; flex: none; min-width: 44px; height: 44px; margin-right: 4px; padding: 0 8px; font-size: 14px; color: var(--muted); background: none; border: 0; }
+    .side-pin:hover, .side-fold:hover { color: var(--ink); background: var(--hover); }
+    .side-pin:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
     .top-org { margin: 0 14px 10px; }
     .top-search { margin: 0 14px 16px; }
     .side-link, .top-pages-toggle { padding-left: 13px; }
@@ -454,19 +528,36 @@
     .tree { left: var(--w); width: min(380px, calc(100vw - var(--w))); }
     .tree-scrim { left: var(--w); }
     /* What the page says is its own: under the places, scrolling by itself. */
+    .side-main { flex: 1 0 auto; }
     .app-top:has(.side-own) .side-main { flex: none; }
-    .side-own { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: 6px; border-top: var(--border) solid var(--line); white-space: normal; font-size: 14px; }
+    .side-own { display: flex; flex-direction: column; flex: 1 0 112px; min-height: 112px; margin-top: 6px; border-top: var(--border) solid var(--line); white-space: normal; font-size: 14px; }
     .side-own-head { flex: none; margin: 10px 14px 4px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
     .side-own-mark { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 12px; }
     .side-own-mark > :global(*) { display: block; }
+    /* In the narrow sidebar, titles and counts each have their own line. */
+    .side-own :global(.spec :is(.spec-group, .spec-req)) { display: grid; grid-template-columns: 6px minmax(0, 1fr); gap: 0 6px; }
+    .side-own :global(.spec :is(.spec-name, .spec-count)) { grid-column: 2; margin: 0; overflow-wrap: anywhere; }
+    .side-own :global(.nav-row) { grid-template-columns: var(--toggle-width, 16px) 14px auto auto minmax(0, 1fr) auto; height: auto; padding-block: 4px; row-gap: 0; }
+    .side-own :global(.nav-row .link) { grid-column: 3 / -1; flex-wrap: wrap; }
+    .side-own :global(.nav-row .title) { flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
+    .side-own :global(.nav-row .held) { grid-column: 3; }
+    .side-own :global(.nav-row .count) { grid-column: 4; }
+    .side-own :global(.nav-row .tag) { grid-column: 6; }
   }
-  @media (max-width: 720px), (max-height: 520px) and (orientation: landscape) {
+  @media (max-width: 721px), (max-height: 520px) and (orientation: landscape) {
     .side-head, .top-org, .top-search, .side-tools { display: none; }
     .app-top[data-open] .side-tools { display: flex; position: fixed; z-index: 41; left: 0; right: 0; bottom: var(--foot); background: var(--card); border-top: var(--border) solid var(--line); }
     .app-top[data-open] .top-org { display: block; position: fixed; z-index: 42; left: 0; right: 0; top: 0; margin: 0; padding: 12px 16px; background: var(--card); }
     .top-kbd { display: none; }
   }
-  @media (max-width: 720px) {
+  @media (width > 721px) and (min-height: 521px) and (any-pointer: coarse) {
+    .side-own :global(.nav-row) { --toggle-width: 44px; min-height: 44px; }
+    .side-own :global(.nav-row .link) { align-items: center; }
+    .brand, .top-search input, .top-pages-menu input, .top-pages-list a,
+    .app-top :global(:is(.side-own, .side-tools, .top-org) :is(a, button, input, select, summary)) { min-height: 44px; min-width: 44px; }
+    .brand { display: flex; align-items: center; }
+  }
+  @media (max-width: 721px) {
     .app-top { inset: auto 10px calc(6px + env(safe-area-inset-bottom, 0px)) 10px; width: auto; height: 48px; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-lg); box-shadow: 0 6px 20px var(--shadow); }
     .app-top[data-typing] { height: 0; border-width: 0; box-shadow: none; }
     .side-main { flex-direction: row; overflow: hidden; }

@@ -38,7 +38,7 @@
 </script>
 
 <div class="board-layout" data-board-layout data-filter={filter}>
-  <div data-slot="bar" data-filter={filter}></div>
+  <div data-slot="bar" data-filter={filter} data-treefilter={routed ? filter : null}></div>
   <div class="board-body">
     <div class="board-side">
       <div data-slot="facets" data-filter={filter} data-after="board.drawn"></div>

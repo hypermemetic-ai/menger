@@ -1,3 +1,5 @@
+<!-- APP-120: one frame keeps the app’s top mounted while its page changes. APP-132 lets only the
+     routed page declare the sidebar, so a preview on the component sheet cannot replace its contents. -->
 <script module>
   export const uses = [];
   /** Global app controls also belong to a live page inside our own app.
@@ -71,6 +73,33 @@
     "#/studio/new/:base": "page-studio"
   };
 
+  const labels = { "board-frame": "board", "page-t": "ticket", "page-named": "ticket" };
+  function pageName(page) { return labels[page] ?? page?.slice(5); }
+
+  /** A Svelte action for this page's sidebar declaration. A bound child can declare for its page,
+   * as editor-screen does once it knows whether its note has a canvas. */
+  export function pageSidebar(bus) {
+    return (node, declaration) => {
+      const owner = crypto.randomUUID();
+      let active = true;
+      function update(spec) {
+        const publish = () => {
+          const mark = node.closest("body > app-frame > .frame-page > [data-slot=page]");
+          if (active && pageName(mark?.dataset.component) === spec.here)
+            bus.emit("side.page", { ...spec, owner }, { sticky: true });
+        };
+        // The engine mounts a slot into a detached element, then inserts it in the same turn.
+        if (node.isConnected) publish();
+        else queueMicrotask(publish);
+      }
+      update(declaration);
+      return { update, destroy() {
+        active = false;
+        if (bus.last("side.page")?.owner === owner) bus.emit("side.page", null, { sticky: true });
+      } };
+    };
+  }
+
   function segments(path) {
     return path.replace(/^#*\/*/, "").split("?", 1)[0].split("/").filter(Boolean);
   }
@@ -125,8 +154,7 @@
     inspect();
     return { destroy: () => observer.disconnect() };
   }
-  const labels = { "board-frame": "board", "page-t": "ticket", "page-named": "ticket" };
-  const here = $derived(labels[drawn?.page] ?? drawn?.page.slice(5));
+  const here = $derived(pageName(drawn?.page));
   const routedFilter = $derived(drawn?.attrs["data-filter"]);
   const filter = $derived(here === "board" && !/^\s*·\s*order code\s*$/i.test(routedFilter) ? routedFilter : null);
 
@@ -181,7 +209,7 @@
   });
 </script>
 
-<div class="frame-top" data-slot="top" data-here={here} data-filter={filter} bind:clientHeight={topHeight}></div>
+<div class="frame-top" data-slot="top" data-frametop="true" data-here={here} data-filter={filter} bind:clientHeight={topHeight}></div>
 {#if drawn}
   {#key drawn.page}
     <div class="frame-page" class:arriving class:ready={contentReady || topHeight > 0} style:--page-height={"calc(100dvh - var(--foot, 0px) - " + topHeight + "px)"}>

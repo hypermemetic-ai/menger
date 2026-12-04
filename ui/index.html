@@ -62,16 +62,14 @@ button:active { transform: translateY(1px); }
 /* FRAME-30: the page's frame alone. The tokens are the bundle's theme.css
    (ui/theme.toml), loaded above; every component carries its own sheet. */
 * { box-sizing: border-box; }
-:root { --side: 48px; --foot: 0px; }
-/* APP-132: the sidebar is a 48 px rail unless the reader pinned it wide, and nothing where the page asks for none. */
-:root.wide { --side: 224px; }
-:root.noside { --side: 0px; }
+:root { --side: 224px; --foot: 0px; }
+:root.thin { --side: 72px; }
 /* A page with no sidebar keeps its whole width. */
 :root:not(:has(body > app-frame, .app-top)) { --side: 0px !important; --foot: 0px !important; }
 body { padding-left: var(--side); padding-bottom: var(--foot); }
 body:has(.side-fold:focus) { transition: padding-left var(--m-panel) var(--e-move); }
-@media (max-width: 720px) { :root, :root.wide, :root.noside { --side: 0px; --foot: calc(61px + env(safe-area-inset-bottom, 0px)); } }
-@media (max-height: 520px) and (orientation: landscape) { :root, :root.wide, :root.noside { --side: calc(56px + env(safe-area-inset-left, 0px)); --foot: 0px; } }
+@media (max-width: 720px) { :root, :root.thin { --side: 0px; --foot: calc(61px + env(safe-area-inset-bottom, 0px)); } }
+@media (max-height: 520px) and (orientation: landscape) { :root, :root.thin { --side: calc(56px + env(safe-area-inset-left, 0px)); --foot: 0px; } }
 @media (prefers-reduced-motion: reduce) { body { transition: none; } }
 /* An error is copied by a press (error-copy), and says so for a moment. */
 [data-refused], [role=alert], [data-failure], [data-frame=failed] { cursor: copy; }

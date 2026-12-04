@@ -70,6 +70,7 @@
 </script>
 
 <script>
+  import { pageSidebar } from "./app-frame.svelte";
   import { tick, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import { ticketHref, settle, activeOrg } from "./ticket-links.svelte";
@@ -80,6 +81,7 @@
 
   let { id = null, note = null, uid = null, sheet = null } = $props();
   const b = bus();
+  const sidebar = pageSidebar(b);
   const organization = activeOrg(b);
   // V2-42: `#/t/<uid>/<ID>-<slug>/edit` names the ticket by its uid — `get`
   // takes it and answers the ticket whatever its id is now; the surface is
@@ -115,8 +117,6 @@
   // admin of `*`. Read here and handed to the section, so live-canvas itself calls nothing but notes.props.
   const me = live({ snapshot: "members.mine", key: "principal", when: () => !!canvas });
   const seats = $derived(me.rows.some((r) => r.admin_everywhere) ? 24 : 3);
-  // APP-132: a note with live pages asks for no sidebar (`side.page`, app-top): the note and its desk are the page.
-  $effect(() => { if (!nested && sheet == null) b.emit("side.page", { here: "editor", mode: canvas ? "none" : "rail" }, { sticky: true }); });
   // APP-131 (owner, 2026-12-04: "my name should be a commenter"): the reader's name as the server says it,
   // handed to both sections, which write it as `by` on what the reader pins, answers and resolves.
   const reader = $derived(me.rows.find((r) => typeof r.name === "string" && r.name)?.name ?? "");
@@ -176,7 +176,8 @@
       e.preventDefault();
       e.stopPropagation();
       drawer = false;
-      const toggle = e.currentTarget.closest("app-frame")?.querySelector('.side-link[href="#/"]');
+      const top = e.currentTarget.closest("app-frame")?.querySelector(".frame-top");
+      const toggle = top?.querySelector('[data-action="side.show"]') ?? top?.querySelector('.side-link[href="#/"]');
       if (toggle) toggle.focus();
       else e.currentTarget.blur();
     }
@@ -327,11 +328,11 @@
   b.keys({
     escape: { to: () => (drawer ? (drawer = false) : b.navigate("#/board")), label: "the board" },
     n: { to: create, label: "a new note" },
-    "/": { to: () => { drawer = true; searchBox?.focus(); }, only: true, label: "find a note" },
+    "/": { to: () => { drawer = true; tick().then(() => searchBox?.focus()); }, only: true, label: "find a note" },
   });
 </script>
 
-<div class="editor-screen" data-surface="editor-screen" data-ticket={current ?? undefined} data-kind={cur?.kind} data-drawer={drawer ? "open" : undefined}>
+<div class="editor-screen" use:sidebar={{ here: "editor", mode: canvas ? "none" : "rail", notes: isNote }} data-surface="editor-screen" data-ticket={current ?? undefined} data-kind={cur?.kind} data-drawer={drawer ? "open" : undefined}>
   {#if refused}<p class="refused" data-refused role="alert">{refused}</p>{/if}
   {#if !(current && isNote)}
   <div class="bar">
@@ -506,6 +507,7 @@
   .editor-screen[data-kind=note] .notes { display: inline-flex; }
   .editor-screen[data-kind=note] .main { grid-template-columns: minmax(0, 1fr); }
   .editor-screen[data-kind=note] .list { position: absolute; z-index: 4; top: 0; bottom: 0; left: 0; width: min(280px, 82vw); transform: translateX(-100%); transition: transform var(--m-panel) var(--e-enter); box-shadow: none; border-right: var(--border) solid var(--line); }
+  .editor-screen[data-kind=note]:not([data-drawer=open]) .list { visibility: hidden; }
   .editor-screen[data-kind=note][data-drawer=open] .list { transform: none; }
   .editor-screen[data-kind=note][data-drawer=open] .scrim { display: block; position: absolute; inset: 0; z-index: 3; padding: 0; background: transparent; border: 0; }
   .page[data-two] { display: grid; grid-template-columns: minmax(0, 42fr) minmax(0, 58fr); overflow: hidden; }

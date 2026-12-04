@@ -44,6 +44,7 @@
 </script>
 
 <script>
+  import { pageSidebar } from "./app-frame.svelte";
   import { bus, live } from "plexus-ui/host";
   import TicketHead from "plexus-ui:ticket-head";
   import TicketBody from "plexus-ui:ticket-body";
@@ -58,6 +59,7 @@
 
   let { id, sheet = null } = $props();
   const b = bus();
+  const sidebar = pageSidebar(b);
   let knocked = $state(0);
 
   const ticket = live({ snapshot: "tickets.get", params: () => ({ id }), changes: "tickets.watch", key: "id",
@@ -68,8 +70,6 @@
   const latest = live({ snapshot: "tickets.revisions.list", params: () => ({ id, limit: 1 }), changes: "tickets.watch", changes_params: { revisions: true },
                         key: "ticket", on: { revised: "upsert:." } });
 
-  // APP-132: a ticket says what its sidebar holds (`side.page`, app-top): its sections, spec-outline's outline of the body.
-  $effect(() => { if (sheet == null) b.emit("side.page", { here: "ticket", holds: { label: "On this ticket", component: "spec-outline", props: { ticket: id } } }, { sticky: true }); });
   b.keys({
     "e": { to: () => { b.emit("ticket.edit", { id }); knocked += 1; }, label: "edit the ticket" },
     "escape": { to: () => b.navigate("#/board"), label: "back to the board" },
@@ -125,9 +125,10 @@
   b.on("ticket.drawn", (d) => (bodyFor = d?.id ?? null), { last: true });
   const ambiguous = $derived(ticket.rows.some((r) => Array.isArray(r.choices) || Array.isArray(r.candidates)));
   const ready = $derived(!loading && ticket.status !== "resyncing" && (deleted || !found || bodyFor === id));
+  const outline = $derived(found && !deleted ? { label: "On this ticket", component: "spec-outline", props: { ticket: id } } : null);
 </script>
 
-<section class="page page-ticket">
+<section class="page page-ticket" use:sidebar={{ here: "ticket", holds: outline }}>
   <div class="tp-frame">
   <article class="ticket-page" data-surface="ticket-page" data-ticket={id} data-edit-asked={knocked}>
     <div class="tp-tile" data-slot="tile" data-ready={ready ? "true" : "false"}></div>
