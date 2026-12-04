@@ -88,6 +88,18 @@ export default async (ctx) => {
     assert(!m.sideways, "nothing scrolls sideways");
     assert(m.typing && m.bar === 0, `the app's bar is out of the way while the field is typed in: ${JSON.stringify(m)}`);
     await shot(page, "phone-search-queue");
+    // What is left of the screen with a keyboard up (about 336 px of an 844 px phone): the field, the chips and the first rows.
+    if (process.env.PAGES_SHOTS) {
+      await page.setViewportSize({ width: 390, height: 508 });
+      await field(page).fill("zimvar");
+      await settled(page, "the three", all);
+      await shot(page, "phone-search-keyboard-up");
+      const fits = await page.evaluate((PAL) => [...document.querySelectorAll(PAL + " [data-results] [data-kind]")].filter((e) => e.getBoundingClientRect().bottom <= innerHeight).length, PAL);
+      console.log(`     at 390 by 508 (a keyboard up) ${fits} rows are wholly in view`);
+      await field(page).fill("queue");
+      await settled(page, "the Queue page again", (g) => g[0] === "page:queue");
+      await page.setViewportSize({ width: 390, height: 844 });
+    }
     await page.keyboard.press("Enter");
     await eventually("enter opens the Queue page", async () => (await hash(page)) === "#/queue", 5_000);
     assert(errors.length === 0, `no page error: ${errors.join("; ")}`);
