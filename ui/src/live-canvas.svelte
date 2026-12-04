@@ -40,6 +40,7 @@
      is something of the reader's to take back or put back and the caret is in no field: in the
      note's text and in a field they stay the editor's (EDITOR-26), as they do for a reader who has
      done nothing on the canvas.
+     Comment has a key (APP-128; owner: "comment needs a hotkey"): C, said in the button.
      Escape leaves Comment (owner: "esc should exit an open tool"), and one tool is open at a time:
      turning the marker on turns Comment off, and the other way round.
      Written through `ui.author`: the styles stand before the markup so that a save in the middle
@@ -453,6 +454,9 @@
     if (on) { use(null); b.emit("canvas.tool",{note,tool:"comment"}); }
   }
   b.on("canvas.tool", e => { if (e.note === note && e.tool !== "comment") setCommenting(false); });
+  // APP-128 (owner, 2026-12-04: "comment needs a hotkey"): C turns Comment on and off, as M does the
+  // marker. A plain key: the host does not hear it in the note's text or a field, where it is a letter.
+  b.keys({ c: { to: () => setCommenting(!commenting), label: "Toggle Comment" } });
   function leave() {
     const words = !!draft?.text.trim();
     draft = null;
@@ -818,7 +822,7 @@
   <form onsubmit={add}>
     <label><span>Live pages</span><input aria-label="App route" bind:value={route} placeholder="#/queue" /></label>
     <button type="submit">Add page</button>
-    <button type="button" aria-pressed={commenting} title="Comment: click a place on a page or on the desk, type, enter. Escape leaves." onclick={()=>setCommenting(!commenting)}>Comment</button>
+    <button type="button" aria-pressed={commenting} title="Comment (C): click a place on a page or on the desk, type, enter. Escape leaves." onclick={()=>setCommenting(!commenting)}>Comment <kbd>C</kbd></button>
     {#if resolvedCount}<button type="button" data-resolved-count aria-pressed={showResolved} title="Show the resolved marks and comments, or hide them" onclick={()=>showResolved=!showResolved}>{resolvedCount} resolved</button>{/if}
     <output>{Math.round(view.zoom*100)}%</output>
   </form>
