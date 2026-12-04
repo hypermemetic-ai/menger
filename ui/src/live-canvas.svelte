@@ -40,6 +40,17 @@
      is something of the reader's to take back or put back and the caret is in no field: in the
      note's text and in a field they stay the editor's (EDITOR-26), as they do for a reader who has
      done nothing on the canvas.
+     A pin is one size, and opens into a chat (APP-129; owner, 2026-12-04: "comments should not grow;
+     then should be a certain size only", "comments should be able to render any element. You know
+     what. no side panel. it should just expand into a mobile sized chat. if this canvas is being
+     viewed inside a mobile device it expands into the full window. always pay attention to the ux
+     there"): a closed pin is 176 by 28 px on the screen at every zoom: its number, its words on one
+     line, a count of its responses. A press opens it where it is into a chat 390 px wide and up to
+     640 tall, kept inside the canvas, above everything on it: the comment, every response in order,
+     the newest in view, the field at the foot, and the tick, open again and delete in its head. In a
+     phone's window (760 px wide or less, or 520 tall or less) the chat is the whole window, sized to
+     what the keyboard leaves. Words are drawn as a body's are, through the host's sanitized
+     `markdown()`; the closed pin shows them plain. Escape closes the chat before anything else.
      Comment has a key (APP-128; owner: "comment needs a hotkey"): C, said in the button.
      Escape leaves Comment (owner: "esc should exit an open tool"), and one tool is open at a time:
      turning the marker on turns Comment off, and the other way round.
@@ -55,6 +66,10 @@
   const inkPrefix = "menger.ink.";
   const resolvedPrefix = "menger.resolved.";
   const replyPrefix = "menger.reply.";
+  // A file kept by the media service, as a body names it: `](media:<64 hex>)` is its address on this origin.
+  const MEDIA = /\]\(\s*media:([0-9a-fA-F]{64})\s*\)/g;
+  const body = text => markdown(String(text ?? "").replace(MEDIA,(_,hash)=>"]("+location.origin+"/media/"+hash.toLowerCase()+")"));
+  const PIN_W = 176, CHAT_W = 390, CHAT_H = 640;
   const UNIT = 256; // note-marker's: a stroke's points are desk pixels times this
   const pens = ["accent","warn","live"];
   function read(config) {
@@ -252,7 +267,7 @@
 </script>
 <script>
   import { tick, untrack } from "svelte";
-  import { bus, live } from "plexus-ui/host";
+  import { bus, live, markdown } from "plexus-ui/host";
   // `seats`: how many pages this reader may have loaded at once. The note's page says it (it reads
   // members.mine; this component calls only what an editor holds on `*`, so it can be authored).
   let { note, config, seats = "3" } = $props();
@@ -282,7 +297,19 @@
   // Responses: what each pin shows, the words being typed under each, and which pins show them all.
   const replies = $derived(readReplies(kept));
   const repliesOf = id => replies.get(id) ?? [];
-  let answers = $state({}), wholeThreads = $state.raw(new Set()), answering = $state(null), clock = $state(Date.now());
+  let answers = $state({}), clock = $state(Date.now());
+  // The open chat: which comment's, where it is drawn on the desk, and whether the window is a phone's.
+  let chat = $state(null), chatAt = $state.raw(null), talk = $state(null), tall = $state.raw(null);
+  // Where the reader dragged the open chat to, in the canvas's own pixels. Theirs, for as long as it is open; never written.
+  let chatMoved = $state.raw(null), chatDrag = null;
+  const phoneQuery = typeof matchMedia === "function" ? matchMedia("(max-width: 760px), (max-height: 520px)") : null;
+  let phone = $state(phoneQuery?.matches ?? false);
+  $effect(() => {
+    if (!phoneQuery) return;
+    const on = e => { phone = e.matches; };
+    phoneQuery.addEventListener("change", on);
+    return () => phoneQuery.removeEventListener("change", on);
+  });
   $effect(() => { const timer = setInterval(() => { clock = Date.now(); },30000); return () => clearInterval(timer); });
   const seenComments = $derived(showResolved ? comments : comments.filter(c => !resolved.has(c.id)));
   // Ink: what the note holds, and what note-marker has drawn and is still sending (it says each
@@ -441,6 +468,7 @@
     return {x:e.clientX-r.left, y:e.clientY-r.top};
   }
   function wheel(e, p = local(e)) {
+    if (e.target?.closest?.("[data-comment-chat]")) return; // the chat scrolls its own list
     e.preventDefault();
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? bounds.height : 1;
     changeView(e.ctrlKey || e.metaKey ? zoomAt(view,p,p,2**(-e.deltaY*unit/240)) :
@@ -458,6 +486,7 @@
   // marker. A plain key: the host does not hear it in the note's text or a field, where it is a letter.
   b.keys({ c: { to: () => setCommenting(!commenting), label: "Toggle Comment" } });
   function leave() {
+    if (chat != null) { chat = null; return; }
     const words = !!draft?.text.trim();
     draft = null;
     if (!words) setCommenting(false);
@@ -529,12 +558,61 @@
   function replyKey(e, c) {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveReply(c); }
   }
-  // Escape in a response's field drops its words and leaves the field, and nothing else hears it.
-  function dropReply() {
-    if (answering != null) answers[answering] = "";
-    if (viewport?.contains(document.activeElement)) viewport.focus({preventScroll:true});
+  // The chat. A press on a pin opens it, on the same pin closes it, on another shows that one.
+  // In a phone's window the chat is the window's, not the canvas's: it is drawn in the page's body, so nothing
+  // the canvas sits in can clip it, hide it or offset it.
+  function windowed(node, on) {
+    if (on) document.body.appendChild(node);
+    return { destroy() { node.remove(); } };
   }
-  $effect(() => { if (answering != null) return b.keys({ escape: { to: dropReply, in_inputs: true, only: true, label: "Drop the response" } }); });
+  const openChat = id => { chat = chat === id ? null : id; chatMoved = null; };
+  $effect(() => { if (chat == null) chatMoved = null; });
+  // Dragged by its head, anywhere inside the canvas. The press is the head's alone: the desk does not pan,
+  // no stroke or comment starts, and no text is selected.
+  function chatGrab(e) {
+    if (phone || e.button !== 0 || !chatAt || e.target.closest("button")) return;
+    e.preventDefault(); e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    chatDrag = {id:e.pointerId, x:e.clientX-chatAt.x, y:e.clientY-chatAt.y};
+  }
+  function chatDragged(e) {
+    if (!chatDrag || chatDrag.id !== e.pointerId) return;
+    e.stopPropagation();
+    chatMoved = {x:e.clientX-chatDrag.x, y:e.clientY-chatDrag.y};
+  }
+  function chatDropped(e) { if (chatDrag?.id === e.pointerId) { e.stopPropagation(); chatDrag = null; } }
+  const chatOf = $derived(chat == null ? null : seenComments.find(c => c.id === chat) ?? null);
+  $effect(() => { if (chat != null && !chatOf) chat = null; });
+  // Escape closes the chat first, whatever else is open, and nothing else hears it.
+  $effect(() => { if (chat != null) return b.keys({ escape: { to: () => { chat = null; }, in_inputs: true, only: true, label: "Close the comment" } }); });
+  // On the desk it opens at its pin and is moved in where it would cross the canvas's edge.
+  $effect(() => {
+    const moved = chatMoved;
+    if (chat == null || phone || !bounds) { chatAt = null; return; }
+    const id = chat, w = Math.min(CHAT_W,bounds.width-16), h = Math.min(CHAT_H,bounds.height-16);
+    const inside = (x,y) => ({x:Math.round(Math.max(8,Math.min(bounds.width-w-8,x))), y:Math.round(Math.max(8,Math.min(bounds.height-h-8,y))), w, h});
+    // Put somewhere by the reader, it stays there while the canvas pans and zooms under it.
+    if (moved) { chatAt = inside(moved.x,moved.y); return; }
+    void view; void boxes; void frames; void seenComments;
+    tick().then(() => {
+      if (chat !== id || chatMoved || !viewport) return;
+      const pin = [...viewport.querySelectorAll("[data-comment]")].find(el => el.dataset.comment === id);
+      const r = pin?.getBoundingClientRect(), o = viewport.getBoundingClientRect();
+      const x = r ? r.left-o.left : (bounds.width-w)/2, y = r ? r.top-o.top : (bounds.height-h)/2;
+      chatAt = inside(x,y);
+    });
+  });
+  // In a phone's window it is the window, as much of it as the keyboard leaves.
+  $effect(() => {
+    if (chat == null || !phone) { tall = null; return; }
+    const vv = window.visualViewport;
+    const fit = () => { tall = vv ? {top:Math.round(vv.offsetTop),h:Math.round(vv.height)} : {top:0,h:window.innerHeight}; talk?.scrollTo(0,talk.scrollHeight); };
+    fit();
+    vv?.addEventListener("resize", fit); vv?.addEventListener("scroll", fit); window.addEventListener("resize", fit);
+    return () => { vv?.removeEventListener("resize", fit); vv?.removeEventListener("scroll", fit); window.removeEventListener("resize", fit); };
+  });
+  // The newest response is in view when the chat opens and when one is added.
+  $effect(() => { void chat; void repliesOf(chat ?? "").length; void chatAt; if (talk) tick().then(() => talk?.scrollTo(0,talk.scrollHeight)); });
   function draftKey(e) {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveComment(); }
   }
@@ -570,7 +648,7 @@
   // of its page has none (an outline round the whole page says nothing).
   // A pin is at most 240 px wide on the screen at any zoom. One that would run off the desk's right
   // edge is drawn to the left of its place, so its words and its button stay on the desk. `x`: the desk's.
-  const flipped = x => { const at = view.x+x*view.zoom; return !!bounds && at+244 > bounds.width && at-244 >= 0; };
+  const flipped = (x, w = 244) => { const at = view.x+x*view.zoom; return !!bounds && at+w > bounds.width && at-w >= 0; };
   const outlined = (f, x0, y0, x1, y1) => x1 > x0 && y1 > y0 && (x1-x0)*(y1-y0) < .7*f.w*f.h ? [x0,y0,x1-x0,y1-y0] : null;
   function place(c, lost) {
     const f = lost ? null : frames.find(f=>f.id===c.frame);
@@ -587,7 +665,7 @@
   const center = ([a,b]) => ({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
   const span = ([a,b]) => Math.hypot(a.x-b.x,a.y-b.y);
   function start(e, f) {
-    if (e.button !== 0 || e.target.closest("button, a, select, input, textarea, form, [data-comment], [data-comment-draft]")) return;
+    if (e.button !== 0 || e.target.closest("button, a, select, input, textarea, form, [data-comment], [data-comment-draft], [data-comment-chat]")) return;
     const cover = f ? null : e.target.closest("[data-frame-cover]")?.closest("article")?.dataset.frameId ?? null;
     if (!f && !cover && e.target.closest("article")) return;
     e.preventDefault(); e.stopPropagation();
@@ -619,6 +697,7 @@
     else {
       const g = gesture, click = !!g?.still && e.type === "pointerup";
       if (g?.f && moving) write(moving.id,{...saved.find(f=>f.id===moving.id),...moving});
+      else if (click && chat != null && !g.f && !g.cover) chat = null;
       else if (click && commenting && !g.f) { if (draft?.text.trim()) saveComment(); draft = {...spot(e,g.cover),text:""}; }
       else if (click && g.cover) use(g.cover);
       gesture = null;
@@ -728,16 +807,51 @@
   .pin { position:absolute; display:flex; align-items:flex-start; gap:6px; width:max-content; max-width:240px; padding:5px 7px; transform-origin:0 0; font:13px/1.35 var(--font-text); color:var(--ink); background:var(--card); border:1px solid var(--ink); border-radius:var(--radius-sm); cursor:default; }
   .pin b { flex:none; min-width:1.5em; padding:0 3px; text-align:center; font:12px/1.5 var(--mono); color:var(--bg); background:var(--ink); border-radius:var(--radius-sm); }
   .pin .words { overflow-wrap:anywhere; }
-  .pin .said, .pin .reply > span { white-space:pre-wrap; }
-  .pin small { display:block; margin-top:2px; font:11px/1.35 var(--mono); color:var(--muted); white-space:normal; }
-  .pin button { flex:none; padding:0 4px; border:0; background:none; color:var(--muted); }
-  .pin textarea { width:210px; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); padding:3px 5px; resize:vertical; }
-  .pin .reply { display:flex; align-items:flex-start; gap:4px; margin-top:4px; padding-top:4px; border-top:1px solid var(--line); }
-  .pin .reply > span { flex:1; min-width:0; }
-  .pin .reply i { font:11px/1.35 var(--mono); font-style:normal; color:var(--muted); }
-  .pin .reply small { display:inline; margin-left:5px; }
-  .pin .more { display:block; margin-top:4px; padding:0; font:11px/1.35 var(--mono); text-decoration:underline; }
-  .pin .answer { display:block; margin-top:5px; resize:none; }
+  .pin .said { white-space:pre-wrap; }
+  /* A closed pin: one size, whatever it holds. */
+  .pin.closed { box-sizing:border-box; align-items:center; width:176px; max-width:none; height:28px; padding:0 6px; overflow:hidden; cursor:pointer; user-select:none; }
+  .pin.closed .said { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .pin.closed .count { flex:none; min-width:1.4em; padding:0 4px; text-align:center; font:11px/1.6 var(--mono); color:var(--muted); border:1px solid var(--line); border-radius:999px; }
+  .pin.closed[data-open] { outline:2px solid var(--accent); outline-offset:1px; }
+  .pin.closed:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  /* The open chat: a phone's screen on the desk, the window on a phone. */
+  .chat { position:absolute; z-index:6; box-sizing:border-box; display:flex; flex-direction:column; max-width:calc(100% - 16px); max-height:calc(100% - 16px); font:14px/1.45 var(--font-text); color:var(--ink); background:var(--card); border:1px solid var(--ink); border-radius:var(--radius); box-shadow:0 6px 18px var(--shadow); cursor:default; touch-action:auto; }
+  .chat[data-phone] { position:fixed; z-index:1000; left:0; right:0; top:0; width:auto; height:100dvh; max-width:none; max-height:none; border:0; border-radius:0; box-shadow:none; font-size:16px; }
+  .chat header { flex:none; gap:6px; padding:8px 10px; border-bottom:1px solid var(--line); cursor:grab; background:none; font:inherit; user-select:none; touch-action:none; }
+  .chat[data-phone] header { cursor:default; touch-action:auto; }
+  .chat header b { flex:none; min-width:1.5em; padding:0 3px; text-align:center; font:12px/1.5 var(--mono); color:var(--bg); background:var(--ink); border-radius:var(--radius-sm); }
+  .chat .about { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font:11px/1.4 var(--mono); color:var(--muted); }
+  .chat header button { flex:none; min-width:28px; height:28px; padding:0 6px; font:15px/1 var(--font-text); color:var(--muted); background:none; border:1px solid transparent; border-radius:var(--radius-sm); cursor:pointer; }
+  .chat header button.word, .chat[data-phone] header button.word { font:12px/1 var(--font-text); margin-right:6px; }
+  .chat header button:hover { border-color:var(--line); color:var(--ink); }
+  .chat[data-phone] header { padding:6px 6px 6px 12px; padding-top:max(6px, env(safe-area-inset-top)); }
+  .chat[data-phone] header button { min-width:44px; height:44px; font-size:20px; }
+  .chat .talk { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; touch-action:pan-y; padding:10px 12px; }
+  .chat .turn { padding:8px 0; border-top:1px solid var(--line); }
+  .chat .turn.first { padding-top:0; border-top:0; }
+  .chat .who { display:flex; align-items:center; gap:6px; min-height:20px; }
+  .chat .who i { font:11px/1.4 var(--mono); font-style:normal; color:var(--ink); }
+  .chat small { font:11px/1.4 var(--mono); color:var(--muted); }
+  .chat .who button { margin-left:auto; padding:0 6px; font:14px/1.2 var(--font-text); color:var(--muted); background:none; border:0; cursor:pointer; }
+  .chat[data-phone] .who button { min-width:44px; min-height:32px; }
+  .chat .md { overflow-wrap:anywhere; }
+  .chat .md :global(p) { margin:2px 0 6px; }
+  .chat .md :global(img) { max-width:100%; height:auto; border-radius:var(--radius-sm); }
+  .chat .md :global(a) { color:var(--accent); }
+  .chat .md :global(ul), .chat .md :global(ol) { margin:2px 0 6px; padding-left:1.4em; }
+  .chat .md :global(pre) { margin:4px 0 6px; padding:6px 8px; overflow-x:auto; font:12px/1.45 var(--mono); background:var(--hover); border-radius:var(--radius-sm); }
+  .chat .md :global(code) { font-family:var(--mono); font-size:.92em; }
+  .chat .md :global(blockquote) { margin:2px 0 6px; padding-left:8px; border-left:2px solid var(--line); color:var(--muted); }
+  .chat .md :global(table) { border-collapse:collapse; display:block; max-width:100%; overflow-x:auto; }
+  .chat .md :global(td), .chat .md :global(th) { padding:2px 6px; border:1px solid var(--line); }
+  .chat footer { flex:none; display:flex; align-items:flex-end; gap:6px; padding:8px 10px; border-top:1px solid var(--line); }
+  .chat[data-phone] footer { padding-bottom:max(8px, env(safe-area-inset-bottom)); }
+  .chat footer textarea { flex:1; min-width:0; box-sizing:border-box; max-height:9em; padding:6px 8px; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); resize:none; }
+  .chat[data-phone] footer textarea { min-height:44px; padding:10px; }
+  .chat footer .send { flex:none; height:32px; padding:0 10px; font:13px var(--font-text); color:var(--bg); background:var(--ink); border:1px solid var(--ink); border-radius:var(--radius-sm); cursor:pointer; }
+  .chat footer .send:disabled { opacity:.4; cursor:default; }
+  .chat[data-phone] footer .send { height:44px; padding:0 16px; font-size:15px; }
+  form kbd { margin-left:3px; font:11px var(--mono); color:var(--muted); }
   .pin[data-resolved] { border-style:dashed; border-color:var(--muted); color:var(--muted); }
   .pin[data-resolved] b { background:var(--muted); }
   .target[data-resolved] { border-color:var(--muted); }
@@ -748,20 +862,47 @@
   {@const at = place(c, lost)}
   {@const r = resolved.get(c.id)}
   {@const said = repliesOf(c.id)}
-  {@const shown = wholeThreads.has(c.id) ? said : said.slice(-3)}
+  {@const flip = flipped((lost || c.frame == null ? 0 : frames.find(f=>f.id===c.frame)?.x ?? 0)+at.x, PIN_W+4)}
   {#if at.box}<div class="target" data-comment-target={c.id} data-resolved={r ? "" : undefined} style:left={at.box[0]+'px'} style:top={at.box[1]+'px'} style:width={at.box[2]+'px'} style:height={at.box[3]+'px'} style:z-index={layers.z.get(c.id)}></div>{/if}
-  <div class="pin" data-comment={c.id} data-resolved={r ? "" : undefined} data-flipped={at.flip ? "" : undefined} style:left={at.x+'px'} style:top={at.y+'px'} style:z-index={layers.z.get(c.id)} style:transform={'scale('+1/view.zoom+')'+(at.flip ? ' translateX(-100%)' : '')}>
-    <b>{comments.indexOf(c)+1}</b><span class="words"><span class="said">{c.text}{lost ? " (its page was removed)" : ""}</span>{#if c.el}<small data-comment-on>on {on(c.el)}{at.gone ? " (not on this page now)" : ""}</small>{/if}{#if r}<small data-comment-resolved>resolved{r.by ? " by "+r.by : ""}{r.say ? ": "+r.say : ""}</small>{/if}
-      {#if said.length > shown.length}<button type="button" class="more" data-replies-more onclick={()=>wholeThreads=new Set([...wholeThreads,c.id])}>{said.length-shown.length} earlier</button>{/if}
-      {#each shown as a (a.key)}
-        <span class="reply" data-reply={a.id} data-reply-by={a.by || undefined}><span>{#if a.by}<i>{a.by}</i> {/if}<span data-reply-text>{a.text}</span><small title={a.at ? new Date(a.at).toLocaleString() : undefined}>{ago(a.at,clock)}</small></span><button type="button" title="Delete response" aria-label="Delete response" onclick={()=>undoable({[a.key]:null})}>×</button></span>
-      {/each}
-      <textarea rows="1" class="answer" aria-label="Respond" placeholder="Respond, then enter" value={answers[c.id] ?? ""} oninput={e=>answers[c.id]=e.currentTarget.value}
-        onkeydown={e=>replyKey(e,c)} onfocus={()=>answering=c.id} onblur={()=>{ if (answering===c.id) answering=null; }}></textarea></span>
-    {#if r}<button type="button" title="Open again" aria-label="Open comment again" onclick={()=>setResolved(c,false)}>↺</button>
-    {:else}<button type="button" title="Resolve comment" aria-label="Resolve comment" onclick={()=>setResolved(c,true)}>✓</button>{/if}
-    <button type="button" title="Delete comment" aria-label="Delete comment" onclick={()=>removeComment(c.id)}>×</button>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <div class="pin closed" role="button" tabindex="0" aria-expanded={chat===c.id} aria-label={"Pinned comment "+(comments.indexOf(c)+1)+": "+c.text.slice(0,80)} title={c.text.slice(0,300)}
+    data-comment={c.id} data-open={chat===c.id ? "" : undefined} data-resolved={r ? "" : undefined} data-lost={lost ? "" : undefined} data-gone={at.gone ? "" : undefined} data-flipped={flip ? "" : undefined}
+    style:left={at.x+'px'} style:top={at.y+'px'} style:z-index={layers.z.get(c.id)} style:transform={'scale('+1/view.zoom+')'+(flip ? ' translateX(-100%)' : '')}
+    onclick={()=>openChat(c.id)} onkeydown={e=>{ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openChat(c.id); } }}>
+    <b>{comments.indexOf(c)+1}</b><span class="said" data-comment-words>{c.text}</span>{#if said.length}<span class="count" data-reply-count title={said.length+(said.length === 1 ? " response" : " responses")}>{said.length}</span>{/if}
   </div>
+{/snippet}
+{#snippet talking(c)}
+  {@const r = resolved.get(c.id)}
+  {@const lost = c.frame != null && !frames.some(f=>f.id===c.frame)}
+  {@const gone = boxes.get(c.id) === null}
+  {@const said = repliesOf(c.id)}
+  <section class="chat" use:windowed={phone} role="dialog" aria-label={"Comment "+(comments.indexOf(c)+1)} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-resolved={r ? "" : undefined}
+    style:left={phone ? undefined : (chatAt?.x ?? 8)+'px'} style:top={phone ? (tall?.top ?? 0)+'px' : (chatAt?.y ?? 8)+'px'}
+    style:width={phone ? undefined : (chatAt?.w ?? CHAT_W)+'px'} style:height={phone ? (tall ? tall.h+'px' : undefined) : (chatAt?.h ?? CHAT_H)+'px'} style:visibility={phone || chatAt ? undefined : 'hidden'}>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <header data-chat-head onpointerdown={chatGrab} onpointermove={chatDragged} onpointerup={chatDropped} onpointercancel={chatDropped}>
+      <b>{comments.indexOf(c)+1}</b>
+      <span class="about">{#if c.el}<span data-comment-on>on {on(c.el)}{gone ? " (not on this page now)" : ""}</span>{:else if c.frame == null}<span>on the desk</span>{/if}{#if lost}<span data-comment-lost> (its page was removed)</span>{/if}{#if r}<span data-comment-resolved>resolved{r.by ? " by "+r.by : ""}{r.say ? ": "+r.say : ""}</span>{/if}</span>
+      {#if r}<button type="button" title="Open again" aria-label="Open comment again" onclick={()=>setResolved(c,false)}>↺</button>
+      {:else}<button type="button" title="Resolve comment" aria-label="Resolve comment" onclick={()=>setResolved(c,true)}>✓</button>{/if}
+      <button type="button" title="Delete comment" class="word" aria-label="Delete comment" onclick={()=>removeComment(c.id)}>Delete</button>
+      <button type="button" class="close" title="Close (Escape)" aria-label="Close comment" onclick={()=>chat=null}>×</button>
+    </header>
+    <div class="talk" data-chat-talk bind:this={talk}>
+      <div class="turn first"><div class="md" data-chat-words>{@html body(c.text)}</div><small title={c.at ? new Date(c.at).toLocaleString() : undefined}>{ago(c.at,clock)}</small></div>
+      {#each said as a (a.key)}
+        <div class="turn" data-reply={a.id} data-reply-by={a.by || undefined}>
+          <div class="who">{#if a.by}<i>{a.by}</i>{/if}<small title={a.at ? new Date(a.at).toLocaleString() : undefined}>{ago(a.at,clock)}</small><button type="button" title="Delete response" aria-label="Delete response" onclick={()=>undoable({[a.key]:null})}>×</button></div>
+          <div class="md" data-reply-text>{@html body(a.text)}</div>
+        </div>
+      {/each}
+    </div>
+    <footer>
+      <textarea rows={phone ? 1 : 2} aria-label="Respond" placeholder={phone ? "Respond" : "Respond, then enter"} value={answers[c.id] ?? ""} oninput={e=>answers[c.id]=e.currentTarget.value} onkeydown={e=>replyKey(e,c)}></textarea>
+      <button type="button" class="send" aria-label="Send response" disabled={!(answers[c.id] ?? "").trim()} onclick={()=>saveReply(c)}>Send</button>
+    </footer>
+  </section>
 {/snippet}
 {#snippet composer()}
   {@const f = draft.box ? frames.find(f=>f.id===draft.frame) : null}
@@ -819,6 +960,7 @@
     {#each seenComments.filter(c=>!frames.some(f=>f.id===c.frame)) as c (c.id)}{@render pin(c, c.frame!=null)}{/each}
     {#if draft && draft.frame==null}{@render composer()}{/if}
   </div>
+  {#if chatOf}{#key phone}{@render talking(chatOf)}{/key}{/if}
   <form onsubmit={add}>
     <label><span>Live pages</span><input aria-label="App route" bind:value={route} placeholder="#/queue" /></label>
     <button type="submit">Add page</button>
