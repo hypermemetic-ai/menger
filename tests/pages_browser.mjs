@@ -244,8 +244,9 @@ async function main() {
         if (!fs.existsSync(at)) continue;
         // FRAME-30: and its count in another token — a sheet that moves with its version.
         const src = fs.readFileSync(at, "utf8");
-        if (!src.includes(".board-count { color: var(--ink);")) throw new Error(`${f}: its sheet's board-count rule moved; the v2 edit needs it`);
-        fs.writeFileSync(at, src.replace(".board-count { color: var(--ink);", ".board-count { color: var(--accent);"));
+        const rule = /(\.board-count \{[^}]*?[; ]color: )var\(--ink\);/;
+        if (!rule.test(src)) throw new Error(`${f}: its sheet's board-count rule moved; the v2 edit needs it`);
+        fs.writeFileSync(at, src.replace(rule, "$1var(--accent);"));
         fs.appendFileSync(at, '<p class="board-newer">the newer board</p>\n');
       }
     },

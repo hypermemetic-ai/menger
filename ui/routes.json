@@ -124,5 +124,6 @@
   "#/alone/studio/:screen": "page-studio",
   "#/alone/studio/c/:name": "page-studio",
   "#/alone/studio/page/:route": "page-studio",
-  "#/alone/studio/new/:base": "page-studio"
+  "#/alone/studio/new/:base": "page-studio",
+  "#/shared": "page-shared"
 }

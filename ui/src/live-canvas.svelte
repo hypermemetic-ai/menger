@@ -19,6 +19,12 @@
      record names it (`el`: its tag, words, the components it is in, a path that finds it again, the
      page's route then), so a reader of the props knows what was meant without seeing the page; the
      pin and an outline follow the element as the page scrolls.
+     Resolved (owner, 2026-12-04: "make it so comments and marks can be \"resolved\""): `menger.resolved.<id>`
+     in the note's props names a comment or a mark by its id (`{at}`; a writer may add `by` and `say`).
+     A resolved one is kept and not drawn; the bar counts them, and a press on the count shows them,
+     faint, each with *open again*. A pin has the tick; a mark is resolved with the marker's Resolve
+     (note-marker). Resolving a comment resolves the marking it was put on, unless another open
+     comment is on it.
      Escape leaves Comment (owner: "esc should exit an open tool"), and one tool is open at a time:
      turning the marker on turns Comment off, and the other way round.
      Written through `ui.author`: the styles stand before the markup so that a save in the middle
@@ -31,6 +37,7 @@
   const framePrefix = "menger.canvas.frame.";
   const commentPrefix = "menger.comment.";
   const inkPrefix = "menger.ink.";
+  const resolvedPrefix = "menger.resolved.";
   const UNIT = 256; // note-marker's: a stroke's points are desk pixels times this
   const pens = ["accent","warn","live"];
   function read(config) {
@@ -71,9 +78,22 @@
       const box = Array.isArray(c.box) && c.box.length === 4 && c.box.every(Number.isFinite) ? c.box : null;
       const el = box && typeof c.frame === "string" ? readElement(c.el) : null;
       out.push({id:key.slice(commentPrefix.length),x:c.x,y:c.y,frame:typeof c.frame === "string" ? c.frame : null,
-        text:c.text.slice(0,1000),at:Number.isFinite(c.at) ? c.at : 0,el,box:el ? box : null});
+        text:c.text.slice(0,1000),at:Number.isFinite(c.at) ? c.at : 0,el,box:el ? box : null,
+        mark:typeof c.mark === "string" ? c.mark : null});
     }
     return out.sort((a,b)=>a.at-b.at || a.id.localeCompare(b.id)).slice(0,200);
+  }
+  // What is resolved, by the id of the comment or the mark: when, and by whom and with what words
+  // where the writer said. A key set to null or false is open again.
+  function readResolved(props) {
+    const out = new Map();
+    for (const [key,v] of Object.entries(props ?? {})) {
+      if (!key.startsWith(resolvedPrefix) || v == null || v === false) continue;
+      const at = typeof v === "number" ? v : v.at;
+      out.set(key.slice(resolvedPrefix.length), {at:Number.isFinite(at) ? at : 0,
+        by:typeof v.by === "string" ? v.by.slice(0,60) : "", say:typeof v.say === "string" ? v.say.slice(0,200) : ""});
+    }
+    return out;
   }
   // Ink, as note-marker writes it. Only the part on the desk is read here.
   function unpack(data) {
@@ -213,6 +233,16 @@
     changes_params: () => ({ id: note }), key: "id", on: { slot_changed: "upsert:slot", props_changed: "upsert:slot" } });
   const kept = $derived(slot.rows.find(r => r.id === note)?.props);
   const comments = $derived(readComments(kept));
+  // Resolved comments and marks are kept and not drawn, until the bar's count is pressed. The count
+  // is of those still in the note: a mark over the note's text is counted too.
+  const resolved = $derived(readResolved(kept));
+  const resolvedCount = $derived([...resolved.keys()].filter(id => kept?.[commentPrefix+id] != null || kept?.[inkPrefix+id] != null).length);
+  let showResolved = $state(false);
+  $effect(() => { if (!resolvedCount && showResolved) showResolved = false; });
+  // note-marker draws the marks over the note's text, and hides and shows its resolved with these.
+  $effect(() => { b.emit("canvas.resolved",{note,show:showResolved}); });
+  b.on("canvas.resolved.ask", e => { if (e.note === note) b.emit("canvas.resolved",{note,show:showResolved}); });
+  const seenComments = $derived(showResolved ? comments : comments.filter(c => !resolved.has(c.id)));
   // Ink: what the note holds, and what note-marker has drawn and is still sending (it says each
   // stroke as the pen lifts, so the stroke is on the desk before the write is back).
   let sendingInk = $state.raw({});
@@ -235,10 +265,11 @@
     }
     return out.sort(later);
   });
+  const seenStrokes = $derived(showResolved ? strokes : strokes.filter(s => !resolved.has(s.id)));
   // The desk's stack: marks and comments in the order they were made. Marks with no comment
   // between them share one drawing; each comment is a step of its own above what came before it.
   const layers = $derived.by(() => {
-    const items = [...strokes.map(s=>({at:s.at,id:s.id,s})), ...comments.map(c=>({at:c.at,id:c.id,c}))].sort(later);
+    const items = [...seenStrokes.map(s=>({at:s.at,id:s.id,s})), ...seenComments.map(c=>({at:c.at,id:c.id,c}))].sort(later);
     const bands = [], z = new Map();
     let n = 0, band = null;
     for (const item of items) {
@@ -329,7 +360,7 @@
     const f = frames.find(f=>f.id===frame), glass = articleOf(frame)?.querySelector(".glass"), doc = pageOf(frame);
     if (!f || !glass || !doc?.body) return {};
     const ox = f.x, oy = f.y+glass.offsetTop;
-    const mark = strokes.filter(s=>x >= s.box.x0-ox-12 && x <= s.box.x1-ox+12 && y >= s.box.y0-oy-12 && y <= s.box.y1-oy+12).at(-1);
+    const mark = seenStrokes.filter(s=>x >= s.box.x0-ox-12 && x <= s.box.x1-ox+12 && y >= s.box.y0-oy-12 && y <= s.box.y1-oy+12).at(-1);
     const region = mark ? {x0:mark.box.x0-ox,y0:mark.box.y0-oy,x1:mark.box.x1-ox,y1:mark.box.y1-oy} : null;
     const said = mark ? {mark:mark.id} : {};
     let el = null;
@@ -358,7 +389,15 @@
     if (error && !draft) draft = held;
   }
   async function removeComment(id) {
-    error = refusal(await b.call("notes.props",{id:note,patch:{[commentPrefix+id]:null}}));
+    error = refusal(await b.call("notes.props",{id:note,patch:{[commentPrefix+id]:null, ...(resolved.has(id) ? {[resolvedPrefix+id]:null} : {})}}));
+  }
+  // Resolve a comment, or open it again. The marking it was put on goes with it, unless another
+  // comment that is still open is on that marking.
+  async function setResolved(c, on) {
+    const value = on ? {at:Date.now()} : null, patch = {[resolvedPrefix+c.id]:value};
+    if (c.mark && kept?.[inkPrefix+c.mark] != null &&
+        !(on && comments.some(o => o.id !== c.id && o.mark === c.mark && !resolved.has(o.id)))) patch[resolvedPrefix+c.mark] = value;
+    error = refusal(await b.call("notes.props",{id:note,patch}));
   }
   function draftKey(e) {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveComment(); }
@@ -369,7 +408,7 @@
   let boxes = $state.raw(new Map()), found = "";
   function locate() {
     const next = new Map();
-    for (const c of comments) {
+    for (const c of seenComments) {
       if (!c.el) continue;
       const doc = pageOf(c.frame);
       if (!doc?.body) continue;
@@ -385,7 +424,7 @@
   const locateSoon = () => { looking ||= requestAnimationFrame(() => { looking = 0; locate(); }); };
   $effect(() => {
     void loaded;
-    if (!comments.some(c=>c.el)) return;
+    if (!seenComments.some(c=>c.el)) return;
     locate();
     const timer = setInterval(locate,400);
     return () => clearInterval(timer);
@@ -554,13 +593,20 @@
   .pin small { display:block; margin-top:2px; font:11px/1.35 var(--mono); color:var(--muted); white-space:normal; }
   .pin button { flex:none; padding:0 4px; border:0; background:none; color:var(--muted); }
   .pin textarea { width:210px; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); padding:3px 5px; resize:vertical; }
+  .pin[data-resolved] { border-style:dashed; border-color:var(--muted); color:var(--muted); }
+  .pin[data-resolved] b { background:var(--muted); }
+  .target[data-resolved] { border-color:var(--muted); }
+  polyline[data-resolved] { opacity:.3; }
   .target { position:absolute; box-sizing:border-box; pointer-events:none; border:2px dashed var(--ink); border-radius:var(--radius-sm); }
 </style>
 {#snippet pin(c, lost)}
   {@const at = place(c, lost)}
-  {#if at.box}<div class="target" data-comment-target={c.id} style:left={at.box[0]+'px'} style:top={at.box[1]+'px'} style:width={at.box[2]+'px'} style:height={at.box[3]+'px'} style:z-index={layers.z.get(c.id)}></div>{/if}
-  <div class="pin" data-comment={c.id} data-flipped={at.flip ? "" : undefined} style:left={at.x+'px'} style:top={at.y+'px'} style:z-index={layers.z.get(c.id)} style:transform={'scale('+1/view.zoom+')'+(at.flip ? ' translateX(-100%)' : '')}>
-    <b>{comments.indexOf(c)+1}</b><span class="words">{c.text}{lost ? " (its page was removed)" : ""}{#if c.el}<small data-comment-on>on {on(c.el)}{at.gone ? " (not on this page now)" : ""}</small>{/if}</span>
+  {@const r = resolved.get(c.id)}
+  {#if at.box}<div class="target" data-comment-target={c.id} data-resolved={r ? "" : undefined} style:left={at.box[0]+'px'} style:top={at.box[1]+'px'} style:width={at.box[2]+'px'} style:height={at.box[3]+'px'} style:z-index={layers.z.get(c.id)}></div>{/if}
+  <div class="pin" data-comment={c.id} data-resolved={r ? "" : undefined} data-flipped={at.flip ? "" : undefined} style:left={at.x+'px'} style:top={at.y+'px'} style:z-index={layers.z.get(c.id)} style:transform={'scale('+1/view.zoom+')'+(at.flip ? ' translateX(-100%)' : '')}>
+    <b>{comments.indexOf(c)+1}</b><span class="words">{c.text}{lost ? " (its page was removed)" : ""}{#if c.el}<small data-comment-on>on {on(c.el)}{at.gone ? " (not on this page now)" : ""}</small>{/if}{#if r}<small data-comment-resolved>resolved{r.by ? " by "+r.by : ""}{r.say ? ": "+r.say : ""}</small>{/if}</span>
+    {#if r}<button type="button" title="Open again" aria-label="Open comment again" onclick={()=>setResolved(c,false)}>↺</button>
+    {:else}<button type="button" title="Resolve comment" aria-label="Resolve comment" onclick={()=>setResolved(c,true)}>✓</button>{/if}
     <button type="button" title="Delete comment" aria-label="Delete comment" onclick={()=>removeComment(c.id)}>×</button>
   </div>
 {/snippet}
@@ -597,7 +643,7 @@
             {#if active!==f.id}<div class="cover" data-frame-cover title={commenting ? "Click to comment here" : "Click to use this page"}><span>Click to use</span></div>{/if}
           {:else if paused.has(f.id)}<button onclick={()=>{const next=new Set(paused);next.delete(f.id);paused=next;}}>Load page</button>
           {:else}<span data-frame-waiting>Waiting to load</span>{/if}
-          {#each comments.filter(c=>c.frame===f.id) as c (c.id)}{@render pin(c, false)}{/each}
+          {#each seenComments.filter(c=>c.frame===f.id) as c (c.id)}{@render pin(c, false)}{/each}
           {#if draft?.frame===f.id}{@render composer()}{/if}
         </div>
       </article>
@@ -610,20 +656,21 @@
               {@const clip='ink-'+note+'-canvas-'+encodeURIComponent(s.key)}
               <defs><clipPath id={clip}><rect x={s.clip[0]} y={s.clip[1]} width={s.clip[2]} height={s.clip[3]}/></clipPath></defs>
               {#each s.parts as part}
-                <polyline data-ink={s.key} points={part.points} clip-path={'url(#'+clip+')'} stroke={'var(--'+s.color+')'} stroke-width={part.w}/>
+                <polyline data-ink={s.key} data-resolved={resolved.has(s.id) ? "" : undefined} points={part.points} clip-path={'url(#'+clip+')'} stroke={'var(--'+s.color+')'} stroke-width={part.w}/>
               {/each}
             {/each}
           </g>
         </svg>
       {/each}
     </div>
-    {#each comments.filter(c=>!frames.some(f=>f.id===c.frame)) as c (c.id)}{@render pin(c, c.frame!=null)}{/each}
+    {#each seenComments.filter(c=>!frames.some(f=>f.id===c.frame)) as c (c.id)}{@render pin(c, c.frame!=null)}{/each}
     {#if draft && draft.frame==null}{@render composer()}{/if}
   </div>
   <form onsubmit={add}>
     <label><span>Live pages</span><input aria-label="App route" bind:value={route} placeholder="#/queue" /></label>
     <button type="submit">Add page</button>
     <button type="button" aria-pressed={commenting} title="Comment: click a place on a page or on the desk, type, enter. Escape leaves." onclick={()=>setCommenting(!commenting)}>Comment</button>
+    {#if resolvedCount}<button type="button" data-resolved-count aria-pressed={showResolved} title="Show the resolved marks and comments, or hide them" onclick={()=>showResolved=!showResolved}>{resolvedCount} resolved</button>{/if}
     <output>{Math.round(view.zoom*100)}%</output>
   </form>
   {#if error}<p role="alert">{error}</p>{/if}
