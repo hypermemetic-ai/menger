@@ -1168,6 +1168,12 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
     if !args.no_shell {
         // NOTES-22: the public pages, and the picture of a public note's slot.
         let media_serve = menger::media_route::MediaServe { service: service.clone(), store: media_serve.store.clone(), allowance: media_serve.allowance.clone() };
+        // NOTES-24: the app's own page, for a visitor: its stamps and its policy.
+        let framing = shell::Framing {
+            ancestors: args.frame_ancestor.iter().map(|o| shell::check_origin(o)).collect::<Result<_, _>>().map_err(|e| anyhow::anyhow!("--frame-ancestor: {e}"))?,
+            live: args.live_origin.as_deref().map(shell::check_origin).transpose().map_err(|e| anyhow::anyhow!("--live-origin: {e}"))?,
+        };
+        let page = shell::app_shell_framed(args.env.as_deref(), shell::preferred_app(), &framing);
         let mut public = menger::public::router(menger::public::PublicServe {
             shares: shares_serve.store.clone(),
             seam: shares_serve.seam.clone(),
@@ -1175,6 +1181,10 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
             who: shell::Who { login: wired.login.clone(), open: open.clone() },
             origin: wiring_public_url(&args.public_url, shell_port),
             login: wired.login.is_some(),
+            ui: ui_store.clone(),
+            stamps: page.stamps_for(ws_port),
+            csp: page.csp.clone(),
+            ws_port,
         });
         if let Some(browser) = args.preview_browser.clone() {
             let previews = menger::preview::Previews::new(browser, args.preview_no_sandbox, shell_port, shares_serve.store.clone(), shares_serve.seam.clone(), ui_store.clone());
@@ -1206,10 +1216,7 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
             studio: Some(shell::Studio { may: std::sync::Arc::new(move |ctx| studio_may.as_ref().is_some_and(|may| may(ctx))), compiler: studio_module, svelte_compiler: studio_svelte }),
             // V2-24: /media/<hash> — the media service asked as the session.
             media: Some(media_serve),
-            framing: shell::Framing {
-                ancestors: args.frame_ancestor.iter().map(|o| shell::check_origin(o)).collect::<Result<_, _>>().map_err(|e| anyhow::anyhow!("--frame-ancestor: {e}"))?,
-                live: args.live_origin.as_deref().map(shell::check_origin).transpose().map_err(|e| anyhow::anyhow!("--live-origin: {e}"))?,
-            },
+            framing,
             // TRANSPORT-15 (V2-43): MCP through the mounted bridge on this
             // origin — the request's Bearer (an agent's session or key proof,
             // or a token an --auth-provider admits) names the caller to the

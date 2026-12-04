@@ -95,6 +95,30 @@ async fn a_public_note_shows_its_words_and_files_until_it_is_private_again() {
     let tag = header(&r, "etag");
     let kept = || m.http.get(format!("http://127.0.0.1:{}{pic}", m.shell)).header("if-none-match", &tag).send();
     assert_eq!(kept().await.unwrap().status(), 304);
+    // NOTES-24: what the page reads: the note, its attached files, and no one's name.
+    let data = format!("{page}/data");
+    let r = m.get(&data, None).await;
+    assert_eq!((r.status().as_u16(), header(&r, "cache-control"), header(&r, "x-robots-tag")), (200, "no-store".into(), "noindex".into()));
+    let data_tag = header(&r, "etag");
+    let got: Value = r.json().await.unwrap();
+    assert_eq!((&got["id"], &got["title"], &got["files"][&hash]["kind"], &got["slot"]), (&json!(id), &json!("A <note>"), &json!("image"), &Value::Null), "{got}");
+    let keys: Vec<&str> = got.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(keys, ["at", "body", "files", "id", "kind", "slot", "status", "ticket_kind", "title"], "a closed list: no `by`, no history");
+    assert_eq!(got["files"][&hash].as_object().unwrap().keys().map(String::as_str).collect::<Vec<_>>(), ["bytes", "hash", "height", "kind", "mime", "name", "type", "width"]);
+    let r = m.http.get(format!("http://127.0.0.1:{}{data}", m.shell)).header("if-none-match", &data_tag).send().await.unwrap();
+    assert_eq!(r.status(), 304);
+    // A visitor on the socket still holds nothing: every read of the note, the lists, the shares, is refused.
+    let visitor = jsonrpsee::ws_client::WsClientBuilder::default().build(format!("ws://127.0.0.1:{}", m.ws)).await.unwrap();
+    for (method, params) in [
+        ("notes.get", json!({"id": id})), ("notes.state", json!({"id": id})), ("notes.slot", json!({"id": id})), ("notes.watch", json!({"id": id, "text": true})), ("notes.watch", json!({})),
+        ("notes.list", json!({})), ("notes.search", json!({"query": "opening"})), ("notes.threads", json!({"id": id})), ("notes.marks", json!({"id": id})), ("notes.history", json!({"id": id})),
+        ("notes.present", json!({"id": id})), ("notes.save", json!({"id": id, "body": "x"})), ("shares.get", json!({"note": id})), ("shares.publish", json!({"note": id})),
+        ("media.info", json!({"hash": hash})), ("media.list", json!({})), ("tickets.list", json!({})), ("ui.watch", json!({})),
+    ] {
+        let said = call(&visitor, method, params).await;
+        let text = serde_json::to_string(&said).unwrap();
+        assert!(!text.contains("Opening words") && !text.contains(&hash) && !text.contains("watching") && !said.is_empty() && said.iter().all(|e| e["type"] == "error" || e["type"] == "refused"), "{method}: {text}");
+    }
     // Nothing else opened: the file's own address, the app, the method.
     assert_eq!(m.get(&format!("/media/{hash}"), None).await.status(), 303);
     assert_eq!(m.get(&format!("/n/{id}/media/{}", "0".repeat(64)), None).await.status(), 404);
@@ -113,6 +137,10 @@ async fn a_public_note_shows_its_words_and_files_until_it_is_private_again() {
     assert_eq!(one(&admin, "shares.unpublish", json!({"note": id})).await["public"], json!(false));
     assert_eq!(m.get(&page, None).await.status(), 303);
     assert_eq!((m.get(&pic, None).await.status().as_u16(), kept().await.unwrap().status().as_u16()), (404, 404));
+    let r = m.http.get(format!("http://127.0.0.1:{}{data}", m.shell)).header("if-none-match", &data_tag).send().await.unwrap();
+    assert_eq!(r.status(), 404, "its data too, and a copy is not confirmed");
+    let (private, none) = (m.get(&data, None).await, m.get("/n/00000000/data", None).await);
+    assert_eq!((private.status(), private.text().await.unwrap()), (none.status(), none.text().await.unwrap()), "private and missing look alike");
 }
 
 #[tokio::test]
@@ -131,6 +159,9 @@ async fn a_public_ticket_shows_itself_alone_and_an_admin_alone_shares_it() {
     let html = m.get(&format!("/t/{uid}/KILN-1-the-kiln"), None).await.text().await.unwrap();
     assert!(html.contains("<h1>the kiln</h1>") && html.contains("Hot.") && !html.contains("secret child"), "{html}");
     assert_eq!(m.get(&format!("/t/{kid}"), None).await.status(), 303, "its child is private");
+    let got: Value = m.get(&format!("/t/{uid}/data"), None).await.json().await.unwrap();
+    assert_eq!((&got["kind"], &got["id"], &got["ticket_kind"], &got["body"]), (&json!("ticket"), &json!("KILN-1"), &json!("scope"), &json!("Hot.")), "{got}");
+    assert_eq!(m.get(&format!("/t/{kid}/data"), None).await.status(), 404);
     let none = one(&admin, "shares.get", json!({"ticket": "KILN-99"})).await;
     assert_eq!(none["type"], "not_found", "{none}");
     let both = one(&admin, "shares.get", json!({})).await;
