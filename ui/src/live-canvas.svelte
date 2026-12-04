@@ -60,7 +60,6 @@
   const resolvedPrefix = "menger.resolved.";
   const answerPrefix = "menger.answer.";
   const replyPrefix = "menger.reply.";
-  const PIN_W = 176;
   const UNIT = 256; // note-marker's: a stroke's points are desk pixels times this
   const pens = ["accent","warn","live"];
   function read(config) {
@@ -684,9 +683,13 @@
   // Where a comment is drawn: with its element, as far from the element's corner as it was put;
   // inside its page. Its outline is what of the element the page shows; an element that is most
   // of its page has none (an outline round the whole page says nothing).
-  // A pin is at most 240 px wide on the screen at any zoom. One that would run off the desk's right
-  // edge is drawn to the left of its place, so its words and its button stay on the desk. `x`: the desk's.
-  const flipped = (x, w = 244) => { const at = view.x+x*view.zoom; return !!bounds && at+w > bounds.width && at-w >= 0; };
+  // Keep the same corner at the press when a draft becomes a pin. Allow for the
+  // 240 px composer and its margin. On a narrow desk use the side with more room.
+  function flipped(x) {
+    if (!bounds) return false;
+    const left = view.x + x * view.zoom, right = bounds.width - left;
+    return right < 244 && left > right;
+  }
   const outlined = (f, x0, y0, x1, y1) => x1 > x0 && y1 > y0 && (x1-x0)*(y1-y0) < .7*f.w*f.h ? [x0,y0,x1-x0,y1-y0] : null;
   function place(c, lost) {
     const f = lost ? null : frames.find(f=>f.id===c.frame);
@@ -867,12 +870,11 @@
   {@const at = place(c, lost)}
   {@const r = resolved.get(c.id)}
   {@const said = repliesOf(c.id)}
-  {@const flip = flipped((lost || c.frame == null ? 0 : frames.find(f=>f.id===c.frame)?.x ?? 0)+at.x, PIN_W+4)}
   {#if at.box}<div class="target" data-comment-target={c.id} data-resolved={r ? "" : undefined} style:left={at.box[0]+'px'} style:top={at.box[1]+'px'} style:width={at.box[2]+'px'} style:height={at.box[3]+'px'} style:z-index={layers.z.get(c.id)}></div>{/if}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="pin closed" role="button" tabindex="0" aria-expanded={chat===c.id} aria-label={"Pinned comment "+(comments.indexOf(c)+1)+": "+c.text.slice(0,80)} title={c.text.slice(0,300)}
-    data-comment={c.id} data-open={chat===c.id ? "" : undefined} data-resolved={r ? "" : undefined} data-lost={lost ? "" : undefined} data-gone={at.gone ? "" : undefined} data-flipped={flip ? "" : undefined}
-    style:left={at.x+'px'} style:top={at.y+'px'} style:z-index={layers.z.get(c.id)} style:transform={'scale('+1/view.zoom+')'+(flip ? ' translateX(-100%)' : '')}
+    data-comment={c.id} data-open={chat===c.id ? "" : undefined} data-resolved={r ? "" : undefined} data-lost={lost ? "" : undefined} data-gone={at.gone ? "" : undefined} data-flipped={at.flip ? "" : undefined}
+    style:left={at.x+'px'} style:top={at.y+'px'} style:z-index={layers.z.get(c.id)} style:transform={'scale('+1/view.zoom+')'+(at.flip ? ' translateX(-100%)' : '')}
     onclick={()=>openChat(c.id)} onkeydown={e=>{ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openChat(c.id); } }}>
     <b>{comments.indexOf(c)+1}</b><span class="said" data-comment-words>{c.text}</span>{#if said.length}<span class="count" data-reply-count title={said.length+(said.length === 1 ? " response" : " responses")}>{said.length}</span>{/if}
   </div>

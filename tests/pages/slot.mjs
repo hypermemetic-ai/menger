@@ -41,6 +41,7 @@
 // own `[data-graph][data-self]`, `[data-node=NAME]`, `[data-line=I]`,
 // `[data-field=count]`.
 import { spawnSync } from "node:child_process";
+import { browserSession } from "../../scripts/throwaway-login.mjs";
 
 /** graph-nodes: nodes on a ring; click one then another to connect them, a line to take it away.
  *  Its lines are the slot's props (`notes.props`), so every page and a reload draw them. */
@@ -650,6 +651,102 @@ export default async (ctx) => {
   /** On a phone the page is the window's width, from its top to the app's bar. */
   // APP-126: the bar floats, 6 px of the page's ground over and under it: the page ends where that room begins.
   const isWhole = (x) => isPage(x) && x.bar && near(x.slot.x, 0, 0.5) && near(x.slot.w, x.view.w, 0.5) && near(x.slot.b, x.bar.y - 6, 1);
+
+  // APP-133: headless Chromium normally hides native bars. Keep the desktop browser's classic
+  // bars even at phone width, and measure inside the sandbox as well as on the editor page.
+  let scrollVersion;
+  async function withScrollSlot(size, width, check) {
+    const component = "scroll-page";
+    scrollVersion ??= author(component, `<script module>export const uses = [];</script>
+      <script>let {props} = $props();</script>
+      <article class:fits={JSON.parse(props).size === "fits"} data-scroll-page>Slot content</article>
+      <style>
+        article { height: 1200px; }
+        .fits { height: 100vh; }
+      </style>`);
+    const id = note("Scrollbar", "A note with a " + size + " component.");
+    sy("notes", "props", "--id", id, "--patch", JSON.stringify({ size }));
+    fillWith(id, component, scrollVersion);
+    const browser = await ctx.browser.browserType().launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+    try {
+      const context = await browser.newContext({ viewport: { width, height: 844 } });
+      await context.addCookies((await browserSession(server.origin, "owner")).cookies);
+      const page = await context.newPage();
+      const gutter = await page.evaluate(() => {
+        const box = document.createElement("div");
+        box.style.cssText = "position:fixed;width:100px;height:100px;overflow:scroll;visibility:hidden";
+        document.body.append(box);
+        const width = box.offsetWidth - box.clientWidth;
+        box.remove();
+        return width;
+      });
+      assert(gutter > 0, "the desktop browser must draw classic scrollbars");
+      await page.goto(server.origin + "/app/#/note/" + id);
+      const content = inside(page).locator("[data-scroll-page]");
+      await content.waitFor();
+      await check(page, content, gutter, id);
+    } finally {
+      await browser.close();
+    }
+  }
+
+  // Body and root may report the same overflowing content. Count only boxes that actually move.
+  function scrollOwners(element) {
+    const owners = [];
+    for (let e = element; e; e = e.parentElement) {
+      const top = e.scrollTop;
+      e.scrollTop = top ? 0 : 1;
+      if (e.scrollTop !== top) owners.push(e.localName);
+      e.scrollTop = top;
+    }
+    return owners;
+  }
+  const frameBox = (page) => page.locator("[data-field=fill]:not(.coming) iframe");
+  const edges = (content) => content.evaluate(e => ({
+    right: e.getBoundingClientRect().right, gutter: innerWidth - document.documentElement.clientWidth,
+  }));
+
+  await test("at_390_a_fitting_slot_has_no_scrollbar_or_scroll_owner", () => withScrollSlot("fits", 390, async (page, content, gutter, id) => {
+    assert(isWhole(await whole(page)), "the frame fills the phone");
+    const owners = [...await content.evaluate(scrollOwners), ...await frameBox(page).evaluate(scrollOwners)];
+    assert(owners.length === 0, "a fitting slot has no scroll owner: " + owners);
+    const x = await edges(content);
+    assert(x.right === 390 && x.gutter === 0, "a fitting component fills the screen: " + JSON.stringify(x));
+    // The same fill grows and fits again in place. Its right edge stays put through both changes.
+    for (const size of ["taller", "fits"]) {
+      sy("notes", "props", "--id", id, "--patch", JSON.stringify({ size }));
+      await eventually("the fill is " + size, () => content.evaluate((e, fits) => (e.clientHeight === innerHeight) === fits, size === "fits"));
+      const resized = await edges(content);
+      assert(resized.right === x.right && resized.gutter === 0, "the right edge after changing size: " + JSON.stringify(resized));
+    }
+    assert(!(await content.evaluate(scrollOwners)).length, "the frame stops scrolling when the fill fits again");
+  }));
+
+  await test("at_390_a_tall_slot_scrolls_once_and_uses_the_full_width", () => withScrollSlot("taller", 390, async (page, content) => {
+    assert(isWhole(await whole(page)), "the frame fills the phone");
+    const outer = await frameBox(page).evaluate(scrollOwners);
+    const inner = await content.evaluate(scrollOwners);
+    assert(!outer.length && inner.join() === "html", "only the frame document scrolls: " + JSON.stringify({ outer, inner }));
+    await page.mouse.move(160, 200);
+    await page.mouse.wheel(0, 1600);
+    await eventually("the wheel reaches the bottom of the component", () => content.evaluate(e => scrollY > 0 && e.getBoundingClientRect().bottom <= innerHeight + 1));
+    const x = await edges(content);
+    assert(x.right === 390 && x.gutter === 0, "a tall component fills the screen: " + JSON.stringify(x));
+  }));
+
+  await test("at_1440_the_same_slot_keeps_its_desktop_scrollbar", () => withScrollSlot("taller", 1440, async (page, content, gutter) => {
+    // A desktop slot can itself be narrower than 760. The editor's width decides.
+    for (const width of [1440, 761, 760, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await eventually(`the slot at ${width} with its expected gutter`, async () => {
+        const x = await whole(page);
+        const inner = await edges(content);
+        if (width === 760) return isPage(x) && inner.gutter === 0;
+        return x.note && x.slot && x.head && x.list && !x.capsule && x.frame && x.note.x < x.slot.x
+          && inner.gutter === gutter && near(inner.right + gutter, x.frame.w, 1);
+      }, 5000);
+    }
+  }));
 
   await test("at_390_a_filled_note_opens_on_its_slot_the_whole_page_and_its_text_is_one_press_away", async () => {
     const id = note("Narrow", "One sentence.");
