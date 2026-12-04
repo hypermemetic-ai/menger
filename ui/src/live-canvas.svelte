@@ -57,7 +57,7 @@
      Written through `ui.author`: the styles stand before the markup so that a save in the middle
      of writing does not compile and nothing half-written is drawn. -->
 <script module>
-  export const uses = ["notes.props", "notes.slot", "notes.watch"];
+  export const uses = ["notes.props", "notes.slot", "notes.watch", "media.put"];
   const sizes = [[390,844], [768,1024], [1280,800]];
   const validRoute = route => typeof route === "string" && /^#\/[^\s#]*$/.test(route);
   const clamp = z => Math.min(4, Math.max(.125, z));
@@ -111,7 +111,7 @@
       const el = box && typeof c.frame === "string" ? readElement(c.el) : null;
       out.push({id:key.slice(commentPrefix.length),x:c.x,y:c.y,frame:typeof c.frame === "string" ? c.frame : null,
         text:c.text.slice(0,1000),at:Number.isFinite(c.at) ? c.at : 0,el,box:el ? box : null,
-        mark:typeof c.mark === "string" ? c.mark : null});
+        mark:typeof c.mark === "string" ? c.mark : null, by:typeof c.by === "string" ? c.by.slice(0,60) : ""});
     }
     return out.sort((a,b)=>a.at-b.at || a.id.localeCompare(b.id)).slice(0,200);
   }
@@ -270,7 +270,12 @@
   import { bus, live, markdown } from "plexus-ui/host";
   // `seats`: how many pages this reader may have loaded at once. The note's page says it (it reads
   // members.mine; this component calls only what an editor holds on `*`, so it can be authored).
-  let { note, config, seats = "3" } = $props();
+  // `reader` (APP-131; owner, 2026-12-04: "my name should be a commenter"): the reader's name as members.mine
+  // says it, handed down by the note's page as `seats` is. A comment, a response and a resolving made
+  // here carry it as `by`. It is the page's word, not the server's: the record is still a prop anyone
+  // who may write the note may write.
+  let { note, config, seats = "3", reader = "" } = $props();
+  const signed = $derived(typeof reader === "string" && reader.trim() ? {by:reader.trim().slice(0,60)} : {});
   const b = bus();
   const capacity = $derived(Math.min(24, Math.max(1, Math.round(Number(seats)) || 3)));
   const saved = $derived(read(config));
@@ -521,7 +526,7 @@
     draft = null;
     if (!text) return;
     const id = crypto.randomUUID().slice(0,13);
-    const patch = {[commentPrefix+id]:{text:text.slice(0,1000),x:held.x,y:held.y,frame:held.frame,at:Date.now(),
+    const patch = {[commentPrefix+id]:{text:text.slice(0,1000),x:held.x,y:held.y,frame:held.frame,at:Date.now(),...signed,
       ...(held.el ? {el:held.el,box:held.box} : {}), ...(held.mark ? {mark:held.mark} : {})}};
     const r = await b.call("notes.props",{id:note,patch});
     error = refusal(r);
@@ -541,7 +546,7 @@
   // Resolve a comment, or open it again. The marking it was put on goes with it, unless another
   // comment that is still open is on that marking.
   async function setResolved(c, on) {
-    const value = on ? {at:Date.now()} : null, patch = {[resolvedPrefix+c.id]:value};
+    const value = on ? {at:Date.now(),...signed} : null, patch = {[resolvedPrefix+c.id]:value};
     if (c.mark && kept?.[inkPrefix+c.mark] != null &&
         !(on && comments.some(o => o.id !== c.id && o.mark === c.mark && !resolved.has(o.id)))) patch[resolvedPrefix+c.mark] = value;
     await undoable(patch);
@@ -549,14 +554,51 @@
   // A response: enter keeps it, shift+enter is a new line. Its id begins with the time, so the keys sort as they were made.
   async function saveReply(c) {
     const text = (answers[c.id] ?? "").trim();
-    if (!text) return;
-    answers[c.id] = "";
+    if (!text || sending[c.id]) return;
+    answers[c.id] = ""; unsent[c.id] = "";
     const at = Date.now(), id = at.toString(36).padStart(9,"0")+crypto.randomUUID().slice(0,6);
-    await undoable({[replyPrefix+c.id+"."+id]:{text:text.slice(0,1000),at}});
+    await undoable({[replyPrefix+c.id+"."+id]:{text:text.slice(0,1000),at,...signed}});
     if (error && !answers[c.id]) answers[c.id] = text;
   }
   function replyKey(e, c) {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveReply(c); }
+  }
+  // APP-131 (owner, 2026-12-04: "make sure this chat can accept media"): a picture or file pasted, dropped or
+  // picked into the chat's field is kept by the media service for this note (`media.put { note }`, as the note's
+  // margin does) and its link is put into the words being written: `![name](media:<hash>)` for an image,
+  // `[name](media:<hash>)` for anything else. While it is sent the foot says so; one that is refused says why
+  // and the words written so far stay. One message carries a file whole, so 7 MiB at most.
+  const MEDIA_MAX = 7*1024*1024;
+  let sending = $state({}), unsent = $state({});
+  async function attach(c, files) {
+    for (const file of [...(files ?? [])]) {
+      const name = (file.name || "file").slice(0,120);
+      unsent[c.id] = "";
+      if (file.size > MEDIA_MAX) { unsent[c.id] = name+" is larger than 7 MiB and was not sent."; continue; }
+      sending[c.id] = name;
+      let stored = null, why = "";
+      try {
+        const data = await new Promise((done,fail) => { const r = new FileReader(); r.onload = () => done(String(r.result).replace(/^data:[^,]*,/,"")); r.onerror = () => fail(r.error ?? Error("could not be read")); r.readAsDataURL(file); });
+        const r = await b.call("media.put",{note,data,name,mime:file.type || undefined});
+        stored = r.events?.find(e => e.type === "stored") ?? null;
+        if (!stored) why = String(r.events?.find(e => e.message)?.message ?? r.message ?? r.events?.[0]?.reason ?? r.events?.[0]?.type ?? "refused");
+      } catch (e) { why = String(e?.message ?? e); }
+      sending[c.id] = "";
+      if (!stored) { unsent[c.id] = name+" was not sent: "+why; continue; }
+      const label = name.replace(/\.[a-z0-9]+$/i,"").replace(/[[\]\n]/g," ");
+      const was = (answers[c.id] ?? "").replace(/\s+$/,"");
+      answers[c.id] = (was ? was+"\n\n" : "")+(stored.kind === "image" || file.type.startsWith("image/") ? "!" : "")+"["+label+"](media:"+stored.hash+")\n";
+    }
+  }
+  function pastedInto(e, c) {
+    const files = [...(e.clipboardData?.files ?? [])];
+    if (!files.length) return;
+    e.preventDefault(); attach(c,files);
+  }
+  function droppedOn(e, c) {
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (!files.length) return;
+    e.preventDefault(); e.stopPropagation(); attach(c,files);
   }
   // The chat. A press on a pin opens it, on the same pin closes it, on another shows that one.
   // In a phone's window the chat is the window's, not the canvas's: it is drawn in the page's body, so nothing
@@ -831,6 +873,7 @@
   .chat .turn.first { padding-top:0; border-top:0; }
   .chat .who { display:flex; align-items:center; gap:6px; min-height:20px; }
   .chat .who i { font:11px/1.4 var(--mono); font-style:normal; color:var(--ink); }
+  .chat .who em { font:11px/1.4 var(--mono); font-style:normal; color:var(--muted); }
   .chat small { font:11px/1.4 var(--mono); color:var(--muted); }
   .chat .who button { margin-left:auto; padding:0 6px; font:14px/1.2 var(--font-text); color:var(--muted); background:none; border:0; cursor:pointer; }
   .chat[data-phone] .who button { min-width:44px; min-height:32px; }
@@ -850,6 +893,14 @@
   .chat[data-phone] footer textarea { min-height:44px; padding:10px; }
   .chat footer .send { flex:none; height:32px; padding:0 10px; font:13px var(--font-text); color:var(--bg); background:var(--ink); border:1px solid var(--ink); border-radius:var(--radius-sm); cursor:pointer; }
   .chat footer .send:disabled { opacity:.4; cursor:default; }
+  .chat footer .pick { flex:none; position:relative; display:grid; place-items:center; width:32px; height:32px; font:18px/1 var(--font-text); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius-sm); cursor:pointer; overflow:hidden; }
+  .chat footer .pick input { position:absolute; inset:0; opacity:0; cursor:pointer; font-size:0; }
+  .chat footer .pick:focus-within { box-shadow:0 0 0 2px var(--sel); }
+  .chat[data-phone] footer .pick { width:44px; height:44px; }
+  .chat .media { flex:none; margin:0; padding:6px 12px; font:12px/1.4 var(--font-text); color:var(--muted); border-top:1px solid var(--line); overflow-wrap:anywhere; }
+  .chat .media[data-chat-unsent] { color:var(--ink); }
+  .chat .media .bar { display:block; height:2px; margin-top:4px; background:var(--ink); animation:chat-sending 1.1s ease-in-out infinite alternate; transform-origin:left; }
+  @keyframes chat-sending { from { transform:scaleX(.08); } to { transform:scaleX(1); } }
   .chat[data-phone] footer .send { height:44px; padding:0 16px; font-size:15px; }
   form kbd { margin-left:3px; font:11px var(--mono); color:var(--muted); }
   .pin[data-resolved] { border-style:dashed; border-color:var(--muted); color:var(--muted); }
@@ -877,7 +928,7 @@
   {@const lost = c.frame != null && !frames.some(f=>f.id===c.frame)}
   {@const gone = boxes.get(c.id) === null}
   {@const said = repliesOf(c.id)}
-  <section class="chat" use:windowed={phone} role="dialog" aria-label={"Comment "+(comments.indexOf(c)+1)} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-resolved={r ? "" : undefined}
+  <section class="chat" use:windowed={phone} role="dialog" aria-label={"Comment "+(comments.indexOf(c)+1)} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-resolved={r ? "" : undefined} ondragover={e=>{ if ([...(e.dataTransfer?.types ?? [])].includes("Files")) e.preventDefault(); }} ondrop={e=>droppedOn(e,c)}
     style:left={phone ? undefined : (chatAt?.x ?? 8)+'px'} style:top={phone ? (tall?.top ?? 0)+'px' : (chatAt?.y ?? 8)+'px'}
     style:width={phone ? undefined : (chatAt?.w ?? CHAT_W)+'px'} style:height={phone ? (tall ? tall.h+'px' : undefined) : (chatAt?.h ?? CHAT_H)+'px'} style:visibility={phone || chatAt ? undefined : 'hidden'}>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -890,17 +941,20 @@
       <button type="button" class="close" title="Close (Escape)" aria-label="Close comment" onclick={()=>chat=null}>×</button>
     </header>
     <div class="talk" data-chat-talk bind:this={talk}>
-      <div class="turn first"><div class="md" data-chat-words>{@html body(c.text)}</div><small title={c.at ? new Date(c.at).toLocaleString() : undefined}>{ago(c.at,clock)}</small></div>
+      <div class="turn first" data-comment-by={c.by || undefined}><div class="who">{#if c.by}<i>{c.by}</i>{:else}<em>no name</em>{/if}<small title={c.at ? new Date(c.at).toLocaleString() : undefined}>{ago(c.at,clock)}</small></div><div class="md" data-chat-words>{@html body(c.text)}</div></div>
       {#each said as a (a.key)}
         <div class="turn" data-reply={a.id} data-reply-by={a.by || undefined}>
-          <div class="who">{#if a.by}<i>{a.by}</i>{/if}<small title={a.at ? new Date(a.at).toLocaleString() : undefined}>{ago(a.at,clock)}</small><button type="button" title="Delete response" aria-label="Delete response" onclick={()=>undoable({[a.key]:null})}>×</button></div>
+          <div class="who">{#if a.by}<i>{a.by}</i>{:else}<em>no name</em>{/if}<small title={a.at ? new Date(a.at).toLocaleString() : undefined}>{ago(a.at,clock)}</small><button type="button" title="Delete response" aria-label="Delete response" onclick={()=>undoable({[a.key]:null})}>×</button></div>
           <div class="md" data-reply-text>{@html body(a.text)}</div>
         </div>
       {/each}
     </div>
+    {#if sending[c.id]}<p class="media" data-chat-sending role="status">Sending {sending[c.id]}…<span class="bar"></span></p>{/if}
+    {#if unsent[c.id]}<p class="media" data-chat-unsent role="alert">{unsent[c.id]}</p>{/if}
     <footer>
-      <textarea rows={phone ? 1 : 2} aria-label="Respond" placeholder={phone ? "Respond" : "Respond, then enter"} value={answers[c.id] ?? ""} oninput={e=>answers[c.id]=e.currentTarget.value} onkeydown={e=>replyKey(e,c)}></textarea>
-      <button type="button" class="send" aria-label="Send response" disabled={!(answers[c.id] ?? "").trim()} onclick={()=>saveReply(c)}>Send</button>
+      <label class="pick" title="Add a picture or a file"><input type="file" multiple aria-label="Add a picture or a file" data-chat-file onchange={e=>{ const f=[...e.currentTarget.files]; e.currentTarget.value=""; attach(c,f); }}/><span aria-hidden="true">+</span></label>
+      <textarea rows={phone ? 1 : 2} aria-label="Respond" placeholder={phone ? "Respond" : "Respond, then enter"} value={answers[c.id] ?? ""} oninput={e=>answers[c.id]=e.currentTarget.value} onkeydown={e=>replyKey(e,c)} onpaste={e=>pastedInto(e,c)}></textarea>
+      <button type="button" class="send" aria-label="Send response" disabled={!(answers[c.id] ?? "").trim() || !!sending[c.id]} onclick={()=>saveReply(c)}>Send</button>
     </footer>
   </section>
 {/snippet}

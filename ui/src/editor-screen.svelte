@@ -117,6 +117,9 @@
   const seats = $derived(me.rows.some((r) => r.admin_everywhere) ? 24 : 3);
   // APP-132: a note with live pages asks for no sidebar (`side.page`, app-top): the note and its desk are the page.
   $effect(() => { if (!nested && sheet == null) b.emit("side.page", { here: "editor", mode: canvas ? "none" : "rail" }, { sticky: true }); });
+  // APP-131 (owner, 2026-12-04: "my name should be a commenter"): the reader's name as the server says it,
+  // handed to both sections, which write it as `by` on what the reader pins, answers and resolves.
+  const reader = $derived(me.rows.find((r) => typeof r.name === "string" && r.name)?.name ?? "");
   $effect(() => { if (route?.kind === "note") { const v = "note:" + route.id; remember(v); last = v; } });
   // The note `#/` opened has an address: `#/note/<id>` takes the place of `#/` (no new history entry).
   // location.replace, not replaceState: the router and the top hear the hashchange.
@@ -324,7 +327,7 @@
   b.keys({
     escape: { to: () => (drawer ? (drawer = false) : b.navigate("#/board")), label: "the board" },
     n: { to: create, label: "a new note" },
-    "/": { to: () => { drawer = true; searchBox?.focus(); }, label: "find a note" },
+    "/": { to: () => { drawer = true; searchBox?.focus(); }, only: true, label: "find a note" },
   });
 </script>
 
@@ -402,12 +405,12 @@
           {#key current}
             {#if canvas && nested}<p class="canvas-message">Pages are not drawn inside a page.</p>
             {:else if canvas && narrow}<p class="canvas-message">Live pages need a wider window.</p>
-            {:else if canvas}<div data-slot="live-canvas" data-note={current} data-seats={seats} data-config={JSON.stringify(Object.fromEntries(Object.entries(slotProps).filter(([key]) => key === "menger.canvas" || key.startsWith("menger.canvas.frame."))))}></div>
+            {:else if canvas}<div data-slot="live-canvas" data-note={current} data-seats={seats} data-reader={reader} data-config={JSON.stringify(Object.fromEntries(Object.entries(slotProps).filter(([key]) => key === "menger.canvas" || key.startsWith("menger.canvas.frame."))))}></div>
             {:else}<NoteSlot note={current} whole={whole ? "phone" : ""}/>{/if}
           {/key}
         </div>
         {#if canvas && !nested && !narrow}
-          {#key current}<div data-slot="note-marker" data-note={current} data-props={JSON.stringify(slotProps)}></div>{/key}
+          {#key current}<div data-slot="note-marker" data-note={current} data-reader={reader} data-props={JSON.stringify(slotProps)}></div>{/key}
         {/if}
         {#if sideBySide && pageW > 0}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->

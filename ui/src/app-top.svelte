@@ -287,7 +287,9 @@
   // A press outside closes it.
   $effect(() => {
     if (!open) return;
-    const away = (e) => { if (!e.composedPath().some((n) => n === menu || n === toggle)) hide(false); };
+    // APP-130: the tools drawn under the open menu on a phone are its own: a press on one is not a press away
+    // (closed at the press, the tool was gone before its click landed); the tool's own action closes the menu.
+    const away = (e) => { if (!e.composedPath().some((n) => n === menu || n === toggle || n?.classList?.contains("side-tools"))) hide(false); };
     addEventListener("pointerdown", away, true);
     return () => removeEventListener("pointerdown", away, true);
   });
@@ -348,8 +350,8 @@
     </section>
   {/if}
   <div class="side-tools">
-  <button class="top-jump" type="button" data-action="note.open" title={"write a note (" + capsOf("note.open").join("+") + ")"} onclick={() => b.emit("note.open", {})}>note {#each capsOf("note.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
-  <button class="top-jump" type="button" data-action="palette.open" onclick={() => b.emit("palette.open", {})}>jump {#each capsOf("palette.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
+  <button class="top-jump" type="button" data-action="note.open" title={"write a note (" + capsOf("note.open").join("+") + ")"} onclick={() => { hide(false); b.emit("note.open", {}); }}>note {#each capsOf("note.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
+  <button class="top-jump" type="button" data-action="palette.open" onclick={() => { hide(false); b.emit("palette.open", {}); }}>jump {#each capsOf("palette.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
   <StudioOpen/>
   <ThemePicker/>
   <a class="top-health" href="#/board" data-field="health" data-action="tickets.open" data-loading={loading ? "" : undefined} data-state={born.status === "live" ? "live" : "offline"} title={"open the tickets (" + born.status + ")"}><b data-health-count>{loading ? 0 : count}</b>tickets</a>

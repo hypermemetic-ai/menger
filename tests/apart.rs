@@ -2274,7 +2274,8 @@ const PAGES: [(&str, &[&str], &[&str]); 18] = [
     ("page-editor", &["#/", "#/edit/:id", "#/note/:note", "#/doc/:doc"], &["editor-screen"]),
     ("page-ticket", &["#/ticket/:id", "#/sv/ticket/:id"], &["ticket-head", "ticket-body", "ticket-edit", "ticket-relations", "ticket-actions", "ticket-commits", "ticket-history", "ticket-revisions"]),
     ("page-new", &["#/new", "#/new/:parent"], &["ticket-create"]),
-    ("page-search", &["#/search", "#/search/:q", "#/search/:q/f/:filter"], &["search-page"]),
+    // APP-130: the search page is the app's one search, drawn in its `palette` section; it places nothing else.
+    ("page-search", &["#/search", "#/search/:q", "#/search/:q/f/:filter"], &[]),
     ("page-ready", &["#/ready", "#/ready/:filter"], &["work-ready"]),
     ("page-waves", &["#/waves", "#/waves/in/:epics", "#/waves/:id", "#/waves/to/:to"], &["work-waves"]),
     ("page-filters", &["#/filters", "#/filters/:filter"], &["filters-saved"]),
@@ -2417,7 +2418,7 @@ fn every_route_is_a_page() {
         match f.as_str() {
             "page-ticket.svelte" => *t = t.replace("  import C5 from \"plexus-ui:ticket-commits\";\n", "").replace("<div data-slot=\"top\"></div>", ""),
             "page-releases.svelte" => *t = t.replace("class=\"page page-releases\"", "class=\"releases\""),
-            "search-page.svelte" => *t = sv(" data-back").replace("[]", "[]; // \"plexus-ui:jump-palette-sv\""),
+            "work-ready.svelte" => *t = sv(" data-back").replace("[]", "[]; // \"plexus-ui:jump-palette-sv\""),
             "page-counts.svelte" => *t = format!("{head}<section class=\"page page-counts\"><p/></section>"),
             _ => {}
         }
@@ -2442,8 +2443,8 @@ fn every_route_is_a_page() {
         "slots.json: page-ready's top defaults to board-layout-sv, not app-top",
         "slots.json: page-ready's palette defaults to nothing, not jump-palette-sv",
         "slots.json: page-releases's palette defaults to nothing, not jump-palette-sv",
-        "ui/src/search-page.svelte keeps the page's chrome (`data-back`): it is page-search's",
-        "ui/src/search-page.svelte keeps the page's chrome (`\"plexus-ui:jump-palette`): it is page-search's",
+        "ui/src/work-ready.svelte keeps the page's chrome (`data-back`): it is page-ready's",
+        "ui/src/work-ready.svelte keeps the page's chrome (`\"plexus-ui:jump-palette`): it is page-ready's",
     ];
     want.sort();
     assert_eq!(got, want);
