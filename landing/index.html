@@ -1,213 +1,195 @@
 <!doctype html>
-<!-- menger.sh — DESIGN-48 (DESIGN-44's bones in the owner's order, on
-     DESIGN-37's build; its media v1's, regenerator at tag v0.0.1). One promise,
-     one story, three claims, one row to get it; the guide holds the rest.
-     The order: what makes working with agents better first — the page an
-     agent built, inside the ticket at phone and desktop width and inside the
-     whole app, the map it came from, the team's notes and its question, the
-     team's own components in every state — then shipping, then the one
-     surface; the queue and the live update are clauses, not sections (owner,
-     2026-10-15: "show the actual page as a mockup in a doc"; "show the nav";
-     "custom components"; "emphasize collaboration").
-     Static: this file, style.css, main.js, favicon.svg, grain.svg, icons/
-     (the home-screen icon, APP-64), fonts/
-     (Geist and Geist Mono, OFL, latin), media/ (stills and clips of the real
-     app, made by v1's regenerator, at tag v0.0.1, from a throwaway menger seeded
-     with a sample project) and guide/ (the reference). No inline style or
-     script: the CSP (menger.sh.caddy) allows neither, and nothing from
-     another origin.
-     DESIGN-51: only the self-hosted server is offered — the browser sign-in,
-     the desktop download and Log in are out until they are stable; the page
-     with them is the tag landing-full-2026-10-15. -->
+<!-- menger.sh — DESIGN-70: the page the owner chose, DESIGN-69's third draft
+     ("deploy it"), in the language the app is drawn in (Margin: ui/theme.toml's
+     tokens with the theme picker's Black as the dark; ui/index.html's type and
+     motion). To the owner's beats: "The app that learns with you. Modern agents
+     work at a pace that's impossible for us to keep up with. Threads; inboxes;
+     queues all fill up. We need context but our problems are varied, and so are
+     our minds. We need interfaces which we can mold to deliver us the context
+     we need." — then four apps from our own notes, each titled by its kind of
+     work; "we literally show our notes interface with a glow around it, and the
+     design study scrolling in the bg"; "we want to show that the agents build
+     things live".
+     What is shown is ours: the notes page, and five notes' apps as their
+     sources draw them — memory-map (3zy6zxc1), image-canvas (ghxysdfg),
+     swipe-deck (eh1yhjf7), icon-sketch (g08mt91p: the strokes the owner drew,
+     beside the agent's draft from them) and plexus-types (7nhhg7fp). The
+     pictures (media/study/) are 28 of the 120 on the design study's
+     Applications board; each is somebody's screen, saved from a post on X.
+     Static: this file, home.css, home.js, favicon.svg, icons/, fonts/ (Archivo
+     and JetBrains Mono, OFL, latin) and media/. No inline style or script: the
+     CSP (menger.sh.caddy) allows neither, and nothing from another origin.
+     The guide (guide/) keeps style.css, main.js and its own pictures. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>menger — agents show you what they'd build, and ask</title>
-<meta name="description" content="menger is a plan for software teams of people and AI agents. An agent builds the page inside the ticket and shows it at phone and desktop width, maps the site, defines the components, and asks its question there; the team notes and answers in place, and every deploy writes itself into the plan.">
-<!-- DESIGN-52: how a link to this page unfurls — the image is the foot, rendered by scripts/landing-og.mjs -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>menger — the app that learns with you</title>
+<meta name="description" content="Modern agents work at a pace that's impossible for us to keep up with. menger is where an agent builds the interface you need into your note, live, so the context comes to you. Open source; run your own.">
+<!-- DESIGN-52, DESIGN-70: how a link to this page unfurls — the picture is the page's own notes page under the promise, rendered by scripts/landing-og.mjs -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="menger">
 <meta property="og:url" content="https://menger.sh/">
-<meta property="og:title" content="menger — agents show you what they'd build, and ask">
-<meta property="og:description" content="A plan for software teams of people and AI agents: the agent builds the page in the ticket and asks its question there; the team notes and answers in place. Open source; run your own.">
-<meta property="og:image" content="https://menger.sh/media/og.jpg">
+<meta property="og:title" content="menger — the app that learns with you">
+<meta property="og:description" content="Modern agents work at a pace that's impossible for us to keep up with. We need interfaces which we can mold to deliver us the context we need. In menger an agent builds them into your notes, live.">
+<meta property="og:image" content="https://menger.sh/media/og-learns.jpg">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="menger — the giant wordmark in the lifecycle's colours on night, under the promise: Agents show you what they'd build, and ask.">
+<meta property="og:image:alt" content="menger's notes page lit on black, under the promise The app that learns with you: a note about prod's memory, and beside it the memory map an agent built into its slot.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="menger — agents show you what they'd build, and ask">
-<meta name="twitter:description" content="A plan for software teams of people and AI agents: the agent builds the page in the ticket and asks its question there; the team notes and answers in place. Open source; run your own.">
-<meta name="twitter:image" content="https://menger.sh/media/og.jpg">
+<meta name="twitter:title" content="menger — the app that learns with you">
+<meta name="twitter:description" content="Modern agents work at a pace that's impossible for us to keep up with. We need interfaces which we can mold to deliver us the context we need. In menger an agent builds them into your notes, live.">
+<meta name="twitter:image" content="https://menger.sh/media/og-learns.jpg">
+<meta name="twitter:image:alt" content="menger's notes page lit on black, under the promise The app that learns with you: a note about prod's memory, and beside it the memory map an agent built into its slot.">
 <link rel="canonical" href="https://menger.sh/">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#fbfbf9" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#101014" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <!-- APP-64: the mark on a home screen (iOS takes no SVG for it): scripts/icons.sh -->
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="menger">
-<link rel="preload" href="fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css">
-<script src="main.js" defer></script>
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="home.css">
+<script src="home.js" defer></script>
 </head>
 <body>
-<a class="skip" href="#main">Skip to the content</a>
 
-<!-- the boot: shown only once the script runs (.js), never under reduced
-     motion — the wordmark's cells light in the lifecycle's colours while a
-     count runs to 512, then the sheet wipes -->
-<div class="boot" id="boot" aria-hidden="true">
-  <div>
-    <svg class="mark mark-big" id="boot-mark" viewBox="0 0 27 27" aria-hidden="true" focusable="false"><rect class="c1" x="0" y="0" width="9" height="9"/><rect class="c2" x="9" y="0" width="9" height="9"/><rect class="c3" x="18" y="0" width="9" height="9"/><rect class="c4" x="0" y="9" width="9" height="9"/><rect class="c6" x="18" y="9" width="9" height="9"/><rect class="c7" x="0" y="18" width="9" height="9"/><rect class="c8" x="9" y="18" width="9" height="9"/><rect class="c9" x="18" y="18" width="9" height="9"/></svg>
-    <p class="count"><b id="boot-n">0</b> pieces of work · <span id="boot-w">one plan</span></p>
-  </div>
-</div>
-
-<header class="top">
-  <div class="wrap top-row">
-    <a class="brand" href="#top" aria-label="menger, top of the page">
-      <svg class="mark" viewBox="0 0 27 27" aria-hidden="true" focusable="false"><rect class="c1" x="0" y="0" width="9" height="9"/><rect class="c2" x="9" y="0" width="9" height="9"/><rect class="c3" x="18" y="0" width="9" height="9"/><rect class="c4" x="0" y="9" width="9" height="9"/><rect class="c6" x="18" y="9" width="9" height="9"/><rect class="c7" x="0" y="18" width="9" height="9"/><rect class="c8" x="9" y="18" width="9" height="9"/><rect class="c9" x="18" y="18" width="9" height="9"/></svg>
-      <span>menger</span>
-    </a>
-    <nav class="top-nav" aria-label="Sections">
-      <a href="#story">Story</a>
-      <a href="#why">Why</a>
-      <a href="#get">Get it</a>
-      <a href="guide/">Guide</a>
-    </nav>
-    <div class="top-actions">
-      <a class="btn btn-primary btn-small" href="#get">Run your own →</a>
-    </div>
-  </div>
+<header class="bar">
+  <a class="brand wide" href="#top">menger</a>
+  <button class="tool" type="button" data-act="theme"><i class="ring" aria-hidden="true"></i>theme</button>
+  <a class="sb" href="https://app.menger.sh/">Sign in</a>
+  <a class="sb p" href="#get">Run your own</a>
 </header>
 
-<main id="main">
+<section class="stage" id="top">
+  <div class="study" data-study aria-hidden="true"></div>
+  <h1 class="wide"><span>The app that learns </span><span>with you.</span></h1>
 
-<!-- 1 · what is it: the promise, the action — and the thing itself: the
-     page an agent built, inside its ticket at phone and desktop width -->
-<section class="hero" id="top" aria-labelledby="hero-title">
-  <div class="wrap hero-grid">
-    <div class="hero-copy">
-      <p class="kicker after a1">For software teams of people and AI agents</p>
-      <h1 id="hero-title" class="lines"><span class="l"><span class="l1">Agents <em>show you</em></span></span><span class="l"><span class="l2">what they'd <em>build,</em></span></span><span class="l"><span class="l3">and <em>ask.</em></span></span></h1>
-      <p class="lede after a2">The page itself, built in the ticket and shown at phone and desktop width; the map it came from; the question that decides the rest. The team notes and answers in place; the work goes on.</p>
-      <div class="actions after a2">
-        <a class="btn btn-primary" href="#get">Run your own →</a>
+  <div class="win" data-win data-v="0">
+    <div class="wside" aria-hidden="true">
+      <div class="wside-head"><svg class="ic" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM9 5v14"/></svg><b class="wide">menger</b></div>
+      <div class="org">hypermemetic</div>
+      <div class="find">search titles and bodies</div>
+      <div class="wlink"><svg class="ic" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Tickets</div>
+      <div class="wlink on"><svg class="ic" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg>Notes</div>
+      <div class="wlink"><svg class="ic" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Queue</div>
+      <div class="wlink"><svg class="ic" viewBox="0 0 24 24"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5"/></svg>Search</div>
+      <div class="wlink"><svg class="ic" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z"/></svg>Studio</div>
+      <div class="wlink"><svg class="ic" viewBox="0 0 24 24"><path d="M4 11h2v2H4zM11 11h2v2h-2zM18 11h2v2h-2z"/></svg>More</div>
+      <div class="wtools">
+        <div>note <span class="kbd">ctrl</span><span class="kbd">shift</span><span class="kbd">l</span></div>
+        <div>jump <span class="kbd">ctrl</span><span class="kbd">k</span></div>
+        <div><i class="ring"></i> theme</div>
+        <div class="health"><b class="narrow">441</b> tickets</div>
       </div>
-      <p class="fine after a2">open source · MIT licence</p>
     </div>
-    <figure class="panel hero-fig develop after a3" data-tone="review">
-      <div class="window"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>OFFLINE-16 · the help page, in the plan, at 390 and 1440</span></div>
-        <!-- the owner: "the first should show both screens scrolling" — an
-             animated image of the whole app, both frames scrolling together;
-             under reduced motion, its last frame -->
-        <picture><source media="(prefers-reduced-motion: reduce)" srcset="media/hero-scroll.poster.webp"><img src="media/hero-scroll.anim.webp" width="1200" height="816" alt="The whole app: the plan's tree on the left; on the right the ticket OFFLINE-16, holding a help page an agent built in a phone frame and a desktop frame side by side. Both frames scroll down the page together, then back up." decoding="async" fetchpriority="high"></picture>
-      <figcaption class="fig">[ <b>fig. 1</b> — OFFLINE-16: the page an agent built, both screens scrolling, in the plan ]</figcaption>
-    </figure>
-  </div>
-</section>
 
-<!-- 2 · show me: one page, start to finish -->
-<section class="band" id="story" data-tone="ready" data-n="01" aria-labelledby="story-h">
-  <div class="wrap">
-    <div class="head reveal"><span class="n">01 — one page, start to finish</span><h2 id="story-h" class="lines"><span class="l"><span>Mapped, built, shown, decided — together.</span></span></h2></div>
-    <figure class="panel reveal">
-      <div class="window develop">
-        <div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>the agent's terminal · the app · OFFLINE-15's question, queued and answered</span></div>
-        <!-- DESIGN-55 (owner: "two screens one the konsole saying: queueing;
-             the browser showing it pop up. clicking it, answering, then the
-             monitor hitting"): scripts/ask-recorded.mjs — every command in
-             the terminal ran against the sample, the app is the real one -->
-        <picture><source media="(prefers-reduced-motion: reduce)" srcset="media/ask-recorded.poster.webp"><img src="media/ask-recorded.anim.webp" width="1600" height="662" alt="Two screens. Left, a Claude Code session in a terminal: asked to queue the question in a ticket, the agent runs the queue command for OFFLINE-15 at now, then await_reply, which says waiting. Right, the app: a red tab arrives along the bottom edge; the owner opens it, reads the reason and the question, picks One page, and submits. Left again, await_reply prints replied, answered, shape equals one; the agent says the owner picked One page and closes the input." decoding="async"></picture>
+    <div class="wnote">
+      <div class="who"><span><i></i>you</span><span><i class="agent"></i>builder follows</span><span class="sb">share</span></div>
+      <h2 class="wide">What is in prod's memory</h2>
+      <p>Measured on app.menger.sh, 74 minutes after it started.</p>
+      <p><b>menger held 946 MB. 692 MB of it was empty.</b></p>
+      <p><span data-typed></span><i class="caret" data-caret></i></p>
+      <p class="state" data-state hidden>¶3 · builder · memory-map</p>
+      <div class="tools"><span>saves as you type</span><span class="sb">ask <span class="kbd">ctrl</span> <span class="kbd">enter</span></span><span class="sb">history</span></div>
+    </div>
+
+    <div class="wslot">
+      <div class="slot-head"><b>slot</b><span class="name" data-name hidden>memory-map</span><span data-fill>empty</span><span class="pill" data-building hidden></span></div>
+      <ol class="steps" data-steps data-idle aria-label="the build"><li><i></i>heard</li><li><i></i>written</li><li><i></i>compiled</li><li><i></i>drawn</li></ol>
+      <div class="card" data-card>
+        <div class="empty">
+          <p>Nothing is built here yet.</p>
+          <p class="mono">An agent that listens to this note builds a component into this slot, and builds it again as the note changes.</p>
+          <p><span class="chip">note 3zy6zxc1</span><span class="chip">copy for an agent</span></p>
+        </div>
+        <div class="mm" data-mm>
+          <div class="mm-head">
+            <div><div class="mm-big" data-mm-big>Prod's memory before the fix: 946 MB</div><div class="soft" data-mm-sub>73% was empty. Click a block to look inside.</div></div>
+            <button class="mm-flip" type="button" data-mm-flip>Hide the empty space</button>
+          </div>
+          <div class="mm-box" data-mm-box>
+            <button class="cell free" type="button" data-f="692" data-b="0"><b>Empty space</b><span>692 MB</span><span class="soft">used once, never given back</span></button>
+            <div class="mm-rest" data-f="254">
+              <button class="cell api" type="button" data-f="146" data-b="1"><b>Command descriptions</b><span>146 MB</span></button>
+              <div class="mm-row" data-f="77">
+                <button class="cell work" type="button" data-f="40" data-b="2"><b>Working parts</b><span>40 MB</span></button>
+                <button class="cell prog" type="button" data-f="37" data-b="3"><b>The program</b><span>37 MB</span></button>
+              </div>
+              <div class="mm-row" data-f="31">
+                <button class="cell data" type="button" data-f="13" data-b="4" aria-label="Your data, as text, 13 MB"></button>
+                <button class="cell prog" type="button" data-f="10" data-b="5" aria-label="Compilers, ready to run, 10 MB"></button>
+                <button class="cell prog" type="button" data-f="8" data-b="6" aria-label="Leftovers, 8 MB"></button>
+              </div>
+            </div>
+          </div>
+          <div class="mm-say" data-mm-say aria-live="polite"></div>
+        </div>
       </div>
-      <figcaption class="fig">[ <b>fig. 2</b> — replayed from a real session: the agent queues its question and listens; the owner answers in the app; the agent hears it ]</figcaption>
-    </figure>
-    <div class="steps reveal" aria-label="The three moves">
-      <article data-tone="coding"><span class="num">01 · an agent</span><h3>An agent builds the page.</h3><p>The map, the page, the components it needs, filed under the build, at every width.</p><p class="chips"><span class="chip st-pending">doc</span><i>→</i><span class="chip st-in-review">390 · 1440</span></p></article>
-      <article data-tone="review"><span class="num">02 · you</span><h3>The team looks, notes, answers.</h3><p>The agent queues its question; it arrives on every open screen. A note pinned on anything; one decision, each option with its cost.</p><p class="chips"><span class="chip st-blocked">now</span><i>→</i><span class="chip st-in-review">decided</span></p></article>
-      <article data-tone="complete"><span class="num">03 · the build</span><h3>The deploy says where it runs.</h3><p>The agent builds what you picked; the deploy records itself; the ticket says it reached prod.</p><p class="chips"><span class="chip st-complete">Complete</span><i>→</i><span class="chip st-epic">prod</span></p></article>
+    </div>
+  </div>
+  <button class="again" type="button" data-act="again">build it again</button>
+</section>
+
+<section class="beats">
+  <p class="beat wide rv">Modern agents work at a pace that's impossible for us to keep up with. Threads, inboxes, queues all fill up.</p>
+  <p class="beat wide rv">We need context, but our problems are varied, and so are our minds.</p>
+  <p class="beat wide rv">We need interfaces which we can mold to deliver us the context we need.</p>
+</section>
+
+<section class="notes" id="notes">
+  <div class="ex rv">
+    <h3 class="wide">Design study</h3>
+    <div class="slot-head"><b>slot</b><span class="name">image-canvas</span><span>v32 of 32 · built by builder</span></div>
+    <div class="card">
+      <div class="cv" data-cv>
+        <div class="world" data-world></div>
+        <div class="cv-none" data-cv-none hidden>Nothing kept yet. Keep a card in the deck.</div>
+        <div class="cv-foot"><span class="board">Applications · 120</span><button class="sb" type="button" data-cv-act="kept" aria-pressed="false">kept</button><button class="sb" type="button" data-cv-act="out" aria-label="Zoom out">−</button><button class="sb" type="button" data-cv-act="in" aria-label="Zoom in">+</button><button class="sb" type="button" data-cv-act="all" aria-label="Everything">0</button></div>
+      </div>
+    </div>
+  </div>
+  <div class="ex rv">
+    <h3 class="wide">Curation</h3>
+    <div class="slot-head"><b>slot</b><span class="name">swipe-deck</span><span>v25 of 25 · built by builder</span></div>
+    <div class="card">
+      <div class="deck" data-deck>
+        <div class="pile" data-pile></div>
+        <div class="deck-foot"><button class="round" type="button" data-deck-act="pass" aria-label="Pass">✕</button><button class="round" type="button" data-deck-act="keep" aria-label="Keep">♥</button><span class="narrow" data-deck-n></span><button class="sb" type="button" data-deck-act="undo">undo</button></div>
+      </div>
+    </div>
+  </div>
+  <div class="ex rv">
+    <h3 class="wide">Icon design</h3>
+    <div class="slot-head"><b>slot</b><span class="name">icon-sketch</span><span>v5 of 5 · built by builder</span></div>
+    <div class="card">
+      <div class="ik" data-ik>
+        <div class="ik-bar" data-ik-bar></div>
+        <div class="ik-two">
+          <figure><figcaption>your sketch</figcaption><svg viewBox="-5 -4 37 37" data-ik-svg role="img" aria-label="The icon, with what was drawn on it; draw more"><path d="M0 0h27v3h-27zM0 3h3v3h-3zM6 3h6v3h-6zM15 3h6v3h-6zM24 3h3v3h-3zM0 6h27v3h-27zM0 9h9v3h-9zM18 9h9v3h-9zM0 12h3v3h-3zM6 12h3v3h-3zM18 12h3v3h-3zM24 12h3v3h-3zM0 15h9v3h-9zM18 15h9v3h-9zM0 18h27v3h-27zM0 21h3v3h-3zM6 21h6v3h-6zM15 21h6v3h-6zM24 21h3v3h-3zM0 24h27v3h-27z" fill="#000"/><g data-ik-ink></g></svg></figure>
+          <figure><figcaption>my draft</figcaption><svg viewBox="-5 -4 37 37" data-ik-draft role="img" aria-label="The agent's draft from the sketch: the corner melted into drips"></svg></figure>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="ex rv">
+    <h3 class="wide">Learning</h3>
+    <div class="slot-head"><b>slot</b><span class="name">plexus-types</span><span>v13 of 13 · built by builder</span></div>
+    <div class="card">
+      <div class="ty" data-ty>
+        <div class="ty-head"><b>Types</b><span>Wanted</span><span>In the code today</span><span class="on">Quiz</span><span>Reading</span></div>
+        <div class="ty-body" data-ty-body></div>
+        <div class="ty-nav"><button class="sb" type="button" data-ty-act="back">Back</button><button class="sb" type="button" data-ty-act="next">Next</button></div>
+      </div>
     </div>
   </div>
 </section>
 
-<!-- 3 · what is different: three claims, in the order they matter, each with its proof -->
-<section class="band" id="why" data-tone="scope" data-n="02" aria-labelledby="why-h">
-  <div class="wrap">
-    <div class="head reveal"><span class="n">02 — what is different</span><h2 id="why-h" class="lines"><span class="l"><span>Built for people and agents together, then for shipping, then for scripts.</span></span></h2></div>
-    <div class="ledger">
-      <article class="row reveal" data-tone="scope" id="p-inside" aria-labelledby="p-inside-h">
-        <span class="n" aria-hidden="true">01</span>
-        <div class="p-text"><h3 id="p-inside-h">A ticket holds whatever an agent builds, and the talk about it.</h3><p>A body is markdown, a diagram or a whole HTML page, a decision in it like any paragraph. Anyone pins a note on any part; notes and answers stay with the work.</p><a class="more" href="guide/#inside">Inside a ticket</a></div>
-        <figure class="panel p-visual">
-          <div class="window develop"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>OFFLINE-15 · the map, the question, the team's notes</span></div>
-            <picture><source type="image/avif" srcset="media/collab-main.dark.1200.avif 1200w, media/collab-main.dark.2160.avif 2160w" sizes="(min-width: 860px) 560px, calc(100vw - 48px)"><img src="media/collab-main.dark.1200.webp" srcset="media/collab-main.dark.1200.webp 1200w, media/collab-main.dark.2160.webp 2160w" sizes="(min-width: 860px) 560px, calc(100vw - 48px)" width="1200" height="878" alt="A ticket page in annotation mode: the help site mapped as a graph, the decision with its options beneath, and at a pin on the title the team's two notes listed, each with Resolve." loading="lazy" decoding="async"></picture></div>
-          <figcaption class="fig">[ <b>fig. 3</b> — OFFLINE-15: the plan, the team's notes, the decision ]</figcaption>
-        </figure>
-      </article>
-      <article class="row reveal" data-tone="review" id="p-components" aria-labelledby="p-components-h">
-        <span class="n" aria-hidden="true">02</span>
-        <div class="p-text"><h3 id="p-components-h">Your own components, their look and feel agreed first.</h3><p>Define a component in a ticket, with its docs and the parts a theme may skin, and use it in any body. Every state is seen before the app has a line of it.</p><a class="more" href="guide/#components">Components</a></div>
-        <figure class="panel p-visual">
-          <div class="window develop"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>OFFLINE-17 · the team's components</span></div>
-            <picture><source type="image/avif" srcset="media/kit-main.dark.1200.avif 1200w, media/kit-main.dark.2160.avif 2160w" sizes="(min-width: 860px) 560px, calc(100vw - 48px)"><img src="media/kit-main.dark.1200.webp" srcset="media/kit-main.dark.1200.webp 1200w, media/kit-main.dark.2160.webp 2160w" sizes="(min-width: 860px) 560px, calc(100vw - 48px)" width="1200" height="534" alt="A ticket defining two components: the banner shown in its three states with the markup beside them, and the conflict card's preview, both values side by side with Keep mine and Keep theirs." loading="lazy" decoding="async"></picture></div>
-          <figcaption class="fig">[ <b>fig. 4</b> — OFFLINE-17: the team's banner and card, in every state ]</figcaption>
-        </figure>
-      </article>
-      <article class="row reveal" data-tone="complete" id="p-ship" aria-labelledby="p-ship-h">
-        <span class="n" aria-hidden="true">03</span>
-        <div class="p-text"><h3 id="p-ship-h">Every deploy writes itself into the plan.</h3><p>Your CI records each deploy; menger works out which tickets it carried. A ticket says where it runs; the board, what reached prod and what still waits.</p><a class="more" href="guide/#deploys">Deployments</a></div>
-        <figure class="panel p-visual">
-          <div class="window develop"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>the deployments page</span></div>
-            <picture><source type="image/avif" srcset="media/deploys-main.dark.1200.avif 1200w, media/deploys-main.dark.2160.avif 2160w" sizes="(min-width: 860px) 560px, calc(100vw - 48px)"><img src="media/deploys-main.dark.1200.webp" srcset="media/deploys-main.dark.1200.webp 1200w, media/deploys-main.dark.2160.webp 2160w" sizes="(min-width: 860px) 560px, calc(100vw - 48px)" width="1200" height="612" alt="The deployments page for OFFLINE: the Complete work still waiting for prod, then beta and prod as columns, each with what it runs, its deploy and the tickets it carried." loading="lazy" decoding="async"></picture></div>
-          <figcaption class="fig">[ <b>fig. 5</b> — OFFLINE's beta and prod: each deploy, what it carried, what still waits ]</figcaption>
-        </figure>
-      </article>
-      <article class="row reveal" data-tone="coding" id="p-wire" aria-labelledby="p-wire-h">
-        <span class="n" aria-hidden="true">04</span>
-        <div class="p-text"><h3 id="p-wire-h">One wire for people, scripts and agents.</h3><p>Everything menger does is a method on one connection; the app has no side door, and ships inside the binary. Anything you can click, an agent can call.</p><a class="more" href="guide/#cli">The command line</a></div>
-        <figure class="term p-visual" aria-labelledby="wire-cap">
-<pre class="cmd" data-type><code><span class="c"># file the page under the build, then put its question in front of the owner</span>
-synapse -P 4455 menger tickets create --epic OFFLINE --parent OFFLINE-15 --kind doc \
-  --title 'Page · Working offline' --body "$(cat page.html)"
-synapse -P 4455 menger tickets queue --id OFFLINE-15 --urgency now --input shape \
-  --reason 'OFFLINE-15 is idle until the shape is picked'</code></pre>
-          <figcaption class="fig" id="wire-cap">[ <b>fig. 6</b> — the calls behind fig. 1 and fig. 3 ]</figcaption>
-        </figure>
-      </article>
-    </div>
-  </div>
-</section>
-
-<!-- 4 · how do I get it: one row -->
-<section class="band get" id="get" data-tone="complete" data-n="03" aria-labelledby="get-h">
-  <div class="wrap">
-    <div class="head reveal"><span class="n">03 — get menger</span><h2 id="get-h" class="lines"><span class="l"><span>On your own machine.</span></span></h2></div>
-    <div class="cards one reveal">
-      <article class="get-card" data-tone="complete" aria-labelledby="get-own"><span class="label">Your own machine</span><h3 id="get-own">Two commands with Rust installed.</h3><div class="cmdline"><span class="p" aria-hidden="true">$</span><code id="typed" data-line="cargo install menger --features embedded-app">cargo install menger --features embedded-app</code></div><div class="cmdline"><span class="p" aria-hidden="true">$</span><code>menger start --db-path ~/menger/tickets.db</code></div><p class="dl-hint">The web app is built into the binary. Then open <code>127.0.0.1:4456</code>.</p></article>
-    </div>
-    <p class="fine reveal">The ports, the flags and checking the file: <a href="guide/#self-host">the guide →</a></p>
-  </div>
-</section>
-
-</main>
-
-<footer class="foot">
-  <div class="wrap">
-    <p class="giant reveal" aria-hidden="true"><svg class="mark" viewBox="0 0 27 27" focusable="false"><rect class="c1" x="0" y="0" width="9" height="9"/><rect class="c2" x="9" y="0" width="9" height="9"/><rect class="c3" x="18" y="0" width="9" height="9"/><rect class="c4" x="0" y="9" width="9" height="9"/><rect class="c6" x="18" y="9" width="9" height="9"/><rect class="c7" x="0" y="18" width="9" height="9"/><rect class="c8" x="9" y="18" width="9" height="9"/><rect class="c9" x="18" y="18" width="9" height="9"/></svg><span>menger</span></p>
-    <nav class="foot-row" aria-label="Elsewhere">
-      <span class="foot-brand">menger — MIT licence</span>
-      <ul class="foot-links">
-        <li><a href="guide/">The guide</a></li>
-        <li><a href="guide/connect-an-agent.md">Connect to Menger Agents</a></li>
-        <li><a href="llms.txt">Agent instructions</a></li>
-        <li><a href="https://github.com/hypermemetic-ai/menger">GitHub</a></li>
-        <li><a href="https://crates.io/crates/menger">crates.io</a></li>
-      </ul>
-    </nav>
-  </div>
+<footer id="get">
+  <button class="cmd" type="button" data-copy="cargo install menger && menger start">$ cargo install menger &amp;&amp; menger start <span>copy</span></button>
+  <a href="https://app.menger.sh/">Sign in</a><a href="guide/">The guide</a><a href="guide/connect-an-agent.md">Connect to Menger Agents</a><a href="llms.txt">Agent instructions</a><a href="https://github.com/hypermemetic-ai/menger">GitHub</a><a href="https://crates.io/crates/menger">crates.io</a><span>MIT licence</span>
 </footer>
 </body>
 </html>

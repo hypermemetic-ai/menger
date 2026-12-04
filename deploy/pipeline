@@ -1625,7 +1625,7 @@ cmd_remote_secret() {
 # ── the landing page (DEPLOY-17) ────────────────────────────────────────────
 # One command from a commit on main to menger.sh: landing/ exported at the
 # commit, gated (the CSP's constraints, every referenced file present, both
-# pages rendered clean), infra's pin moved to it, the edge applied by infra's
+# pages rendered clean under the policy menger.sh.caddy declares), infra's pin moved to it, the edge applied by infra's
 # own role (which validates, reloads and puts the old files back on a failed
 # check), the live page compared byte for byte with the commit's, the pin
 # committed in infra, and the whole thing recorded in menger as the `edge`
@@ -1633,9 +1633,13 @@ cmd_remote_secret() {
 pinned_landing() { sed -n 's/^menger_landing_commit: *\([0-9a-f]\{7,40\}\).*/\1/p' "$INFRA/$INFRA_PIN" | head -n 1; }
 set_pin() { sed -i "s/^menger_landing_commit: .*/menger_landing_commit: $1/" "$INFRA/$INFRA_PIN"; }
 landing_gate() { # DIR (landing/ at the commit) — dies at the first failure
-  local dir=$1 page ref f
+  local dir=$1 page ref f js
   step "gate: the page's constraints"
-  node --check "$dir/main.js" || die "gate: main.js does not parse"
+  # every script of the site's own parses: main.js (the guide's) and home.js (the home page's, DESIGN-70)
+  [[ -f $dir/main.js ]] || die "gate: no main.js in the commit"
+  for js in "$dir"/*.js; do
+    node --check "$js" || die "gate: ${js##*/} does not parse"
+  done
   for page in index.html guide/index.html; do
     [[ -f $dir/$page ]] || die "gate: no $page in the commit"
     grep -q ' style="' "$dir/$page" && die "gate: $page has an inline style attribute — the CSP allows none"
@@ -1648,7 +1652,7 @@ landing_gate() { # DIR (landing/ at the commit) — dies at the first failure
       [[ -e $f ]] || die "gate: $page refers to $ref, which the commit does not hold"
     done < <(grep -o '\(src\|srcset\|href\)="[^"]*"' "$dir/$page" | sed 's/^[a-z]*="//; s/"$//' | tr ',' '\n' | awk '{print $1}' | sort -u)
   done
-  step "gate: both pages render (deploy/landing-check.mjs)"
+  step "gate: both pages render under the site's policy (deploy/landing-check.mjs)"
   node "$LANDING_CHECK" "$dir" >&2 || die "gate: the pages do not render clean"
 }
 cmd_landing() {
