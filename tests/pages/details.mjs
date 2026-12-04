@@ -303,7 +303,11 @@ After the folds.
     const id = sy("notes", "create", "--title", "Canvas position", "--body", "Draw here.")[0].note.id;
     const { context, page } = await openPage(`#/note/${id}`);
     try {
-      await page.getByRole("button", { name: "Open canvas", exact: true }).click();
+      // The drawing canvas is opened from the note's own menu (a right click on its text); the top
+      // of the note holds no button for it (owner, 2026-12-04: "open canvas doesn't belong here").
+      assert(await page.getByRole("button", { name: "Open canvas", exact: true }).count() === 0, "no Open canvas button on the note itself");
+      await page.locator(scopeD).getByText("Draw here.", { exact: true }).click({ button: "right" });
+      await page.getByRole("dialog", { name: "Selection actions" }).getByRole("button", { name: "Open canvas", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Drawing canvas" });
       for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: 800 });
@@ -344,7 +348,8 @@ After the folds.
     try {
       await b.page.setViewportSize({ width: 390, height: 844 });
       const openCanvas = async page => {
-        await page.getByRole("button", { name: "Open canvas", exact: true }).click();
+        await page.locator(scopeD).getByText(body, { exact: true }).click({ button: "right" });
+        await page.getByRole("dialog", { name: "Selection actions" }).getByRole("button", { name: "Open canvas", exact: true }).click();
         const dialog = page.getByRole("dialog", { name: "Drawing canvas" });
         await dialog.waitFor();
         return dialog;
