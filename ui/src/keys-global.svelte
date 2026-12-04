@@ -31,6 +31,7 @@
     { action: "note.open", chords: ["ctrl+shift+l", "shift+meta+l", "g n", "ctrl+alt+n", "alt+meta+n"], label: "write a note" },
     { action: "page.save", chords: ["ctrl+s", "meta+s"], label: "save" },
     { action: "page.edit", chords: ["ctrl+e"], label: "edit this page in the studio (an editor's)" },
+    { action: "side.toggle", chords: ["ctrl+\\", "meta+\\"], label: "open or fold the sidebar" },
   ];
 
   /** The keys of a chord as the bar shows them: the first chord of `action`. */

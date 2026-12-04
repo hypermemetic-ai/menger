@@ -68,6 +68,8 @@
   const latest = live({ snapshot: "tickets.revisions.list", params: () => ({ id, limit: 1 }), changes: "tickets.watch", changes_params: { revisions: true },
                         key: "ticket", on: { revised: "upsert:." } });
 
+  // APP-132: a ticket says what its sidebar holds (`side.page`, app-top): its sections, spec-outline's outline of the body.
+  $effect(() => { if (sheet == null) b.emit("side.page", { here: "ticket", holds: { label: "On this ticket", component: "spec-outline", props: { ticket: id } } }, { sticky: true }); });
   b.keys({
     "e": { to: () => { b.emit("ticket.edit", { id }); knocked += 1; }, label: "edit the ticket" },
     "escape": { to: () => b.navigate("#/board"), label: "back to the board" },

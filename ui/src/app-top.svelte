@@ -30,7 +30,20 @@
      APP-126: on a phone (720 px or less) the bar says its own height (`--foot`, set on the root, so every
      page ends above it), is out of the way while a field outside it is typed in on a touch screen
      (`[data-typing]`, `--foot` 0), and, drawn alone in a frame (a ticket's drafts view), stands at the
-     foot of an empty stage. Take A: on a phone the bar floats, inset from the edges with the page's ground around it, and its four places (Tickets, Notes, Queue, More) are icons alone; Search and Studio are under More (owner, 2026-12-04: "search can also be in the ..."). -->
+     foot of an empty stage. Take A: on a phone the bar floats, inset from the edges with the page's ground around it, and its four places (Tickets, Notes, Queue, More) are icons alone; Search and Studio are under More (owner, 2026-12-04: "search can also be in the ...").
+     APP-132 (owner, 2026-12-04: "sidebars generally neex to be custom and really tiny or hidden"): from 721 px the
+     sidebar is a 48 px rail of icons unless the reader pinned it (`menger.side` = `wide`, as the fold kept it
+     before; anything else is the rail). Its control, or ctrl+\ (`side.toggle`, keys-global), opens it to its
+     full width over the page (`[data-over]`: the body's padding does not change, so nothing moves); there
+     `[data-action=side.pin]` keeps it open beside the page, and Escape, a press outside or going somewhere
+     closes it. A page says its sidebar on the bus, `side.page` (sticky): `{ here, mode?: "rail" | "full" |
+     "none", holds?: { label, component, props } }`, `here` the frame's word for the page, so what one page
+     said is not read for the next. `none` draws no sidebar whatever the pin says, and one control at the top
+     left corner (`[data-action=side.show]`) that opens it over the page; `full` draws it wide for a reader who
+     has not folded it by hand; `holds` names a bundle component placed under the places while the bar is open
+     (`[data-field=own]`, a bound mark: the board its tree, a ticket its sections). The root wears `.wide` or
+     `.noside` (ui/index.html: `--side` 224 px, 0, else 48 px). Marks: `[data-side=rail|wide|none]`,
+     `[data-over]`, `[data-thin]` (the words are not shown). The phone's bar is not changed. -->
 <script module>
   export const suite = "core";
   export const uses = ["tickets.health", "tickets.watch", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history", "orgs.list", "tickets.nav.groups", "tickets.nav.counts", "tickets.nav.member", "tickets.filters.list", "tickets.list"];
@@ -84,14 +97,35 @@
     phone.addEventListener("change", set);
     return () => { phone.removeEventListener("change", set); root.removeProperty("--foot"); };
   });
-  // The sidebar folds to its icons; kept in this browser, worn on the root so every page's width follows.
-  let thin = $state(false);
-  try { thin = localStorage.getItem("menger.side") === "thin"; } catch { /* kept for this page */ }
-  $effect(() => { document.documentElement.classList.toggle("thin", thin); });
+  // APP-132: the sidebar is a rail of icons unless the reader pinned it wide; kept in this browser, worn on the
+  // root so every page's width follows. A page may say its own (`side.page`): none at all, or what it holds.
+  let kept = $state(null);
+  try { kept = localStorage.getItem("menger.side"); } catch { /* kept for this page */ }
+  let over = $state(false);
+  let said = $state(null);
+  b.on("side.page", (d) => (said = d ?? null), { last: true });
+  const want = $derived(said && said.here === here ? said : null);
+  const mode = $derived(want?.mode === "none" ? "none" : kept === "wide" || (want?.mode === "full" && kept !== "thin") ? "wide" : "rail");
+  const lies = $derived(over && mode !== "wide");
+  // The words are not shown: the rail, or nothing at all.
+  const thin = $derived(mode !== "wide" && !over);
+  const own = $derived(!thin && want?.holds?.component ? want.holds : null);
+  const ownProps = $derived(Object.fromEntries(Object.entries(own?.props ?? {}).filter(([, v]) => v != null).map(([k, v]) => ["data-" + k.toLowerCase(), String(v)])));
+  $effect(() => { const c = document.documentElement.classList; c.toggle("wide", mode === "wide"); c.toggle("noside", mode === "none"); });
+  const desk = matchMedia("(min-width: 721px) and (min-height: 521px)");
+  let top = $state(null);
+  b.on("side.toggle", () => { if (desk.matches) fold(); });
+  $effect(() => {
+    if (!lies) return;
+    const away = (e) => { if (!e.composedPath().includes(top)) over = false; };
+    addEventListener("pointerdown", away, true);
+    const off = b.keys({ escape: { to: () => (over = false), in_inputs: true, only: true, label: "close the sidebar" } });
+    return () => { removeEventListener("pointerdown", away, true); off?.(); };
+  });
   // The mark of where you are slides to it; it never jumps.
   let sideNav = $state(null), mark = $state("none"), markOn = $state(false);
   $effect(() => {
-    void hash; void thin;
+    void hash; void thin; void own;
     const place = () => {
       const a = sideNav?.querySelector("[aria-current=page]"), n = sideNav?.getBoundingClientRect();
       markOn = !!a;
@@ -139,7 +173,10 @@
     addEventListener("pointerdown", pressed, true);
     return () => { removeEventListener("click", click); removeEventListener("pointerdown", pressed, true); };
   });
-  function fold() { thin = !thin; try { localStorage.setItem("menger.side", thin ? "thin" : "wide"); } catch { /* this page only */ } }
+  const keep = (v) => { kept = v; try { localStorage.setItem("menger.side", v); } catch { /* this page only */ } };
+  /** The control and its key: pinned, it folds to the rail; else it opens over the page, and closes. */
+  function fold() { if (mode === "wide") { keep("thin"); over = false; } else over = !over; }
+  function pin() { keep("wide"); over = false; }
   const born = live({ snapshot: "tickets.health", params: {}, changes: "tickets.watch", changes_params: { membership: true },
                       key: "id", on: { health: "upsert:.", entered: "upsert:." } });
   const gone = live({ snapshot: "tickets.health", params: {}, changes: "tickets.watch", changes_params: { membership: true },
@@ -192,7 +229,7 @@
   const onTickets = $derived(/^#\/(board|f|ticket|t)\b/.test(hash));
   const ticketHere = $derived(hash.match(/^#\/ticket\/([A-Za-z0-9.]+-\d+)/)?.[1] ?? hash.match(/^#\/t\/[^/]+\/([A-Z][A-Z0-9.]*-\d+)/)?.[1] ?? null);
   let tree = $state(false);
-  $effect(() => { void hash; tree = false; open = false; });
+  $effect(() => { void hash; tree = false; open = false; over = false; });
   $effect(() => { if (tree) return b.keys({ escape: { to: () => (tree = false), in_inputs: true, only: true, label: "close the tree" } }); });
   // The page you are on: the listed one the hash names, else the page's own word (`here`).
   const current = $derived(pages.find((p) => p.href === hash.split("?")[0])?.name ?? (pages.some((p) => p.name === here) ? here : null) ?? here);
@@ -263,10 +300,11 @@
 </script>
 
 {#if framed}<div class="frame-stage" aria-hidden="true"></div>{/if}
-<header class="app-top" data-surface="app-top" data-thin={thin ? "" : undefined} data-open={open ? "" : undefined} data-typing={typing ? "" : undefined}>
+<header class="app-top" data-surface="app-top" bind:this={top} data-side={mode} data-over={lies ? "" : undefined} data-thin={thin ? "" : undefined} data-open={open ? "" : undefined} data-typing={typing ? "" : undefined}>
   <div class="side-head">
-    <button class="side-fold" type="button" aria-expanded={!thin} aria-label={thin ? "Open sidebar" : "Fold sidebar"} onclick={fold}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path class="fold-bar" d="M9 5v14"/></svg></button>
+    <button class="side-fold" type="button" data-action="side.fold" aria-expanded={!thin} aria-label={thin ? "Open sidebar" : "Fold sidebar"} title={(thin ? "open the sidebar (" : "fold the sidebar (") + capsOf("side.toggle").join("+") + ")"} onclick={fold}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path class="fold-bar" d="M9 5v14"/></svg></button>
     <a class="brand" href="#/">menger</a>
+    {#if lies && mode === "rail"}<button class="side-pin" type="button" data-action="side.pin" aria-label="Keep the sidebar open" title="keep the sidebar open, beside the page" onclick={pin}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg></button>{/if}
   </div>
   <div class="top-org"><SearchSelect label="Active organization" value={chosen} disabled={!orgReady} onpick={chooseOrg}
     options={organizationChoices(options, { value: "", label: "All organizations" }, principal)}/></div>
@@ -303,6 +341,12 @@
     {/if}
   </nav>
   </nav>
+  {#if own}
+    <section class="side-own" data-field="own" aria-label={own.label ?? "This page"}>
+      {#if own.label}<p class="side-own-head">{own.label}</p>{/if}
+      {#key own.component + JSON.stringify(ownProps)}<div class="side-own-mark" data-slot="own" data-component={own.component} {...ownProps}></div>{/key}
+    </section>
+  {/if}
   <div class="side-tools">
   <button class="top-jump" type="button" data-action="note.open" title={"write a note (" + capsOf("note.open").join("+") + ")"} onclick={() => b.emit("note.open", {})}>note {#each capsOf("note.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
   <button class="top-jump" type="button" data-action="palette.open" onclick={() => b.emit("palette.open", {})}>jump {#each capsOf("palette.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
@@ -325,6 +369,7 @@
       <NavTree filter={filter} current={ticketHere}/>
     </aside>
   {/if}
+  {#if mode === "none" && !lies}<button class="side-edge" type="button" data-action="side.show" aria-label="Show the sidebar" title={"show the sidebar (" + capsOf("side.toggle").join("+") + ")"} onclick={fold}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M9 5v14"/></svg></button>{/if}
 </header>
 <!-- ACCESS-73: someone who holds nothing is told so under the bar of every page, with a note for the admins. -->
 <WaitingNote/>
@@ -382,9 +427,36 @@
   .top-pages-list a[aria-current=page] .top-page-name { font-weight: var(--weight-bold); }
   .top-page-href { font-size: 13px; color: var(--muted); }
   .top-pages-none { margin: 4px 8px; font-size: 13px; color: var(--muted); }
+  .side-pin, .side-edge, .side-own { display: none; }
   @media (min-width: 721px) and (min-height: 521px) {
     .app-top[data-thin] .side-link span, .app-top[data-thin] .top-pages-lbl, .app-top[data-thin] .brand { opacity: 0; }
     .app-top[data-thin] .top-org, .app-top[data-thin] .top-search, .app-top[data-thin] .side-tools { opacity: 0; visibility: hidden; }
+    /* APP-132: the rail is 48 px, and the bar's own width (`--w`) is the root's unless it lies over the page. */
+    .app-top { --w: var(--side); width: var(--w); }
+    .app-top[data-over] { --w: 224px; box-shadow: 10px 0 30px var(--shadow); }
+    .app-top[data-side=none]:not([data-over]) { border-right: 0; }
+    .app-top[data-side=none]:not([data-over]) > :is(.side-head, .side-main) { visibility: hidden; }
+    .side-fold { width: 48px; }
+    .brand { flex: 1; margin-left: 2px; }
+    .side-pin, .side-edge { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; color: var(--muted); background: none; border: 0; }
+    .side-pin { margin-right: 4px; }
+    .side-pin:hover, .side-edge:hover, .side-fold:hover { color: var(--ink); background: var(--hover); }
+    .side-pin:focus-visible, .side-edge:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
+    .side-edge { position: fixed; left: 0; top: 0; }
+    .side-edge svg { width: 18px; height: 18px; }
+    .top-org { margin: 0 14px 10px; }
+    .top-search { margin: 0 14px 16px; }
+    .side-link, .top-pages-toggle { padding-left: 13px; }
+    .side-tools { padding: 10px 6px 16px; }
+    .side-tools :global(.tp-panel), .top-pages-menu { left: calc(var(--w) + 8px); }
+    .tree { left: var(--w); width: min(380px, calc(100vw - var(--w))); }
+    .tree-scrim { left: var(--w); }
+    /* What the page says is its own: under the places, scrolling by itself. */
+    .app-top:has(.side-own) .side-main { flex: none; }
+    .side-own { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: 6px; border-top: var(--border) solid var(--line); white-space: normal; font-size: 14px; }
+    .side-own-head { flex: none; margin: 10px 14px 4px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+    .side-own-mark { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 12px; }
+    .side-own-mark > :global(*) { display: block; }
   }
   @media (max-width: 720px), (max-height: 520px) and (orientation: landscape) {
     .side-head, .top-org, .top-search, .side-tools { display: none; }

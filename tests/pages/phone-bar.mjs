@@ -6,7 +6,8 @@
 // the tools under it; Search there opens what it opened from the bar. The bar says its own height
 // (`--foot` on the root), so a page ends above it. While a field outside the bar is typed in on a touch
 // screen the bar is out of the way (`[data-typing]`, `--foot` 0) and comes back when the field is left;
-// with a mouse it stays. At 1440 the sidebar is as it was, Search and Studio in it.
+// with a mouse it stays. At 1440 the sidebar, pinned wide (APP-132: it is a rail otherwise), is as it was,
+// Search and Studio in it.
 // Run alone by `node tests/pages_browser.mjs --group phone-bar`.
 //
 // Marks: `[data-surface=app-top]` (`[data-typing]`, `[data-open]`), `.side-link`, `[data-action=pages.open]`,
@@ -131,8 +132,13 @@ export default async (ctx) => {
     }
   });
 
+  // APP-132: the sidebar is a rail unless the reader pinned it wide; pinned, it is what it was.
   await test("at_1440_the_sidebar_is_as_it_was_search_and_studio_in_it", async () => {
     const { page, context, errors } = await open("#/board", { width: 1440, height: 900, touch: false });
+    await page.evaluate(() => localStorage.setItem("menger.side", "wide"));
+    await page.reload();
+    await page.locator(`${BAR}[data-side=wide]`).waitFor({ timeout: 30_000 });
+    await eventually("the board, drawn again", async () => (await page.locator("app-frame [data-slot=page] > *").count()) > 0 && (await page.locator("app-frame .frame-status").count()) === 0, 20_000);
     const x = await bar(page);
     await shot(page, "phone-bar-1440");
     assert(x.bar.x === 0 && x.bar.y === 0 && x.bar.w === 224 && x.bar.h === 900, `the sidebar, the window's height at the left: ${JSON.stringify(x.bar)}`);

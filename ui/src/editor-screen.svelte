@@ -115,6 +115,8 @@
   // admin of `*`. Read here and handed to the section, so live-canvas itself calls nothing but notes.props.
   const me = live({ snapshot: "members.mine", key: "principal", when: () => !!canvas });
   const seats = $derived(me.rows.some((r) => r.admin_everywhere) ? 24 : 3);
+  // APP-132: a note with live pages asks for no sidebar (`side.page`, app-top): the note and its desk are the page.
+  $effect(() => { if (!nested && sheet == null) b.emit("side.page", { here: "editor", mode: canvas ? "none" : "rail" }, { sticky: true }); });
   $effect(() => { if (route?.kind === "note") { const v = "note:" + route.id; remember(v); last = v; } });
   // The note `#/` opened has an address: `#/note/<id>` takes the place of `#/` (no new history entry).
   // location.replace, not replaceState: the router and the top hear the hashchange.
