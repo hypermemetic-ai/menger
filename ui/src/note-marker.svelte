@@ -414,5 +414,13 @@
   .swatch { width:24px; height:24px; background:var(--swatch); border:3px solid var(--card); border-radius:50%; }
   .swatch[aria-pressed=true] { outline:1px solid var(--ink); border-color:var(--card); }
   kbd { font:11px var(--mono); color:var(--muted); }
+  @media (max-width:760px) {
+    .tools { left:8px !important; right:auto !important; top:auto !important; bottom:8px;
+      max-width:calc(100% - 16px); padding:4px; gap:4px; }
+    button, select { min-width:44px; min-height:44px; }
+    .swatch { width:44px; height:44px; }
+    kbd { display:none; }
+    .ink { user-select:none; -webkit-user-select:none; }
+  }
   [role=alert] { color:var(--warn); }
 </style>
