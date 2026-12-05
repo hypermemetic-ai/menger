@@ -241,12 +241,10 @@
   .chat .talk { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; overflow-x:hidden; padding:10px 12px; }
   .chat .turn { padding:8px 0; border-top:1px solid var(--line); }
   .chat .turn.first { padding-top:0; border-top:0; }
-  .chat .who { display:flex; align-items:center; gap:6px; min-height:20px; }
+  .chat .who { display:flex; align-items:baseline; gap:6px; }
   .chat .who i { font:11px/1.4 var(--mono); font-style:normal; color:var(--ink); }
   .chat .who em { font:11px/1.4 var(--mono); font-style:normal; color:var(--muted); }
   .chat small { font:11px/1.4 var(--mono); color:var(--muted); }
-  .chat .who button { margin-left:auto; padding:0 6px; font:14px/1.2 var(--font-text); color:var(--muted); background:none; border:0; cursor:pointer; }
-  .chat[data-phone] .who button { min-width:44px; min-height:44px; }
   .message { min-width:0; max-width:100%; overflow-x:clip; overflow-wrap:anywhere; }
   .chat[data-phone] .message :global(:is(button,input:not([type=checkbox]),select,textarea)) { min-width:44px; min-height:44px; }
   .grip { position:absolute; z-index:1; touch-action:none; }
@@ -276,7 +274,7 @@
   @keyframes chat-sending { from { transform:scaleX(.08); } to { transform:scaleX(1); } }
   .chat[data-phone] footer .send { height:44px; padding:0 16px; font-size:15px; }
   @media (any-pointer: coarse) {
-    .chat header button, .chat .who button, .chat footer .send, .chat footer .pick,
+    .chat header button, .chat footer .send, .chat footer .pick,
     .chat footer textarea { min-width:44px; min-height:44px; }
   }
 </style>
@@ -287,10 +285,6 @@
     <div class="who">
       {#if message.by}<i>{message.by}</i>{:else}<em>no name</em>{/if}
       <small title={message.at ? new Date(message.at).toLocaleString() : undefined}>{ago(message.at,clock)}</small>
-      {#if !first}
-        <button type="button" title="Delete response" aria-label="Delete response"
-          onclick={e=>deleting={at:positionOf(e.currentTarget), comment:c, reply:message.id}}>×</button>
-      {/if}
     </div>
     <div class="message" data-chat-words={first ? "" : undefined} data-reply-text={first ? undefined : ""}>
       {#key message.text}<Words text={message.text} {channel} comment={c.id} message={first ? "open" : message.id} {access}
@@ -313,7 +307,7 @@
       {#if !phone}<button type="button" title={size === "full" ? "Phone size" : "Fill canvas"} aria-label={size === "full" ? "Phone size" : "Fill canvas"} onclick={toggleSize}>{size === "full" ? "↙" : "⛶"}</button>{/if}
       {#if r}<button type="button" title="Open again" aria-label="Open comment again" onclick={()=>act("reopen")}>↺</button>
       {:else}<button type="button" title="Resolve comment" aria-label="Resolve comment" onclick={()=>act("resolve")}>✓</button>{/if}
-      <button type="button" title="Delete comment" class="word" aria-label="Delete comment" onclick={e=>deleting={at:positionOf(e.currentTarget), comment:c}}>Delete</button>
+      <button type="button" title="Delete comment" class="word" aria-label="Delete comment" onclick={e=>deleting={at:positionOf(e.currentTarget), id:c.id}}>Delete</button>
       <button type="button" class="close" title="Close (Escape)" aria-label="Close comment" onclick={()=>act("close")}>×</button>
     </header>
     <div class="talk" data-chat-talk bind:this={talk} use:followNewest={c.id+":"+said.length}>
@@ -324,11 +318,10 @@
     </div>
     {#if sending.get(c.id)}<p class="media" data-chat-sending role="status">Sending {sending.get(c.id)}…<span class="bar"></span></p>{/if}
     {#if unsent.get(c.id)}<p class="media" data-chat-unsent role="alert">{unsent.get(c.id)}</p>{/if}
-    {#if deleting?.comment.id === c.id && (!deleting.reply || said.some(r=>r.id===deleting.reply))}
+    {#if deleting?.id === c.id}
       {@const n = c.replyCount ?? said.length}
-      <ConfirmContent at={deleting.at} words={deleting.reply ? "Delete this response and its saved answers?" :
-        "Delete this comment, its pin"+(n ? " and its "+n+" response"+(n===1?"":"s") : "")+", including saved answers?"}
-        cancel={()=>deleting=null} accept={()=>{ if (deleting.reply) act("delete-reply",{reply:deleting.reply}); else act("delete"); deleting=null; }}/>
+      <ConfirmContent at={deleting.at} words={"Delete this comment, its pin"+(n ? " and its "+n+" response"+(n===1?"":"s") : "")+", including saved answers?"}
+        cancel={()=>deleting=null} accept={()=>{ act("delete"); deleting=null; }}/>
     {/if}
     <footer>
       <label class="pick" title="Add a picture or a file"><input type="file" multiple aria-label="Add a picture or a file" data-chat-file onchange={e=>{ const f=[...e.currentTarget.files]; e.currentTarget.value=""; attach(c,f); }}/><span aria-hidden="true">+</span></label>
