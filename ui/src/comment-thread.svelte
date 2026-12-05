@@ -25,16 +25,33 @@
 <script>
   import { tick } from "svelte";
   import ConfirmContent, { positionOf } from "./confirm-content.svelte";
-  import Words from "./comment-words.svelte";
+  import BodyRenderer from "./body-renderer.svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { bus } from "plexus-ui/host";
 
-  let { channel, entry = "null", replies = "[]", area = "null", access = "read", reader = "", note = "", ticket = "" } = $props();
+  let { channel, artifacts = "boxed", resume = "null", entry = "null", replies = "[]", area = "null", access = "read", reader = "", note = "", ticket = "" } = $props();
   const b = bus();
   const c = $derived(JSON.parse(entry)), said = $derived(JSON.parse(replies));
   const bounds = $derived(JSON.parse(area)), chat = $derived(c?.id);
   const act = (action, detail = {}) => b.emit(channel, {action, id:chat, ...detail});
+  const answerChannel = "body.answers."+crypto.randomUUID();
+  function answerStore(message, key) {
+    const records = Object.fromEntries(Object.entries(message.answers ?? {}).filter(([,r]) =>
+      typeof r?.value === "string" || (Array.isArray(r?.value) && r.value.every(v => typeof v === "string"))).map(([id,r]) =>
+      [id,{state:"answered", answer:{value:Array.isArray(r.value) ? {type:"multi", options:r.value} :
+        {type:"choice", option:r.value, text:r.value}, name:r.by || "no name", at:Number.isFinite(new Date(r.at).getTime()) ? r.at : null}}]));
+    return {kind:"canvas", id:c.id, note, message:key, access, channel:answerChannel, records,
+      readReason:"You can read this note. Editing access is required to answer."};
+  }
+  $effect(() => b.on(answerChannel, e => {
+    if (!c || e.id !== c.id) return;
+    const value = e.value;
+    act("answer", {...e, action:"answer", value:value?.text ?? value?.option ?? value?.options ?? null});
+  }));
+  $effect(() => b.on(channel+".saved", e => b.emit(answerChannel+".saved",e)));
   const drafts = new SvelteMap(), pending = new SvelteMap();
+  let carried = JSON.parse(resume);
+  if (carried?.draft) drafts.set(carried.id, carried.draft);
   let tall = $state.raw(null), clock = $state(Date.now());
   const phoneQuery = typeof matchMedia === "function" ? matchMedia("(max-width: 760px), (max-height: 520px)") : null;
   let phone = $state(phoneQuery?.matches ?? false);
@@ -199,9 +216,16 @@
   });
   // Body marks, images and frames can draw after the reply itself. Follow their
   // final height while reading at the bottom, and leave a scrolled-up reader be.
+  let chatHeight = $state(0);
   let talk, earlier = $state(false);
   function followNewest(list) {
-    let following = true, previousTop = 0;
+    const restore = carried?.id === c.id ? carried : null;
+    carried = null;
+    let following = restore?.position == null, previousTop = restore?.position ?? 0;
+    let restoreFrame = requestAnimationFrame(() => {
+      if (restore?.position != null) list.scrollTop = restore.position;
+      if (restore?.focus) list.parentElement.querySelector("footer textarea")?.focus({preventScroll:true});
+    });
     const scroll = () => {
       if (!following) return;
       list.scrollTop = list.scrollHeight;
@@ -220,7 +244,7 @@
     layout.observe(list.firstElementChild);
     return {
       update() { following = true; tick().then(scroll); },
-      destroy() { layout.disconnect(); list.removeEventListener("scroll", onScroll); }
+      destroy() { cancelAnimationFrame(restoreFrame); layout.disconnect(); list.removeEventListener("scroll", onScroll); }
     };
   }
 </script>
@@ -287,8 +311,8 @@
       <small title={message.at ? new Date(message.at).toLocaleString() : undefined}>{ago(message.at,clock)}</small>
     </div>
     <div class="message" data-chat-words={first ? "" : undefined} data-reply-text={first ? undefined : ""}>
-      {#key message.text}<Words text={message.text} {channel} comment={c.id} message={first ? "open" : message.id} {access}
-        answers={JSON.stringify(message.answers ?? {})}/>{/key}
+      {#key JSON.stringify([message.text,artifacts])}<BodyRenderer body={message.text} answers={answerStore(message, first ? "open" : message.id)}
+        attachments={{kind:"authenticated"}} bounds={{artifacts, height:chatHeight}}/>{/key}
     </div>
   </div>
 {/snippet}
@@ -296,7 +320,7 @@
 {#if c}
 {#key phone}
   {@const r = c.resolved}
-  <section class="chat" use:windowed={phone} role="dialog" aria-label={"Comment "+c.number} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-resolved={r ? "" : undefined} ondragover={e=>{ if ([...(e.dataTransfer?.types ?? [])].includes("Files")) e.preventDefault(); }} ondrop={e=>droppedOn(e,c)}
+  <section class="chat" bind:clientHeight={chatHeight} use:windowed={phone} role="dialog" aria-label={"Comment "+c.number} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-resolved={r ? "" : undefined} ondragover={e=>{ if ([...(e.dataTransfer?.types ?? [])].includes("Files")) e.preventDefault(); }} ondrop={e=>droppedOn(e,c)}
     style:--artifact-limit={0.4*(phone ? tall?.h ?? window.innerHeight : chatAt?.h ?? CHAT_H)+"px"} style:left={phone ? undefined : (chatAt?.x ?? 8)+'px'} style:top={phone ? (tall?.top ?? 0)+'px' : (chatAt?.y ?? 8)+'px'}
     style:width={phone ? undefined : (chatAt?.w ?? CHAT_W)+'px'} style:height={phone ? (tall ? tall.h+'px' : undefined) : (chatAt?.h ?? CHAT_H)+'px'} style:visibility={phone || chatAt ? undefined : 'hidden'}>
     <!-- svelte-ignore a11y_no_static_element_interactions -->

@@ -164,6 +164,7 @@ graph TD
     const { context, page, ed } = await open(id);
     try {
       await eventually("every block drawn while the focus is elsewhere", async () => (await ed.locator(".blk").count()) > 7 && (await ed.locator(".cm-line").count()) === 0, 5_000);
+      const decisionPieces = await ed.locator(".blk").filter({has:page.locator("m-decision")}).count();
       const pieces = await ed.locator(".blk").count();
       // The cards: the house's marks, kept by the sanitizer, drawn by ticket-view's sheet.
       for (const sel of ["m-summary m-field[data-field=standing] strong", "m-summary m-stat[value='6'][tone=pass]", "m-decision[data-id=cone] m-option[name=Six][recommended]", "m-cases table", "m-status m-step[status=Ready][by=owner]", "pre code.language-mermaid", "[data-surface=mermaid-diagram][data-state=drawn] svg"]) {
@@ -172,12 +173,15 @@ graph TD
       assert((await ed.locator(".blk [onclick], .blk script, .blk [data-slot]:not([data-component=mermaid-diagram])").count()) === 0, "nothing live in a drawn block (a diagram's bound mark aside: EDITOR-9)");
       const card = await ed.locator("m-summary").first().evaluate((e) => getComputedStyle(e).borderLeftStyle);
       assert(card === "none", "a summary is typography, no box (EDITOR-9)");
-      const mine = await drawnHtml(page, "[data-surface=editor-body]");
+      const mine = (await drawnHtml(page, "[data-surface=editor-body]")).filter(html=>!html.includes("<m-decision"));
       await shoot(page, "editor-surface");
       // The ticket page draws the same blocks, byte for byte.
       await page.evaluate((id) => (location.hash = `#/ticket/${id}`), id);
-      await eventually("the view", async () => (await page.locator("[data-surface=ticket-body] .blk").count()) === pieces, 5_000);
-      const theirs = await drawnHtml(page, "[data-surface=ticket-body]");
+      await eventually("the view", async () => (await page.locator("[data-surface=ticket-body] .blk").count()) === pieces - decisionPieces + 1, 5_000);
+      const question = page.locator('[data-surface=ticket-body] [data-body-input=cone]');
+      assert(await question.locator("[data-field=question]").innerText() === "Which cone?", "the ticket binds the decision to its input record");
+      assert(await question.locator("[data-option]").count() === 2 && await question.locator("[data-option][data-recommended=true]").count() === 1, "both options and the recommendation are retained");
+      const theirs = (await drawnHtml(page, "[data-surface=ticket-body]")).filter(html=>!html.includes("data-message-question"));
       assert(JSON.stringify(mine) === JSON.stringify(theirs), `the editor draws what the view draws:\n${JSON.stringify(mine).slice(0, 400)}\n${JSON.stringify(theirs).slice(0, 400)}`);
       await sleep(PAUSE + 200);
       assert(get(id).body === HOUSE && (await amends(page)).length === 0, "looking writes nothing");

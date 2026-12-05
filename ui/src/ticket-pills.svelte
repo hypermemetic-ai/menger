@@ -26,8 +26,9 @@
        component's sheet styles only its own (FRAME-30). The stored body is never touched. -->
 <script module>
   import { setContext, tick } from "svelte";
-  import { ticketHref } from "./ticket-links.svelte";
+  import { ticketHref, idsIn, SKIP } from "./ticket-links.svelte";
 
+  export { idsIn };
   export const uses = ["tickets.list", "tickets.watch"];
 
   /** The most `ticket` predicates one filter may hold (the store's `UNDERS_MAX`). */
@@ -36,28 +37,6 @@
   export const BATCHES = 4;
   /** How long the ids bodies name are gathered before they are read (the bus's debounce). */
   export const DEBOUNCE = 30;
-
-  // An id: an optional org (`hypermemetic:`; ACCESS-72: or an email, `ada@example.com:`), any shortcodes of its address (`PLEXUS/`), the shortcode (a
-  // namesake's `PERF.115` too), a number, and a subtask's `.N`s. Not after a letter, a digit or anything a
-  // URL, a path or an address joins words with; not before them either (a sentence's `.` is the end).
-  const ID = /(?<![\p{L}\p{N}_/.:@#=&?%+~$\\-])((?:[a-z0-9_](?:[a-z0-9._+@-]*[a-z0-9_])?:)?(?:[A-Z][A-Z0-9]*\/)*[A-Z][A-Z0-9]*(?:\.[0-9]+)?-[0-9]+(?:\.[0-9]+)*)(?![\p{L}\p{N}_/@\\-]|\.[\p{L}\p{N}])/gu;
-  // A URL in the text, whose words are never ids.
-  const URL_RUN = /\b(?:https?|ftp|mailto|file):\S+/gi;
-  /** What a text node's ids are never looked for under. */
-  const SKIP = "a, code, pre, kbd, samp, script, style, textarea, button, input, select, svg, .code, .code-card, .diagram, .def-line, .mx, [data-media-live], [data-tag-host], [data-tag-name], m-el, m-code, m-commit, m-ticket, m-mockup, m-live, m-page, .tpill";
-
-  /** The ids written in `text`, in order: `{ at, end, id }` — none inside a URL. */
-  export function idsIn(text) {
-    const s = String(text ?? "");
-    const urls = [...s.matchAll(URL_RUN)].map((m) => [m.index, m.index + m[0].length]);
-    const out = [];
-    for (const m of s.matchAll(ID)) {
-      const at = m.index, end = at + m[0].length;
-      if (urls.some(([a, z]) => at < z && end > a)) continue;
-      out.push({ at, end, id: m[1] });
-    }
-    return out;
-  }
 
   /** An id as it is asked and kept: the address's case kept, the org (`x:`) dropped. */
   const askOf = (id) => String(id).replace(/^[a-z0-9_](?:[a-z0-9._+@-]*[a-z0-9_])?:/, "");

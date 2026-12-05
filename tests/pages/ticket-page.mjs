@@ -652,7 +652,8 @@ export default async (ctx) => {
       await eventually("the body, through the view", async () => (await text(b)).includes("fires at cone 6"));
       assert(trimmed(await b.locator("strong").textContent({ timeout: 1000 })) === "glaze", "the body as markdown");
       assert((await tp.locator("[data-surface=ticket-body] [data-field=title], [data-surface=ticket-body] [data-field=status]").count()) === 0, "the page's title and status stay ticket-head's");
-      assert((await tp.locator("[data-surface=ticket-body] [data-slot]").count()) === 0, "the view is no section of ticket-body's");
+      assert(await tp.locator('[data-surface=ticket-body] [data-slot=message-body][data-component=body-content]').count() === 1 &&
+        await tp.locator('[data-surface=ticket-body] [data-slot=prose][data-component=media-draw]').getAttribute("data-version") === await page.locator('meta[name="menger-ui-version"]').getAttribute("content"), "the shared rich child places prose at the loaded interface version");
       assert((await page.locator("[data-surface=page-ticket] [data-surface=editor-body], [data-surface=page-ticket] .cm-editor").count()) === 0, "the page holds no editor (EDITOR-29)");
       assert(!seen.requests.some((u) => /\/components\/ticket-view\.js$/.test(new URL(u).pathname)), "the view's code came inside ticket-body's module");
       sy("tickets", "amend", "--id", t.id, "--body", body("Now *bisque* first.\n"));

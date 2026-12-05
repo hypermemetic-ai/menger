@@ -225,7 +225,8 @@
   // EDITOR-27: a ticket it names is the app's ticket pill, made by the pass every body's ids go through.
   import PillTable, { drawPills } from "./ticket-pills.svelte";
 
-  let { ticket = "", body = "", source = "", n = "0", editor = "" } = $props();
+  let { lookup = "tickets", readonly = "", ticket = "", body = "", source = "", n = "0", editor = "" } = $props();
+  const pillsFor = node => lookup === "tickets" ? drawPills(node) : undefined;
   const tagged = !!inner(source).trim();
   const first = (tagged ? inner(source) : body) || "";
   const holds = !!first.trim();
@@ -283,7 +284,7 @@
   let flash = $state("");
   const editingAt = (u) => edit != null && edit.from === u.from && edit.to === u.to;
   function begin(u) {
-    if (saving) return;
+    if (saving || readonly) return;
     edit = { from: u.from, to: u.to, value: text.split("\n").slice(u.from, u.to).join("\n"), error: "" };
     tick().then(() => root?.querySelector("[data-editing] textarea")?.focus());
   }
@@ -404,7 +405,7 @@
   </div>
 {/snippet}
 
-{#snippet pen(u)}<button type="button" class="spec-pen" data-edit-unit title="Edit this part's markdown" onclick={() => begin(u)}>edit</button>{/snippet}
+{#snippet pen(u)}{#if !readonly}<button type="button" class="spec-pen" data-edit-unit title="Edit this part's markdown" onclick={() => begin(u)}>edit</button>{/if}{/snippet}
 
 {#snippet part(u, kind)}
   {#if editingAt(u)}{@render box()}
@@ -412,7 +413,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="spec-unit" data-unit={kind} ondblclick={() => begin(u)}>
       {@render pen(u)}
-      {#if kind === "tasks"}<SpecTasks text={u.md} onchange={(next) => replace(u, next)}/>
+      {#if kind === "tasks"}<SpecTasks text={u.md} onchange={readonly ? null : (next) => replace(u, next)}/>
       {:else if kind === "empty"}<p class="spec-none">Nothing here yet.</p>
       {:else}{@render words(u.md)}{/if}
     </div>
@@ -459,12 +460,12 @@
 {/snippet}
 
 {#snippet chip(id)}
-  <span class="spec-pill" data-built={id} use:drawPills>{id}</span>
+  <span class="spec-pill" data-built={id} use:pillsFor>{id}</span>
 {/snippet}
 
 {#if any && holds}
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<PillTable/><section class="spec" data-surface="spec-outline" data-holds aria-label={spec.title || "Spec"} bind:this={root} onmousedown={hold} onkeydown={typed} tabindex="-1">
+{#if lookup === "tickets"}<PillTable/>{/if}<section class="spec" data-surface="spec-outline" data-holds aria-label={spec.title || "Spec"} bind:this={root} onmousedown={hold} onkeydown={typed} tabindex="-1">
   {#if spec.title}<h2 class="spec-title">{spec.title}</h2>{/if}
   {@render stats()}
   {#if plain.length}
@@ -476,7 +477,7 @@
   <ul class="spec-kids" data-kids aria-label="The tickets under this one">
     {#each children as k (k.id)}
       <li data-kid={k.id} data-untied={tied.has(k.id) ? undefined : ""}>
-        <span class="spec-pill" use:drawPills>{k.id}</span>
+        <span class="spec-pill" use:pillsFor>{k.id}</span>
         <span class="spec-kid-title">{k.title}</span>
         <span class="spec-kid-kind">{k.kind}</span>
         {#if !tied.has(k.id)}<span class="spec-warn">tied to no requirement</span>{/if}

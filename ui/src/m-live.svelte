@@ -69,7 +69,7 @@
   {:else}
     <div class="pf-stage" bind:clientWidth={col}>
       <div class="pf-box" class:inline style:width={size ? `${Math.round(W * scale)}px` : "100%"} style:height={`${Math.round(H * scale)}px`}>
-        <iframe src={live.src} onload={e => { e.currentTarget.dataset.loaded = ""; }} title={label || "the test app"} loading="lazy" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerpolicy="no-referrer"
+        <iframe src={live.src} onload={e => { e.currentTarget.dataset.loaded = ""; }} title={label || "the test app"} loading={inline ? "eager" : "lazy"} sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerpolicy="no-referrer"
                 style:width={size ? `${W}px` : "100%"} style:height={`${H}px`} style:transform={scale < 1 ? `scale(${scale})` : null}></iframe>
       </div>
     </div>

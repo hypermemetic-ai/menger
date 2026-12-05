@@ -111,7 +111,7 @@
   }
 
   /** Every lone media link and bare URL under `node`, drawn. */
-  export function drawAll(node, bus) {
+  export function drawAll(node, bus, reportMissing = false) {
     // A bare URL alone in its paragraph, which the render leaves as text: a link first.
     for (const p of node.querySelectorAll("p")) {
       if (p.closest("[data-media]") || p.children.length || !/^https?:\/\/\S+$/i.test(p.textContent.trim())) continue;
@@ -129,7 +129,9 @@
         p.setAttribute("data-media-pending", "");
         info(bus, m[1]).then((i) => {
           p.removeAttribute("data-media-pending");
-          if (i && p.isConnected && a.isConnected) p.replaceChildren(fileWidget(i, href, label));
+          if (!p.isConnected || !a.isConnected) return;
+          if (i) p.replaceChildren(fileWidget(i, href, label));
+          else if (reportMissing) p.replaceChildren((label || "Attachment")+" (Media unavailable here.)");
         });
         continue;
       }
@@ -146,19 +148,52 @@
 
   /** The action: `node` drawn now, and again whenever `text` changes — `{ bus, text }`, the
    *  component's bus (media.info and media.unfurl are asked on it). */
-  export function drawMedia(node, { bus, text } = {}) {
+  export function drawMedia(node, { bus, text, reportMissing = false } = {}) {
     let b = bus;
-    const go = () => setTimeout(() => node.isConnected && b && drawAll(node, b), 0);
+    function unavailable(event) {
+      const img = event.target;
+      if (reportMissing && img.matches?.("img") && img.src.startsWith(location.origin+"/media/")) {
+        const label = document.createElement("span");
+        label.textContent = (img.alt || "Picture")+" (Media unavailable here.)";
+        img.replaceWith(label);
+      }
+    }
+    node.addEventListener("error",unavailable,true);
+    const go = () => setTimeout(() => node.isConnected && b && drawAll(node, b, reportMissing), 0);
     go();
-    return { update(p) { b = p?.bus ?? b; go(); }, destroy() {} };
+    return { update(p) { b = p?.bus; go(); }, destroy() { node.removeEventListener("error",unavailable,true); } };
   }
 </script>
 
 <script>
+  import { setContext } from "svelte";
   import { bus as hostBus } from "plexus-ui/host";
+  import BodyRenderer, { descriptor } from "./body-renderer.svelte";
   import TicketView from "./ticket-view.svelte";
-  let { body = "" } = $props();
+  import PillTable, { drawPills } from "./ticket-pills.svelte";
+  let { body = "", fragments = null, definitions = "", owner = null, pills = null, attachments = null } = $props();
   const b = hostBus();
+  const source = $derived(descriptor(attachments));
+  const files = $derived(source?.kind === "authenticated" ? b : source?.kind === "share" ?
+    {call: async (method,p) => ({events:method === "media.info" && source.files?.[p.hash] ? [source.files[p.hash]] : []})} : null);
+  const lookup = $derived(descriptor(pills)?.kind === "tickets");
+  setContext("menger:ticket-pills", node => lookup ? drawPills(node) : null);
+  setContext("menger:pill-lookup", () => lookup);
+  setContext("menger:body-of", () => {
+    const resource = descriptor(owner);
+    return resource?.access === "write" ? resource : null;
+  });
 </script>
 
-<div data-surface="media-draw" use:drawMedia={{ bus: b, text: body }}><TicketView {body}/></div>
+<div data-surface="media-draw">
+  {#if fragments}
+    {#if lookup}<PillTable/>{/if}
+    {#key owner}
+      <div use:drawMedia={{bus:files,text:body,reportMissing:true}}>
+        <TicketView {body} fragments={JSON.parse(fragments)} defs={definitions}/>
+      </div>
+    {/key}
+  {:else}
+    <BodyRenderer {body} attachments={{kind:"authenticated"}}/>
+  {/if}
+</div>

@@ -1,7 +1,7 @@
 // APP-122. Real, signed-in pages in two browser sessions. The geometry checks
 // project the persisted polylines and SVG clips back through the browser's CTM.
 import { browserSession, devPrincipal } from "../../scripts/throwaway-login.mjs";
-import { push } from "../../scripts/ui-throwaway.mjs";
+import { push, sentCalls } from "../../scripts/ui-throwaway.mjs";
 import { execFileSync } from "node:child_process";
 import http from "node:http";
 
@@ -548,7 +548,7 @@ export default async function(ctx) {
       ["menger.reply."+cid+".body"]:{text,at:now+1,by:"builder"}});
     // The authored frame renderer and shared Markdown parser travel with the canvas.
     const file=path.join(path.dirname(session),"thread-sources.json");
-    const sources=["comment-thread","live-canvas","note-marker","comment-words","comment-body","body-blocks","tag-source","m-page","m-mockup","m-live","ticket-links","message-question","question-card","message-artifact","image-viewer","confirm-content"].map(name=>({name,profile:"svelte/1",
+    const sources=["comment-thread","live-canvas","note-marker","body-renderer","body-content","body-blocks","tag-source","m-page","m-mockup","m-live","ticket-links","question-card","message-artifact","image-viewer","confirm-content"].map(name=>({name,profile:"svelte/1",
       source:fs.readFileSync(new URL("../../ui/src/"+name+".svelte",import.meta.url),"utf8")}));
     fs.writeFileSync(file,JSON.stringify({bundle:"notes",sources}));
     const result=execFileSync("synapse",["--no-hold","--token-file",session,"-j","-p","@"+file,"-P",String(server.ws),"menger","ui","author"],
@@ -571,7 +571,15 @@ export default async function(ctx) {
         assert(await input.locator("[data-field=question]").innerText()==="Which layout?" &&
           await input.getByRole("button",{name:"Wide"}).isDisabled(),"the viewer sees the choice disabled");
         await input.getByText(/editing access is required/i).waitFor();
-        assert((await reply.innerText()).includes("[ ] Review "+ticket)&&await reply.locator('input[type=checkbox],a[data-pill]').count()===0,"a task marker and ticket ID remain text");
+        const task=reply.getByRole("checkbox",{name:"Review "+ticket});
+        assert(await task.isDisabled() && await task.getAttribute("aria-checked")==="false","the ownerless task has a disabled, unchecked box");
+        const reason=await task.getAttribute("aria-describedby");
+        await reply.locator('[id="'+reason+'"]').filter({hasText:/no document to save to/}).waitFor();
+        const at=(await sentCalls(p)).length;
+        await task.click({force:true}); await task.focus(); await p.keyboard.press("Space");
+        assert(await task.getAttribute("aria-checked")==="false" && !(await sentCalls(p)).slice(at).some(c=>/^(notes.props|tickets.amend)$/.test(c.method)),"the disabled box neither ticks nor writes");
+        assert((await reply.innerText()).includes(ticket) && await reply.locator("a[data-pill]").count()===0,"the ticket ID stays literal without a lookup");
+
         await reply.getByText("Details",{exact:true}).click();
         await reply.getByText("A folded answer.").waitFor();
         await reply.locator('[data-surface=mermaid-diagram][data-state=drawn] svg').waitFor();
@@ -783,7 +791,7 @@ export default async function(ctx) {
         await page.locator('[data-comment="'+cid+'"]').waitFor();
         const moduleURL=await page.evaluate(()=>{
           const version=document.querySelector('meta[name="menger-ui-version"]').content;
-          const file="/app/"+version+"/components/comment-body.js";
+          const file="/app/"+version+"/components/body-content.js";
           const imports=JSON.parse(document.getElementById("plexus-ui-files")?.textContent??"{}").imports;
           return new URL(imports?.[file]??file,location.href).href;
         });
@@ -1456,7 +1464,11 @@ export default async function(ctx) {
     const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     await visit(id,async p=>{
       const pin=p.locator('[data-comment="'+cid+'"]'), chat=p.locator('[data-comment-chat="'+cid+'"]'), said=chat.locator("[data-reply]"), field=chat.getByLabel("Respond");
-      const words=l=>l.locator("[data-reply-text]").evaluateAll(els=>els.map(e=>e.textContent.trim()));
+      const words=l=>l.locator("[data-reply-text]").evaluateAll(els=>els.map(e=>{
+        const text=e.textContent.trim(), notice=e.querySelector("[data-pill-reason]")?.textContent;
+        if (text.startsWith("Filed as APP-123") && notice === "Ticket details unavailable here." && text.endsWith(notice)) return text.slice(0,-notice.length).trim();
+        return text;
+      }));
       await pin.waitFor();
       assert(await pin.locator("[data-reply-count]").count()===0,"a pin with no responses counts none");
       await pin.click(); await chat.waitFor();

@@ -15,7 +15,7 @@
 <script>
   import { bus } from "plexus-ui/host";
   import { tick } from "svelte";
-  import TicketView from "./ticket-view.svelte";
+  import TicketView, { blocks, refDefs } from "./ticket-view.svelte";
   import { drawAll } from "./media-draw.svelte";
 
   let { sheet = null } = $props();
@@ -173,7 +173,7 @@
           <button type="button" role="tab" class="tab" aria-selected={tab === "slot"} onclick={() => (tab = "slot")}>slot</button>
         </div>
       {/if}
-      <div class="col note-col"><div class="sheet" data-field="words" use:media={body}><TicketView {body} title={thing.title}/></div></div>
+      <div class="col note-col"><div class="sheet" data-field="words" use:media={body}><TicketView {body} fragments={blocks(body)} defs={refDefs(body)} title={thing.title}/></div></div>
       {#if !textOnly}
         <div class="col slot-col" class:full>
           <div class="card">{#key slot.component + slot.version}<div class="fill" data-field="fill" data-fill-component={slot.component} use:framed={slot}></div>{/key}</div>
@@ -183,7 +183,7 @@
       {/if}
     </div>
   {:else}
-    <div class="scroll"><div class="sheet" data-field="words" use:media={body}><TicketView {body} title={thing.title}/></div></div>
+    <div class="scroll"><div class="sheet" data-field="words" use:media={body}><TicketView {body} fragments={blocks(body)} defs={refDefs(body)} title={thing.title}/></div></div>
   {/if}
 </div>
 

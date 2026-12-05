@@ -1,43 +1,4 @@
-<!-- SURFACE-16: a ticket's rendering, its input the ticket itself — `body`,
-     optional `title` and `status`, drawn from props: no `live`, no call,
-     `uses` empty, the markdown through the host's render (the engine's
-     sanitizer), the look on the tokens. It sits in any bundle with nothing
-     else of menger. A parent holding the ticket imports it as a sibling,
-     `./ticket-view.svelte`: its code inlined, no section per instance
-     (perf/notes.md "SURFACE-16" has what a bound mark costs instead).
-     V2-24: a body names a kept image `![alt](media:<hash>)` (the media
-     service's `media.put` answers the hash); the page draws it from the
-     shell's `/media/<hash>`, behind the session, so the link is rewritten
-     to that path on this origin before the render — the sanitizer keeps an
-     image's `src` only when it is http(s), and the page policy (`img-src
-     'self'`) admits the origin's own.
-     EDITOR-8: one surface. The body is drawn block by block — `blocks()`
-     below splits it where a blank line ends a block, keeping a fence, a
-     house mark from its open line to its close (`<m-summary>` … `</m-summary>`),
-     a comment and a list's continuation whole — each block through
-     one `{@html markdown(…)}` (the body's references and media links with it). The editor (editor-body) draws the same blocks with the
-     same component: each drawn block there is this one mounted with `block`
-     (the block's text as `body`, the body's references as `defs`), drawing
-     that block alone through the same `{@html markdown(…)}`, so a block the
-     caret is not in is drawn there exactly as here; the caret's block shows
-     its markdown. `edit` (an action given the body's element) and
-     `titleEdit` (one given the title's) are how the editor sits inside. The house's marks (`m-*`, kept by
-     the sanitizer since EDITOR-8) are drawn as cards by the rules below,
-     one card per kind, the tokens' colours.
-     EDITOR-14: a full page — `<m-mockup>…</m-mockup>`, a ```mockup / ```page /
-     ```live fence, ```html with a page's attributes, `<m-live>`, or a body that
-     is a whole `<!doctype html>` page — is one piece, whole (`page: true`),
-     drawn by its tag's component (COMPS-3: `TAGS` — m-mockup, m-live, m-page) rather than through
-     the markdown; in the editor it is one widget, its source shown when the
-     caret enters it. And a body holding raw HTML the page cannot draw (m-mockup's
-     `holdsRaw`, outside fences and page blocks — v1's `is_framed`; the owner: "also
-     you know that v1 could just host raw html inside a frame right?") is one piece,
-     `raw: true`, the whole body drawn in one frame by m-page (its markdown
-     around the raw HTML, a page block in it a nested sandboxed frame).
-     EDITOR-20: every block's drawn text is given its ticket ids as pills, after the markdown and its
-     sanitizer, by the pass ticket-pills provides through a context (`providePills`) — so the ticket page,
-     the editor's drawn blocks, a note, a revision and a preview draw them, and this file still calls
-     nothing; a framed page does not. -->
+<!-- Shared prose and editor-fragment presentation. The body dispatcher supplies the parsed pieces. -->
 <script module>
   import { blocks, mediaLinks, pageTag, pieceClass, pieceSource, rawPieces, refDefs } from "./body-blocks.svelte";
   import { isOwn } from "./tag-source.svelte";
@@ -52,6 +13,7 @@
 </script>
 
 <script>
+  import BodyRenderer from "./body-renderer.svelte";
   import { mount, unmount } from "svelte";
   import { markdown } from "plexus-ui/host";
   import Diagram from "plexus-ui:mermaid-diagram";
@@ -86,6 +48,7 @@
   // field — the tag's own name when it holds no words at all; inline among words, a caption beside them.
   // COMPS-16: the body this draws sits in — `{ kind: ticket | note, id, editor }`, from the context ticket-body
   // and editor-body give (none elsewhere: a preview, a revision); handed to a drawn tag with its own source.
+  const lookup = getContext("menger:pill-lookup");
   const bodyOf = getContext("menger:body-of") ?? null;
   function enhance(node, given) {
     let placed = [];
@@ -147,7 +110,7 @@
       for (const el of node.querySelectorAll('m-el[data-tag="design-compare"]')) {
         comparisons.push(drawComparison(el, owner?.kind === "ticket" ? owner.id : null));
       }
-      tags = drawTags(node, { src, of: bodyOf?.() ?? null });
+      tags = drawTags(node, { src, of: owner, scoped: fragments != null, lookup:lookup?.() });
       // EDITOR-22: each `<m-details summary>` a line that opens; before the pills, so its sentence's ids are.
       for (const d of foldDetails(node)) placed.push({ at: d.at, app: mount(MDetails, { target: d.at, props: d.props }) });
       // EDITOR-20: last, so a code card, a diagram and a drawn tag are already what they are (none holds a pill).
@@ -157,14 +120,14 @@
     return { update: place, destroy: () => { key = null; clear(); } };
   }
 
-  let { body = "", title = null, status = null, edit = null, titleEdit = null, block = false, piece = null, defs: given = null } = $props();
+  let { body = "", title = null, status = null, edit = null, titleEdit = null, block = false, piece = null, fragments = null, defs: given = null } = $props();
 
   // COMPS-16: each piece keyed by what it is (its text, its mark's line, which of the same it is), not by its
   // offset — so a write elsewhere in the body (a writer above saving) leaves a piece and what is drawn in it be.
   const parts = $derived.by(() => {
-    if (edit || block) return [];
+    if (!fragments) return [];
     const seen = new Map();
-    return blocks(body).map((p) => {
+    return fragments.map((p) => {
       // COMPS-23: a block-form tag is kept by its name and place, so its own save moves no block.
       // EDITOR-29: a framed piece (a mockup, a live page, a body framed whole) is kept by its tag and place too,
       // so an amend hands its component the new text and the new page loads behind the one on screen.
@@ -174,13 +137,13 @@
       return { ...p, k: `${t}\u0000${c}` };
     });
   });
-  const defs = $derived(block ? given ?? "" : edit ? "" : refDefs(body));
+  const defs = $derived(given ?? "");
 </script>
 
 {#snippet drawn(p)}{#if p.page}{@const Tag = TAGS[pageTag(p)]}<div class="blk-in"><Tag source={p.text} pieces={p.raw ? rawPieces(p.text) : null}/></div>{:else}<div class="blk-in" use:enhance={p}>{@html markdown(mediaLinks(pieceSource(p)) + defs)}</div>{/if}{/snippet}
 
 <TagTable/>{#if block}{@render drawn(piece ?? { text: body })}{:else}
-<article class="ticket-view" data-surface="ticket-view" data-editing={edit ? "" : undefined}>
+<article class="ticket-view" data-surface={fragments ? "body-prose" : "ticket-view"} data-editing={edit ? "" : undefined}>
   {#if title != null || status != null || titleEdit}
     <header class="head">
       {#if titleEdit}<h3 class="title" data-field="title" use:titleEdit></h3>
@@ -192,8 +155,10 @@
     <div class="md" data-field="body" data-ticket-body use:edit></div>
   {:else if !body}
     <p class="empty" data-field="body" data-empty>No body yet.</p>
+  {:else if fragments}
+    <div class="md" data-prose-drawing>{#each parts as p (p.k)}<div class={pieceClass(p)} data-block data-tag={p.wrap?.tag} data-page={p.page ? "" : undefined}>{@render drawn(p)}</div>{/each}</div>
   {:else}
-    <div class="md" data-field="body" data-ticket-body>{#each parts as p (p.k)}<div class={pieceClass(p)} data-block data-tag={p.wrap?.tag} data-page={p.page ? "" : undefined}>{@render drawn(p)}</div>{/each}</div>
+    <BodyRenderer {body} attachments={{kind:"authenticated"}} pills={drawPills ? {kind:"tickets"} : null}/>
   {/if}
 </article>{/if}
 
@@ -363,7 +328,8 @@
   /* EDITOR-12: on a phone (under 641 px) nothing is wider than the column — the owner: "make sure for the doc
      component that there is no scroll … horizontally". A table stacks, a row a group, each cell under its
      column's header (the `data-label` enhance gave it); a bare fence wraps; media and players fit. */
-  @media (max-width: 640px) {
+  .ticket-view { container-type: inline-size; }
+  @container (max-width: 640px) {
     .md { min-width: 0; max-width: 100%; }
     .md :global(pre:not(.plain, .painted)) { overflow-x: visible; white-space: pre-wrap; overflow-wrap: anywhere; }
     .md :global(table), .md :global(tbody), .md :global(tr), .md :global(td), .md :global(th) { display: block; }

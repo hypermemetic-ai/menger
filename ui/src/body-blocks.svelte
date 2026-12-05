@@ -274,4 +274,80 @@
     }
     return questions;
   }
+  const TASK = /^(\s*)([-*])\s+\[([ xX])\]\s+(\S.*)$/;
+
+  /** `text` as rows, in order: a task `{ i, indent, done, num, label }` (`i` its line) or words `{ md }`; with
+   *  `done` and `total`. */
+  export function tasks(text) {
+    const lines = String(text ?? "").split("\n");
+    const rows = [];
+    let done = 0, total = 0, literalEnd = 0, comment = false, list = false, offset = 0, run = [];
+    const flush = () => { const md = run.join("\n").replace(/^\n+|\s+$/g, ""); if (md) rows.push({ md }); run = []; };
+    lines.forEach((line, i) => {
+      const from = offset;
+      offset += line.length + 1;
+      if (i >= literalEnd && !comment && FENCE.test(line)) literalEnd = fenceEnd(lines,i);
+      if (i >= literalEnd && /^\s*<!--/.test(line)) comment = true;
+      const literal = i < literalEnd || comment || (!list && /^(?: {4}|\t)/.test(line));
+      if (comment && line.includes("-->")) comment = false;
+      if (line.trim() && !/^\s/.test(line)) list = LIST.test(line) && !literal;
+      const t = literal ? null : TASK.exec(line);
+      if (!t) { run.push(line); return; }
+      flush();
+      const n = /^(\d+)[.)]\s+(.*)$/.exec(t[4]);
+      const row = { i, line, from, indent: t[1].replace(/\t/g, "  ").length, done: t[3] !== " ", num: n ? n[1] : "", label: n ? n[2] : t[4] };
+      total++;
+      if (row.done) done++;
+      rows.push(row);
+    });
+    flush();
+    return { rows, done, total };
+  }
+
+  /** `text` with the box of line `i` ticked, or cleared when it was. */
+  export function toggled(text, i) {
+    const lines = String(text ?? "").split("\n");
+    const t = TASK.exec(lines[i] ?? "");
+    if (t) lines[i] = lines[i].replace(/\[([ xX])\]/, t[3] === " " ? "[x]" : "[ ]");
+    return lines.join("\n");
+  }
+
 </script>
+
+<script>
+  import { markdown as renderLabel } from "plexus-ui/host";
+  let { row: r, ontoggle = null, reason = "Read-only here. This task has no document to save to." } = $props();
+  const reasonId = "task-"+crypto.randomUUID();
+  let pending = $state(false), error = $state("");
+  async function toggle() {
+    if (!ontoggle || pending) return;
+    pending = true;
+    try { error = await ontoggle() || ""; }
+    finally { pending = false; }
+  }
+</script>
+{#if r}
+      <div class="tasks-row" class:tasks-done={r.done} style:padding-left={`${Math.min(r.indent, 8) * 9}px`}>
+        <button type="button" class="tasks-box" role="checkbox" aria-checked={r.done ? "true" : "false"} data-task={r.i} disabled={!ontoggle || pending} aria-describedby={ontoggle ? undefined : reasonId}
+                aria-label={r.label} onclick={toggle}></button>
+        {#if r.num}<span class="tasks-num">{r.num}.</span>{/if}
+        <span class="tasks-label">{@html renderLabel(r.label)}</span>
+      </div>
+  {#if !ontoggle}<small class="task-reason" id={reasonId}>{reason}</small>{/if}
+  {#if error}<small role="alert">{error}</small>{/if}
+{/if}
+
+<style>
+  .tasks-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .tasks-box { flex: none; align-self: center; width: 16px; height: 16px; padding: 0; background: var(--panel); border: var(--border) solid var(--muted); border-radius: var(--radius-xs); cursor: pointer; position: relative; }
+  .tasks-box:hover, .tasks-box:global([data-sheet~=hover]) { border-color: var(--ink); }
+  .tasks-box:focus-visible, .tasks-box:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .tasks-box[aria-checked=true], .tasks-box:global([data-sheet~=checked]) { background: var(--live); border-color: var(--live); }
+  .tasks-box[aria-checked=true]::after, .tasks-box:global([data-sheet~=checked])::after { content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid var(--panel); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  .tasks-box:disabled, .tasks-box:global([data-sheet~=disabled]) { cursor: default; opacity: 0.7; }
+  .tasks-num { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tasks-label { min-width: 0; }
+  .tasks-done .tasks-label { color: var(--muted); text-decoration: line-through; }
+  .tasks-label :global(p) { margin: 0; }
+  .task-reason { color: var(--muted); }
+</style>

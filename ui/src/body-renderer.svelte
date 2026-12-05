@@ -14,12 +14,17 @@
   import Artifact from "./message-artifact.svelte";
   import { markdown } from "plexus-ui/host";
 
-  let { body = "", owner = null, answers = null, pills = null, media = null, layout = null,
-    version = document.querySelector('meta[name="menger-ui-version"]')?.content, piece = null, definitions = "" } = $props();
-  const bounds = $derived(descriptor(layout));
-  const boxed = $derived(bounds?.artifacts === "boxed");
+  let { body = "", owner = null, answers = null, pills = null, attachments = null, bounds = null,
+    interface: interfaceVersion = document.querySelector('meta[name="menger-ui-version"]')?.content, piece = null, definitions = "" } = $props();
+  const limits = $derived(descriptor(bounds));
+  const boxed = $derived(limits?.artifacts === "boxed");
   const wire = value => JSON.stringify(descriptor(value));
-  const html = $derived(markdown(body.replace(MEDIA, (_, hash) => "]("+location.origin+"/media/"+hash.toLowerCase()+")")));
+  const html = $derived(markdown(body.replace(MEDIA, (_, hash) => {
+    const media = descriptor(attachments), key = hash.toLowerCase();
+    if (media?.kind === "authenticated") return "]("+location.origin+"/media/"+key+")";
+    if (media?.kind === "share" && media.files?.[key]) return "]("+media.base+"/media/"+key+")";
+    return "] (Media unavailable here.)";
+  })));
   let drawn = $state(false);
 
   const contexts = getAllContexts();
@@ -65,8 +70,8 @@
         if (part.dataset.messagePart === "page") {
           return part.querySelector('[data-state=drawn] iframe[data-buffer=shown], [data-kind=live] iframe[data-loaded], [data-state=note] [data-field=note]');
         }
-        if (part.dataset.questions && part.querySelectorAll("m-input[data-message-question] > .tq-item").length < Number(part.dataset.questions)) return false;
-        const body = part.querySelector("[data-ticket-body]");
+        if (part.querySelectorAll("[data-message-question] > .tq-item, [data-body-task] [data-task]").length < Number(part.dataset.controls)) return false;
+        const body = part.querySelector("[data-prose-drawing], [data-ticket-body]");
         return body?.getBoundingClientRect().height > 0 &&
           (body.innerText.trim() || body.querySelector("img, svg, hr, video, audio, iframe"));
       });
@@ -88,11 +93,11 @@
   }
 </script>
 
-<div class="words" data-body-renderer style:--artifact-limit={Number(bounds?.height) > 0 ? 0.4 * bounds.height + "px" : undefined} use:artifacts>
-  {#if !drawn}{#key body}<div class="fallback" use:readable>{@html html}</div>{/key}{/if}
+<div class="words" data-body-renderer style:--artifact-limit={Number(limits?.height) > 0 ? 0.4 * limits.height + "px" : undefined}>
+  {#if body && !drawn}{#key body}<div class="fallback" use:readable>{@html html}</div>{/key}{/if}
   <div class:pending={!drawn} inert={!drawn} use:watch>
-    <div data-slot="message-body" data-component="body-content" data-body={body} data-answers={wire(answers)} data-owner={wire(owner)}
-      data-pills={wire(pills)} data-media={wire(media)} data-layout={wire(layout)} data-interface={version} data-piece={wire(piece)} data-definitions={definitions}></div>
+    <div use:artifacts><div data-slot="message-body" data-component="body-content" data-body={body} data-answers={wire(answers)} data-owner={wire(owner)}
+      data-pills={wire(pills)} data-attachments={wire(attachments)} data-bounds={wire(bounds)} data-interface={interfaceVersion} data-piece={wire(piece)} data-definitions={definitions}></div></div>
   </div>
 </div>
 
@@ -100,6 +105,7 @@
   .words { position:relative; }
   /* Lay frames out at the final width while the fallback occupies the row. */
   .pending { position:absolute; inset:0 0 auto; opacity:0; pointer-events:none; }
+  .pending :global([data-pill-reason]) { visibility:hidden; }
   .fallback { overflow-wrap:anywhere; }
   .fallback :global(p) { margin:2px 0 6px; }
   .fallback :global(img) { max-width:100%; height:auto; border-radius:var(--radius-sm); }

@@ -99,7 +99,7 @@
     try { list = typeof kids === "string" && kids ? JSON.parse(kids) : Array.isArray(kids) ? kids : null; } catch { list = null; }
     const ps = postsOf(list ?? childrenOf(src));
     open = String(src ?? "").split("\n")[0] || `<${TAG}>`;
-    posts = ps.length ? ps.map((p) => post(p.text, p.attrs)) : [post()];
+    posts = ps.length ? ps.map((p) => post(p.text, p.attrs)) : [post(String(src ?? "").split("\n").slice(1,-1).join("\n").trim())];
     drawnFrom = String(src ?? "");
     baseline = serializeWriter(ps, open);
     refused = null;

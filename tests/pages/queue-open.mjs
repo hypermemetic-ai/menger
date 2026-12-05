@@ -150,6 +150,7 @@ export default async function ({test, assert, eventually, sy, openPage, server, 
     const file=path.join(path.dirname(session),"queue-many-inputs.md");
     fs.writeFileSync(file,Array.from({length:1001},(_,i)=>'<m-input id="item-'+i+'" kind="text"><m-question>Question '+i+'?</m-question></m-input>').join("\n\n"));
     sy("tickets","create","--epic",code,"--parent",root,"--title","Many questions","--body","@"+file);
+    const firstBatchSecond = Math.floor(Date.now() / 1000);
     const {context,page}=await openPage("#/queue",{signedIn:true,as:reader});
     try {
       // One ticket asks them all: its row says how many are read.
@@ -167,6 +168,9 @@ export default async function ({test, assert, eventually, sy, openPage, server, 
       });
       await context.setOffline(true);
       await page.evaluate(()=>window.__pages.sockets.forEach(s=>s.close()));
+      // The queue orders equal-second questions by ticket ID. The assertions
+      // below need the offline question to be newer than the first 1001.
+      await eventually("the offline question has a later timestamp",()=>Math.floor(Date.now() / 1000) > firstBatchSecond);
       sy("tickets","inputs","ask","--ticket",root,"--question","During the long snapshot?");
       await context.setOffline(false);
       await eventually("a replacement read is held",()=>page.evaluate(()=>heldInputReads.length>0));

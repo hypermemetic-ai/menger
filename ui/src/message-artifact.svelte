@@ -34,7 +34,15 @@
       else node.append(content);
       if (fence) node.append(fence);
     }
+    // Only a table wider than its viewport needs a two-axis pan. Compact tables
+    // keep the same responsive header/cell layout as the rest of the body.
+    let tableWidth = 0;
+    if (kind === "table" && content) {
+      node.classList.add("wide-table");
+      tableWidth = content.getBoundingClientRect().width;
+    }
     const measure = () => {
+      if (tableWidth) node.classList.toggle("wide-table", tableWidth > scroller.clientWidth);
       const svg = kind==="diagram" && node.querySelector("svg[viewBox]");
       if (svg && svg.viewBox.baseVal.width>0) {
         const width = svg.viewBox.baseVal.width+"px";
@@ -115,7 +123,7 @@
   .pan { box-sizing:border-box; max-height:calc(var(--artifact-limit,40dvh) - 2px); min-height:44px; overflow:auto; scrollbar-width:none; }
   .pan::-webkit-scrollbar { display:none; }
   .drawing { display:flow-root; min-width:100%; }
-  .artifact:not([data-artifact=mockup],[data-artifact=page],[data-artifact=live],[data-artifact=html]) .drawing { width:max-content; }
+  .artifact:not([data-artifact=table],[data-artifact=mockup],[data-artifact=page],[data-artifact=live],[data-artifact=html]) .drawing { width:max-content; }
   .enlarge { position:absolute; z-index:2; top:0; right:0; width:44px; height:44px; display:grid; place-items:center; border:none; background:transparent; color:var(--ink); cursor:pointer; padding:0; }
   .enlarge::after { content:"⛶"; display:grid; place-items:center; width:26px; height:26px; font:18px/1 var(--font-text); border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--card); }
   .large .enlarge::after { content:"×"; }
@@ -126,16 +134,17 @@
   .artifact::after { background:linear-gradient(to bottom,var(--edge-top,transparent),transparent 12px,transparent calc(100% - 12px),var(--edge-bottom,transparent)); }
   .large { --edge-inset:44px; pointer-events:auto; position:fixed; inset:0; width:100%; height:100dvh; max-height:100dvh; max-width:none; margin:0; padding:44px 0 0; border:0; border-radius:0; }
   .large .pan { height:100%; max-height:none; }
+  .artifact[data-artifact=code]:not(.large) .drawing :global(.code-card .edge) { padding-right:44px; }
   .artifact:is([data-artifact=file],[data-artifact=audio]):not(.large) .drawing { box-sizing:border-box; padding-right:44px; }
   [data-artifact=picture] .drawing :global(img), [data-artifact=video] .drawing :global(video) { width:auto!important; height:auto!important; max-width:none!important; max-height:none!important; }
   .drawing :global(.mx[data-media=pdf] iframe), .drawing :global(.mx-embed iframe) { width:720px; max-width:none; }
   .drawing :global(.mx[data-media=pdf] iframe) { height:560px; }
-  .drawing :global(table) { display:table!important; width:max-content!important; overflow:visible!important; }
-  .drawing :global(thead) { display:table-header-group!important; }
-  .drawing :global(tbody) { display:table-row-group!important; }
-  .drawing :global(tr) { display:table-row!important; }
-  .drawing :global(:is(td,th)) { display:table-cell!important; padding:3px 8px!important; }
-  .drawing :global(td[data-label])::before { display:none; }
+  .drawing:global(.wide-table) :global(table) { display:table!important; width:max-content!important; overflow:visible!important; }
+  .drawing:global(.wide-table) :global(thead) { display:table-header-group!important; }
+  .drawing:global(.wide-table) :global(tbody) { display:table-row-group!important; }
+  .drawing:global(.wide-table) :global(tr) { display:table-row!important; }
+  .drawing:global(.wide-table) :global(:is(td,th)) { display:table-cell!important; padding:3px 8px!important; }
+  .drawing:global(.wide-table) :global(td[data-label])::before { display:none; }
   .drawing :global(pre) { max-width:none; }
   .drawing :global(.svg svg) { width:auto; max-width:none!important; }
 </style>

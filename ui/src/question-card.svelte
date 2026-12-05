@@ -14,15 +14,21 @@
   let { i:panelInput, declaration = null, provider = null, reveal = noop, answer, clear, close, reopen, ticked, tick, reply, options,
     text = $bindable(), why = $bindable(), message = false, disabled = false, reason = "", onreplyfocus, onreplyblur } = $props();
   const b = bus();
-  const record = $derived(provider?.records?.[declaration?.id]);
+  const record = $derived.by(() => {
+    if (declaration?.duplicate || !Object.hasOwn(provider?.records ?? {},declaration?.id)) return null;
+    const row = provider.records[declaration.id];
+    if (provider.kind === "canvas" && (declaration.kind === "multi") !== (row.answer?.value?.type === "multi")) return null;
+    return provider.kind !== "ticket" || declaration.declared ? row : null;
+  });
+  const unbound = $derived(declaration?.duplicate || (provider?.kind === "ticket" && !record));
   const i = $derived(panelInput ?? {...declaration, state:"open", ...record});
   const inBody = $derived(!!declaration);
   const inline = $derived(inBody || message);
   let draft = $state(), checks = $state(), pending = $state(""), error = $state("");
   let clearing = $state.raw(null), focused = $state(false);
-  const locked = $derived(disabled || (inBody && (provider?.access !== "write" || !!pending)));
+  const locked = $derived(disabled || (inBody && (provider?.access !== "write" || unbound || !!pending)));
   const explanation = $derived(!inBody ? reason : !provider ? "Answers aren’t saved in this view." :
-    provider.access === "read" ? provider.readReason : provider.access !== "write" ? "Checking editing access…" : error);
+    unbound ? "This question has no unique saved input here." : provider.access === "read" ? provider.readReason : provider.access !== "write" ? "Checking editing access…" : error);
   const chosen = $derived(inBody ? checks ?? i.answer?.value?.options ?? [] : options);
   const getText = () => inBody ? draft ?? i.answer?.value?.text ?? "" : text ?? "";
   function setText(value) { if (inBody) draft = value; else text = value; }
@@ -57,7 +63,7 @@
   });
 </script>
 
-<article class="tq-item" data-input={i.id} tabindex="-1" use:reveal={i.id} class:message={inline} data-kind={i.kind} data-state={i.state}>
+<article class="tq-item" data-input={provider?.kind === "ticket" ? undefined : i.id} data-body-input={inBody ? i.id : undefined} tabindex="-1" use:reveal={i.id} class:message={inline} class:body-question={inBody} data-kind={i.kind} data-state={i.state}>
   <p class="tq-q" data-field="question">{i.question ?? i.id}</p>
   {#if i.state === "open" || i.state === "answered"}
     {#if i.kind === "choice"}
@@ -129,4 +135,7 @@
   .message .tq-tools { align-items:center; }
   .message :disabled { cursor:default; opacity:.65; }
   .message time { color:var(--muted); }
+  .tq-item.body-question { border: 0; }
+  .body-question .tq-opt { background: transparent; border: 0; text-decoration: underline; text-underline-offset: 3px; }
+  .body-question .tq-opt[aria-pressed=true] { font-weight: var(--weight-strong); color: var(--accent); }
 </style>
