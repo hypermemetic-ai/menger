@@ -237,4 +237,41 @@
     }
     return defs.length ? "\n\n" + defs.join("\n") + "\n" : "";
   }
+
+
+  // Keep the Markdown reader's distinction between a declaration and an example
+  // in code or a comment. Offsets are private to this read of this prose section.
+  export function bodyQuestions(source, markdown) {
+    if (!/<m-(?:input|decision)[\s>]/i.test(source)) return [];
+    const attr = "data-pos-"+crypto.randomUUID();
+    const marked = source.replace(/<m-(?:input|decision)(?=[\s>])|<\/m-(?:input|decision)\s*>/gi, (tag, offset) =>
+      tag[1] === "/" ? '<m-end '+attr+'="'+(offset+tag.length)+'"></m-end>'+tag : tag+' '+attr+'="'+offset+'"');
+    const template = document.createElement("template");
+    template.innerHTML = markdown(marked);
+    const questions = [];
+    const words = el => el?.textContent.replace(/\s+/g," ").trim();
+    for (const el of template.content.querySelectorAll("m-input["+attr+"],m-decision["+attr+"]")) {
+      const own = selector => [...el.querySelectorAll(selector)].filter(child => child.closest("m-input,m-decision") === el);
+      const end = own("m-end["+attr+"]")[0];
+      if (!end) continue;
+      const choices = own("m-option,m-choice");
+      const kind = el.getAttribute("kind")?.trim().toLowerCase() || (choices.length ? "choice" : "text");
+      if (!["choice","multi","text"].includes(kind)) continue;
+      const options = [];
+      for (const choice of choices) {
+        const name = choice.getAttribute("name")?.trim(), label = words(choice);
+        const declared = choice.getAttribute("value")?.trim();
+        const value = declared || name || label;
+        if (!value || options.some(o => o.value === value)) continue;
+        options.push({value, label:(choice.localName === "m-choice" ? label : name || declared) || label || value,
+          recommended:choice.hasAttribute("recommended")});
+      }
+      if (kind !== "text" && !options.length) continue;
+      questions.push({legacy:el.localName === "m-input", from:Number(el.getAttribute(attr)), to:Number(end.getAttribute(attr)), input:{
+        id:el.getAttribute("data-id")?.trim(), question:words(own("m-question")[0]), kind, options,
+        recommendation:words(own("m-recommendation")[0]) || options.find(o => o.recommended)?.label
+      }});
+    }
+    return questions;
+  }
 </script>

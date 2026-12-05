@@ -577,9 +577,16 @@
   // screen. Carry its selected pin across this author call, including from a
   // canvas that only kept the selection on its DOM. A fresh visit starts closed.
   const openPins = new WeakMap();
+  let resumed = $state.raw(null);
   for (const pin of document.querySelectorAll('[data-canvas-world] .pin[data-comment][data-open]')) {
     const place = pin.closest('[data-slot="live-canvas"]');
-    if (place) openPins.set(place, {note:place.dataset.note, id:pin.dataset.comment});
+    if (!place) continue;
+    const id = pin.dataset.comment;
+    const dialog = [...document.querySelectorAll("[data-comment-chat]")].find(el =>
+      el.dataset.commentChat === id && (place.contains(el) || el.closest("comment-thread")?.getAttribute("note") === place.dataset.note));
+    const field = dialog?.querySelector("footer textarea"), talk = dialog?.querySelector("[data-chat-talk]");
+    const position = talk && talk.scrollHeight - talk.clientHeight - talk.scrollTop > 2 ? talk.scrollTop : null;
+    openPins.set(place, {note:place.dataset.note, id, draft:field?.value ?? "", focus:!!field && field === document.activeElement, position});
   }
   $effect(() => {
     if (!viewport || !kept) return;
@@ -590,6 +597,7 @@
       if (!prior || prior.note !== note || opened || !kept?.[commentPrefix+prior.id]) return;
       openPins.delete(place);
       if (resolved.has(prior.id)) showResolved = true;
+      resumed = prior;
       openChat(prior.id);
     });
     return () => cancelAnimationFrame(frame);
@@ -952,7 +960,7 @@
     {#if draft && draft.frame==null}{@render composer()}{/if}
   </div>
   {#if opened}
-    <Thread {channel} {note} {reader} {access} entry={JSON.stringify(entry)} replies={JSON.stringify(repliesOf(chat).slice(-200).map(r => ({...r, answers:answersOf(chat,r.id)})))}
+    <Thread resume={JSON.stringify(resumed)} {channel} {note} {reader} {access} entry={JSON.stringify(entry)} replies={JSON.stringify(repliesOf(chat).slice(-200).map(r => ({...r, answers:answersOf(chat,r.id)})))}
       area={JSON.stringify(area)}/>
   {/if}
   <form onsubmit={add}>
