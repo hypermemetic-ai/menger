@@ -402,12 +402,11 @@
         <div class="col slot-col" data-col="slot" data-canvas={canvas ? "" : undefined}>
           {#key current}
             {#if canvas && nested}<p class="canvas-message">Pages are not drawn inside a page.</p>
-            {:else if canvas && narrow}<p class="canvas-message">Live pages need a wider window.</p>
             {:else if canvas}<div data-slot="live-canvas" data-note={current} data-seats={seats} data-reader={reader} data-config={JSON.stringify(Object.fromEntries(Object.entries(slotProps).filter(([key]) => key === "menger.canvas" || key.startsWith("menger.canvas.frame."))))}></div>
             {:else}<NoteSlot note={current} whole={whole ? "phone" : ""}/>{/if}
           {/key}
         </div>
-        {#if canvas && !nested && !narrow}
+        {#if canvas && !nested}
           {#key current}<div data-slot="note-marker" data-note={current} data-reader={reader} data-props={JSON.stringify(slotProps)}></div>{/key}
         {/if}
         {#if sideBySide && pageW > 0}
@@ -555,6 +554,10 @@
     .ts-meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ts-go { flex: none; font-size: 16px; line-height: 1; color: var(--ink); }
     .tabs { display: flex; gap: 0; margin: 8px 12px; padding: 2px; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); }
+    .page:has(.slot-col[data-canvas]) .tab { min-height:44px; }
+    .page:has(.slot-col[data-canvas]) .tab[aria-selected=true] { box-shadow:inset 0 -2px var(--ink); font-weight:var(--weight-strong); }
+    .page[data-two] > :global([data-slot=note-marker]) { grid-area:2 / 1; }
+    .page[data-tab=note] > :global([data-slot=note-marker]) { display:none; }
     .tab { flex: 1; padding: 3px 0; font: inherit; font-family: var(--mono); font-size: 13px; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
     .tab[aria-selected=true] { color: var(--ink); background: var(--bg); }
     .tab:focus-visible, .tab:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }

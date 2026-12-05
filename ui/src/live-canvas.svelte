@@ -53,7 +53,7 @@
   export const uses = ["notes.props", "notes.slot", "notes.watch", "notes.may"];
   const sizes = [[390,844], [768,1024], [1280,800]];
   const validRoute = route => typeof route === "string" && /^#\/[^\s#]*$/.test(route);
-  const clamp = z => Math.min(4, Math.max(.125, z));
+  const clamp = (z, floor = .125) => Math.min(4, Math.max(floor, z));
   const framePrefix = "menger.canvas.frame.";
   const commentPrefix = "menger.comment.";
   const inkPrefix = "menger.ink.";
@@ -245,9 +245,9 @@
   function readerView(note) {
     try {
       const v = JSON.parse(localStorage.getItem("menger.livePages.view."+note));
-      if (v && [v.x,v.y,v.zoom].every(Number.isFinite)) return {...v,zoom:clamp(v.zoom)};
+      if (v && [v.x,v.y,v.zoom].every(Number.isFinite)) return v.zoom > 0 ? {...v,zoom:Math.min(4,v.zoom)} : null;
     } catch { /* storage unavailable */ }
-    return {x:0,y:0,zoom:1};
+    return null;
   }
 </script>
 <script>
@@ -264,14 +264,35 @@
   let { note, config, seats = "3", reader = "" } = $props();
   const signed = $derived(typeof reader === "string" && reader.trim() ? {by:reader.trim().slice(0,60)} : {});
   const b = bus();
-  const capacity = $derived(Math.min(24, Math.max(1, Math.round(Number(seats)) || 3)));
+  const phoneQuery = matchMedia("(max-width: 760px)");
+  let phone = $state(phoneQuery.matches);
+  $effect(() => {
+    const update = e => { phone = e.matches; };
+    phoneQuery.addEventListener("change",update);
+    return () => phoneQuery.removeEventListener("change",update);
+  });
+  const capacity = $derived(Math.min(phone ? 3 : 24, Math.max(1, Math.round(Number(seats)) || 3)));
   const saved = $derived(read(config));
-  let view = $state(untrack(()=>readerView(note)));
+  const restored = untrack(()=>readerView(note));
+  let view = $state(restored ?? {x:0,y:0,zoom:1});
+  let fitPending = $state(!restored), adding = $state(false);
+  const overview = $derived.by(() => {
+    if (!bounds?.width || !saved.length) return null;
+    const left = Math.min(...saved.map(f=>f.x)), right = Math.max(...saved.map(f=>f.x+f.w));
+    const zoom = Math.min(1,(bounds.width-24) / Math.max(1,right-left));
+    return {zoom,x:(bounds.width-(right-left)*zoom)/2-left*zoom,
+      y:74-Math.min(...saved.map(f=>f.y))*zoom};
+  });
+  $effect(() => {
+    if (!fitPending || !bounds?.width || !bounds.height || !saved.length) return;
+    if (phone && overview) view = overview;
+    fitPending = false;
+  });
   let error = $state(""), route = $state(""), moving = $state(null);
   const frames = $derived(saved.map(f=>moving?.id===f.id ? {...f,...moving} : f));
   let viewport = $state(null), bounds = $state(null), reloads = $state(new Map());
   let gesture = $state(null);
-  let active = $state(null);
+  let active = $state(null), pageTools = $state(false), returnView = null;
   // The note's whole props, read here: the page hands this component the frames' keys alone.
   const slot = live({ snapshot: "notes.slot", params: () => ({ id: note }), changes: "notes.watch",
     changes_params: () => ({ id: note }), key: "id", on: { slot_changed: "upsert:slot", props_changed: "upsert:slot" } });
@@ -359,6 +380,7 @@
   const pageOf = id => { try { return articleOf(id)?.querySelector("iframe")?.contentDocument ?? null; } catch { return null; } };
   function use(id) {
     if (active === id) return;
+    pageTools = false;
     active = id;
     if (id == null) { if (viewport?.contains(document.activeElement)) viewport.focus({preventScroll:true}); }
     else tick().then(() => articleOf(id)?.querySelector("iframe")?.focus({preventScroll:true}));
@@ -366,13 +388,14 @@
   $effect(() => { if (active != null && !loaded.includes(active)) active = null; });
   $effect(() => {
     // A press anywhere outside the page in use releases it: the desk, the note, another page.
-    const down = e => { if (active != null && e.target.closest?.("article")?.dataset.frameId !== active) use(null); };
+    const down = e => { if (active != null && !e.target.closest?.("[data-page-controls]") && e.target.closest?.("article")?.dataset.frameId !== active) use(null); };
     document.addEventListener("pointerdown", down, true);
     return () => document.removeEventListener("pointerdown", down, true);
   });
   let loaded = $state.raw([]), paused = $state.raw(new Set()), dirty = new Set();
   const lastSeen = new Map();
   function changeView(v) {
+    fitPending = false;
     view = v;
     try { localStorage.setItem("menger.livePages.view."+note, JSON.stringify(v)); } catch {}
   }
@@ -466,14 +489,14 @@
     if (frames.length>=24) { error="Live pages hold up to 24 frames."; return; }
     const offset = 24 + frames.length % 5 * 24, id=crypto.randomUUID();
     write(id,{id, route:hash,x:(offset-view.x)/view.zoom,y:(58+offset-view.y)/view.zoom,w:390,h:844});
-    route = "";
+    route = ""; adding = false;
   }
   function preset(f, value) {
     const [w,h] = sizes[Number(value)];
     write(f.id,{...f,w,h});
   }
   function zoomAt(v, from, to, factor) {
-    const zoom = clamp(v.zoom * factor), k = zoom/v.zoom;
+    const zoom = clamp(v.zoom * factor,phone ? Math.min(.125, overview?.zoom ?? .125, v.zoom) : .125), k = zoom/v.zoom;
     return {x:to.x-(from.x-v.x)*k, y:to.y-(from.y-v.y)*k, zoom};
   }
   function local(e) {
@@ -718,17 +741,22 @@
   const center = ([a,b]) => ({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
   const span = ([a,b]) => Math.hypot(a.x-b.x,a.y-b.y);
   function start(e, f) {
-    if (e.button !== 0 || e.target.closest("button, a, select, input, textarea, form, [data-comment], [data-comment-draft], [data-comment-chat]")) return;
+    const pin = e.target.closest("[data-comment]")?.dataset.comment;
+    if ((pin && e.pointerType !== "touch") || touches.size >= 2 || e.button !== 0 ||
+        e.target.closest("button, a, select, input, textarea, form, [data-comment-draft], [data-comment-chat]")) return;
     const cover = f ? null : e.target.closest("[data-frame-cover]")?.closest("article")?.dataset.frameId ?? null;
-    if (!f && !cover && e.target.closest("article")) return;
+    if (!f && !cover && !pin && e.target.closest("article") && !phone) return;
     e.preventDefault(); e.stopPropagation();
     // The press is kept from the page, so the caret would stay where it was: a press on the desk takes
     // the focus, as a press on any other part of the page does, and the keys after it are the desk's.
     if (inField()) viewport.focus({preventScroll:true});
     viewport.setPointerCapture(e.pointerId);
     touches.set(e.pointerId, local(e));
-    if (touches.size === 2) gesture = {pair:[...touches.values()],view:{...view}};
-    else gesture = {p:local(e), view:{...view}, f, cover, still:true};
+    if (touches.size === 2) {
+      moving = null;
+      gesture = {pair:[...touches.values()],view:{...view}};
+    }
+    else gesture = {p:local(e), view:{...view}, f, cover, pin, still:true};
   }
   function move(e) {
     if (!gesture || !touches.has(e.pointerId)) return;
@@ -740,6 +768,8 @@
     } else {
       const dx = p.x-gesture.p.x, dy = p.y-gesture.p.y, v = gesture.view, f = gesture.f;
       if (Math.hypot(dx,dy) > 4) gesture.still = false;
+      if (commenting && !f) return;
+      if (gesture.still && e.pointerType === "touch") return;
       if (f) moving={id:f.id,x:f.x+dx/v.zoom,y:f.y+dy/v.zoom};
       else changeView({...v,x:v.x+dx,y:v.y+dy});
     }
@@ -750,13 +780,41 @@
     else {
       const g = gesture, click = !!g?.still && e.type === "pointerup";
       if (g?.f && moving) write(moving.id,{...saved.find(f=>f.id===moving.id),...moving});
+      else if (click && g.pin) openChat(g.pin);
       else if (click && chat != null && !g.f && !g.cover) chat = null;
       else if (click && commenting && !g.f) { if (draft?.text.trim()) saveComment(); draft = {...spot(e,g.cover),text:""}; }
-      else if (click && g.cover) use(g.cover);
+      else if (click && g.cover) enterPage(g.cover);
       gesture = null;
     }
   }
-  const visible = f => bounds && view.x+f.x*view.zoom < bounds.width && view.y+f.y*view.zoom < bounds.height &&
+  function enterPage(id, fromList=false) {
+    const f = frames.find(f=>f.id===id);
+    if (!f) return;
+    if (!loaded.includes(id)) {
+      // An explicit choice may replace a clean thumbnail, even if both are visible.
+      const next = loaded.filter(key=>key!==id);
+      if (next.length >= capacity) {
+        const evict = next.findIndex(key=>!dirty.has(key));
+        if (evict<0) { error = "Unload a page with edits to make room."; return; }
+        next.splice(evict,1);
+      }
+      paused = new Set([...paused].filter(key=>key!==id));
+      loaded = [...next,id];
+    }
+    if (phone) {
+      setCommenting(false);
+      b.emit("canvas.tool",{note,tool:"page"});
+      returnView = {...view};
+      if (view.zoom < 1 || fromList) changeView({zoom:1,x:-f.x,y:60-f.y});
+    }
+    use(id);
+  }
+  function backToDesk() {
+    use(null);
+    if (returnView) changeView(returnView);
+    returnView = null;
+  }
+  const visible = f => !fitPending && bounds?.width > 0 && bounds.height > 0 && view.x+f.x*view.zoom < bounds.width && view.y+f.y*view.zoom < bounds.height &&
     view.x+(f.x+f.w)*view.zoom > 0 && view.y+(f.y+f.h+44)*view.zoom > 0;
   $effect(()=>{
     const seen = frames.filter(visible).map(f=>f.id), existing = new Set(frames.map(f=>f.id));
@@ -799,10 +857,28 @@
   // zoom even when the pointer is over that page; translate its viewport point.
   // A scroll in it moves what its comments are on, so they are found again.
   function frameWheel(node) {
-    let doc;
+    let doc, pinch;
+    // The active same-origin page owns taps and one-finger scrolling. A two-finger
+    // gesture belongs to the desk even when both contacts start in that document.
+    function pair(e) {
+      const rect=node.getBoundingClientRect(), r=viewport.getBoundingClientRect();
+      return [...e.touches].map(t=>({x:rect.left-r.left+t.clientX*view.zoom,
+        y:rect.top-r.top+t.clientY*view.zoom}));
+    }
+    function frameTouch(e) {
+      if (e.touches.length!==2) { pinch=null; return; }
+      if (!phone || active!==id) return;
+      e.preventDefault();
+      const points=pair(e);
+      if (!pinch) pinch={points,view:{...view}};
+      else changeView(zoomAt(pinch.view,center(pinch.points),center(points),span(points)/Math.max(1,span(pinch.points))));
+    }
+    const touchTypes=["touchstart","touchmove","touchend","touchcancel"];
     const id=node.closest("article").dataset.frameId;
     const edited=()=>dirty.add(id);
     function detach() {
+      pinch=null;
+      for (const type of touchTypes) doc?.removeEventListener(type,frameTouch,true);
       doc?.removeEventListener("wheel",zoomFrame,true); doc?.removeEventListener("input",edited,true);
       doc?.removeEventListener("scroll",locateSoon,true);
     }
@@ -815,6 +891,7 @@
     function listen() {
       detach();
       doc = node.contentDocument;
+      for (const type of touchTypes) doc?.addEventListener(type,frameTouch,{passive:false,capture:true});
       doc?.addEventListener("input",edited,true);
       doc?.addEventListener("wheel", zoomFrame, { passive: false, capture: true });
       doc?.addEventListener("scroll", locateSoon, { passive: true, capture: true });
@@ -881,6 +958,29 @@
   .target[data-resolved] { border-color:var(--muted); }
   polyline[data-resolved] { opacity:.3; }
   .target { position:absolute; box-sizing:border-box; pointer-events:none; border:2px dashed var(--ink); border-radius:var(--radius-sm); }
+  @media (max-width:760px) {
+    .canvas { user-select:none; -webkit-user-select:none; overscroll-behavior:contain; }
+    .canvas :is(input,textarea) { user-select:text; -webkit-user-select:text; font-size:16px; }
+    form, .phone-draft { box-sizing:border-box; top:8px; left:8px; max-width:calc(100% - 16px);
+      gap:4px; padding:4px; flex-wrap:wrap; }
+    form :is(button,select,a,input), .phone-draft :is(button,textarea) { box-sizing:border-box; min-width:44px; min-height:44px; }
+    form label span, form kbd, .cover span { display:none; }
+    form label input { width:8em; }
+    form output { padding:0 6px; }
+    .page-controls { flex-basis:100%; display:flex; align-items:center; gap:4px; flex-wrap:wrap; }
+    .page-controls a { display:grid; place-items:center; }
+    /* The page animates role=button transforms. The pin must counter-scale in
+       the same paint as the world, including the first fit and every pinch. */
+    .pin.closed { height:44px; transition-property:color,background-color,border-color,box-shadow,opacity; }
+    .pin.closed::after { content:none; }
+    .phone-draft { position:absolute; z-index:4; right:8px; display:flex; background:var(--card);
+      border:1px solid var(--line); border-radius:var(--radius); }
+    .phone-draft textarea { flex:1; padding:8px; min-width:0; color:var(--ink); background:var(--bg); }
+    .waiting { display:grid; place-items:center; color:var(--muted); }
+    .waiting small { font:12px var(--mono); white-space:nowrap; }
+    .page-list { width:6.3em; }
+
+  }
 </style>
 {#snippet pin(c, lost)}
   {@const at = place(c, lost)}
@@ -891,9 +991,19 @@
   <div class="pin closed" role="button" tabindex="0" aria-expanded={chat===c.id} aria-label={"Pinned comment "+(comments.indexOf(c)+1)+": "+c.text.slice(0,80)} title={c.text.slice(0,300)}
     data-comment={c.id} data-open={chat===c.id ? "" : undefined} data-resolved={r ? "" : undefined} data-lost={lost ? "" : undefined} data-gone={at.gone ? "" : undefined} data-flipped={at.flip ? "" : undefined}
     style:left={at.x+'px'} style:top={at.y+'px'} style:z-index={layers.z.get(c.id)} style:transform={'scale('+1/view.zoom+')'+(at.flip ? ' translateX(-100%)' : '')}
-    onclick={()=>openChat(c.id)} onkeydown={e=>{ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openChat(c.id); } }}>
+    onclick={e=>{ if (e.pointerType !== "touch" && !e.sourceCapabilities?.firesTouchEvents) openChat(c.id); }} onkeydown={e=>{ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openChat(c.id); } }}>
     <b>{comments.indexOf(c)+1}</b><span class="said" data-comment-words>{c.text}</span>{#if said.length}<span class="count" data-reply-count title={said.length+(said.length === 1 ? " response" : " responses")}>{said.length}</span>{/if}
   </div>
+{/snippet}
+{#snippet frameControls(f)}
+  <select aria-label="Frame size" value={sizes.findIndex(([w,h])=>w===f.w && h===f.h)} onchange={e=>preset(f,e.currentTarget.value)}>
+    {#if !sizes.some(([w,h])=>w===f.w && h===f.h)}<option value="-1">{f.w}×{f.h}</option>{/if}
+    {#each sizes as size,i}<option value={i}>{size.join("×")}</option>{/each}
+  </select>
+  <button title="Reload page" aria-label="Reload page" type="button" onclick={e=>frameAction("reload",f,e.currentTarget)}>↻</button>
+  {#if loaded.includes(f.id)}<button title="Unload page" aria-label="Unload page" type="button" onclick={e=>frameAction("unload",f,e.currentTarget)}>−</button>{/if}
+  <a href={"/app/"+f.route} target="_blank" rel="noopener" aria-label="Open in tab" title="Open in tab">↗</a>
+  <button title="Remove frame" aria-label="Remove frame" type="button" onclick={e=>frameAction("remove",f,e.currentTarget)}>×</button>
 {/snippet}
 {#snippet composer()}
   {@const f = draft.box ? frames.find(f=>f.id===draft.frame) : null}
@@ -912,27 +1022,21 @@
     {#each frames as f (f.id)}
       <article data-frame-id={f.id} data-active={active===f.id ? "" : undefined} style:left={f.x+'px'} style:top={f.y+'px'} style:width={f.w+'px'}>
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <header onpointerdown={e=>start(e,f)} data-frame-handle>
+        <header onpointerdown={e=>start(e,phone ? null : f)} data-frame-handle>
           <strong>{f.route}</strong>
-          <select aria-label="Frame size" value={sizes.findIndex(([w,h])=>w===f.w && h===f.h)} onchange={e=>preset(f,e.currentTarget.value)}>
-            {#if !sizes.some(([w,h])=>w===f.w && h===f.h)}<option value="-1">{f.w}×{f.h}</option>{/if}
-            {#each sizes as size,i}<option value={i}>{size.join("×")}</option>{/each}
-          </select>
-          <button title="Reload page" aria-label="Reload page" onclick={e=>frameAction("reload",f,e.currentTarget)}>↻</button>
-          {#if loaded.includes(f.id)}<button title="Unload page" aria-label="Unload page" onclick={e=>frameAction("unload",f,e.currentTarget)}>−</button>{/if}
-          <a href={"/app/"+f.route} target="_blank" rel="noopener" aria-label="Open in tab" title="Open in tab">↗</a>
-          <button title="Remove frame" aria-label="Remove frame" onclick={e=>frameAction("remove",f,e.currentTarget)}>×</button>
+          {#if !phone}{@render frameControls(f)}{/if}
         </header>
         {#if frameChoice?.id === f.id}
           <ConfirmContent at={frameChoice.at} words={frameChoice.words} cancel={()=>frameChoice=null} accept={()=>{frameChoice.finish(); frameChoice=null;}}/>
         {/if}
         <div class="glass" style:height={f.h+'px'}>
           {#if loaded.includes(f.id)}{#key reloads.get(f.id) ?? 0}<iframe use:frameWheel title={f.route} src={"/app/"+f.route}></iframe>{/key}
-            {#if active!==f.id}<div class="cover" data-frame-cover title={commenting ? "Click to comment here" : "Click to use this page"}><span>Click to use</span></div>{/if}
+            {#if active!==f.id}<div class="cover" data-frame-cover title={commenting ? "Click to comment here" : "Click to use this page"}><span>{phone ? "Tap to use" : "Click to use"}</span></div>{/if}
+          {:else if phone}<div class="cover waiting" data-frame-cover data-frame-waiting><small style:transform={'scale('+1/view.zoom+')'}>Tap to load</small></div>
           {:else if paused.has(f.id)}<button onclick={()=>{const next=new Set(paused);next.delete(f.id);paused=next;}}>Load page</button>
           {:else}<span data-frame-waiting>Waiting to load</span>{/if}
           {#each seenComments.filter(c=>c.frame===f.id) as c (c.id)}{@render pin(c, false)}{/each}
-          {#if draft?.frame===f.id}{@render composer()}{/if}
+          {#if !phone && draft?.frame===f.id}{@render composer()}{/if}
         </div>
       </article>
     {/each}
@@ -952,18 +1056,38 @@
       {/each}
     </div>
     {#each seenComments.filter(c=>!frames.some(f=>f.id===c.frame)) as c (c.id)}{@render pin(c, c.frame!=null)}{/each}
-    {#if draft && draft.frame==null}{@render composer()}{/if}
+    {#if !phone && draft && draft.frame==null}{@render composer()}{/if}
   </div>
+  {#if phone && draft}
+    <div class="phone-draft" data-comment-draft>
+      <textarea rows="1" aria-label="Comment" placeholder="Write a comment" bind:value={draft.text} onkeydown={draftKey} use:focusNow></textarea>
+      <button type="button" disabled={!draft.text.trim()} onclick={saveComment}>Pin</button>
+      <button type="button" aria-label="Cancel comment" onclick={()=>draft=null}>×</button>
+    </div>
+  {/if}
   {#if opened}
     <Thread resume={JSON.stringify(resumed)} {channel} {note} {reader} {access} entry={JSON.stringify(entry)} replies={JSON.stringify(repliesOf(chat).slice(-200).map(r => ({...r, answers:answersOf(chat,r.id)})))}
       area={JSON.stringify(area)}/>
   {/if}
-  <form onsubmit={add}>
-    <label><span>Live pages</span><input aria-label="App route" bind:value={route} placeholder="#/queue" /></label>
-    <button type="submit">Add page</button>
+  <form onsubmit={add} data-page-controls={active ? "" : undefined}>
+    {#if phone && active && frames.some(f=>f.id===active)}
+      <button type="button" onclick={backToDesk}>Back to desk</button>
+      <button type="button" aria-expanded={pageTools} onclick={()=>pageTools=!pageTools}>Page tools</button>
+      {#if pageTools}<div class="page-controls">{@render frameControls(frames.find(f=>f.id===active))}</div>{/if}
+    {:else}
+    {#if phone && !adding && frames.length}
+      <select class="page-list" aria-label="Go to page" onchange={e=>enterPage(e.currentTarget.value,true)}>
+        <option value="">Pages ({frames.length})</option>
+        {#each frames as f,i}<option value={f.id}>{i+1} · {f.route}</option>{/each}
+      </select>
+    {/if}
+    {#if phone}<button type="button" aria-expanded={adding} onclick={()=>adding=!adding}>{adding ? "Cancel" : "Add page"}</button>{/if}
+    {#if !phone || adding}<label><span>Live pages</span><input aria-label="App route" bind:value={route} placeholder="#/queue" /></label>
+    <button type="submit">{phone ? "Add" : "Add page"}</button>{/if}
     <button type="button" aria-pressed={commenting} title="Comment (C): click a place on a page or on the desk, type, enter. Escape leaves." onclick={()=>setCommenting(!commenting)}>Comment <kbd>C</kbd></button>
     {#if resolvedCount}<button type="button" data-resolved-count aria-pressed={showResolved} title="Show the resolved marks and comments, or hide them" onclick={()=>showResolved=!showResolved}>{resolvedCount} resolved</button>{/if}
     <output>{Math.round(view.zoom*100)}%</output>
+    {/if}
   </form>
   {#if error}<p role="alert">{error}</p>{/if}
 </div>

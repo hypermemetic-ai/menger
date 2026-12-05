@@ -4,6 +4,7 @@ import { browserSession, devPrincipal } from "../../scripts/throwaway-login.mjs"
 import { push, sentCalls } from "../../scripts/ui-throwaway.mjs";
 import { execFileSync } from "node:child_process";
 import http from "node:http";
+import { phoneCanvas } from "./support/live-canvas-phone.mjs";
 
 export default async function(ctx) {
   const {test,assert,eventually,sy,openPage,server,fs,path,session}=ctx;
@@ -383,12 +384,7 @@ export default async function(ctx) {
   // window"; "comments should be able to render any element"; "I should be able to move the comment chat".
   const shots=process.env.CANVAS_SHOTS;
   const shot=async(p,name)=>{ if(shots){ await p.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>null))).then(()=>null)); fs.mkdirSync(shots,{recursive:true}); await p.screenshot({path:path.join(shots,ctx.browser.browserType().name()+"-"+name+".png")}); } };
-  // The note page hides its canvas in portrait. Exercise the actual thread at
-  // this viewport while changing only the host page's decision to place it.
-  const allowPortraitCanvas = p => p.addInitScript(()=>{
-    const real=window.matchMedia.bind(window);
-    window.matchMedia=q=>q==="(max-width: 760px)" ? {matches:false,media:q,onchange:null,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){},dispatchEvent(){return false;}} : real(q);
-  });
+  await phoneCanvas(ctx, {make, patch, props, cell, shot});
   const HASH="ab".repeat(32);
   const longWords="The bottom menu covers the last row of the queue when the list is longer than the screen. ".repeat(7).trim();
   const threadOf=(cid,at0)=>Object.fromEntries(Array.from({length:10},(_,i)=>["menger.reply."+cid+".r"+String(i).padStart(2,"0"),{text:"Response number "+(i+1)+" of ten, long enough to take a line or two in a chat as wide as a phone.",at:at0+1000*(i+1),...(i%2 ? {} : {by:"builder"})}]));
@@ -723,8 +719,8 @@ export default async function(ctx) {
     patch(id,{"menger.comment.phoneask":{x:25,y:90,text:[choiceQuestion,multiQuestion,textQuestion].join("\n\n"),at:Date.now()}});
     const {page,context}=await openPage("#/note/"+id);
     try {
-      await allowPortraitCanvas(page);
       await page.setViewportSize({width:390,height:844}); await page.reload();
+      await page.getByRole("tab",{name:"Live pages"}).click();
       const pin=page.locator('[data-comment="phoneask"]');
       await pin.waitFor({state:"attached"}); await pin.evaluate(el=>el.click());
       const chat=page.locator("[data-comment-chat]");
@@ -884,8 +880,8 @@ export default async function(ctx) {
       ["menger.reply."+cid+".mixed"]:{text:raw,at:now+1,by:"builder"}});
     const {page:p,context}=await openPage("#/note/"+id);
     try {
-      await allowPortraitCanvas(p);
       await p.setViewportSize({width:390,height:844}); await p.reload();
+      await p.getByRole("tab",{name:"Live pages"}).click();
       const pin=p.locator('[data-comment="'+cid+'"]');
       await pin.waitFor({state:"attached"}); await pin.evaluate(el=>el.click());
       const chat=p.locator("[data-comment-chat]"), words=chat.locator("[data-chat-words]");
@@ -924,7 +920,6 @@ export default async function(ctx) {
     const id=make([cell()]), cid="artifacts", at=Date.now();
     const {page:p,context}=await opened(id);
     try {
-      await allowPortraitCanvas(p);
       // Exercise a distinct frame origin without a network request. This host is
       // already permitted by the fixture page's frame-src policy.
       const origin="https://www.figma.com";
@@ -1126,20 +1121,6 @@ export default async function(ctx) {
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"nothing runs off the side, "+name);
       return chat;
     };
-    // What a reader at 390 px gets today: the note's page does not draw the canvas there (editor-screen), so no pin is reached.
-    {
-      const {page:p,context}=await openPage("#/note/"+id,{signedIn:true});
-      try {
-        await p.setViewportSize({width:390,height:844});
-        await p.reload();
-        await p.locator("[data-surface=editor-screen]").waitFor();
-        await p.waitForTimeout(1500);
-        assert(await p.locator(viewport).count()===0,"at 390 px the note's page draws no canvas today");
-        await p.locator('[data-tab="slot"]').click();
-        await eventually("its Live pages tab says they need a wider window",async()=>(await p.locator(".canvas-message").textContent().catch(()=>""))?.includes("Live pages need a wider window")&&await p.locator(viewport).count()===0);
-        await shot(p,"phone-today");
-      } finally { await context.close(); }
-    }
     // A phone on its side is a window the canvas is drawn in today (844 by 390): the chat is the whole window.
     await visit(id,async p=>{
       await p.setViewportSize({width:844,height:390});
@@ -1155,13 +1136,13 @@ export default async function(ctx) {
       await chat.getByRole("button",{name:"Close comment"}).click();
       await eventually("its close closes it",async()=>await chat.count()===0);
     });
-    // Upright, 390 by 844, with the page's own narrow rule answered "no" so that the canvas is drawn: the chat's own layout.
+    // Upright, enter the real desk from the text.
     {
       const {page:p,context}=await openPage("#/note/"+id,{signedIn:true});
       try {
-        await allowPortraitCanvas(p);
         await p.setViewportSize({width:390,height:844});
         await p.reload();
+        await p.getByRole("tab",{name:"Live pages"}).click();
         const pin=p.locator('[data-comment="'+A+'"]');
         await pin.waitFor({state:"attached"});
         await pin.evaluate(el=>el.click());
@@ -1888,7 +1869,7 @@ export default async function(ctx) {
     } finally {await reader.context.close();}
   });
 
-  await test("nested_canvas_and_narrow_window",async()=>{
+  await test("nested_canvas_stays_guarded_and_a_narrow_window_opens_the_desk",async()=>{
     const id=make();
     const f=cell("#/note/"+id); f.w=1024;
     patch(id,{"menger.canvas":desk([f])});
@@ -1903,8 +1884,9 @@ export default async function(ctx) {
       await p.setViewportSize({width:390,height:844});
       await p.locator(col+" .cm-content").waitFor();
       await p.getByRole("tab",{name:"Live pages"}).click();
-      await p.getByText("Live pages need a wider window.").waitFor();
-      assert(await p.locator("[data-frame-id]").count()===0,"phone keeps frames unloaded");
+      await p.locator(viewport).waitFor();
+      await nested.locator('[data-surface=editor-screen][data-ticket="'+inner+'"]').waitFor();
+      assert(await p.locator("[data-frame-id]").count()===1,"the phone keeps the live page and its navigation");
     });
   });
 
