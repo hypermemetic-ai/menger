@@ -316,7 +316,7 @@
   }
   const answersOf = (comment, message) => Object.fromEntries(answerEntries(comment, message)
     .map(([key, record]) => [key.slice((answerPrefix+comment+"."+message+".").length), record]));
-  const clearAnswers = (comment, message) => Object.fromEntries(answerEntries(comment, message).map(([key]) => [key, null]));
+  const clearAnswers = comment => Object.fromEntries(answerEntries(comment).map(([key]) => [key, null]));
   const channel = "comment.thread."+crypto.randomUUID();
   const seenComments = $derived(showResolved ? comments : comments.filter(c => !resolved.has(c.id)));
   // Ink: what the note holds, and what note-marker has drawn and is still sending (it says each
@@ -638,11 +638,6 @@
       case "resolve": await setResolved(c, true); break;
       case "reopen": await setResolved(c, false); break;
       case "delete": await removeComment(c.id); break;
-      case "delete-reply": {
-        const reply = repliesOf(c.id).find(r => r.id === e.reply);
-        if (reply) await undoable({[reply.key]:null, ...clearAnswers(c.id,reply.id)});
-        break;
-      }
       case "answer": {
         let reason = "";
         if (access !== "write") reason = "Editing access is required to answer.";

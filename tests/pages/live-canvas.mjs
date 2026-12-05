@@ -650,23 +650,45 @@ export default async function(ctx) {
     } finally { await writer.context.close(); await other.context.close(); }
   });
 
-  await test("deleting_a_response_and_undoing_it_preserves_its_siblings_answers",async()=>{
+  async function checkMessageControls(chat, turns) {
+    const messages=chat.locator(".turn");
+    assert(await messages.count()===turns,"the opening and every expected reply are present");
+    assert(await messages.locator(".who :is(button,[role=button])").count()===0,"message headers have no buttons");
+    assert(await messages.getByRole("button",{name:/delete (response|message|reply)/i,includeHidden:true}).count()===0,"no message has a delete control");
+  }
+
+  await test("deleting_a_thread_and_undoing_it_restores_both_siblings_answers",async()=>{
     const id=make([cell()]), at=Date.now(), root="menger.answer.review.", reply="menger.reply.review.";
-    const a={value:"One",by:"builder",at}, b={value:"Two",by:"builder",at:at+1};
-    patch(id,{"menger.comment.review":{text:"Review the sidebars",at,x:30,y:120},
-      [reply+"part"]:{text:textQuestion,at},[reply+"part.2"]:{text:textQuestion,at:at+1},
-      [root+"part.q1"]:a,[root+"part.2.q1"]:b});
+    const records={"menger.comment.review":{text:"Review the sidebars",at,x:30,y:120},
+      [reply+"part"]:{text:textQuestion,by:"builder",at},[reply+"part.2"]:{text:textQuestion,at:at+1},
+      [root+"part.q1"]:{value:"One",by:"builder",at},[root+"part.2.q1"]:{value:"Two",by:"builder",at:at+1}};
+    patch(id,records);
+    const before=props(id);
+    const restored=()=>{
+      const kept=props(id);
+      return Object.keys(records).every(key=>JSON.stringify(kept[key])===JSON.stringify(before[key]));
+    };
     await visit(id,async page=>{
       const chat=await inChat(page,page.locator('[data-comment="review"]'));
-      await chat.locator('[data-reply="part"] button[aria-label="Delete response"]').click();
-      await confirmContent(page);
-      await eventually("only the first response and its answer were removed",()=>{
-        const kept=props(id); return !kept[reply+"part"] && !kept[root+"part.q1"] && kept[root+"part.2.q1"]?.value==="Two";
+      await checkMessageControls(chat,3);
+      const trigger=chat.locator("[data-chat-head]").getByLabel("Delete comment");
+      const prompt=page.getByRole("alertdialog",{name:/this comment.*2 responses.*saved answers/});
+      await trigger.click(); await prompt.waitFor();
+      await page.keyboard.press("Escape"); await prompt.waitFor({state:"detached"});
+      assert(await chat.isVisible() && restored(),"Escape keeps both responses and their answers");
+      await trigger.click(); await confirmContent(page);
+      await eventually("confirmation removes the thread and its answers",()=>{
+        const kept=props(id); return Object.keys(records).every(key=>!Object.hasOwn(kept,key));
       });
       await page.keyboard.press("Control+z");
-      await eventually("undo restores the first response and answer",()=>{
-        const kept=props(id); return kept[reply+"part"]?.text===textQuestion && kept[root+"part.q1"]?.at===at && kept[root+"part.2.q1"]?.at===at+1;
-      });
+      await eventually("undo restores both responses and their respective answers",restored);
+
+      patch(id,{[reply+"part"]:null,[root+"part.q1"]:null});
+      const kept=props(id);
+      assert(!kept[reply+"part"] && !kept[root+"part.q1"] &&
+        JSON.stringify(kept[reply+"part.2"])===JSON.stringify(before[reply+"part.2"]) &&
+        JSON.stringify(kept[root+"part.2.q1"])===JSON.stringify(before[root+"part.2.q1"]),
+        "a props write can remove an agent response and its answer while preserving its sibling");
     });
   });
 
@@ -1038,35 +1060,34 @@ export default async function(ctx) {
     });
   });
 
-  await test("keeping_or_confirming_a_thread_or_response_is_keyboard_and_touch_sized",async()=>{
+  await test("keeping_or_confirming_a_thread_is_keyboard_and_touch_sized",async()=>{
     const id=make([cell()]), cid="delete-review", at=Date.now();
     const key="menger.comment."+cid, replies=Object.fromEntries(Array.from({length:13},(_,i)=>
       ["menger.reply."+cid+".r"+i,{text:"Response "+i,by:"builder",at:at+i}]));
     patch(id,{[key]:{text:"Review the layout",x:50,y:125,at},...replies});
     await visit(id,async p=>{
       const pin=p.locator('[data-comment="'+cid+'"]'), chat=await inChat(p,pin);
-      for(const kind of ["response","comment"]) {
-        const trigger=kind==="comment"?chat.getByLabel("Delete comment"):chat.locator('[data-reply="r12"]').getByLabel("Delete response");
-        const prompt=p.getByRole("alertdialog",{name:kind==="comment"?/this comment.*13 responses/:/this response/});
-        const before=props(id);
-        await trigger.press("Enter"); await prompt.waitFor();
-        assert(JSON.stringify(before)===JSON.stringify(props(id)),"asking changes no records");
-        for(const button of await prompt.getByRole("button").all()) {
-          await still(button); const r=await button.boundingBox(); assert(r.width>=44 && r.height>=44,"finger-sized choice "+JSON.stringify(r));
-        }
-        await p.keyboard.press("Escape"); await prompt.waitFor({state:"detached"});
-        assert(await chat.isVisible() && JSON.stringify(before)===JSON.stringify(props(id)),"Escape keeps everything and the chat");
-        await trigger.click(); await chat.getByLabel("Respond").click(); await prompt.waitFor({state:"detached"});
-        assert(JSON.stringify(before)===JSON.stringify(props(id)),"outside keeps everything");
-        await trigger.press("Enter");
-        await prompt.getByRole("button",{name:"Confirm"}).press("Enter");
-        await eventually("confirmed records removed",()=>{
-          const after=props(id);
-          return kind==="response" ? !!after[key] && !after["menger.reply."+cid+".r12"] : !after[key] && Object.keys(replies).every(k=>!after[k]);
-        });
-        await p.keyboard.press("Control+z");
-        await eventually("undo restores the exact records",()=>{const after=props(id);return Object.keys(before).every(k=>JSON.stringify(after[k])===JSON.stringify(before[k]));});
+      await checkMessageControls(chat,14);
+      const trigger=chat.locator("[data-chat-head]").getByLabel("Delete comment");
+      const prompt=p.getByRole("alertdialog",{name:/this comment.*13 responses/});
+      const before=props(id);
+      await trigger.press("Enter"); await prompt.waitFor();
+      assert(JSON.stringify(before)===JSON.stringify(props(id)),"asking changes no records");
+      for(const button of await prompt.getByRole("button").all()) {
+        await still(button); const r=await button.boundingBox(); assert(r.width>=44 && r.height>=44,"finger-sized choice "+JSON.stringify(r));
       }
+      await p.keyboard.press("Escape"); await prompt.waitFor({state:"detached"});
+      assert(await chat.isVisible() && JSON.stringify(before)===JSON.stringify(props(id)),"Escape keeps everything and the chat");
+      await trigger.click(); await chat.getByLabel("Respond").click(); await prompt.waitFor({state:"detached"});
+      assert(JSON.stringify(before)===JSON.stringify(props(id)),"outside keeps everything");
+      await trigger.press("Enter");
+      await prompt.getByRole("button",{name:"Confirm"}).press("Enter");
+      await eventually("confirmed records removed",()=>{
+        const after=props(id);
+        return !after[key] && Object.keys(replies).every(k=>!after[k]);
+      });
+      await p.keyboard.press("Control+z");
+      await eventually("undo restores the exact records",()=>{const after=props(id);return Object.keys(before).every(k=>JSON.stringify(after[k])===JSON.stringify(before[k]));});
     });
   });
 
@@ -1481,19 +1502,18 @@ export default async function(ctx) {
           assert((await k.locator("[data-reply-count]").textContent()).trim()==="4","the pin counts its responses");
         }
       } finally { await other.context.close(); }
-      // A response is deleted on its own.
-      await said.filter({hasText:"From the second reader"}).getByRole("button",{name:"Delete response"}).click();
-      await confirmContent(p);
-      await eventually("that response is gone and the others stay",async()=>thread().length===3&&!thread().some(t=>t.text==="From the second reader")&&await said.count()===3);
-      // APP-124: the reader's own response is taken back and put back by the keys, and so is one they deleted.
+      await checkMessageControls(chat,5);
+      const responses=thread(), second=responses.find(t=>t.text==="From the second reader");
+      const remaining=responses.filter(t=>t.key!==second.key);
+      patch(id,{[second.key]:null});
+      await eventually("a props write removes only the second reader's response",async()=>
+        same(thread(),remaining) && same(await words(chat),remaining.map(t=>t.text)));
+      // The props write leaves the reader's own send as their newest undoable action.
       await p.mouse.click(...await (async()=>{const d=await bounds(p,viewport); return [Math.round(d.x+d.width-150),Math.round(d.y+d.height-60)];})());
-      const was=thread();
       await p.keyboard.press("Control+z");
-      await eventually("the deleted response is back",()=>thread().length===4&&thread().some(t=>t.text==="From the second reader"));
-      await p.keyboard.press("Control+z");
-      await eventually("the reader's own newest response is taken back",()=>thread().length===3&&!thread().some(t=>t.text==="From the first reader"));
-      await p.keyboard.press("Control+Shift+z"); await p.keyboard.press("Control+Shift+z");
-      await eventually("both steps are put back",()=>same(thread(),was));
+      await eventually("the reader's own newest response is taken back",()=>same(thread(),remaining.filter(t=>t.text!=="From the first reader")));
+      await p.keyboard.press("Control+Shift+z");
+      await eventually("the reader's own response is put back",()=>same(thread(),remaining));
       // Resolved, the comment keeps its responses and shows them when the resolved are shown.
       await (await inChat(p,pin)).getByRole("button",{name:"Resolve comment"}).click();
       await eventually("the pin is not drawn",async()=>await pin.count()===0);
@@ -1503,11 +1523,16 @@ export default async function(ctx) {
       await pin.click(); await chat.waitFor();
       assert(await said.count()===3,"opened, a resolved comment shows its responses");
       // Deleted, it takes them with it; taken back, they come back with it.
-      await (await inChat(p,pin)).getByRole("button",{name:"Delete comment"}).click();
+      const trigger=chat.locator("[data-chat-head]").getByLabel("Delete comment");
+      const prompt=p.getByRole("alertdialog",{name:/this comment.*3 responses/});
+      await trigger.click(); await prompt.waitFor();
+      await p.keyboard.press("Escape"); await prompt.waitFor({state:"detached"});
+      assert(await chat.isVisible() && same(thread(),remaining),"Escape keeps the resolved thread open with its responses");
+      await trigger.click();
       await confirmContent(p);
       await eventually("no response is left in the note's props",()=>thread().length===0&&!Object.keys(props(id)).some(k=>k.startsWith("menger.reply.")||k.startsWith("menger.comment.")));
       await p.keyboard.press("Control+z");
-      await eventually("the comment is back with its responses",()=>same(thread(),was)&&props(id)["menger.comment."+cid]?.text==="Move this");
+      await eventually("the comment is back with its responses",()=>same(thread(),remaining)&&props(id)["menger.comment."+cid]?.text==="Move this");
       await p.keyboard.press("Control+Shift+z");
       await eventually("and gone again, all of it",()=>thread().length===0&&props(id)["menger.comment."+cid]==null);
     });
