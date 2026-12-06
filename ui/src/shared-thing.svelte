@@ -29,7 +29,6 @@
   const note = $derived(thing?.kind === "note");
   const slot = $derived(thing?.slot ?? null);
   const textOnly = $derived(note && (!slot || slot.props?.["menger.noteLayout"] === "text"));
-  const full = $derived(slot?.props?.["menger.slotLayout"] === "full");
   // Its own files by its own address; any other stays what it says and draws nothing.
   const body = $derived((thing?.body ?? "").replace(/^---\n[\s\S]*?\n---\n/, "").replace(/\]\(\s*media:([0-9a-fA-F]{64})\s*\)/g, (all, h) => (thing.files[h.toLowerCase()] ? `](${location.origin}${base}/media/${h.toLowerCase()})` : "](#)")));
   const files = { call: async (method, p) => ({ events: method === "media.info" && thing?.files[p?.hash] ? [thing.files[p.hash]] : [] }) };
@@ -175,7 +174,7 @@
       {/if}
       <div class="col note-col"><div class="sheet" data-field="words" use:media={body}><TicketView {body} fragments={blocks(body)} defs={refDefs(body)} title={thing.title}/></div></div>
       {#if !textOnly}
-        <div class="col slot-col" class:full>
+        <div class="col slot-col">
           <div class="card">{#key slot.component + slot.version}<div class="fill" data-field="fill" data-fill-component={slot.component} use:framed={slot}></div>{/key}</div>
         </div>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -201,10 +200,8 @@
   .sheet :global(.title[data-field=title]) { font-size: 20px; line-height: 1.3; }
   .scroll { flex: 1; min-height: 0; overflow: auto; background: var(--panel); }
   .sheet { max-width: 720px; margin: 0 auto; padding: 24px 28px 64px; overflow-wrap: anywhere; }
-  .slot-col { display: flex; padding: 16px 20px 24px; background: var(--bg); }
-  .card { display: flex; flex: 1; min-width: 0; min-height: 320px; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
-  .slot-col.full { padding: 0; }
-  .slot-col.full .card { border: 0; border-radius: 0; }
+  .slot-col { display: flex; background: var(--bg); }
+  .card { display: flex; flex: 1; min-width: 0; min-height: 0; background: var(--panel); overflow: hidden; }
   .fill { display: flex; flex: 1; min-width: 0; }
   .fill > :global(iframe) { flex: 1; min-width: 0; }
   .fill[data-frame=failed]::after { content: attr(data-failed); padding: 10px 12px; font-family: var(--mono); font-size: 11px; color: var(--err-fg); }

@@ -171,6 +171,7 @@ export default async (ctx) => {
     assert(r[0]?.type === "filled", `notes fill: ${JSON.stringify(r)}`);
     return r[0].slot;
   };
+  const versionsOf = (page) => page.locator("[data-field=capsule] [data-action=versions]");
   const slotOf = (page) => page.locator("[data-field=slot]");
   const mark = (page) => page.locator("[data-field=fill][data-fill-component=graph-nodes]:not(.coming)");
   /** KAYOKEN-16: the component is in the fill's frame. */
@@ -238,7 +239,7 @@ export default async (ctx) => {
     await eventually("the typing went on where it was", async () => (sy("notes", "get", "--id", id).find((e) => e.type === "note")?.note.body ?? "").includes("typing here and on"), 5_000);
     await sameDocument(page, origin, "the fill");
     assert((await mark(page).getAttribute("data-fill-version")) === v1, "pinned to its version");
-    assert(/v1 of 1/.test(await page.locator("[data-field=which]").textContent()), "which fill, said above it");
+    assert(await versionsOf(page).textContent() === "v1" && /v1 of 1/.test(await versionsOf(page).getAttribute("title")), "the capsule identifies the live fill");
     await context.close();
   });
 
@@ -249,6 +250,7 @@ export default async (ctx) => {
     const a = await openPage(`#/note/${id}`);
     const b = await openPage(`#/note/${id}`);
     for (const p of [a.page, b.page]) await eventually("v2 drawn", async () => (await mark(p).getAttribute("data-fill-version").catch(() => null)) === v2, 10_000);
+    await versionsOf(a.page).click();
     await a.page.locator("[data-field=fills] [data-fill='1']").click();
     await eventually("v1 drawn on the first page", async () => (await mark(a.page).getAttribute("data-fill-version")) === v1 && (await inside(a.page).locator("[data-graph][data-look=v1]").count()) === 1, 5_000);
     await sleep(500);
@@ -291,6 +293,8 @@ export default async (ctx) => {
     assert(held.width >= width - 1 && held.look === "v2", `the newest, at the slot's whole width (${width}): ${JSON.stringify(held)}`);
     const seen = await page.evaluate(() => window.__seen);
     assert(seen.length >= versions.length && seen.every((n) => n === 1), `a component drawn at every moment: ${JSON.stringify(seen)}`);
+    assert(await versionsOf(page).textContent() === "v6", "the capsule follows each fill");
+    await versionsOf(page).click();
     assert(/v6 of 6/.test(await page.locator("[data-field=which]").textContent()), "the sixth fill, said above it");
     // A fill picked on this page is swapped the same way.
     await page.locator("[data-field=fills] [data-fill='1']").click();
@@ -322,14 +326,23 @@ export default async (ctx) => {
     const { page, context } = await openPage(`#/note/${id}`);
     await eventually("the graph", async () => (await graph(page).count()) === 1, 10_000);
     sy("notes", "building", "--id", id, "--component", "graph-nodes", "--step", "written", "--say", "drag a node");
+    await versionsOf(page).locator(".dot:not([data-failed])").waitFor();
+    assert(!(await page.locator("[data-field=steps]").isVisible()), "the build leaves history closed");
+    await versionsOf(page).click();
+    await page.locator("[data-field=steps]").waitFor();
     await eventually("the steps, written reached", async () => (await page.locator("[data-field=steps] [data-step=written]").getAttribute("data-state").catch(() => null)) === "reached", 5_000);
     assert((await page.locator("[data-field=steps] [data-step=compiled]").getAttribute("data-state")) === "next", "compiled is still to come");
     // The component that was there still works.
     await inside(page).locator("[data-node=notes]").click();
     await inside(page).locator("[data-node=quota]").click();
     await eventually("still usable while building", async () => (await lines(page)) === 1, 5_000);
+    await versionsOf(page).click();
     const why = "graph-nodes.svelte:9:54 · `drag` is not defined";
     sy("notes", "building", "--id", id, "--component", "graph-nodes", "--step", "written", "--failed", "true", "--say", why);
+    await versionsOf(page).locator(".dot[data-failed]").waitFor();
+    assert(!(await page.locator("[data-field=refusal]").isVisible()), "the capsule reports failure over the fill");
+    await versionsOf(page).click();
+    await page.locator("[data-field=refusal]").waitFor();
     await eventually("the refusal under the component", async () => ((await page.locator("[data-field=refusal]").textContent().catch(() => "")) ?? "").includes("`drag` is not defined"), 5_000);
     assert((await page.locator("[data-field=steps] [data-step=compiled]").getAttribute("data-state")) === "failed", "the step that failed");
     assert((await graph(page).count()) === 1, "the component stays drawn");
@@ -352,6 +365,7 @@ export default async (ctx) => {
       const inList = [...document.querySelectorAll("[data-field=fill-rows] .row")].filter((x) => { const b = x.getBoundingClientRect(); return b.height > 0 && b.top >= list.top - 0.5 && b.bottom <= list.bottom + 0.5; });
       return { card: r("[data-field=component-card]").height, shown: inList.map((x) => x.dataset.fill), head: head.top, colH: col.clientHeight, colScroll: col.scrollHeight, colTop: col.getBoundingClientRect().top, colBottom: col.getBoundingClientRect().bottom, listBottom: list.bottom };
     });
+    await versionsOf(page).click();
     const one = await measure();
     assert(one.colScroll <= one.colH + 1, `one fill: the slot is the column's height, nothing past it: ${JSON.stringify(one)}`);
     assert(one.card > 320, `the card takes the free height: ${one.card}`);
@@ -407,10 +421,15 @@ export default async (ctx) => {
     const sizes = () => page.evaluate(() => { const h = (s) => Math.round(document.querySelector(s).getBoundingClientRect().height); return { frame: h("[data-field=fill]:not(.coming) iframe"), stack: h("[data-field=fill-stack]"), col: h("[data-col=slot]"), inner: document.querySelector("[data-field=fill-stack]").scrollHeight - document.querySelector("[data-field=fill-stack]").clientHeight }; });
     const a = await sizes();
     assert(Math.abs(a.frame - a.stack) <= 1 && a.frame >= 320 && a.inner <= 1, `the frame is its card's height, nothing scrolling in it: ${JSON.stringify(a)}`);
-    // The whole column, and the window made shorter.
-    sy("notes", "props", "--id", id, "--patch", JSON.stringify({ "menger.slotLayout": "full" }));
-    await eventually("the frame is the column", async () => { const x = await sizes(); return Math.abs(x.frame - x.col) <= 1; }, 5_000);
+    // A note already using full layout has the same card and can still ask for history.
     const self = await graph(page).getAttribute("data-self");
+    sy("notes", "props", "--id", id, "--patch", JSON.stringify({ "menger.slotLayout": "full", lines: [["ui", "notes"]] }));
+    await eventually("the layout patch reached the fill", async () => await lines(page) === 1);
+    await eventually("the frame is the column", async () => { const x = await sizes(); return Math.abs(x.frame - x.col) <= 1; }, 5_000);
+    await versionsOf(page).click();
+    await slotOf(page).locator(".head").waitFor();
+    await slotOf(page).locator("[data-field=fills]").waitFor();
+    await versionsOf(page).click();
     await page.setViewportSize({ width: 1440, height: 620 });
     await eventually("the column's new height", async () => { const x = await sizes(); return Math.abs(x.frame - x.col) <= 1 && x.col < a.col; }, 5_000);
     assert((await graph(page).getAttribute("data-self")) === self, "the same component through both");
@@ -640,7 +659,7 @@ export default async (ctx) => {
     const box = (e) => { if (!e || !e.getClientRects().length) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, b: r.bottom }; };
     return { view: { w: innerWidth, h: innerHeight }, page: box(document.querySelector("[data-surface=editor-screen] .page")), screen: box(document.querySelector(".page-editor")),
       bar: box(document.querySelector("[data-surface=app-top]")), slot: box(document.querySelector("[data-col=slot]")), note: box(document.querySelector("[data-col=note]")),
-      frame: box(document.querySelector("[data-field=fill]:not(.coming) iframe")), capsule: box(document.querySelector("[data-field=capsule] [data-action=to-note]")),
+      frame: box(document.querySelector("[data-field=fill]:not(.coming) iframe")), capsule: box(document.querySelector("[data-field=capsule] button:last-child")),
       head: box(document.querySelector("[data-field=slot] .head")), list: box(document.querySelector("[data-field=fills]")),
       sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth || document.body.scrollWidth > document.documentElement.clientWidth };
   });
@@ -651,6 +670,10 @@ export default async (ctx) => {
   /** On a phone the page is the window's width, from its top to the app's bar. */
   // APP-126: the bar floats, 6 px of the page's ground over and under it: the page ends where that room begins.
   const isWhole = (x) => isPage(x) && x.bar && near(x.slot.x, 0, 0.5) && near(x.slot.w, x.view.w, 0.5) && near(x.slot.b, x.bar.y - 6, 1);
+
+  const isDesk = (x) => x.note && x.slot && x.frame && x.capsule && !x.head && !x.list
+    && x.note.x < x.slot.x && near(x.note.y, x.slot.y, 0.5)
+    && ["x", "y", "w", "b"].every(edge => near(x.frame[edge], x.slot[edge], 0.5));
 
   // APP-133: headless Chromium normally hides native bars. Keep the desktop browser's classic
   // bars even at phone width, and measure inside the sandbox as well as on the editor page.
@@ -742,7 +765,7 @@ export default async (ctx) => {
         const x = await whole(page);
         const inner = await edges(content);
         if (width === 760) return isPage(x) && inner.gutter === 0;
-        return x.note && x.slot && x.head && x.list && !x.capsule && x.frame && x.note.x < x.slot.x
+        return isDesk(x)
           && inner.gutter === gutter && near(inner.right + gutter, x.frame.w, 1);
       }, 5000);
     }
@@ -856,6 +879,46 @@ export default async (ctx) => {
     await context.close();
   });
 
+  // APP-142: compare the same multi-fill slot at phone and desk sizes.
+  for (const width of [390, 1440]) {
+    const mobile = width === 390;
+    const name = mobile ? "at_390_reloading_after_viewing_history_opens_the_component_alone"
+                        : "at_1440_the_component_fills_its_column_and_the_version_toggles_history";
+    await test(name, async () => {
+      const id = note("Service map", "Pick two services to connect them. The current map shows how the notes, tickets and UI services relate.");
+      for (const [i, say] of ["Place the services", "Connect the notes", "Label the nodes", "Show the current connections"].entries())
+        fill(id, i % 2 ? v2 : v1, say);
+      sy("notes", "props", "--id", id, "--patch", JSON.stringify({ lines: [["notes", "ui"], ["ui", "tickets"], ["tickets", "notes"]] }));
+      const { page, context } = mobile ? await phone(id) : await openPage(`#/note/${id}`);
+      try {
+        const versions = versionsOf(page);
+        const closed = mobile ? isWhole : isDesk;
+        await graph(page).waitFor();
+        await eventually("the frame meets all four edges", async () => closed(await whole(page)));
+        assert(await versions.textContent() === "v4" && await versions.getAttribute("aria-pressed") === "false", "the capsule opens on v4, closed");
+        assert(await page.locator("[data-action=to-note]").isVisible() === mobile, "note is available where the text is on the other side");
+        const cap = await versions.boundingBox(), col = await slotOf(page).boundingBox();
+        const last = (await whole(page)).capsule;
+        assert(near(last.x + last.w, col.x + col.width - 10) && near(cap.y, col.y + 8), "the capsule sits over the top right corner");
+        await shot(page, `slot-${width}-opened`);
+        const self = await graph(page).getAttribute("data-self");
+        await versions.click();
+        await slotOf(page).locator(".head").waitFor();
+        await page.locator("[data-field=fills]").waitFor();
+        assert(await versions.getAttribute("aria-pressed") === "true" && await page.locator("[data-field=fills] [data-fill]").count() === 4, "all four versions are behind the press");
+        await shot(page, `slot-${width}-history`);
+        await versions.click();
+        await eventually("the second press hides history", async () => closed(await whole(page)));
+        assert(await graph(page).getAttribute("data-self") === self, "the same component throughout");
+        await versions.click();
+        await page.locator("[data-field=fills]").waitFor();
+        await page.reload();
+        await graph(page).waitFor();
+        await eventually("the fresh page opens closed", async () => closed(await whole(page)) && await versions.getAttribute("aria-pressed") === "false");
+      } finally { await context.close(); }
+    });
+  }
+
   await test("at_390_a_note_with_no_fill_opens_on_its_text_and_a_fill_that_arrives_moves_nobody", async () => {
     const id = note("No fill", "One sentence.");
     const { page, context } = await phone(id);
@@ -892,16 +955,16 @@ export default async (ctx) => {
     await eventually("at 760, the slot is the page", async () => (await graph(page).count()) === 1 && isPage(await whole(page)), 15_000);
     for (const width of [761, 1280]) {
       await page.setViewportSize({ width, height: 900 });
-      await eventually(`side by side at ${width}`, async () => { const x = await whole(page); return x.note && x.slot && x.head && x.note.x < x.slot.x && near(x.note.y, x.slot.y, 0.5) && x.capsule === null && (await divider(page).count()) === 1; }, 5_000);
+      await eventually(`side by side at ${width}`, async () => { const x = await whole(page); return isDesk(x) && (await divider(page).count()) === 1; }, 5_000);
       assert(!(await seen(tabs(page))) && !(await seen(toSlot(page))), `no tabs and no row at ${width}`);
-      assert(/v1 of 1/.test(await page.locator("[data-field=slot] .head [data-field=which]").textContent()), "the head over the slot, as it was");
+      assert(await versionsOf(page).textContent() === "v1" && !(await page.locator("[data-action=to-note]").count()), "only the version over the slot");
     }
     await context.close();
     // Opened at 1280: side by side from the start.
     const desk = await openPage(`#/note/${id}`);
     await desk.page.setViewportSize({ width: 1280, height: 900 });
     await editorUp(desk.page);
-    await eventually("side by side, opened at 1280", async () => { const x = await whole(desk.page); return x.note && x.slot && x.head && x.frame && x.note.x < x.slot.x && x.capsule === null; }, 10_000);
+    await eventually("side by side, opened at 1280", async () => { const x = await whole(desk.page); return isDesk(x); }, 10_000);
     await desk.context.close();
   });
 

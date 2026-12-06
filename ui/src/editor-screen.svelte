@@ -519,6 +519,7 @@
   .page:has(> :global([data-slot=note-marker])) .note-col:has(:global(.ask)) { position:relative; z-index:4; }
   .canvas-message { margin: 24px; color: var(--muted); }
   .slot-col { background: var(--bg); padding: 22px 20px 22px 8px; }
+  .slot-col:has(:global([data-field=slot][data-app])) { padding: 0; }
   /* NOTES-11: the slot's mark a column the column's height at least, so the slot's card can take the height left. */
   .slot-col > :global([data-slot=note-slot]) { display: flex; flex-direction: column; min-height: 100%; }
   .slot-col > :global([data-slot=note-slot] > note-slot) { display: flex; flex: 1; flex-direction: column; }
@@ -546,7 +547,6 @@
     .page[data-two] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
     /* APP-125: a filled slot is the page, from its top to the app's bar; over the text, one row names it and goes back. */
     .page[data-two][data-whole][data-tab=slot] { grid-template-rows: minmax(0, 1fr); }
-    .page[data-whole] .slot-col { padding: 0; }
     .to-slot { display: flex; gap: 10px; align-items: center; box-sizing: border-box; width: 100%; min-height: 44px; padding: env(safe-area-inset-top, 0px) 12px 0 14px; font: inherit; font-family: var(--mono); font-size: 13px; text-align: left; color: var(--muted); background: var(--panel); border: 0; border-bottom: var(--border) solid var(--line); border-radius: 0; cursor: pointer; }
     .to-slot:hover, .to-slot:global([data-sheet~=hover]) { background: var(--hover); }
     .to-slot:focus-visible, .to-slot:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }

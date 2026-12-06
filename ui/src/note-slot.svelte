@@ -40,7 +40,9 @@
      no head, no build steps, no list, no padding. Over its top right corner a capsule of two presses, which takes
      no room from it: the version drawn (`v23`, a dot while the next one builds, red when it did not compile),
      which brings the head, the steps and the list back until pressed again, and `note`, which says
-     `note.side { note, side: "note" }` on the bus for the page to show the note's text. -->
+     `note.side { note, side: "note" }` on the bus for the page to show the note's text.
+     APP-142: every filled slot now opens edge to edge, including notes that already set menger.slotLayout.
+     The version opens history on this page. Only a phone needs the second press to reach the text. -->
 <script module>
   export const uses = ["notes.slot", "notes.watch"];
   /** KAYOKEN-16: what the note's page says that a framed component hears too (`bus.on`): a mark clicked in the note's words. */
@@ -98,7 +100,7 @@
   const CODE = `code,pre,samp{font-family:var(--mono);font-variant-ligatures:contextual common-ligatures;letter-spacing:0}`;
   function framed(node, l) {
     // The document inside the frame scrolls. Only the whole-screen slot gives it the scrollbar's width.
-    const themed = () => tokens() + faces() + CODE + (l.bare ? ":root{scrollbar-width:none}" : "");
+    const themed = () => tokens() + faces() + CODE + (l.hideScrollbar ? ":root{scrollbar-width:none}" : "");
     const turned = new MutationObserver(() => f?.update({ theme: themed() }));
     turned.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
     const scheme = matchMedia("(prefers-color-scheme: dark)"), scheming = () => f?.update({ theme: themed() });
@@ -120,7 +122,7 @@
     }
     return {
       update(next) {
-        const layoutChanged = next.bare !== l.bare;
+        const layoutChanged = next.hideScrollbar !== l.hideScrollbar;
         l = next;
         f?.update({ props: given(l), ...(layoutChanged ? { theme: themed() } : {}) });
       },
@@ -144,10 +146,10 @@
     show();
     return { update: () => tick().then(show) };
   }
-  // APP-125: on a phone a filled slot is its component alone; `details` is the head, the steps and the list, asked for.
-  const app = $derived(!!whole && whole !== "false" && !!shown);
+  // editor-screen keys this component by note. Each visit starts with the history closed.
+  const phone = $derived(!!whole && whole !== "false");
   let details = $state(false);
-  const bare = $derived(app && !details);
+  const bare = $derived(!!shown && !details);
   const which = $derived(shown ? `v${shown.n} of ${fills.length}, built ${hm(shown.at)} by ${shown.by}` : "");
   let copied = $state(false);
   async function copy() {
@@ -155,13 +157,13 @@
   }
 </script>
 
-<section class="note-slot" data-field="slot" data-note={note} data-text-only={slot?.props?.["menger.noteLayout"] === "text" ? "" : undefined} data-full={slot?.props?.["menger.slotLayout"] === "full" && shown && !(app && details) ? "" : undefined} data-app={app ? "" : undefined} data-whole={bare ? "" : undefined} data-state={building?.failed ? "failed" : building ? "building" : shown ? "filled" : slotOf.status === "pending" ? "pending" : "empty"} aria-label="the note's slot">
-  {#if app}
+<section class="note-slot" data-field="slot" data-note={note} data-text-only={slot?.props?.["menger.noteLayout"] === "text" ? "" : undefined} data-app={shown ? "" : undefined} data-whole={bare ? "" : undefined} data-state={building?.failed ? "failed" : building ? "building" : shown ? "filled" : slotOf.status === "pending" ? "pending" : "empty"} aria-label="the note's slot">
+  {#if shown}
     <div class="capsule" data-field="capsule" role="group" aria-label="this slot">
       <button type="button" class="cap" data-action="versions" aria-pressed={details} title={which}
               aria-label={`${shown.component}, ${which}${building ? (building.failed ? `; v${next} did not compile` : `; building v${next}`) : ""}: ${details ? "hide" : "show"} its versions`}
               onclick={() => (details = !details)}>{#if building}<i class="dot" data-failed={building.failed ? "" : undefined} aria-hidden="true"></i>{/if}v{shown.n}{picked != null ? ` of ${fills.length}` : ""}</button>
-      <button type="button" class="cap" data-action="to-note" aria-label="the note's text" onclick={() => b.emit("note.side", { note, side: "note" })}>note</button>
+      {#if phone}<button type="button" class="cap" data-action="to-note" aria-label="the note's text" onclick={() => b.emit("note.side", { note, side: "note" })}>note</button>{/if}
     </div>
   {/if}
   <header class="head">
@@ -197,7 +199,7 @@
     <div class="card" data-field="component-card">
       <div class="stack" data-field="fill-stack">
         {#each layers as l (l.key)}
-          <div class="fill" class:coming={l.key === coming?.key} data-field="fill" data-fill-component={l.component} data-fill-version={l.version} use:framed={{ ...l, props, bare }}></div>
+          <div class="fill" class:coming={l.key === coming?.key} data-field="fill" data-fill-component={l.component} data-fill-version={l.version} use:framed={{ ...l, props, hideScrollbar: phone && bare }}></div>
         {/each}
       </div>
       {#if building?.failed}
@@ -239,33 +241,31 @@
   /* NOTES-11: the slot is the column's height at least; the component's card takes what the head, the build
      and the list of fills leave, and the list is four rows tall, scrolling inside itself under its head. */
   .note-slot { display: flex; flex-direction: column; flex: 1; gap: 10px; min-height: 100%; box-sizing: border-box; padding: 16px 20px 24px; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
-  /* "menger.slotLayout": "full": the component is the column. */
-  .note-slot[data-full] { gap: 0; padding: 0; }
-  .note-slot[data-full] > :is(.head, .list) { display: none; }
-  .note-slot[data-full] > .card { border: 0; border-radius: 0; }
-  /* APP-125: a phone's slot is its component, the whole column; the capsule floats over its corner and takes no row. */
+  /* The capsule floats over the fill and takes no row in the column. */
   .note-slot[data-whole] { gap: 0; padding: 0; }
   .note-slot[data-whole] > :is(.head, .steps, .list) { display: none; }
   .note-slot[data-whole] > .card { border: 0; border-radius: 0; }
+  .note-slot[data-whole] :is(.card, .stack, .fill) { min-height: 0; }
   .note-slot[data-whole] .refusal { display: none; }
   .capsule { position: sticky; top: 0; z-index: 2; flex: none; display: flex; justify-content: flex-end; height: 0; margin-bottom: -10px; pointer-events: none; }
   .note-slot[data-whole] > .capsule { margin-bottom: 0; }
   .cap { position: relative; display: inline-flex; gap: 5px; align-items: center; justify-content: center; box-sizing: border-box; min-width: 46px; height: 32px; margin-top: calc(8px + env(safe-area-inset-top, 0px)); padding: 0 11px; font-family: var(--mono); font-size: 13px; line-height: 1; color: var(--ink); background: var(--panel); border: var(--border) solid var(--line); cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
   .cap::after { content: ""; position: absolute; inset: -7px 0; } /* 46 px to press */
-  .cap:first-child { border-right: 0; border-radius: 16px 0 0 16px; }
+  .cap:first-child:not(:only-child) { border-right: 0; border-radius: 16px 0 0 16px; }
   .cap:last-child { margin-right: 10px; border-radius: 0 16px 16px 0; }
+  .cap:only-child { border-radius: 16px; }
   .cap:hover, .cap:global([data-sheet~=hover]) { background: var(--hover); }
   .cap:focus-visible, .cap:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; z-index: 1; }
   .cap[aria-pressed=true] { color: var(--bg); background: var(--ink); border-color: var(--ink); }
   .dot { display: inline-block; width: 7px; height: 7px; background: var(--live); border-radius: 50%; }
   .dot[data-failed] { background: var(--err-fg); }
-  .head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; min-height: 22px; /* NOTES-11: as tall with ‹ › as without, so a second fill moves nothing */ font-family: var(--mono); font-size: 13px; color: var(--muted); }
+  .head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; min-height: 44px; /* NOTES-11: as tall with ‹ › as without, so a second fill moves nothing */ font-family: var(--mono); font-size: 13px; color: var(--muted); }
   .label { font-family: var(--font-text); font-weight: var(--weight-strong); color: var(--ink); }
   .name { color: var(--ink); }
   .pill { padding: 0 6px; font-size: 13px; line-height: 17px; color: var(--ink); border: var(--border) dashed var(--line); border-radius: var(--radius-sm); }
   .pill[data-failed] { color: var(--err-fg); border-style: solid; border-color: var(--err-fg); }
   .nav { display: inline-flex; gap: 6px; margin-left: auto; }
-  .btn { min-width: 26px; padding: 0 8px; line-height: 18px; font: inherit; color: var(--ink); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
+  .btn { min-width: 44px; min-height: 44px; padding: 0 8px; line-height: 18px; font: inherit; color: var(--ink); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
   .btn:hover, .btn:global([data-sheet~=hover]) { background: var(--hover); }
   .btn:focus-visible, .btn:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .btn:disabled, .btn:global([data-sheet~=disabled]) { color: var(--disabled); cursor: not-allowed; }
@@ -297,7 +297,7 @@
   button.chip { cursor: pointer; }
   button.chip:hover, button.chip:global([data-sheet~=hover]) { background: var(--hover); }
   button.chip:focus-visible, button.chip:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .list { --row-h: 33px; display: flex; flex: none; flex-direction: column; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+  .list { --row-h: 44px; display: flex; flex: none; flex-direction: column; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
   .list-head { margin: 0; padding: 8px 12px; font-family: var(--mono); font-size: 13px; color: var(--muted); border-bottom: var(--border) solid var(--line); }
   .list-head b { font-family: var(--font-text); color: var(--ink); }
   .rows { position: relative; height: calc(4 * var(--row-h)); overflow-y: auto; overscroll-behavior: contain; }
@@ -312,13 +312,14 @@
   .v { color: var(--ink); }
   .s { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row[data-failed] .v, .row[data-failed] .by { color: var(--err-fg); }
+  .note-slot[data-app]:not([data-whole]) { padding-top: 0; }
+  .note-slot[data-app] > .capsule { margin-right: -20px; }
+  .note-slot[data-whole] > .capsule { margin-right: 0; }
+  .note-slot[data-app] > .head { margin-top: calc(50px + env(safe-area-inset-top, 0px)); }
   @media (max-width: 760px) {
+    .note-slot[data-app]:not([data-whole]) > .capsule { margin-right: -12px; }
     .note-slot { padding: 12px; }
     .note-slot[data-whole] { padding: 0; }
-    /* Its versions asked for: the head starts under the capsule. */
-    .note-slot[data-app]:not([data-whole]) { padding-top: 0; }
-    .note-slot[data-app]:not([data-whole]) > .capsule { margin-right: -12px; }
-    .note-slot[data-app]:not([data-whole]) > .head { margin-top: calc(50px + env(safe-area-inset-top, 0px)); }
     .nav { margin-left: 0; }
     .row { grid-template-columns: 44px 26px minmax(0, 1fr) auto; gap: 8px; }
   }

@@ -166,6 +166,15 @@ export default async (ctx) => {
       const slot = page.frameLocator("[data-field=fill] iframe");
       const button = slot.locator("button");
       await eventually("the live slot", async () => (await button.count()) === 1, 15_000);
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+        if (width === 390) await root.getByRole("tab", { name: "slot" }).click();
+        const column = await root.locator(".slot-col").boundingBox();
+        const frame = await root.locator("[data-field=fill] iframe").boundingBox();
+        assert(column && frame && ["x", "y", "width", "height"].every(k => Math.abs(column[k] - frame[k]) <= 0.5),
+          `the shared frame fills its column at ${width}: ${JSON.stringify({ column, frame })}`);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
       await button.click();
       await eventually("it runs", async () => (await button.textContent()) === "pressed 1", 5_000);
       const out = async () => JSON.parse(await slot.locator("[data-field=out]").textContent());
