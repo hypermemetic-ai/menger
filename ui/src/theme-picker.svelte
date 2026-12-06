@@ -31,9 +31,11 @@
     { id: "system", name: "System", base: null, colors: {} },
     { id: "light", name: "Light", base: "light", colors: {} },
     { id: "dark", name: "Dark", base: "dark", colors: {} },
-    { id: "black", name: "Black", base: "dark", colors: {
-      "--bg": "#000000", "--panel": "#000000", "--card": "#0c0d0f", "--hover": "#17191c", "--sel": "#1b1e22",
-      "--row-sel": "#20242b", "--skeleton": "#131417", "--line": "#24272b", "--tree-line": "#33373d" } },
+    // Black is the bundle's dark scheme (theme.toml), so Dark and System on a dark device are black. The
+    // entry stays for the browsers that chose it. Warm dark is the dark scheme as it was before.
+    { id: "black", name: "Black", base: "dark", colors: {} },
+    { id: "warm-dark", name: "Warm dark", base: "dark", colors: {
+      "--bg": "#161513", "--panel": "#161513", "--card": "#211f1c", "--hover": "#262420", "--sel": "#2d2a26", "--row-sel": "#38342e", "--skeleton": "#2d2a26", "--line": "#3a3732", "--tree-line": "#3a3732" } },
   ];
 
   const newId = () => "t-" + Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => n.toString(16).padStart(2, "0")).join("");
