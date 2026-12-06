@@ -11,13 +11,13 @@
 # Every state the tokens paint is drawn at #/sheet (sheet-page), both schemes.
 
 [colour.paper]
-"--bg"       = ['#f3f1ec', '#161513', 'the page']
-"--panel"    = ['#f3f1ec', '#161513', 'the nav, the top bar, a panel head']
-"--card"     = ['#faf9f6', '#211f1c', 'a control face, a menu, the palette']
-"--hover"    = ['#e8e5dd', '#262420', 'a row or control under the pointer']
-"--sel"      = ['#e3dfd4', '#2d2a26', 'a flash, a pressed toggle']
-"--row-sel"  = ['#dcd7ca', '#38342e', 'the selected row']
-"--skeleton" = ['#e3dfd4', '#2d2a26', 'a row still loading']
+"--bg"       = ['#f3f1ec', '#000000', 'the page']
+"--panel"    = ['#f3f1ec', '#000000', 'the nav, the top bar, a panel head']
+"--card"     = ['#faf9f6', '#0c0d0f', 'a control face, a menu, the palette']
+"--hover"    = ['#e8e5dd', '#17191c', 'a row or control under the pointer']
+"--sel"      = ['#e3dfd4', '#1b1e22', 'a flash, a pressed toggle']
+"--row-sel"  = ['#dcd7ca', '#20242b', 'the selected row']
+"--skeleton" = ['#e3dfd4', '#131417', 'a row still loading']
 "--shadow"   = ['#191b1f24', '#00000080', 'the lift under a menu or the palette']
 
 [colour.ink]
@@ -26,8 +26,8 @@
 "--disabled" = ['#9c978c', '#6f6a61', 'a control that will not act']
 
 [colour.line]
-"--line"      = ['#cfcac0', '#3a3732', 'hairlines']
-"--tree-line" = ['#cfcac0', '#3a3732', "the tree's connectors"]
+"--line"      = ['#cfcac0', '#24272b', 'hairlines']
+"--tree-line" = ['#cfcac0', '#33373d', "the tree's connectors"]
 
 [colour.accent]
 "--accent" = ['#2f4fd0', '#9db1ff', 'ids, links, the selected bar']
