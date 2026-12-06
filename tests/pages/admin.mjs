@@ -72,6 +72,13 @@ export default async (ctx) => {
     writes: async (page) => (await sentCalls(page)).filter((c) => c.method === "members.set_access").length,
     /** Whether anything runs off the side. */
     fits: (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    /** ACCESS-75: a member's row opens their panel, where what they hold is changed; the panel. */
+    async opened(page, member) {
+      const panel = page.locator(`[data-surface=users-panel][data-panel-member="${member}"]`);
+      if (!(await panel.count())) await page.locator(`[data-surface=users-list] [data-member="${member}"] [data-field=name]`).click();
+      await panel.waitFor();
+      return panel;
+    },
   };
 
   await test("permission_keys_are_only_fetched_on_reveal", async () => {
@@ -261,9 +268,13 @@ export default async (ctx) => {
       const key = list.locator("[data-member][data-kind=key]").first();
       if (await key.count()) {
         assert((await text(key.locator("[data-field=sign-in]"))) === "A key", "a key's row says it is a key");
-        await key.getByRole("button", { name: "Show public key" }).click();
-        await eventually("its public key shown", async () => (await key.locator("[data-field=public-key]").count()) === 1);
-        assert((await text(key.locator("[data-field=public-key]"))).startsWith("key:"), "the key's principal");
+        // ACCESS-75: its public key is shown in its panel, on asking.
+        const keyPanel = await users.opened(page, await key.getAttribute("data-member"));
+        await keyPanel.getByRole("button", { name: "Show public key" }).click();
+        await eventually("its public key shown", async () => (await keyPanel.locator("[data-field=public-key]").count()) === 1);
+        assert((await text(keyPanel.locator("[data-field=public-key]"))).startsWith("key:"), "the key's principal");
+        await page.keyboard.press("Escape");
+        await eventually("the panel closed", async () => (await keyPanel.count()) === 0);
       }
       // Typing narrows: part of her email (else her name), whatever its case.
       const part = (said.email ? said.email.split("@")[0] : entry.names[0]).slice(0, 8).toUpperCase();
@@ -274,8 +285,8 @@ export default async (ctx) => {
       await list.locator("[data-field=find]").fill("zz-nobody-zz");
       await eventually("nobody matches, said", async () => (await list.locator("[data-empty]").count()) === 1 && (await list.locator("[data-member]").count()) === 0);
       await list.locator("[data-field=find]").fill(part);
-      // A row opens the permissions page at that member's card, marked.
-      await row.locator("[data-field=name]").click();
+      // A row opens the member; their panel opens the permissions page at their card, marked (ACCESS-75).
+      await (await users.opened(page, entry.member)).locator("[data-action=permissions]").click();
       await eventually("the address names her", async () => page.url().includes(`#/permissions?member=${entry.member}`));
       const card = page.locator(`[data-surface=permissions] [data-member="${entry.member}"]`);
       await card.waitFor();
@@ -317,7 +328,7 @@ export default async (ctx) => {
       await grant.click();
       const org = users.org();
       const before = users.holding(org + ":", "viewer");
-      const form = row.getByRole("form", { name: "Grant access to " + (w.name ?? "Unnamed") });
+      const form = page.locator("[data-surface=users-panel]").getByRole("form", { name: "Grant access to " + (w.name ?? "Unnamed") });
       await form.waitFor();
       assert((await form.getByLabel("Principal ID").count()) === 0, "no field shows her principal");
       await users.choose(page, form, "Organization", org);
@@ -330,7 +341,7 @@ export default async (ctx) => {
       const hers = [...users.holding(org + ":", "viewer")].filter((m) => !before.has(m));
       assert(hers.length === 1, `one member more holds viewer on ${org}: ${JSON.stringify(hers)}`);
       const person = page.locator(`[data-surface=users-list] [data-member="${hers[0]}"][data-kind=person]`);
-      await eventually("she is a row among the people, holding viewer there", async () => (await person.locator(`li.u-g[data-scope="${org}:"] select`).inputValue().catch(() => "")) === "viewer");
+      await eventually("she is a row among the people, holding viewer there", async () => (await person.locator(`li.u-g[data-scope="${org}:"][data-role=viewer]`).count()) === 1);
       assert(!page.url().includes(encodeURIComponent(kit.principal)) && !page.url().includes(kit.principal), "her principal is not in the address");
       assert(!(await page.content()).includes(kit.principal), "nor anywhere on the page");
 
@@ -425,7 +436,7 @@ export default async (ctx) => {
       assert(member, "pia in the directory");
       const start = users.of(member);
       assert(start === users.with(start, { [scope]: "viewer", [code]: "chatter" }), `her grants: ${start}`);
-      const row = page.locator(`[data-surface=users-list] [data-member="${member}"]`);
+      const row = await users.opened(page, member);
       const role = (s) => row.getByRole("combobox", { name: "Role on " + s, exact: true });
       await role(scope).waitFor();
       assert((await role(scope).inputValue()) === "viewer" && (await role(code).inputValue()) === "chatter", "each grant's role is its select");
@@ -488,8 +499,7 @@ export default async (ctx) => {
       const [member] = [...users.holding(scope, "deployer")];
       assert(member, "quinn in the directory");
       const start = users.of(member);
-      const row = page.locator(`[data-surface=users-list] [data-member="${member}"]`);
-      await row.waitFor();
+      const row = await users.opened(page, member);
 
       // Scenario: a role on another scope — an organization, one of its shortcodes, editor, saved.
       await row.locator("[data-action=add-access]").click();
@@ -506,8 +516,8 @@ export default async (ctx) => {
       assert(users.of(member) === users.with(start, { [code]: "editor" }), `the directory: ${users.of(member)}`);
 
       // Scenario: the service refuses — said in its words, the row as the directory has it.
-      const theirs = hers.page.locator(`[data-surface=users-list] [data-member="${member}"]`);
-      await theirs.waitFor();
+      await hers.page.locator(`[data-surface=users-list] [data-member="${member}"]`).waitFor();
+      const theirs = await users.opened(hers.page, member);
       await theirs.locator("[data-action=add-access]").click();
       const asked = theirs.getByRole("form", { name: /^Add access for / });
       await users.choose(hers.page, asked, "Organization", "All organizations (*)");
@@ -545,10 +555,10 @@ export default async (ctx) => {
       const [member] = [...users.holding(under, "agent_user")];
       assert(member, "rex in the directory");
       const start = users.of(member);
-      const row = page.locator(`[data-surface=users-list] [data-member="${member}"]`);
+      await page.locator(`[data-surface=users-list] [data-member="${member}"]`).scrollIntoViewIfNeeded();
+      const row = await users.opened(page, member);
       const role = (s) => row.getByRole("combobox", { name: "Role on " + s, exact: true });
       await role(scope).waitFor();
-      await row.scrollIntoViewIfNeeded();
       assert(await users.fits(page), "the page fits 390");
 
       await role(scope).selectOption("editor");

@@ -414,9 +414,9 @@
     ["the admin pages", [
       ["orgs-list", OrgsList, F, ["hover"], { loading: { sheet: "loading" } }],
       // ACCESS-71: made-up members, as the directory answers them (an entry a grant), and one waiting.
-      // ACCESS-74: and a removal asked in a row, Add access open in one, a waiting person being given a role.
+      // ACCESS-74: and a removal asked, Add access open, a waiting person being given a role — ACCESS-75: each in the panel, drawn in the flow.
       ["users-list", UsersList, () => ({ sample: JSON.stringify(USERS) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: "[]" },
-        confirm: { sheet: "confirm" }, adding: { sheet: "adding" }, granting: { sheet: "granting" } }, false, { hover: [".u-row"], focus: [".u-find"], disabled: [".u-side button"] }],
+        confirm: { sheet: "confirm" }, adding: { sheet: "adding" }, granting: { sheet: "granting" } }, false, { hover: [".u-row"], focus: [".u-find"], disabled: [".u-ask button"] }],
       // ACCESS-74: a role on a member's shortcode being changed, made-up organizations; a new grant for them.
       ["grant-editor", GrantEditor, () => ({ sample: JSON.stringify(GRANTING) }), ["focus", "disabled"], { loading: { sheet: "loading", sample: null },
         adding: { sample: JSON.stringify({ ...GRANTING, grant: null }) } }, false, { focus: ["button"], disabled: ["button"] }],
