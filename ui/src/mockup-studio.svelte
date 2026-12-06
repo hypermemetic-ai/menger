@@ -1,27 +1,28 @@
-<!-- mockup-studio: a studio for arbitrary HTML mockups. Written in a body as a block-form tag, its
-     options inside it, each a page of any HTML (a whole document, or a fragment wrapped in one that
-     wears the app's tokens), opened by a comment line naming it:
+<!-- mockup-studio: a studio for arbitrary HTML mockups, on a canvas. Every option is laid out at
+     every width at once, a row an option and a column a width, each drawn live in a sandboxed frame
+     at the device's own size; the canvas pans and zooms over them and takes all the height it is
+     given (a note's slot, filled). The owner, 2026-12-06: "we want to implement views that can take
+     full advantage of the height. I suggest building inside a canvas that can move around."
 
-       <mockup-studio title="Users page" widths="390,768,1440">
-       <!-- option: A · Requests first › A2 · Dense table --(end)
-       <!-- about: one line said above the frame, never inside it --(end)
-       …the page…
-       </mockup-studio>
+     Its options come from a body: a `<mockup-studio>` block, each option under a line
+       option: A · Requests first › A2 · Dense table   (inside an HTML comment)
+     or an `<m-mockup variants>` with m-mockup's own `page: NAME` lines (COMPS-21); a comment line
+       about: one line said above the option's row, never inside it
+     under the name says what it shows. `›` nests an option under another. As a native component
+     (a ticket's block-form tag) it is handed its own source (COMPS-16); in a note's slot the slot's
+     props name the ticket whose body it reads (`{"ticket":"ACCESS-75"}`, again on Reload).
 
-     (each comment line ends in a plain HTML comment close, written here as --(end) so this one stays open)
+     Moving: drag the canvas, or hold Space (or turn on Move) to drag anywhere, over the frames too;
+     scroll or two fingers to pan, Ctrl or ⌘ with the wheel, or a pinch, to zoom at the pointer;
+     F or Fit shows everything, 1 is 100%, a row's name or an option in the bar flies to it, a frame's
+     caption double-clicked fits that frame. Without Move a frame is used as the page it is.
 
-     `›` nests an option under another (or under a group no option names), so the options read as a
-     tree, as hyperforge-decision-tree's decisions do. Each is drawn in a sandboxed frame (plexus-ui's
-     `bus.frame`: scripts run, nothing of the app is reachable) at one of `widths` (default 390 and
-     1440; `WxH` names a height), scaled down to the column; Side by side draws every option at once
-     at that width; Full screen is the desktop view, the studio over the whole window (Escape closes).
-     As a native component in the bundle it is handed the tag's own source (COMPS-16), so nothing in
-     the HTML is lost to the body's sanitizer. Drawn with no source (a note's slot) it shows a demo. -->
+     A frame: the engine's (`bus.frame`) in the page; inside a frame (a note's slot) the engine's
+     cannot load — its document lets only the app frame it, and a slot's frame is an opaque origin —
+     so a sandboxed srcdoc frame of our own, the same opaque origin, handed the theme's tokens. -->
 <script module>
   export const uses = ["tickets.get"];
 
-  // An option opens on `option: A › B` — or on m-mockup's own `page: NAME` (COMPS-21), so a ticket's
-  // `<m-mockup variants>` is a studio's source as it stands.
   const OPTION = /^\s*<!--\s*(?:option|page):\s*(.*?)\s*-->\s*$/;
   const ABOUT = /^\s*<!--\s*about:\s*(.*?)\s*-->\s*$/;
   const OPEN = /^\s*<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)\b([^>]*)>\s*$/;
@@ -66,20 +67,17 @@
     return { attrs, options };
   }
 
-  /** The options as a tree: `[{ key, label, option?, children }]`, a path's segments its nodes. */
-  export function treeOf(options) {
-    const root = { children: [] };
-    for (const o of options) {
-      let at = root;
-      o.path.forEach((seg, i) => {
-        const key = o.path.slice(0, i + 1).join(" › ");
-        let next = at.children.find((c) => c.key === key);
-        if (!next) { next = { key, label: seg, option: null, children: [] }; at.children.push(next); }
-        if (i === o.path.length - 1) next.option = o;
-        at = next;
-      });
+  /** The first studio in a body — a `<mockup-studio>` block, else an `<m-mockup>` with pages — as its source. */
+  export function blockIn(body) {
+    const text = String(body ?? "");
+    for (const tag of ["mockup-studio", "m-mockup"]) {
+      const at = text.search(new RegExp(`^[ \\t]*<${tag}\\b`, "m"));
+      if (at < 0) continue;
+      const end = text.indexOf(`</${tag}>`, at);
+      const block = text.slice(at, end < 0 ? text.length : end + tag.length + 3).trim();
+      if (studioOf(block).options.length) return block;
     }
-    return root.children;
+    return "";
   }
 
   const DEVICES = [[600, "Phone", 844], [1100, "Tablet", 1024], [Infinity, "Desktop", 900]];
@@ -96,38 +94,14 @@
     return out.length ? out : [{ w: 390, h: 844, name: "Phone" }, { w: 1440, h: 900, name: "Desktop" }];
   }
 
-  /** The first studio in a body — a `<mockup-studio>` block, else an `<m-mockup>` with pages — as its source. */
-  export function blockIn(body) {
-    const text = String(body ?? "");
-    for (const tag of ["mockup-studio", "m-mockup"]) {
-      const at = text.search(new RegExp(`^[ \\t]*<${tag}\\b`, "m"));
-      if (at < 0) continue;
-      const end = text.indexOf(`</${tag}>`, at);
-      const block = text.slice(at, end < 0 ? text.length : end + tag.length + 3).trim();
-      if (studioOf(block).options.length) return block;
-    }
-    return "";
-  }
-
-  /** The theme's tokens as a sheet: every custom property this document's root rules set, read from its
-   *  sheets (a frame holds the app's tokens in its own), so a frame made by hand wears them too. */
-  export function tokenSheet() {
-    let out = "";
+  /** The page's theme as a sheet: every token its root holds, and its colour scheme. */
+  export function themeCss() {
     try {
-      for (const s of document.styleSheets) {
-        let rules;
-        try { rules = s.cssRules; } catch { continue; }
-        for (const r of rules) {
-          if (r.selectorText && /(^|,)\s*(:root|html)\s*(,|$)/.test(r.selectorText) && r.cssText.includes("--")) out += r.cssText + "\n";
-          else if (r.media && r.cssRules) for (const q of r.cssRules) if (q.selectorText && /(:root|html)/.test(q.selectorText) && q.cssText.includes("--")) out += `@media ${r.media.mediaText}{${q.cssText}}\n`;
-        }
-      }
-    } catch {}
-    const cs = getComputedStyle(document.documentElement);
-    const own = [];
-    for (let i = 0; i < cs.length; i++) if (cs[i].startsWith("--")) own.push(`${cs[i]}:${cs.getPropertyValue(cs[i])}`);
-    if (own.length) out += `:root{${own.join(";")}}`;
-    return out;
+      const cs = getComputedStyle(document.documentElement);
+      const out = [];
+      for (let i = 0; i < cs.length; i++) if (cs[i].startsWith("--")) out.push(`${cs[i]}:${cs.getPropertyValue(cs[i]).trim()}`);
+      return `:root{color-scheme:${cs.colorScheme || "normal"};${out.join(";")}}`;
+    } catch { return ""; }
   }
 
   const BASE = "<style>html,body{margin:0}body{background:var(--bg);color:var(--ink);font-family:var(--font-text);font-size:var(--text-size);line-height:1.45}</style>";
@@ -138,7 +112,22 @@
       + BASE + "</head><body>" + html + "</body></html>";
   }
 
-  const DEMO = `<mockup-studio title="A demo" widths="390,768,1440">
+  /** Where each option's row and each frame sits on the canvas, in the frames' own pixels. */
+  export const GAP = 100, HEAD = 200;
+  export function layoutOf(options, sizes) {
+    const xs = [];
+    let x = 0;
+    for (const s of sizes) { xs.push(x); x += s.w + GAP; }
+    const width = Math.max(0, x - GAP);
+    const rowH = Math.max(0, ...sizes.map((s) => s.h));
+    const rows = options.map((o, i) => {
+      const y = i * (HEAD + rowH + GAP);
+      return { o, y, frames: sizes.map((s, j) => ({ s, x: xs[j], y: y + HEAD })) };
+    });
+    return { rows, width, height: Math.max(0, options.length * (HEAD + rowH + GAP) - GAP), rowH };
+  }
+
+  const DEMO = `<mockup-studio title="A demo" widths="390,1440">
 <!-- option: A · A list -->
 <!-- about: The plainest page: one column, a row each. -->
 <main style="padding:16px;max-width:900px;margin:auto"><h1 style="font-family:var(--font-display)">People</h1><ul style="padding:0;list-style:none">${["Ada", "Grace", "Linus"].map((n) => `<li style="padding:12px 0;border-bottom:1px solid var(--line)">${n}</li>`).join("")}</ul></main>
@@ -156,18 +145,19 @@
 
   let { source = "", ticket = "", note = "", props = "", title = "", widths = "" } = $props();
   const bus = member();
+  const framedHere = (() => { try { return window.parent !== window; } catch { return true; } })();
 
-  // In a note's slot the slot's props say which ticket holds the options (`{"ticket":"ACCESS-75"}`); the
-  // studio reads that ticket's body and draws the first studio in it, again on Reload.
+  // ── where the options come from ──
   const slotProps = $derived.by(() => { try { return JSON.parse(props || "{}") ?? {}; } catch { return {}; } });
   const from = $derived(String(ticket || slotProps.ticket || ""));
+  const given = $derived(!!String(source ?? "").trim());
   let fetched = $state("");
   let said = $state("");
   let turn = $state(0);
   $effect(() => {
     const id = from;
     void turn;
-    if (!id || String(source ?? "").trim()) return;
+    if (!id || given) return;
     said = `Reading ${id}…`;
     bus.call("tickets.get", { id }).then((r) => {
       const t = r?.ok ? r.events?.find((e) => e?.type === "ticket")?.ticket : null;
@@ -176,57 +166,102 @@
       said = fetched ? "" : `${id} holds no studio: no <mockup-studio>, and no <m-mockup> with pages.`;
     }, (e) => (said = String(e?.message ?? e)));
   });
-  const spec = $derived(studioOf(String(source ?? "").trim() ? source : fetched || (from ? "" : DEMO)));
+  const spec = $derived(studioOf(given ? source : fetched || (from ? "" : DEMO)));
   const options = $derived(spec.options);
-  const tree = $derived(treeOf(options));
-  const sizes = $derived(widthsOf(spec.attrs.widths || widths));
+  const allSizes = $derived(widthsOf(spec.attrs.widths || widths));
   const name = $derived(spec.attrs.title || spec.attrs.label || title || "Studio");
 
-  let picked = $state(null);
-  const chosen = $derived(options.find((o) => o.id === picked) ?? options[0] ?? null);
-  let sizePick = $state(null);
-  let compare = $state(false);
-  let full = $state(false);
-  let col = $state(0);
-  let mainW = $state(0);
-  let winH = $state(900);
+  // ── which widths are on the canvas ──
+  let hidden = $state({});
+  const sizes = $derived.by(() => { const on = allSizes.filter((s) => !hidden[s.w]); return on.length ? on : allSizes; });
+  const lay = $derived(layoutOf(options, sizes));
 
-  const wide = $derived(col >= 760);
-  const sizeIdx = $derived(sizePick ?? (col && col < 600 ? 0 : sizes.length - 1));
-  const size = $derived(sizes[Math.min(sizeIdx, sizes.length - 1)]);
-  const fit = (avail, w, h) => Math.min(1, avail > 0 ? avail / w : 1, full ? Math.max(0.1, (winH - 120) / h) : 1);
-  // The column's own width, inside its padding (12px each side) and the box's border.
-  const inner = $derived(Math.max(0, mainW - 26));
-  const scale = $derived(size ? fit(inner, size.w, size.h) : 1);
-  const cols = $derived(Math.max(1, Math.min(options.length, size && size.w < 600 ? Math.floor((inner + 12) / 260) : Math.floor((inner + 12) / 420)) || 1));
-  const paneW = $derived(Math.max(120, (inner - (cols - 1) * 12) / cols - 2));
-  const paneScale = $derived(size ? Math.min(1, paneW / size.w) : 1);
+  // ── the camera: the canvas's offset and scale ──
+  let vw = $state(0), vh = $state(0);
+  let cam = $state({ x: 40, y: 80, k: 0.4 });
+  let fitted = false;
+  let move = $state(false), space = $state(false), dragging = $state(false);
+  const shield = $derived(move || space || dragging);
+  const clampK = (k) => Math.min(4, Math.max(0.05, k));
 
-  function pick(o) { picked = o.id; compare = false; }
-  function step(d) {
-    const i = options.findIndex((o) => o.id === chosen?.id);
-    const next = options[(i + d + options.length) % options.length];
-    if (next) picked = next.id;
+  /** The camera that shows the box `b` (canvas pixels) whole, under the bar. */
+  function fitBox(b, most = 1) {
+    if (!vw || !vh || !b.w || !b.h) return;
+    const top = 64, pad = 32;
+    const k = clampK(Math.min(most, (vw - 2 * pad) / b.w, (vh - top - 2 * pad) / b.h));
+    cam = { k, x: (vw - b.w * k) / 2 - b.x * k, y: top + pad + (vh - top - 2 * pad - b.h * k) / 2 - b.y * k };
   }
-  function onkey(ev) {
-    if (ev.key === "Escape" && full) { full = false; ev.preventDefault(); return; }
-    if (ev.target?.closest?.("input, textarea, select")) return;
-    if (ev.key === "ArrowDown" || ev.key === "j") { step(1); ev.preventDefault(); }
-    else if (ev.key === "ArrowUp" || ev.key === "k") { step(-1); ev.preventDefault(); }
+  const fitAll = () => fitBox({ x: 0, y: 0, w: lay.width, h: lay.height });
+  const fitRow = (r) => fitBox({ x: 0, y: r.y, w: lay.width, h: HEAD + lay.rowH });
+  const fitFrame = (f) => fitBox({ x: f.x, y: f.y - 40, w: f.s.w, h: f.s.h + 40 });
+  $effect(() => {
+    // The first time there is something to show and room to show it in: the first option, filling the width.
+    if (!fitted && vw && vh && options.length) { fitted = true; fitRow(lay.rows[0]); }
+  });
+  function zoomAt(px, py, k) {
+    k = clampK(k);
+    cam = { k, x: px - ((px - cam.x) * k) / cam.k, y: py - ((py - cam.y) * k) / cam.k };
   }
+  const zoomBy = (f) => zoomAt(vw / 2, vh / 2, cam.k * f);
 
-  /** An option drawn in a frame of the engine's, at `w`×`h`; handed the next page or size in place. */
+  let view;
+  function onwheel(e) {
+    e.preventDefault();
+    const r = view.getBoundingClientRect();
+    if (e.ctrlKey || e.metaKey) zoomAt(e.clientX - r.left, e.clientY - r.top, cam.k * Math.exp(-e.deltaY * 0.0022));
+    else cam = { ...cam, x: cam.x - e.deltaX, y: cam.y - e.deltaY };
+  }
+  // Pointers down on the canvas: one drags it, two pinch it.
+  const pts = new Map();
+  let pinch = null;
+  function ondown(e) {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    if (e.target.closest?.("button, input, select, a, [data-no-pan]")) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    dragging = true;
+    if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: cam.k };
+    }
+  }
+  function onmove(e) {
+    const p = pts.get(e.pointerId);
+    if (!p) return;
+    const nx = e.clientX, ny = e.clientY;
+    if (pts.size === 1) cam = { ...cam, x: cam.x + nx - p.x, y: cam.y + ny - p.y };
+    pts.set(e.pointerId, { x: nx, y: ny });
+    if (pts.size === 2 && pinch) {
+      const [a, b] = [...pts.values()];
+      const r = view.getBoundingClientRect();
+      zoomAt((a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top, pinch.k * (Math.hypot(a.x - b.x, a.y - b.y) / (pinch.d || 1)));
+    }
+  }
+  function onup(e) {
+    pts.delete(e.pointerId);
+    if (pts.size < 2) pinch = null;
+    if (!pts.size) dragging = false;
+  }
+  function onkeydown(e) {
+    if (e.target.closest?.("input, textarea, select")) return;
+    if (e.key === " ") { space = true; e.preventDefault(); }
+    else if (e.key === "f" || e.key === "F" || e.key === "0") fitAll();
+    else if (e.key === "1") zoomAt(vw / 2, vh / 2, 1);
+    else if (e.key === "+" || e.key === "=") zoomBy(1.25);
+    else if (e.key === "-") zoomBy(0.8);
+  }
+  function onkeyup(e) { if (e.key === " ") space = false; }
+
+  /** An option drawn live at `w`×`h`, handed the next page in place. */
   function framed(node, a) {
-    let f = null;
-    let last = null;
-    // The engine's frame where the page has one; inside a frame (a note's slot) a sandboxed frame of
-    // our own, the same opaque origin, handed the theme's tokens before the option's own styles.
+    let f = null, last = "";
     const own = (x) => {
       const el = document.createElement("iframe");
       el.setAttribute("sandbox", "allow-scripts allow-forms");
       el.setAttribute("title", x.title || "an option");
+      el.setAttribute("loading", "lazy");
       const put = (y) => {
-        const doc = pageDoc(y.html), sheet = "<style>" + tokenSheet() + "</style>";
+        const doc = pageDoc(y.html), sheet = "<style>" + themeCss() + "</style>";
         el.srcdoc = /<head[^>]*>/i.test(doc) ? doc.replace(/<head[^>]*>/i, (h) => h + sheet) : sheet + doc;
       };
       put(x);
@@ -235,11 +270,9 @@
     };
     const make = (x) => {
       f?.destroy();
-      try {
-        f = typeof bus?.frame === "function"
-          ? bus.frame(node, { html: pageDoc(x.html), width: x.w, height: x.h, max: x.h, start: x.h, title: x.title, theme: true, uses: [] })
-          : own(x);
-      } catch { f = own(x); }
+      if (framedHere || typeof bus?.frame !== "function") { f = own(x); return; }
+      try { f = bus.frame(node, { html: pageDoc(x.html), width: x.w, height: x.h, max: x.h, start: x.h, title: x.title, theme: true, uses: [] }); }
+      catch { f = own(x); }
     };
     const keyOf = (x) => x.html + "\u0000" + x.w + "x" + x.h;
     make(a); last = keyOf(a);
@@ -248,116 +281,83 @@
         const k = keyOf(x);
         if (k === last) return;
         last = k;
-        if (f?.update) f.update({ html: pageDoc(x.html), width: x.w, height: x.h });
-        else make(x);
+        if (f?.update) f.update({ html: pageDoc(x.html), width: x.w, height: x.h }); else make(x);
       },
       destroy() { f?.destroy(); f = null; },
     };
   }
 </script>
 
-<svelte:window onkeydown={(e) => full && e.key === "Escape" && (full = false)} bind:innerHeight={winH} />
+<svelte:window {onkeydown} {onkeyup} onblur={() => (space = false)} />
 
 <style>
-  .ms { --gap: 12px; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); border: 1px solid var(--line); border-radius: var(--radius, 10px); overflow: hidden; }
-  .ms.full { position: fixed; inset: 0; z-index: 1000; border: 0; border-radius: 0; display: flex; flex-direction: column; }
-  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--panel, var(--bg)); }
-  .name { font-family: var(--font-display); font-weight: var(--weight-strong, 600); }
-  .count { color: var(--muted); font-size: 0.9em; }
+  .ms { position: relative; height: 100%; min-height: 520px; overflow: hidden; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
+  .view { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab;
+    background-image: radial-gradient(color-mix(in srgb, var(--muted) 28%, transparent) 1px, transparent 1.2px); background-size: 24px 24px; }
+  .view.drag { cursor: grabbing; }
+  .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+  .row-head { position: absolute; left: 0; display: flex; flex-direction: column; gap: 6px; }
+  .row-head button { all: unset; cursor: pointer; font-family: var(--font-display); font-weight: var(--weight-strong, 650); font-size: 44px; line-height: 1.1; color: var(--ink); }
+  .row-head button:hover { color: var(--accent); }
+  .row-head p { margin: 0; color: var(--muted); font-size: 22px; line-height: 1.35; max-width: 1600px; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .board { position: absolute; }
+  .cap { position: absolute; left: 0; bottom: 100%; padding-bottom: 8px; font-size: 18px; color: var(--muted); white-space: nowrap; cursor: zoom-in; user-select: none; }
+  .screen { position: absolute; inset: 0; background: var(--bg); border: 1px solid var(--border, var(--line)); border-radius: 10px; overflow: hidden; box-shadow: 0 10px 40px rgba(0, 0, 0, .18); }
+  .screen :global(iframe) { display: block; border: 0; width: 100%; height: 100%; }
+  .shield { position: absolute; inset: 0; z-index: 2; cursor: grab; }
+  .drag .shield { cursor: grabbing; }
+  .bar { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 3; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    padding: 6px 8px; background: color-mix(in srgb, var(--panel, var(--bg)) 92%, transparent); border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(8px); box-shadow: 0 4px 18px rgba(0, 0, 0, .12); }
+  .name { font-family: var(--font-display); font-weight: var(--weight-strong, 650); white-space: nowrap; padding: 0 4px; }
+  .muted { color: var(--muted); white-space: nowrap; font-size: 0.9em; }
+  .sep { width: 1px; align-self: stretch; background: var(--line); flex: none; }
   .spacer { flex: 1; }
-  .group { display: inline-flex; border: 1px solid var(--border, var(--line)); border-radius: var(--radius-sm, 6px); overflow: hidden; }
-  .group button { border: 0; border-radius: 0; }
-  .group button + button { border-left: 1px solid var(--border, var(--line)); }
-  button { font: inherit; color: var(--ink); background: var(--card, var(--bg)); border: 1px solid var(--border, var(--line)); border-radius: var(--radius-sm, 6px); padding: 4px 10px; cursor: pointer; }
+  button { font: inherit; color: var(--ink); background: var(--card, var(--bg)); border: 1px solid var(--border, var(--line)); border-radius: var(--radius-sm, 6px); padding: 3px 9px; cursor: pointer; white-space: nowrap; flex: none; }
   button:hover { background: var(--hover, var(--panel)); }
   button[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
   button:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 1px; }
-  .body { display: grid; grid-template-columns: 1fr; min-height: 0; }
-  .body.wide { grid-template-columns: 240px 1fr; }
-  .full .body { flex: 1; overflow: auto; }
-  .rail { border-bottom: 1px solid var(--line); padding: 8px; overflow: auto; }
-  .wide .rail { border-bottom: 0; border-right: 1px solid var(--line); max-height: none; }
-  .rail ul { list-style: none; margin: 0; padding: 0; }
-  .rail ul ul { padding-left: 14px; border-left: 1px dashed var(--line); margin-left: 8px; }
-  .rail:not(.tall) > ul { display: flex; gap: 6px; overflow-x: auto; }
-  .rail:not(.tall) ul ul { display: contents; }
-  .rail .opt { display: block; width: 100%; text-align: left; border-color: transparent; background: transparent; padding: 6px 8px; white-space: nowrap; }
-  .rail.tall .opt { white-space: normal; }
-  .rail .opt[aria-current="true"] { background: var(--row-sel, var(--panel)); border-color: var(--accent); }
-  .rail .grp { display: block; color: var(--muted); font-size: 0.85em; padding: 6px 8px 2px; }
-  .main { padding: var(--gap); min-width: 0; }
-  .about { margin: 0 0 10px; color: var(--muted); }
-  .about b { color: var(--ink); margin-right: 6px; }
-  .box { position: relative; overflow: hidden; margin: 0 auto; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
-  .screen { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
-  .screen :global(iframe) { display: block; border: 0; width: 100%; height: 100%; }
-  .pct { position: absolute; right: 6px; bottom: 6px; font-size: 11px; color: var(--muted); background: var(--bg); border-radius: 4px; padding: 0 4px; }
-  .grid { display: grid; gap: var(--gap); align-items: start; }
-  .pane { min-width: 0; }
-  .pane > button { display: block; width: 100%; text-align: left; margin-bottom: 6px; }
-  .empty { color: var(--muted); padding: 24px; }
+  .opt { border-color: transparent; background: transparent; }
+  .pct { min-width: 3.4em; text-align: center; font-variant-numeric: tabular-nums; }
+  .hint { position: absolute; left: 12px; bottom: 10px; z-index: 3; color: var(--muted); font-size: 12px; background: color-mix(in srgb, var(--bg) 80%, transparent); padding: 2px 8px; border-radius: 6px; pointer-events: none; }
+  .said { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: var(--muted); z-index: 1; }
 </style>
 
-{#snippet branch(nodes)}
-  <ul>
-    {#each nodes as n (n.key)}
-      <li>
-        {#if n.option}
-          <button type="button" class="opt" data-option={n.option.id} aria-current={!compare && chosen?.id === n.option.id} onclick={() => pick(n.option)}>{n.label}</button>
-        {:else}
-          <span class="grp">{n.label}</span>
-        {/if}
-        {#if n.children.length}{@render branch(n.children)}{/if}
-      </li>
-    {/each}
-  </ul>
-{/snippet}
-
-{#snippet stage(o, s, k)}
-  <div class="box" style:width={`${Math.round(s.w * k)}px`} style:height={`${Math.round(s.h * k)}px`}>
-    <div class="screen" style:width={`${s.w}px`} style:height={`${s.h}px`} style:transform={k < 1 ? `scale(${k})` : null}
-      use:framed={{ html: o.html, w: s.w, h: s.h, title: o.label }}></div>
-    {#if k < 1}<span class="pct" data-field="scale">{Math.round(k * 100)}%</span>{/if}
-  </div>
-{/snippet}
-
-<section class="ms" class:full bind:clientWidth={col} data-surface="mockup-studio" tabindex="-1" onkeydown={onkey} aria-label={name}>
-  <header class="bar">
-    <span class="name" data-field="title">{name}</span>
-    <span class="count">{options.length} {options.length === 1 ? "option" : "options"}{#if from && !String(source ?? "").trim()}&nbsp;· from {from}{/if}</span>
-    {#if from && !String(source ?? "").trim()}<button type="button" data-action="reload" title={`Read ${from} again`} onclick={() => turn++}>Reload</button>{/if}
-    {#if said}<span class="count" role="status" data-field="said">{said}</span>{/if}
-    <span class="spacer"></span>
-    <span class="group" role="group" aria-label="Width">
-      {#each sizes as s, i (i)}<button type="button" data-action="width" data-width={s.w} aria-pressed={i === sizeIdx} onclick={() => (sizePick = i)}>{s.name} · {s.w}</button>{/each}
-    </span>
-    <button type="button" data-action="compare" aria-pressed={compare} onclick={() => (compare = !compare)}>Side by side</button>
-    <button type="button" data-action="full" aria-pressed={full} onclick={() => (full = !full)}>{full ? "Close" : "Full screen"}</button>
-  </header>
-  {#if !options.length}
-    <p class="empty">No options: write each as <code>&lt;!-- option: Name --&gt;</code> followed by its HTML.</p>
-  {:else}
-    <div class="body" class:wide>
-      <nav class="rail" class:tall={wide} aria-label="Options">
-        {#if wide}{@render branch(tree)}{:else}
-          <ul>{#each options as o (o.id)}<li><button type="button" class="opt" data-option={o.id} aria-current={!compare && chosen?.id === o.id} onclick={() => pick(o)}>{o.path.join(" › ")}</button></li>{/each}</ul>
-        {/if}
-      </nav>
-      <div class="main" bind:clientWidth={mainW}>
-        {#if compare}
-          <div class="grid" style:grid-template-columns={`repeat(${cols}, minmax(0, 1fr))`} data-field="side">
-            {#each options as o (o.id)}
-              <div class="pane">
-                <button type="button" onclick={() => pick(o)} title="Open this option alone">{o.path.join(" › ")}</button>
-                {#if size}{@render stage(o, size, paneScale)}{/if}
-              </div>
-            {/each}
+<section class="ms" data-surface="mockup-studio" aria-label={name}>
+  <div class="view" class:drag={dragging} bind:this={view} bind:clientWidth={vw} bind:clientHeight={vh} data-field="canvas"
+    {onwheel} onpointerdown={ondown} onpointermove={onmove} onpointerup={onup} onpointercancel={onup}>
+    <div class="world" style:transform={`translate(${cam.x}px, ${cam.y}px) scale(${cam.k})`}>
+      {#each lay.rows as r (r.o.id)}
+        <div class="row-head" style:top={`${r.y}px`} style:width={`${lay.width}px`} data-option={r.o.id}>
+          <button type="button" onclick={() => fitRow(r)} title="Fit this option">{r.o.path.join(" › ")}</button>
+          {#if r.o.about}<p>{r.o.about}</p>{/if}
+        </div>
+        {#each r.frames as f (f.s.w)}
+          <div class="board" style:left={`${f.x}px`} style:top={`${f.y}px`} style:width={`${f.s.w}px`} style:height={`${f.s.h}px`} data-width={f.s.w}>
+            <span class="cap" role="button" tabindex="-1" ondblclick={() => fitFrame(f)} title="Double-click to fit this frame">{f.s.name} · {f.s.w}×{f.s.h}</span>
+            <div class="screen" use:framed={{ html: r.o.html, w: f.s.w, h: f.s.h, title: `${r.o.label} at ${f.s.w}` }}></div>
           </div>
-        {:else if chosen && size}
-          <p class="about" data-field="about"><b>{chosen.path.join(" › ")}</b>{chosen.about}</p>
-          {@render stage(chosen, size, scale)}
-        {/if}
-      </div>
+        {/each}
+      {/each}
     </div>
-  {/if}
+    {#if shield}<div class="shield" aria-hidden="true"></div>{/if}
+  </div>
+
+  {#if said}<p class="said" role="status" data-field="said">{said}</p>{/if}
+
+  <header class="bar" data-no-pan>
+    <span class="name" data-field="title">{name}</span>
+    {#if from && !given}<span class="muted">from {from}</span><button type="button" data-action="reload" onclick={() => turn++}>Reload</button>{/if}
+    <span class="sep"></span>
+    {#each lay.rows as r (r.o.id)}<button type="button" class="opt" data-action="option" onclick={() => fitRow(r)}>{r.o.path.join(" › ")}</button>{/each}
+    <span class="spacer"></span>
+    {#each allSizes as s (s.w)}<button type="button" data-action="width" aria-pressed={!hidden[s.w]} onclick={() => (hidden = { ...hidden, [s.w]: !hidden[s.w] })}>{s.name} {s.w}</button>{/each}
+    <span class="sep"></span>
+    <button type="button" data-action="move" aria-pressed={move} title="Drag anywhere, over the frames too (or hold Space)" onclick={() => (move = !move)}>Move</button>
+    <button type="button" aria-label="Zoom out" onclick={() => zoomBy(0.8)}>−</button>
+    <button type="button" class="pct" data-field="zoom" title="100%" onclick={() => zoomAt(vw / 2, vh / 2, 1)}>{Math.round(cam.k * 100)}%</button>
+    <button type="button" aria-label="Zoom in" onclick={() => zoomBy(1.25)}>+</button>
+    <button type="button" data-action="fit" onclick={fitAll}>Fit</button>
+  </header>
+
+  <p class="hint">Drag the canvas · Space or Move to drag over frames · ⌘/Ctrl + scroll or pinch to zoom · F fits all</p>
 </section>
