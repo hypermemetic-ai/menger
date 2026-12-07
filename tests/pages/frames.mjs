@@ -181,9 +181,17 @@ export default async (ctx) => {
   /** The page frames under `scope`, each drawn (its page said its height), `count` of them. */
   const drawn = (page, scope, count) => eventually(`${count} frames drawn in ${scope}`, async () => (await page.locator(`${scope} ${PF}[data-kind=page][data-state=drawn]`).count()) >= count, 15_000);
   /** The Playwright frame of the `k`th page frame under `scope`. */
+  // A page's frame is sandboxed without the app's origin, so Chromium may draw it in a process of its own (an
+  // out-of-process frame), which Playwright attaches a moment after the element is there: until then
+  // `contentFrame()` is null. Asked again until it is attached.
   const inner = async (page, scope, k) => {
-    const el = await page.locator(`${scope} ${PF}[data-kind=page] iframe`).nth(k).elementHandle();
-    return el.contentFrame();
+    let frame = null;
+    await eventually(`the ${k}th page's frame is attached`, async () => {
+      const el = await page.locator(`${scope} ${PF}[data-kind=page] iframe`).nth(k).elementHandle({ timeout: 1000 }).catch(() => null);
+      frame = (await el?.contentFrame()) ?? null;
+      return frame != null;
+    }, 10_000);
+    return frame;
   };
   // Select a single device for cases that inspect its viewport or edit its controls.
   async function phoneOnly(page, scope) {
@@ -564,7 +572,7 @@ export default async (ctx) => {
       const go = (h) => page.evaluate((x) => { location.hash = x; }, h);
       const panes = () => pf.locator(`[data-field=side] ${PF}[data-state=drawn]`).count();
       const onBoard = (what) => eventually(what, async () => (await page.locator("[data-board-layout]").count()) === 1 && (await page.locator(S).count()) === 0 && !(await hash()).includes("site"), 10_000);
-      const onTicket = (what) => eventually(what, async () => !(await hash()).includes("site") && (await pf.getAttribute("data-site")) === null && (await panes()) === 3, 10_000);
+      const onTicket = (what) => eventually(what, async () => !(await hash()).includes("site") && (await pf.getAttribute("data-site")) === null && (await panes()) === 3, 10_000).catch(async (e) => { throw new Error(`${e.message}; at ${await hash()}, site ${await pf.getAttribute("data-site", { timeout: 500 }).catch(() => "?")}, panes ${await pf.locator(`[data-field=side] ${PF}`).evaluateAll((l) => l.map((x) => x.getAttribute("data-state")).join(",")).catch(() => "?")}, ticket pages ${await page.locator(S).count()}`); });
       const isSite = (what) => eventually(what, async () => (await hash()).includes("?site") && (await pf.getAttribute("data-site")) === "", 15_000);
       const asSite = async () => { const pane = pf.locator(`[data-field=side] ${PF}`).first(); await pane.hover(); await pane.locator("[data-action=site]").click(); await isSite("the site is open"); };
       await onBoard("the board draws");

@@ -107,7 +107,8 @@ export default async (ctx) => {
     const t = made("zorbleq a row the search links", parent.id);
     const { context, page } = await openPage("#/search/zorbleq");
     try {
-      const row = page.locator(`[data-result=find][data-id="${t.id}"]`);
+      // The search page is the palette placed as a page (page-search, the margin redesign): a ticket's row `[data-palette-hit=<id>]`.
+      const row = page.locator(`[data-palette-hit="${t.id}"]`);
       await eventually(`the search finds ${t.id}`, async () => (await row.count()) > 0, 10_000);
       const href = await row.first().getAttribute("href");
       assert(href === `#/t/${t.uid}/${t.id}-zorbleq-a-row-the-search-links-${n}`, `the row's link: ${href}`);

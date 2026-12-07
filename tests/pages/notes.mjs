@@ -100,8 +100,9 @@ export default async (ctx) => {
   });
 
   await test("a_note_is_written_from_any_page", async () => {
-    // The board (board-frame) and the writing screen (page-editor): two layouts, one top bar each.
-    for (const route of ["#/board", "#/notes"]) {
+    // The board (board-frame) and the writing screen (page-editor, `#/` since the interface prod runs; `#/notes` is no
+    // route): two pages in app-frame, under its one top bar.
+    for (const route of ["#/board", "#/"]) {
       const { page, context } = await openPage(route);
       await page.locator("[data-surface=app-top]").first().waitFor({ timeout: 15_000 });
       await sleep(300);

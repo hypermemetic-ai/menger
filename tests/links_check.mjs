@@ -4,7 +4,9 @@
 //
 //   - in a svelte/1 component (and anything but the helper): `"#/ticket/"`,
 //     `"#/t/"`, `"#/edit/"` or `"ticket/"` as code — a string the component
-//     builds a route from — outside a comment;
+//     builds a route from — outside a comment; a route's pattern, a literal
+//     with a `:param` segment (`"#/ticket/:id"`, app-frame's route→page map,
+//     APP-120), names no ticket and is not refused;
 //   - in an rhx/1 component: any of them but two forms. rhx/1 imports no
 //     code, so an rhx twin spells its link inline: by uid, `"#/t/" + r.uid +
 //     "/" + r.id` (V2-50: the tail without its slug, which the page puts
@@ -23,6 +25,8 @@ const HELPER = "ticket-links.svelte";
 const ROUTE = /["'`](?:#\/ticket\/|#\/t\/|#\/edit\/|ticket\/)/g;
 const NAME_FORM = /"#\/ticket\/"\s*\+/;
 const UID_FORM = /"#\/t\/"\s*\+\s*([\w.]+)\.uid\s*\+\s*"\/"\s*\+\s*\1\.id\b/;
+/** A route's pattern, `"#/ticket/:id"`: a whole literal with a `:param` segment, which builds no link. */
+const PATTERN = /^(["'`])#\/[^"'`$]*\/:[A-Za-z]\w*[^"'`$]*\1/;
 
 /** A file's lines that are code: no `//` comment line, nothing inside an HTML comment or a JS block comment. */
 function codeLines(text) {
@@ -50,7 +54,7 @@ export function checkDir(dir) {
   for (const f of fs.readdirSync(dir).sort()) {
     if (f === HELPER || !(f.endsWith(".svelte") || f.endsWith(".rhx"))) continue;
     for (const [n, code] of codeLines(fs.readFileSync(path.join(dir, f), "utf8"))) {
-      const hits = [...code.matchAll(ROUTE)];
+      const hits = [...code.matchAll(ROUTE)].filter((h) => !PATTERN.test(code.slice(h.index)));
       if (!hits.length) continue;
       if (f.endsWith(".rhx") && hits.every((h) => NAME_FORM.test(code.slice(h.index)) || UID_FORM.test(code.slice(h.index)))) continue;
       refused.push(`ui/src/${f}:${n}: ${code.trim().slice(0, 160)} — make it with ticket-links.svelte (ticketHref, editHref)`);

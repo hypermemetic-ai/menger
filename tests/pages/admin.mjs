@@ -96,7 +96,11 @@ export default async (ctx) => {
         .filter({ has: page.getByRole("button", { name: "Show public key" }) });
       await member.waitFor();
       assert(await member.locator("tbody tr").count() >= 2, "both scopes on one member");
-      assert(!received.join("").includes(operator), "operator key absent before reveal");
+      // The sidebar (app-top, on every page of app-frame's, APP-120) reads the newest move of `ui.history` for the live
+      // version's pages, and a move names who made it (`by`, here the operator, who pushed the bundles): that is the
+      // framework's history, not the permissions page's members. Every other frame stays free of the key.
+      const leaked = received.filter((f) => f.includes(operator) && !f.includes('"content_type":"ui.history"'));
+      assert(leaked.length === 0, `operator key absent before reveal: ${leaked.map((f) => f.slice(0, 300)).join(" | ")}`);
       // Keep the locator valid after the button changes its name.
       const entry = panel.locator(`[data-member="${await member.getAttribute("data-member")}"]`);
       await entry.getByRole("button", { name: "Show public key" }).click();
@@ -815,7 +819,8 @@ export default async (ctx) => {
     const live = () => sy("ui", "versions").find((e) => e.type === "version" && e.live)?.hash;
     assert(live() === v2.version, "v2 is live as the runner left it");
     const tickets = ok(sy("ui", "contract", "--uses", "tickets.list"), "contract").contract;
-    sy("ui", "slots", "set", "--layout", "board-frame", "--slot", "nav", "--component", "nav-flat-sv");
+    // APP-120: board-frame has no `nav` section (the tree is app-top's); its `facets` is one of its own.
+    sy("ui", "slots", "set", "--layout", "board-frame", "--slot", "facets", "--component", "nav-flat-sv");
     const { page, context } = await openPage("#/releases");
     const root = page.locator("[data-surface=ui-versions]");
     let v3;
@@ -824,7 +829,7 @@ export default async (ctx) => {
       assert((await root.locator(`[data-id="${v2.version}"][data-live=true]`).count()) === 1, "v2 is marked live");
       assert((await root.locator(`[data-id="${v1.version}"][data-live=true]`).count()) === 0, "v1 is not");
       await eventually("the tickets contract", async () => (await text(root.locator("[data-field=contract]"))) === tickets);
-      await eventually("the section set is a row", async () => (await text(root.locator("[data-field=slots] [data-id='board-frame/nav'] [data-field=component]"))) === "nav-flat-sv");
+      await eventually("the section set is a row", async () => (await text(root.locator("[data-field=slots] [data-id='board-frame/facets'] [data-field=component]"))) === "nav-flat-sv");
       assert((await root.locator("[data-field=routes] [data-id], [data-field=routes] [data-empty]").count()) > 0, "the routes table is drawn");
 
       // A second push: the list moves, the new one live.
@@ -863,7 +868,7 @@ export default async (ctx) => {
       await context.close();
       sy("ui", "preview");
       if (live() !== v2.version) sy("ui", "rollback", "--to", v2.version);
-      sy("ui", "slots", "clear", "--layout", "board-frame", "--slot", "nav");
+      sy("ui", "slots", "clear", "--layout", "board-frame", "--slot", "facets");
     }
 
     // An admin of one shortcode is offered rollback, and the service refuses it on `*`: said on the row.
