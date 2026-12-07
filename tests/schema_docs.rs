@@ -110,11 +110,11 @@ fn says(text: &str, word: &str) -> bool {
 fn gone_in(path: &str, text: &str) -> Vec<&'static str> {
     let ui = path == "ui" || path.starts_with("ui.");
     // V2-31: and the quota service, whose sources name it (`media.bytes`).
-    let media = path == "media" || path.starts_with("media.") || path == "quota";
+    let media = path == "threads.may" || path == "media" || path.starts_with("media.") || path == "quota";
     // NOTES-22: shares names a note, as the notes service does.
-    let notes = path == "notes" || path == "shares" || path.starts_with("notes.") || media;
+    let notes = path == "threads.canvas" || path == "notes" || path == "shares" || path.starts_with("notes.") || media;
     // NOTES-4: and the notes service, whose slot holds a component of the ui service's.
-    let slot = path == "notes" || path.starts_with("notes.");
+    let slot = path == "threads.canvas" || path == "notes" || path.starts_with("notes.");
     GONE_WORDS
         .iter()
         .chain(SCHEMA_WORDS)
@@ -225,7 +225,9 @@ fn read_service(path: &str, schema: &Value) -> Vec<(String, String)> {
 fn offences(all: &[(&str, Value)]) -> Vec<String> {
     let mut hits: BTreeMap<(String, String), (BTreeSet<&'static str>, BTreeSet<String>)> = BTreeMap::new();
     let mut note = |path: &str, carrier: String, name: String, text: String| {
-        let words = gone_in(path, &text);
+        // Canvas writes return the notes slot response. The media service checks
+        // attachment access through threads.may. Keep other thread methods scoped.
+        let words = gone_in(if path == "threads" { &carrier } else { path }, &text);
         if !words.is_empty() {
             // An answer's name without its method: `tickets.*→archived`.
             let name = match name.split_once('→') {
