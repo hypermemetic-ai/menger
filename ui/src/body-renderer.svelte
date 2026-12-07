@@ -19,12 +19,13 @@
   const limits = $derived(descriptor(bounds));
   const boxed = $derived(limits?.artifacts === "boxed");
   const wire = value => JSON.stringify(descriptor(value));
-  const html = $derived(markdown(body.replace(MEDIA, (_, hash) => {
+  // The body with its media linked where this page can fetch them; HTML reaches the page only through markdown (sanitized).
+  const source = $derived(body.replace(MEDIA, (_, hash) => {
     const media = descriptor(attachments), key = hash.toLowerCase();
     if (media?.kind === "authenticated") return "]("+location.origin+"/media/"+key+")";
     if (media?.kind === "share" && media.files?.[key]) return "]("+media.base+"/media/"+key+")";
     return "] (Media unavailable here.)";
-  })));
+  }));
   let drawn = $state(false);
 
   const contexts = getAllContexts();
@@ -94,7 +95,7 @@
 </script>
 
 <div class="words" data-body-renderer style:--artifact-limit={Number(limits?.height) > 0 ? 0.4 * limits.height + "px" : undefined}>
-  {#if body && !drawn}{#key body}<div class="fallback" use:readable>{@html html}</div>{/key}{/if}
+  {#if body && !drawn}{#key body}<div class="fallback" use:readable>{@html markdown(source)}</div>{/key}{/if}
   <div class:pending={!drawn} inert={!drawn} use:watch>
     <div use:artifacts><div data-slot="message-body" data-component="body-content" data-body={body} data-answers={wire(answers)} data-owner={wire(owner)}
       data-pills={wire(pills)} data-attachments={wire(attachments)} data-bounds={wire(bounds)} data-interface={interfaceVersion} data-piece={wire(piece)} data-definitions={definitions}></div></div>

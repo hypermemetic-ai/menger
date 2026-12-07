@@ -295,7 +295,7 @@
   .u-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 4px; border-bottom: var(--border) solid var(--line); }
   .u-tabs { display: flex; gap: 2px; }
   .u-tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 10px; color: var(--muted); }
-  .u-tabs button[aria-selected=true] { color: var(--ink); border-color: var(--accent); font-weight: var(--weight-strong); }
+  .u-tabs button[aria-selected=true], .u-tabs button:global([data-sheet~=selected]) { color: var(--ink); border-color: var(--accent); font-weight: var(--weight-strong); }
   .u-tabs i { font-style: normal; color: var(--muted); font-weight: normal; margin-left: 5px; }
   .u-find { flex: 1; min-width: 180px; max-width: 340px; margin: 6px 0 6px auto; padding: 6px 9px; font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .u-find:focus-visible, .u-find:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }

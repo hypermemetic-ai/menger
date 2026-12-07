@@ -33,7 +33,9 @@
 <script>
   import { bus } from "plexus-ui/host";
   const b = bus();
-  let shown = $state(null), sent = $state(false), timer = null, sending = false, wait = 1000;
+  // SURFACE-10: `sheet`, drawn on the sheet — a failure as it is shown, kept nowhere and sent nowhere; nothing is watched there.
+  let { sheet = null } = $props();
+  let shown = $state(sheet ? { id: "sheet00000000", kind: "unexpected", text: KINDS.unexpected.say({}), detail: { reason: "the sheet's sample", at: "sheet" } } : null), sent = $state(false), timer = null, sending = false, wait = 1000;
 
   function report(f) {
     const q = read(), session_id = session(), route = (location.hash || "#/").split("?")[0].replace(/^(#\/(search|f))\/.*/, "$1").slice(0, 120);
@@ -61,9 +63,10 @@
     if (shown && gone.has(shown.id)) sent = true;
   }
   // Code on the page reports with the closed list; a mistake in the report is itself reported.
-  b.on("failure", (d) => { try { report(failure(d?.kind, d)); } catch (e) { report(failure("unexpected", { reason: e.message, at: "failure" })); } });
+  if (!sheet) b.on("failure", (d) => { try { report(failure(d?.kind, d)); } catch (e) { report(failure("unexpected", { reason: e.message, at: "failure" })); } });
 
   $effect(() => {
+    if (sheet) return;
     const thrown = (e) => {
       const t = e.target;
       if (t instanceof HTMLImageElement || t instanceof HTMLVideoElement || t instanceof HTMLAudioElement) {

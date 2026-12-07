@@ -410,9 +410,9 @@
   polyline[data-resolved] { opacity:.3; }
   .tools { box-sizing:border-box; position:absolute; z-index:3; display:flex; align-items:center; flex-wrap:wrap; gap:5px; padding:6px 9px; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius); pointer-events:auto; }
   button, select { font:13px var(--font-text); color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); padding:4px 7px; cursor:pointer; }
-  button[aria-pressed=true] { border-color:var(--ink); }
+  button[aria-pressed=true], button:global([data-sheet~=checked]) { border-color:var(--ink); }
   .swatch { width:24px; height:24px; background:var(--swatch); border:3px solid var(--card); border-radius:50%; }
-  .swatch[aria-pressed=true] { outline:1px solid var(--ink); border-color:var(--card); }
+  .swatch[aria-pressed=true], .swatch:global([data-sheet~=checked]) { outline:1px solid var(--ink); border-color:var(--card); }
   kbd { font:11px var(--mono); color:var(--muted); }
   @media (max-width:760px) {
     .tools { left:8px !important; right:auto !important; top:auto !important; bottom:8px;

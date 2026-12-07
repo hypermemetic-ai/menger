@@ -315,7 +315,7 @@
 </script>
 
 <script>
-  import { markdown as renderLabel } from "plexus-ui/host";
+  import { markdown } from "plexus-ui/host";
   let { row: r, ontoggle = null, reason = "Read-only here. This task has no document to save to." } = $props();
   const reasonId = "task-"+crypto.randomUUID();
   let pending = $state(false), error = $state("");
@@ -331,7 +331,7 @@
         <button type="button" class="tasks-box" role="checkbox" aria-checked={r.done ? "true" : "false"} data-task={r.i} disabled={!ontoggle || pending} aria-describedby={ontoggle ? undefined : reasonId}
                 aria-label={r.label} onclick={toggle}></button>
         {#if r.num}<span class="tasks-num">{r.num}.</span>{/if}
-        <span class="tasks-label">{@html renderLabel(r.label)}</span>
+        <span class="tasks-label">{@html markdown(r.label)}</span>
       </div>
   {#if !ontoggle}<small class="task-reason" id={reasonId}>{reason}</small>{/if}
   {#if error}<small role="alert">{error}</small>{/if}

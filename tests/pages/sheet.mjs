@@ -75,6 +75,10 @@ export default async (ctx) => {
   sy("tickets", "amend", "--id", sheetId, "--title", "the sheet's ticket, amended");
   sy("tickets", "set_status", "--id", sheetId, "--status", "Ready");
   sy("tickets", "set_status", "--id", sheetId, "--status", "Coding");
+  // A note, so editor-screen's list has a row to hold hovered and selected.
+  const noteFile = path.join(work, "sheet-note.md");
+  fs.writeFileSync(noteFile, "The sheet's note.\n");
+  sy("notes", "create", "--title", "the sheet's note", "--body", `@${noteFile}`);
 
   async function sheetPage(route = `#/sheet/${sheetId}`) {
     const o = await openPage(route);
@@ -204,6 +208,15 @@ export default async (ctx) => {
   await test("every_token_resolves", async () => {
     const theme = tar("-xOf", v2.tar, "theme.css");
     const defined = new Set([...theme.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
+    // APP-120, APP-126: the frame's layout tokens (index.html, by the viewport and the fold), and the ones a
+    // component sets at run time on what it draws — tests/apart.rs's FRAME_TOKENS and RUNTIME_TOKENS, the same names.
+    for (const t of ["--side", "--foot"]) {
+      assert(new RegExp(`${t}\\s*:`).test(tar("-xOf", v2.tar, "index.html")), `the frame defines ${t}`);
+      defined.add(t);
+    }
+    // In the page, every token the theme and the frame give (a sheet's own, and one set at run time, are its element's).
+    const themed = new Set(defined);
+    for (const t of ["--page-height", "--artifact-limit", "--swatch"]) defined.add(t);
     const missing = [];
     const used = new Set();
     for (const [f, css] of sheets()) {
@@ -225,7 +238,7 @@ export default async (ctx) => {
           for (const t of tokens) if (!cs.getPropertyValue(t).trim()) out.push(`${el.dataset.sheetScheme}: ${t}`);
         }
         return out;
-      }, [...used]);
+      }, [...used].filter((t) => themed.has(t)));
       assert(empty.length === 0, `a token with no value on the sheet:\n  ${empty.join("\n  ")}`);
     } finally {
       await context.close();

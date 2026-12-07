@@ -103,7 +103,11 @@
 
 <script>
   import { onMount } from "svelte";
-  let drawn = $state(resolvePage(location.hash));
+  // SURFACE-10: `route`, a hash drawn instead of the address's and kept whatever the address does
+  // (the sheet places the frame so; at #/sheet the address's page would be the sheet itself).
+  let { route = null } = $props();
+  const address = () => route ?? location.hash;
+  let drawn = $state(resolvePage(address()));
   let topHeight = $state(0);
   let arriving = $state(false);
   let failed = $state(false);
@@ -141,7 +145,7 @@
     function follow(event) {
       const request = ++generation;
       clearTimeout(timer);
-      const next = resolvePage(location.hash);
+      const next = resolvePage(address());
       if (!next) return;
       if (next.page === drawn?.page) { drawn = next; return; }
       const version = document.querySelector('meta[name="menger-ui-version"]').content;
@@ -169,12 +173,12 @@
     }
     const preference = () => { if (motion.matches) settled(); };
     motion.addEventListener("change", preference);
-    addEventListener("hashchange", follow);
+    if (route == null) addEventListener("hashchange", follow);
     follow();
     return () => {
       generation++;
       clearTimeout(timer);
-      removeEventListener("hashchange", follow);
+      if (route == null) removeEventListener("hashchange", follow);
       motion.removeEventListener("change", preference);
       settled();
     };

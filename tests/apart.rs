@@ -1458,18 +1458,18 @@ const BOARD_SIBLINGS: [&str; 3] = ["nav-flat", "nav-children", "ticket-chip"];
 /// FRAME-14, SV-4: the frame the board is drawn in — a svelte/1 layout
 /// (CONTRACT.md "A layout in any profile": its sections DOM marks,
 /// `<div data-slot="…">`, which the host fills). Its sections hold the
-/// board: `top` the app's top (app-top, SURFACE-2), `bar` board-layout-sv
-/// (the top bar and its filter line), then the nav, the facets (nav-facets)
-/// and the saved filters (filters-saved, SURFACE-6) under it, the board's
-/// keymap (keys-help), the board, the bulk bar under it (bulk-bar,
-/// SURFACE-5) and the palette.
+/// board: `bar` board-layout-sv (the top bar and its filter line), the
+/// facets (nav-facets) and the saved filters (filters-saved, SURFACE-6)
+/// beside it, the board's keymap (keys-help), the board, the bulk bar under
+/// it (bulk-bar, SURFACE-5) and the palette. APP-120: the app's top
+/// (app-top, SURFACE-2) is app-frame's `top`, which draws the board as its
+/// page, and the nav (nav-tree-sv) is app-top's sidebar — [`app_frame_breaks`]
+/// holds both.
 const SV_FRAME: &str = "board-frame";
 
 /// The frame's sections and their defaults.
-const FRAME_SLOTS: [(&str, &str); 9] = [
-    ("top", "app-top"),
+const FRAME_SLOTS: [(&str, &str); 7] = [
     ("bar", "board-layout-sv"),
-    ("nav", "nav-tree-sv"),
     ("facets", "nav-facets"),
     ("saved", "filters-saved"),
     ("keys", "keys-help"),
@@ -1481,12 +1481,14 @@ const FRAME_SLOTS: [(&str, &str); 9] = [
 /// What FRAME-14 and SV-4 find missing from the board, given the sources in
 /// `ui/src` (file name → text), `routes.json` and `slots.json`: a component
 /// without its real `-sv.svelte`; a route of the board that is not there (the
-/// `#/rhx/…` ones the board's aliases now); a section default that is not
-/// the Svelte one in the frame; a frame that is not svelte/1, marks not all
-/// nine of its sections, or does more than place them.
+/// `#/rhx/…` ones the board's aliases now; drawn directly, or by app-frame
+/// placing it, APP-120); a section default that is not the Svelte one in the
+/// frame; a frame that is not svelte/1, marks not all seven of its sections,
+/// or does more than place them.
 fn board_breaks(sources: &[(String, String)], routes: &str, slots: &str) -> Vec<String> {
     let mut out = Vec::new();
     let text = |f: &str| sources.iter().find(|(n, _)| n == f).map(|(_, t)| t.as_str());
+    let framed = text(&format!("{APP_FRAME}.svelte")).map(frame_pages).unwrap_or_default();
     for n in BOARD.iter().chain(BOARD_SIBLINGS.iter()) {
         match text(&format!("{n}-sv.svelte")) {
             None => out.push(format!("ui/src/{n}-sv.svelte is missing (the Svelte {n})")),
@@ -1508,9 +1510,9 @@ fn board_breaks(sources: &[(String, String)], routes: &str, slots: &str) -> Vec<
         ("#/sv/f/:filter", SV_FRAME),
         ("#/sv/ticket/:id", "page-ticket"),
     ] {
-        let have = routes.get(route).and_then(Value::as_str);
-        if have != Some(want) {
-            out.push(format!("routes.json: {route} draws {}, not {want}", have.unwrap_or("nothing")));
+        let have = routed_page(&routes, &framed, route);
+        if have.as_deref() != Some(want) {
+            out.push(format!("routes.json: {route} draws {}, not {want}", have.as_deref().unwrap_or("nothing")));
         }
     }
     let slots: Value = serde_json::from_str(slots).unwrap_or_else(|e| panic!("slots.json: {e}"));
@@ -1558,14 +1560,14 @@ fn the_board_is_svelte() {
     let mut good: Vec<(String, String)> = BOARD.iter().chain(BOARD_SIBLINGS.iter()).map(|n| (format!("{n}-sv.svelte"), sv.to_string())).collect();
     good.push((format!("{SV_FRAME}.svelte"), frame.clone()));
     let routes = r##"{ "#/board": "board-frame", "#/f/:filter": "board-frame", "#/ticket/:id": "page-ticket", "#/rhx/": "board-frame", "#/rhx/f/:filter": "board-frame", "#/rhx/ticket/:id": "page-ticket", "#/sv/": "board-frame", "#/sv/f/:filter": "board-frame", "#/sv/ticket/:id": "page-ticket" }"##;
-    let slots = r#"{ "board-frame": { "top": "app-top", "bar": "board-layout-sv", "nav": "nav-tree-sv", "facets": "nav-facets", "saved": "filters-saved", "keys": "keys-help", "main": "board-rows-sv", "bulk": "bulk-bar", "palette": "jump-palette-sv" } }"#;
+    let slots = r#"{ "board-frame": { "bar": "board-layout-sv", "facets": "nav-facets", "saved": "filters-saved", "keys": "keys-help", "main": "board-rows-sv", "bulk": "bulk-bar", "palette": "jump-palette-sv" } }"#;
     assert_eq!(board_breaks(&good, routes, slots), Vec::<String>::new());
     let chipless: Vec<(String, String)> = good.iter().filter(|(f, _)| f != "ticket-chip-sv.svelte").cloned().collect();
     assert_eq!(board_breaks(&chipless, routes, slots), ["ui/src/ticket-chip-sv.svelte is missing (the Svelte ticket-chip)"]);
     let mut bad = good.clone();
     bad.retain(|(f, _)| f != "nav-tree-sv.svelte");
     bad.iter_mut().filter(|(f, _)| f == "jump-palette-sv.svelte").for_each(|(_, t)| *t = "<script>\n</script>\n<p/>\n".into());
-    let swapped = r#"{ "board-frame": { "top": "app-top", "bar": "board-layout-sv", "nav": "nav-tree-sv", "facets": "nav-facets", "saved": "filters-saved", "keys": "keys-help", "main": "board-rows", "bulk": "bulk-bar", "palette": "jump-palette-sv" } }"#;
+    let swapped = r#"{ "board-frame": { "bar": "board-layout-sv", "facets": "nav-facets", "saved": "filters-saved", "keys": "keys-help", "main": "board-rows", "bulk": "bulk-bar", "palette": "jump-palette-sv" } }"#;
     assert_eq!(
         board_breaks(&bad, r##"{ "#/board": "board-frame", "#/f/:filter": "board-frame", "#/ticket/:id": "page-ticket", "#/rhx/": "board-layout", "#/rhx/f/:filter": "board-frame", "#/rhx/ticket/:id": "page-ticket", "#/sv/": "board-frame", "#/sv/ticket/:id": "ticket-page" }"##, swapped),
         [
@@ -1578,7 +1580,15 @@ fn the_board_is_svelte() {
         ]
     );
     let frameless: Vec<(String, String)> = good.iter().filter(|(f, _)| f != "board-frame.svelte").cloned().chain([("board-frame.svelte".to_string(), format!("{sv}<div data-slot=\"nav\"></div>"))]).collect();
-    assert_eq!(board_breaks(&frameless, routes, slots).len(), 8, "a frame that marks one section of nine");
+    assert_eq!(board_breaks(&frameless, routes, slots).len(), 7, "a frame that marks none of its seven sections");
+    // APP-120: a route may draw the board through app-frame, which places it.
+    let mut through = good.clone();
+    through.push((format!("{APP_FRAME}.svelte"), "<script module>\n  export const uses = [];\n  export const framePages = {\n    \"#/board\": \"board-frame\",\n    \"#/f/:filter\": \"board-layout-sv\"\n  };\n</script>\n".into()));
+    let framed_routes = routes.replace("\"#/board\": \"board-frame\"", "\"#/board\": \"app-frame\"").replace("\"#/f/:filter\": \"board-frame\"", "\"#/f/:filter\": \"app-frame\"").replace("\"#/sv/\": \"board-frame\"", "\"#/sv/\": \"app-frame\"");
+    assert_eq!(
+        board_breaks(&through, &framed_routes, slots),
+        ["routes.json: #/f/:filter draws board-layout-sv, not board-frame", "routes.json: #/sv/ draws app-frame placing nothing, not board-frame"]
+    );
     let busy: Vec<(String, String)> = good
         .iter()
         .filter(|(f, _)| f != "board-frame.svelte")
@@ -1672,6 +1682,39 @@ const HERE_PAUSE: [&str; 1] = ["agent-follow.svelte"];
 /// timer it excuses, and no name joins it.
 const REFETCH_WAIT: [&str; 2] = ["nav-tree-sv.svelte", "ticket-family.svelte"];
 
+/// APP-120, APP-126: app-top, the app's top, whose timers are a page move's
+/// and a focus's, not a read's debounce — it reads where the focus went once
+/// a focusin or focusout has settled (a 0 ms timeout), holds a view
+/// transition up to 260 ms for the next page to be drawn (polling every
+/// 20 ms against `performance.now()`), and hands a press made during a move
+/// to what lies under it a frame later. No `live` spec keeps any of them.
+/// Named here, reviewed here.
+const PAGE_MOVE: [&str; 1] = ["app-top.svelte"];
+
+/// APP-122: live-canvas, a design canvas over framed pages of the app — it
+/// stamps each comment and mark with the time it was made (`Date.now()`),
+/// reads the focus once an event has settled, places the pins a frame after
+/// a page moves, and follows the element a comment is tied to inside a
+/// framed page it cannot hear (every 400 ms). None is a read's debounce.
+/// Named here, reviewed here.
+const CANVAS_CLOCK: [&str; 1] = ["live-canvas.svelte"];
+
+/// APP-121: queue-page follows `tickets.watch` by hand over its snapshots and
+/// gathers a burst of changes 60 ms before it reads once more — a read's
+/// debounce, as [`REFETCH_WAIT`]'s are, which the bus cannot say until
+/// FRAME-1 › bus's `refetch` rule is built — and moves its "queued 2h ago"
+/// once a minute by a clock. Named apart from REFETCH_WAIT, which takes no
+/// name: it came with the margin redesign, built straight into prod, and
+/// leaves this list with the timer when the refetch rule is built.
+const QUEUE_BATCH: [&str; 1] = ["queue-page.svelte"];
+
+/// Whether every `innerHTML` in `code` is set from `markdown(…)` — the host's
+/// sanitized render, parsed into an inert `<template>` to be read (APP-137:
+/// body-content and body-blocks split a body so), never HTML of their own.
+fn inner_html_of_markdown(code: &str) -> bool {
+    code.match_indices("innerHTML").all(|(at, _)| code[at + "innerHTML".len()..].trim_start().strip_prefix('=').is_some_and(|r| r.trim_start().starts_with("markdown(")))
+}
+
 /// FRAME-73: a source that says `"script"` as a grammar's tag, not as an
 /// allow-list's — code-html is Lezer's HTML grammar, which tokenizes a
 /// script's text to colour it. It calls nothing (`uses` is empty) and puts
@@ -1718,11 +1761,13 @@ type Wants = (&'static str, &'static [(&'static str, usize)], &'static [&'static
 /// `update(props)`) — its body through `markdown` in ticket-view, its head's chips imported
 /// and none drawn inline; the nav's Flat and children imported and none
 /// drawn inline.
-const BUS_WANTS: [Wants; 6] = [
+const BUS_WANTS: [Wants; 7] = [
     ("jump-palette-sv.svelte", &[("debounce_ms: 80", 2), ("when:", 2)], &[], &[]),
     ("board-rows-sv.svelte", &[("debounce_ms: 20", 1), ("params: () =>", 1)], &["$derived(b.live(", "$derived(live("], &[]),
-    // SURFACE-16: the rendering is ticket-view's, from props alone; ticket-body keeps the live spec and places it.
-    ("ticket-body.svelte", &[], &["markdown(", "$derived(b.live(", "$derived(live("], &["ticket-view"]),
+    // SURFACE-16: the rendering is a sibling's, from props alone; ticket-body keeps the live spec and places it.
+    // APP-137: that sibling is body-renderer, the one renderer of a body on a ticket's page and in a chat's message.
+    ("ticket-body.svelte", &[], &["markdown(", "$derived(b.live(", "$derived(live("], &["body-renderer"]),
+    ("body-renderer.svelte", &[("{@html markdown(", 1), ("export const uses = [];", 1)], &["live(", "bus(", "call("], &[]),
     ("ticket-view.svelte", &[("{@html markdown(", 1), ("export const uses = [];", 1)], &["live(", "bus(", "call("], &[]),
     // FRAME-73: ticket-family took the parent chip's place in the head (0ebfd90a).
     ("ticket-head.svelte", &[], &["data-chip-id", "{#snippet chip", "$derived(b.live(", "$derived(live("], &["ticket-family"]),
@@ -1742,12 +1787,12 @@ fn bus_breaks(sources: &[(String, String)]) -> Vec<String> {
     let mut out = Vec::new();
     for (f, text) in sources.iter().filter(|(f, _)| f.ends_with(".svelte")) {
         let code = svelte_code(text);
-        if code.contains("live(") && ![&WRITE_PAUSE[..], &POINTER_WAIT[..], &REFETCH_WAIT[..], &HERE_PAUSE[..]].concat().contains(&f.as_str()) {
+        if code.contains("live(") && ![&WRITE_PAUSE[..], &POINTER_WAIT[..], &REFETCH_WAIT[..], &HERE_PAUSE[..], &PAGE_MOVE[..], &CANVAS_CLOCK[..], &QUEUE_BATCH[..]].concat().contains(&f.as_str()) {
             for t in OWN_TIMERS.iter().filter(|t| code.contains(*t)) {
                 out.push(format!("ui/src/{f}: keeps time by hand (`{t}`) beside a live(: the bus's debounce_ms keeps the time (a focus or a scroll is Svelte's tick() or an action)"));
             }
         }
-        for m in OWN_SANITIZER.iter().filter(|m| code.contains(*m) && !(**m == "\"script\"" && GRAMMAR_TAGS.contains(&f.as_str()))) {
+        for m in OWN_SANITIZER.iter().filter(|m| code.contains(*m) && !(**m == "\"script\"" && GRAMMAR_TAGS.contains(&f.as_str())) && !(**m == "innerHTML" && inner_html_of_markdown(&code))) {
             out.push(format!("ui/src/{f}: a sanitizer, markdown or HTML of its own (`{m}`): the body goes through markdown from plexus-ui/host"));
         }
         if spreads_element(&code) {
@@ -1814,11 +1859,13 @@ fn the_svelte_board_rides_the_bus() {
     let palette = format!("{head}<script>\n  // the hand-made setTimeout( went\n  import {{ live }} from \"plexus-ui/host\";\n  const found = live({{ snapshot: \"tickets.find\", params: () => ({{ query: q }}), key: \"id\", when: () => q.length > 0, debounce_ms: 80 }});\n  const searched = live({{ snapshot: \"tickets.search\", params: () => ({{ query: q }}), key: \"id\", when: () => q.length > 0, debounce_ms: 80 }});\n  const hits = $derived($found.rows);\n</script>\n{{#each hits as f (f.id)}}<a href=\"https://x\">{{f.id}}</a>{{/each}}\n");
     let rows = format!("{head}<script>\n  import {{ live }} from \"plexus-ui/host\";\n  const rows = live({{ snapshot: \"tickets.list\", params: () => ({{ at }}), key: \"id\", debounce_ms: 20 }});\n</script>\n");
     let page = format!("{head}<script>\n  import {{ live }} from \"plexus-ui/host\";\n  import Head from \"plexus-ui:ticket-head\";\n  import Body from \"plexus-ui:ticket-body\";\n</script>\n<!-- no DOMParser, no allow-list, no data-chip-id -->\n<Head id={{id}}/><Body id={{id}}/><svelte:element this={{\"h\" + n}}>x</svelte:element>\n");
-    let body = format!("{head}<script>\n  import {{ live }} from \"plexus-ui/host\";\n  import View from \"./ticket-view.svelte\";\n</script>\n<View body={{t.body}}/>\n");
+    let body = format!("{head}<script>\n  import {{ live }} from \"plexus-ui/host\";\n  import Body from \"./body-renderer.svelte\";\n</script>\n<Body body={{t.body}}/>\n");
+    let renderer = format!("{head}<script>\n  import {{ markdown }} from \"plexus-ui/host\";\n  const t = document.createElement(\"template\");\n  t.innerHTML = markdown(body);\n</script>\n<div>{{@html markdown(body)}}</div>\n");
+    assert!(inner_html_of_markdown("t.innerHTML = markdown(x); u.innerHTML=markdown(y)") && !inner_html_of_markdown("t.innerHTML = markdown(x); el.innerHTML = body") && !inner_html_of_markdown("t.innerHTML += markdown(x)"));
     let view = format!("{head}<script>\n  import {{ markdown }} from \"plexus-ui/host\";\n</script>\n<div>{{@html markdown(body)}}</div>\n");
     let chips = format!("{head}<script>\n  import Family from \"./ticket-family.svelte\";\n</script>\n<Family id={{p}}/>\n");
     let nav = format!("{head}<script>\n  import NavFlat from \"./nav-flat-sv.svelte\";\n  import NavChildren from \"./nav-children-sv.svelte\";\n</script>\n");
-    let good = given(&[("jump-palette-sv.svelte", &palette), ("board-rows-sv.svelte", &rows), ("ticket-page-sv.svelte", &page), ("ticket-body.svelte", &body), ("ticket-view.svelte", &view), ("ticket-head.svelte", &chips), ("nav-tree-sv.svelte", &nav), ("x.rhx", "{#each $x as y}DOMParser")]);
+    let good = given(&[("jump-palette-sv.svelte", &palette), ("board-rows-sv.svelte", &rows), ("ticket-page-sv.svelte", &page), ("ticket-body.svelte", &body), ("body-renderer.svelte", &renderer), ("ticket-view.svelte", &view), ("ticket-head.svelte", &chips), ("nav-tree-sv.svelte", &nav), ("x.rhx", "{#each $x as y}DOMParser")]);
     assert_eq!(bus_breaks(&good), Vec::<String>::new());
     let old_palette = format!("{head}<script>\n  import {{ bus }} from \"plexus-ui/host\";\n  const b = bus();\n  const NONE = {{ subscribe: (fn) => (fn({{ rows: [] }}), () => {{}}) }};\n  const found = $derived(asked ? b.live({{ snapshot: \"tickets.find\", params: {{ query: asked }}, key: \"id\" }}) : NONE);\n  function typed(ev) {{ clearTimeout(timer); timer = setTimeout(() => (asked = q), 80); }}\n</script>\n{{#each $found.rows as f (f.id)}}{{f.id}}{{/each}}\n");
     let old_rows = format!("{head}<script>\n  import {{ bus }} from \"plexus-ui/host\";\n  const b = bus();\n  const rows = $derived(b.live({{ snapshot: \"tickets.list\", params: {{ at: win.at }}, key: \"id\", debounce_ms: 20 }}));\n</script>\n");
@@ -1845,6 +1892,7 @@ fn the_svelte_board_rides_the_bus() {
         "ui/src/ticket-page-sv.svelte: markdown( not imported from plexus-ui/host",
         "ui/src/ticket-page-sv.svelte: a store subscribed or stood in by hand (`.subscribe(`): the face's live is the store",
         "ui/src/ticket-body.svelte is missing",
+        "ui/src/body-renderer.svelte is missing",
         "ui/src/ticket-view.svelte is missing",
         "ui/src/ticket-head.svelte is missing",
     ];
@@ -1976,10 +2024,137 @@ fn the_build_host_has_node() {
     }
 }
 
+/// FRAME-30: the frame's own elements — every page's ground and controls.
+const FRAME: [&str; 7] = ["*", "html", "body", "a", "button", "input", "select"];
+
+/// APP-120, APP-126…142 (the margin redesign, what prod runs, merged into v2
+/// on 2026-12-06): the rules of the page's frame that no component and no
+/// token can hold. A svelte/1 sheet is refused whatever styles the page — a
+/// selector without its scoping class, `:root`, `@font-face`, a view
+/// transition's pseudo-element (plexus-ui's CONTRACT.md "svelte/1") — and
+/// theme.toml holds tokens alone, with no media query and no class. Each by
+/// its exact selector, with why the frame holds it; a rule not named here is
+/// still a component's.
+const FRAME_MARGIN: [(&str, &str); 38] = [
+    // Code has a face of its own, and every control answers in the same time (the redesign's type and motion).
+    ("code", "the code face, on every page"),
+    ("pre", "the code face, on every page"),
+    ("samp", "the code face, on every page"),
+    ("pre code", "the code face, on every page"),
+    ("textarea", "a form element, as button, input and select are"),
+    ("summary", "every control's transition"),
+    ("label", "every control's transition"),
+    ("tr", "every control's transition"),
+    ("li", "every control's transition"),
+    ("[role=tab]", "every control's transition"),
+    ("[role=option]", "every control's transition"),
+    ("[role=button]", "every control's transition"),
+    ("[role=menuitem]", "every control's transition"),
+    ("[role=radio]", "every control's transition"),
+    ("button:active", "a press answered at once, on every button"),
+    ("*::before", "reduced motion: no animation anywhere"),
+    ("*::after", "reduced motion: no animation anywhere"),
+    ("*::-webkit-scrollbar", "no scroll bar anywhere"),
+    ("iframe", "a frame shows the page's ground until it draws"),
+    // The page's own view transitions (app-top starts them; their pseudo-elements are the document's).
+    ("::view-transition-group(*)", "a page's move"),
+    ("::view-transition-old(root)", "a page's move"),
+    ("::view-transition-new(root)", "a page's move"),
+    (":root[data-vt=back]::view-transition-new(root)", "a page's move back"),
+    ("::view-transition-old(side)", "the sidebar stays through a move"),
+    ("::view-transition-new(side)", "the sidebar stays through a move"),
+    ("::view-transition-old(subject)", "a ticket's title grows out of its row"),
+    ("::view-transition-new(subject)", "a ticket's title grows out of its row"),
+    ("::view-transition-old(*)", "reduced motion: no move"),
+    ("::view-transition-new(*)", "reduced motion: no move"),
+    // The sidebar's and the phone bar's room (APP-120, APP-126): [`FRAME_TOKENS`], by the viewport and the fold.
+    (":root", "the room the sidebar and the phone bar take"),
+    (":root.thin", "the folded sidebar's room (app-top toggles .thin on the root)"),
+    (":root:not(:has(body > app-frame, .app-top))", "a page with no sidebar keeps its whole width"),
+    ("body:has(.side-fold:focus)", "the page moves with the sidebar's fold"),
+    // error-copy marks any component's error to copy it; its own sheet reaches only its own elements.
+    ("[data-refused]", "an error is copied by a press (error-copy)"),
+    ("[role=alert]", "an error is copied by a press (error-copy)"),
+    ("[data-failure]", "an error is copied by a press (error-copy)"),
+    ("[data-frame=failed]", "an error is copied by a press (error-copy)"),
+    ("[data-copied]::after", "error-copy's word on what it copied, on whichever element held the error"),
+];
+
+/// The tokens the frame defines, by the viewport and the fold — which no
+/// theme.toml token can say (no media query, no class) — and which app-top
+/// measures on a phone (`--foot`, set on the root). Every other token is
+/// theme.toml's.
+const FRAME_TOKENS: [&str; 2] = ["--side", "--foot"];
+
+/// The frame's keyframes: its view transitions' (`vt-out`, `vt-in`, `vt-back`).
+const FRAME_KEYFRAMES: [&str; 3] = ["vt-out", "vt-in", "vt-back"];
+
+/// The rules of a sheet: each `(prelude, body)` at any depth of `@media` /
+/// `@supports` (their own rules inside them, not themselves); a `@font-face`
+/// or `@keyframes` is one rule, its body unread. Comments go first.
+fn css_rules(css: &str) -> Vec<(String, String)> {
+    let mut clean = String::new();
+    let mut c = css;
+    while let Some(o) = c.find("/*") {
+        clean.push_str(&c[..o]);
+        c = c[o..].find("*/").map_or("", |e| &c[o + e + 2..]);
+    }
+    clean.push_str(c);
+    let mut out = Vec::new();
+    let mut rest = clean.as_str();
+    while let Some(open) = rest.find('{') {
+        let prelude = rest[..open].trim().to_string();
+        let (mut depth, mut end) = (0usize, rest.len());
+        for (i, ch) in rest[open..].char_indices() {
+            match ch {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = open + i;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let body = &rest[(open + 1).min(end)..end];
+        if prelude.starts_with("@media") || prelude.starts_with("@supports") {
+            out.extend(css_rules(body));
+        } else {
+            out.push((prelude, body.to_string()));
+        }
+        rest = rest.get(end + 1..).unwrap_or("");
+    }
+    out
+}
+
+/// A selector list split at its own commas (never one inside parentheses).
+fn selectors(list: &str) -> Vec<String> {
+    let (mut out, mut cur, mut depth) = (Vec::new(), String::new(), 0i32);
+    for ch in list.chars() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(cur.trim().to_string());
+                cur.clear();
+                continue;
+            }
+            _ => {}
+        }
+        cur.push(ch);
+    }
+    out.push(cur.trim().to_string());
+    out.retain(|s| !s.is_empty());
+    out
+}
+
 /// FRAME-30: what of `index.html` is not the frame — a rule on anything but
-/// the frame's elements, a token defined, no theme.css loaded first.
+/// the frame's elements and [`FRAME_MARGIN`]'s rules, an at-rule but a
+/// grouping `@media`, the faces and [`FRAME_KEYFRAMES`], a token defined but
+/// [`FRAME_TOKENS`], no theme.css loaded first.
 fn frame_breaks(index: &str) -> Vec<String> {
-    const FRAME: [&str; 7] = ["*", "html", "body", "a", "button", "input", "select"];
     let mut out = Vec::new();
     let link = index.find("/app/{{UI_VERSION}}/theme.css");
     let first = index.find("<link").zip(link).is_some_and(|(l, t)| index[l..t].find('>').is_none());
@@ -1990,23 +2165,31 @@ fn frame_breaks(index: &str) -> Vec<String> {
     while let Some(i) = rest.find("<style>") {
         let body = &rest[i + 7..];
         let end = body.find("</style>").unwrap_or(body.len());
-        let css = &body[..end];
-        let mut clean = String::new();
-        let mut c = css;
-        while let Some(o) = c.find("/*") {
-            clean.push_str(&c[..o]);
-            c = c[o..].find("*/").map_or("", |e| &c[o + e + 2..]);
-        }
-        clean.push_str(c);
-        for rule in clean.split('}') {
-            let Some((sel, decls)) = rule.split_once('{') else { continue };
-            for s in sel.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-                if !FRAME.contains(&s) {
+        for (sel, decls) in css_rules(&body[..end]) {
+            // The faces are the frame's: theme.toml holds no face, and a component's sheet is refused one.
+            if sel == "@font-face" {
+                continue;
+            }
+            if let Some(name) = sel.strip_prefix("@keyframes ") {
+                if !FRAME_KEYFRAMES.contains(&name.trim()) {
+                    out.push(format!("index.html: `{sel}` is a component's (its sheet keeps its own keyframes)"));
+                }
+                continue;
+            }
+            if sel.starts_with('@') {
+                out.push(format!("index.html: `{sel}` is no frame's at-rule"));
+                continue;
+            }
+            for s in selectors(&sel) {
+                if !FRAME.contains(&s.as_str()) && !FRAME_MARGIN.iter().any(|(m, _)| *m == s) {
                     out.push(format!("index.html: `{s}` is a component's rule (or no frame's): it belongs in the component's <style>"));
                 }
             }
-            if decls.split(';').any(|d| d.trim_start().starts_with("--")) {
-                out.push(format!("index.html: `{}` defines a token: the tokens are ui/theme.toml's", sel.trim()));
+            for d in decls.split(';').map(str::trim).filter(|d| d.starts_with("--")) {
+                let name = d.split(':').next().unwrap_or(d).trim();
+                if !FRAME_TOKENS.contains(&name) {
+                    out.push(format!("index.html: `{sel}` defines {name}: the tokens are ui/theme.toml's"));
+                }
             }
         }
         rest = &body[end..];
@@ -2025,7 +2208,21 @@ fn the_look_is_the_components_and_the_themes() {
     let got = frame_breaks(bad);
     assert!(got.iter().any(|b| b.contains(".board-row")) && got.iter().any(|b| b.contains(":root")), "{got:?}");
     assert!(frame_breaks("<link rel=\"modulepreload\" href=\"x\"><link rel=\"stylesheet\" href=\"/app/{{UI_VERSION}}/theme.css\">").iter().any(|b| b.contains("first")));
-    let theme = std::fs::read_to_string(root.join("ui/theme.toml")).expect("ui/theme.toml holds the tokens");
+    // A rule inside a media query is read as any other; the frame's layout tokens, faces and keyframes are its own.
+    let link = "<link rel=\"stylesheet\" href=\"/app/{{UI_VERSION}}/theme.css\">";
+    let framed = format!("{link}<style>@font-face {{ font-family: \"A\"; src: url(x) }} :root {{ --side: 224px; --foot: 0px; }} @media (max-width: 720px) {{ :root, :root.thin {{ --side: 0px; }} }} :root:not(:has(body > app-frame, .app-top)) {{ --side: 0px !important; }} @keyframes vt-in {{ from {{ opacity: 0; }} }} ::view-transition-old(root) {{ animation: vt-out 1s; }}</style>");
+    assert_eq!(frame_breaks(&framed), Vec::<String>::new());
+    let unframed = format!("{link}<style>@media (max-width: 720px) {{ .row {{ height: 2px; }} :root {{ --m-small: 1s; }} }} @keyframes spin {{ to {{ opacity: 1; }} }} @property --x {{ syntax: '*'; }}</style>");
+    assert_eq!(
+        frame_breaks(&unframed),
+        [
+            "index.html: `.row` is a component's rule (or no frame's): it belongs in the component's <style>",
+            "index.html: `:root` defines --m-small: the tokens are ui/theme.toml's",
+            "index.html: `@keyframes spin` is a component's (its sheet keeps its own keyframes)",
+            "index.html: `@property --x` is no frame's at-rule",
+        ]
+    );
+    let theme =std::fs::read_to_string(root.join("ui/theme.toml")).expect("ui/theme.toml holds the tokens");
     for t in ["\"--bg\"", "\"--panel\"", "\"--ink\"", "\"--muted\"", "\"--line\"", "\"--accent\"", "\"--hover\"", "\"--warn\"", "\"--pitch\""] {
         assert!(theme.contains(t), "ui/theme.toml keeps {t}");
     }
@@ -2047,8 +2244,9 @@ fn the_look_is_the_components_and_the_themes() {
 /// from `<name>.svelte`, the sheet aside) the sheet does not
 /// import as `plexus-ui:<name>`, and the route that is not `#/sheet`'s.
 /// STUDIO-12: `#/sheet` draws `page-sheet`, the page that places the
-/// sheet — the one component the sheet does not place (it would hold itself).
-fn sheet_breaks(names: &[String], sheet: &str, routes: &str, slots: &Value) -> Vec<String> {
+/// sheet — the one component the sheet does not place (it would hold itself);
+/// APP-120: inside app-frame, which places it (`framed`, its [`frame_pages`]).
+fn sheet_breaks(names: &[String], sheet: &str, routes: &str, slots: &Value, framed: &[(String, String)]) -> Vec<String> {
     let mut out = Vec::new();
     for n in names.iter().filter(|n| *n != "sheet-page" && *n != "page-sheet") {
         let placed_by_slot = slots["sheet-page"][n].as_str() == Some(n.as_str())
@@ -2059,7 +2257,7 @@ fn sheet_breaks(names: &[String], sheet: &str, routes: &str, slots: &Value) -> V
         }
     }
     let routes: Value = serde_json::from_str(routes).unwrap_or_else(|e| panic!("routes.json: {e}"));
-    if routes.get("#/sheet").and_then(Value::as_str) != Some("page-sheet") {
+    if routed_page(&routes, framed, "#/sheet").as_deref() != Some("page-sheet") {
         out.push("ui/routes.json: #/sheet is not page-sheet".into());
     }
     out
@@ -2081,9 +2279,12 @@ fn every_component_is_on_the_sheet() {
     // The check reads what it is given.
     let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     let sheet = "<script>\n  import Rows from \"plexus-ui:board-rows\";\n</script>\n";
-    assert_eq!(sheet_breaks(&names(&["board-rows", "sheet-page"]), sheet, r##"{"#/sheet":"page-sheet"}"##, &Value::Null), Vec::<String>::new());
+    assert_eq!(sheet_breaks(&names(&["board-rows", "sheet-page"]), sheet, r##"{"#/sheet":"page-sheet"}"##, &Value::Null, &[]), Vec::<String>::new());
+    let framed = [("#/sheet".to_string(), "page-sheet".to_string())];
+    assert_eq!(sheet_breaks(&names(&["board-rows"]), sheet, r##"{"#/sheet":"app-frame"}"##, &Value::Null, &framed), Vec::<String>::new());
+    assert_eq!(sheet_breaks(&names(&["board-rows"]), sheet, r##"{"#/sheet":"app-frame"}"##, &Value::Null, &[]), ["ui/routes.json: #/sheet is not page-sheet"]);
     assert_eq!(
-        sheet_breaks(&names(&["board-rows", "nav-tree"]), sheet, "{}", &Value::Null),
+        sheet_breaks(&names(&["board-rows", "nav-tree"]), sheet, "{}", &Value::Null, &[]),
         ["ui/src/sheet-page.svelte places no nav-tree (import … from \"plexus-ui:nav-tree\")", "ui/routes.json: #/sheet is not page-sheet"]
     );
     // Then the real sheet: every component and every layout.
@@ -2091,7 +2292,8 @@ fn every_component_is_on_the_sheet() {
     let sheet = std::fs::read_to_string(root.join("ui/src/sheet-page.svelte")).expect("ui/src/sheet-page.svelte: the sheet (SURFACE-10)");
     let routes = std::fs::read_to_string(root.join("ui/routes.json")).unwrap();
     let slots = serde_json::from_slice(&std::fs::read(root.join("ui/slots.json")).unwrap()).unwrap();
-    let broken = sheet_breaks(&component_names(&root), &sheet, &routes, &slots);
+    let framed = frame_pages(&std::fs::read_to_string(root.join("ui/src/app-frame.svelte")).unwrap_or_default());
+    let broken = sheet_breaks(&component_names(&root), &sheet, &routes, &slots, &framed);
     assert!(broken.is_empty(), "SURFACE-10: a component missing from the sheet:\n  {}", broken.join("\n  "));
 }
 
@@ -2169,10 +2371,42 @@ fn style_of(src: &str) -> String {
     clean
 }
 
+/// The tokens a component sets at run time on an element it draws, read by
+/// it or by a component inside it — measured or picked, so no theme value
+/// could stand for them; every reader but note-marker's own gives a fallback
+/// for where none is set. Each: the token, the components that set it
+/// (`style:--name=` or `setProperty("--name"`), and why.
+const RUNTIME_TOKENS: [(&str, &[&str], &str); 3] = [
+    ("--page-height", &["app-frame.svelte"], "APP-120: the height under the frame's top, measured; a page drawn alone falls back to 100dvh less --foot"),
+    ("--artifact-limit", &["comment-thread.svelte", "body-renderer.svelte"], "APP-137: a message's artifacts' height, from the chat's measured size or the body's bounds"),
+    ("--swatch", &["note-marker.svelte"], "a marker swatch's colour: the theme token it names, on its own button"),
+];
+
+/// What keeps [`RUNTIME_TOKENS`] true: a listed setter missing, or one that no
+/// longer sets its token.
+fn runtime_token_breaks(sources: &[(String, String)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (token, setters, _) in RUNTIME_TOKENS {
+        for f in setters {
+            match sources.iter().find(|(n, _)| n == f) {
+                None => out.push(format!("ui/src/{f} is missing: it set {token}")),
+                Some((_, src)) if !src.contains(&format!("style:{token}=")) && !src.contains(&format!("setProperty(\"{token}\"")) => {
+                    out.push(format!("ui/src/{f} no longer sets {token} (style:{token}= or setProperty): RUNTIME_TOKENS names it"))
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    out
+}
+
 /// SURFACE-10: each `var(--name` of a component's sheet that the theme does
-/// not define (nor the sheet itself, as `--name:`).
+/// not define (nor the sheet itself, as `--name:`), the frame's layout
+/// tokens ([`FRAME_TOKENS`]) and the ones set at run time
+/// ([`RUNTIME_TOKENS`]) aside.
 fn token_breaks(sources: &[(String, String)], theme: &str) -> Vec<String> {
-    let defined: Vec<String> = theme_tokens(theme).into_iter().map(|(_, n, _)| n).collect();
+    let mut defined: Vec<String> = theme_tokens(theme).into_iter().map(|(_, n, _)| n).collect();
+    defined.extend(FRAME_TOKENS.iter().chain(RUNTIME_TOKENS.iter().map(|(t, _, _)| t)).map(|t| t.to_string()));
     let mut out = Vec::new();
     for (f, src) in sources {
         let css = style_of(src);
@@ -2244,6 +2478,14 @@ fn the_tokens_are_whole() {
     assert!(theme_breaks("").iter().any(|b| b.contains("--st-epic-bg")));
     let given = |c: &[(&str, &str)]| c.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
     assert_eq!(token_breaks(&given(&[("a.svelte", "<style>.a { color: var(--ink); --w: 2px; width: var(--w); background: var(--nope, var(--bg)) }</style>")]), "\"--ink\" = ['#000000', 'x']\n\"--bg\" = ['#000000', 'x']\n"), ["ui/src/a.svelte: var(--nope) — no such token in ui/theme.toml"]);
+    assert_eq!(token_breaks(&given(&[("a.svelte", "<style>.a { height: var(--page-height); padding: var(--side) }</style>")]), ""), Vec::<String>::new());
+    assert_eq!(
+        runtime_token_breaks(&given(&[("app-frame.svelte", "<div style:--page-height={h}></div>"), ("comment-thread.svelte", "<p/>"), ("note-marker.svelte", "<b style:--swatch={c}></b>")])),
+        [
+            "ui/src/comment-thread.svelte no longer sets --artifact-limit (style:--artifact-limit= or setProperty): RUNTIME_TOKENS names it",
+            "ui/src/body-renderer.svelte is missing: it set --artifact-limit",
+        ]
+    );
     assert_eq!(
         alias_breaks(&given(&[("a.svelte", "<style>.r:hover, .r:global([data-sheet~=hover]) { } .r[data-selected] { }</style>"), ("b.rhx", "<p/>")])),
         ["ui/src/a.svelte: draws selected ([data-selected) and no [data-sheet~=selected]"]
@@ -2260,7 +2502,8 @@ fn the_tokens_are_whole() {
         .flat_map(|n| [format!("{n}.rhx"), format!("{n}.svelte")])
         .filter_map(|f| std::fs::read_to_string(root.join("ui/src").join(&f)).ok().map(|t| (f, t)))
         .collect();
-    let broken = token_breaks(&sources, &theme);
+    let mut broken = token_breaks(&sources, &theme);
+    broken.extend(runtime_token_breaks(&sources));
     assert!(broken.is_empty(), "SURFACE-10: a component paints with a token the theme lacks:\n  {}", broken.join("\n  "));
     let broken = alias_breaks(&sources);
     assert!(broken.is_empty(), "SURFACE-10: a state the sheet cannot hold:\n  {}", broken.join("\n  "));
@@ -2273,12 +2516,12 @@ fn the_tokens_are_whole() {
 /// marks. Each page (its name holds a hyphen, as a component's must:
 /// `page-<name>`, `ui/src/page-<name>.svelte`), the routes that draw it and
 /// the components it places (`import Head from "plexus-ui:ticket-head"`, a
-/// bound mark the host fills). The first ten are the app's pages (EDITOR-4:
+/// bound mark the host fills). The first twelve are the app's pages (EDITOR-4:
 /// `page-editor` at `#/`, V2-29, NOTES-3: a note at `#/note/:note` (and at
 /// `#/doc/:doc`, its link before); the board at
-/// `#/board`) and carry the app's top (`<div data-slot="top">`, app-top by
-/// `slots.json`) and the palette its jump button opens (`<div
-/// data-slot="palette">`, jump-palette-sv); the rest draw one component
+/// `#/board`), drawn inside app-frame (APP-120: its `top` is the app's
+/// top, app-top by `slots.json`; [`APP_FRAME`]) and carrying the palette its
+/// jump button opens (`<div data-slot="palette">`, jump-palette-sv); the rest draw one component
 /// alone for its browser cases. V2-25: `page-epics` (`#/epics`) and
 /// `page-me` (`#/me`) went with the `epics` activation and the owner's call
 /// on `session`'s page.
@@ -2304,8 +2547,103 @@ const PAGES: [(&str, &[&str], &[&str]); 18] = [
     ("page-counts", &["#/counts/:filter"], &["nav-counts"]),
 ];
 
-/// The app's pages: [`PAGES`]' first nine, each with the top.
+/// The app's pages: [`PAGES`]' first twelve, each drawn inside the app's
+/// frame (APP-120: app-frame, whose `top` is the app's top) and carrying the
+/// palette its jump button opens.
 const APP_PAGES: usize = 12;
+
+/// APP-120: the frame every route of the app draws — app-frame, a svelte/1
+/// layout: its `top` section the app's top (app-top by `slots.json`, the
+/// sidebar and the phone bar, SURFACE-2), and under it the page its
+/// `framePages` names for the route, placed by a mark (`data-slot="page"
+/// data-component={drawn.page}`), so only the page changes as the address
+/// does. Each of those pages is also drawn alone at `#/alone/…` (the same
+/// route under `#/alone`), for a frame or a test that wants it without the top.
+const APP_FRAME: &str = "app-frame";
+
+/// The routes app-frame places a page for and the page each names: its
+/// `framePages = { "#/route": "page", … }` (one entry a line).
+fn frame_pages(src: &str) -> Vec<(String, String)> {
+    let Some(at) = src.find("framePages = {") else { return Vec::new() };
+    let body = &src[at..];
+    let body = &body[..body.find("};").unwrap_or(body.len())];
+    body.lines()
+        .filter_map(|l| {
+            let q: Vec<&str> = l.split('"').collect();
+            (q.len() >= 5 && q[2].trim() == ":").then(|| (q[1].to_string(), q[3].to_string()))
+        })
+        .collect()
+}
+
+/// The page `route` draws: what `routes.json` names, or — where that is
+/// [`APP_FRAME`] — the page the frame places for it (`pages`, its
+/// [`frame_pages`]), said "app-frame placing nothing" when it names none.
+fn routed_page(routes: &Value, pages: &[(String, String)], route: &str) -> Option<String> {
+    let c = routes.get(route)?.as_str()?;
+    if c != APP_FRAME {
+        return Some(c.to_string());
+    }
+    Some(pages.iter().find(|(r, _)| r == route).map_or_else(|| format!("{APP_FRAME} placing nothing"), |(_, p)| p.clone()))
+}
+
+/// What APP-120 finds wrong with the frame, given the sources, `routes.json`
+/// and `slots.json`: app-frame missing or not svelte/1; a route that draws it
+/// and that its `framePages` does not name, or the reverse; a page it names
+/// that is no component, or that `#/alone/…` does not draw alone; its `top`
+/// not marked or not app-top by default; its page not placed by a mark; and
+/// the nav (nav-tree-sv, board-frame's `nav` once) not placed by app-top.
+fn app_frame_breaks(sources: &[(String, String)], routes: &str, slots: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let text = |f: &str| sources.iter().find(|(n, _)| n == f).map(|(_, t)| t.as_str());
+    let routes: Value = serde_json::from_str(routes).unwrap_or_else(|e| panic!("routes.json: {e}"));
+    let slots: Value = serde_json::from_str(slots).unwrap_or_else(|e| panic!("slots.json: {e}"));
+    let Some(frame) = text(&format!("{APP_FRAME}.svelte")) else {
+        return vec![format!("ui/src/{APP_FRAME}.svelte is missing (the frame the app's pages are drawn in)")];
+    };
+    if !real_svelte(frame) {
+        out.push(format!("ui/src/{APP_FRAME}.svelte is not real Svelte (svelte/1: <script module> export const uses = [...])"));
+    }
+    let pages = frame_pages(frame);
+    if pages.is_empty() {
+        out.push(format!("ui/src/{APP_FRAME}.svelte names no page (framePages = {{ \"#/route\": \"page\", … }})"));
+    }
+    for (route, c) in routes.as_object().into_iter().flatten().filter_map(|(r, v)| v.as_str().map(|c| (r, c))) {
+        if c == APP_FRAME && !pages.iter().any(|(r, _)| r == route) {
+            out.push(format!("routes.json: {route} draws {APP_FRAME}, whose framePages names no page for it"));
+        }
+    }
+    for (route, page) in &pages {
+        let have = routes.get(route).and_then(Value::as_str);
+        if have != Some(APP_FRAME) {
+            out.push(format!("ui/src/{APP_FRAME}.svelte places {page} at {route}, which routes.json draws as {}, not {APP_FRAME}", have.unwrap_or("nothing")));
+        }
+        if text(&format!("{page}.svelte")).is_none() {
+            out.push(format!("ui/src/{APP_FRAME}.svelte places {page} at {route}, and ui/src holds no {page}.svelte"));
+        }
+        let alone = format!("#/alone/{}", route.trim_start_matches("#/"));
+        let have = routes.get(&alone).and_then(Value::as_str);
+        if have != Some(page.as_str()) {
+            out.push(format!("routes.json: {alone} draws {}, not {page} (what {APP_FRAME} places at {route}, alone)", have.unwrap_or("nothing")));
+        }
+    }
+    let code = svelte_code(frame);
+    if !code.contains("data-slot=\"top\"") {
+        out.push(format!("ui/src/{APP_FRAME}.svelte marks no section top (<div data-slot=\"top\" …>)"));
+    }
+    if !code.contains("data-slot=\"page\" data-component={drawn.page}") {
+        out.push(format!("ui/src/{APP_FRAME}.svelte places no page (<div data-slot=\"page\" data-component={{drawn.page}} …>)"));
+    }
+    let top = slots.get(APP_FRAME).and_then(|l| l.get("top")).and_then(Value::as_str);
+    if top != Some("app-top") {
+        out.push(format!("slots.json: {APP_FRAME}'s top defaults to {}, not app-top", top.unwrap_or("nothing")));
+    }
+    match text("app-top.svelte") {
+        Some(t) if bound_imports(&svelte_code(t)).iter().any(|i| i == "nav-tree-sv") => {}
+        Some(_) => out.push("ui/src/app-top.svelte places no nav-tree-sv (import … from \"plexus-ui:nav-tree-sv\"): the nav is the sidebar's".into()),
+        None => out.push("ui/src/app-top.svelte is missing (the app's top, app-frame's top)".into()),
+    }
+    out
+}
 
 /// The components a svelte/1 source places by their bound marks
 /// (FRAME-29: `import X from "plexus-ui:<name>"`), by name.
@@ -2320,18 +2658,20 @@ fn bound_imports(src: &str) -> Vec<String> {
 /// What STUDIO-12 and SV-4 find wrong, given the sources in `ui/src` (file
 /// name → text), `routes.json` and `slots.json`: a route's page that places
 /// no component (no bound mark, no section); a page of [`PAGES`] missing,
-/// not real Svelte, not routed as the table says, not a `<section
-/// class="page page-…">`, not placing one of its components by its bound
-/// mark, or placing one that is not svelte/1; an app page without its top
-/// and palette (`data-slot="top"`, app-top by default; `data-slot="palette"`,
-/// jump-palette-sv); and a placed component that kept the page's chrome —
-/// the board link (`data-back`, app-top's now) or the palette's mark
-/// (`plexus-ui:jump-palette…`, the page's `palette` section now).
+/// not real Svelte, not routed as the table says (directly, or through
+/// app-frame placing it), not a `<section class="page page-…">`, not placing
+/// one of its components by its bound mark, or placing one that is not
+/// svelte/1; an app page not drawn inside app-frame at its routes (APP-120:
+/// the app's top is the frame's) or without its palette
+/// (`data-slot="palette"`, jump-palette-sv); and a placed component that kept
+/// the page's chrome — the board link (`data-back`, app-top's now) or the
+/// palette's mark (`plexus-ui:jump-palette…`, the page's `palette` section now).
 fn page_breaks(sources: &[(String, String)], routes: &str, slots: &str) -> Vec<String> {
     let mut out = Vec::new();
     let text = |f: &str| sources.iter().find(|(n, _)| n == f).map(|(_, t)| t.as_str());
     let routes: Value = serde_json::from_str(routes).unwrap_or_else(|e| panic!("routes.json: {e}"));
     let slots: Value = serde_json::from_str(slots).unwrap_or_else(|e| panic!("slots.json: {e}"));
+    let framed = text(&format!("{APP_FRAME}.svelte")).map(frame_pages).unwrap_or_default();
     for (route, c) in routes.as_object().into_iter().flatten().filter_map(|(r, v)| v.as_str().map(|c| (r, c))) {
         if let Some(t) = text(&format!("{c}.svelte")) {
             let code = svelte_code(t);
@@ -2350,9 +2690,11 @@ fn page_breaks(sources: &[(String, String)], routes: &str, slots: &str) -> Vec<S
             out.push(format!("ui/src/{page}.svelte is not real Svelte (svelte/1: <script module> export const uses = [...])"));
         }
         for route in *at {
-            let have = routes.get(route).and_then(Value::as_str);
-            if have != Some(page) {
-                out.push(format!("routes.json: {route} draws {}, not {page}", have.unwrap_or("nothing")));
+            let have = routed_page(&routes, &framed, route);
+            if have.as_deref() != Some(page) {
+                out.push(format!("routes.json: {route} draws {}, not {page}", have.as_deref().unwrap_or("nothing")));
+            } else if i < APP_PAGES && routes.get(route).and_then(Value::as_str) != Some(APP_FRAME) {
+                out.push(format!("routes.json: {route} draws {page} alone, not inside {APP_FRAME} (the app's top is the frame's, APP-120)"));
             }
         }
         if !code.contains(&format!("class=\"page {page}\"")) {
@@ -2377,14 +2719,12 @@ fn page_breaks(sources: &[(String, String)], routes: &str, slots: &str) -> Vec<S
             }
         }
         if i < APP_PAGES {
-            for (slot, want) in [("top", "app-top"), ("palette", "jump-palette-sv")] {
-                if !code.contains(&format!("data-slot=\"{slot}\"")) {
-                    out.push(format!("ui/src/{page}.svelte marks no section {slot} (<div data-slot=\"{slot}\" …>)"));
-                }
-                let have = slots.get(page).and_then(|l| l.get(slot)).and_then(Value::as_str);
-                if have != Some(want) {
-                    out.push(format!("slots.json: {page}'s {slot} defaults to {}, not {want}", have.unwrap_or("nothing")));
-                }
+            if !code.contains("data-slot=\"palette\"") {
+                out.push(format!("ui/src/{page}.svelte marks no section palette (<div data-slot=\"palette\" …>)"));
+            }
+            let have = slots.get(page).and_then(|l| l.get("palette")).and_then(Value::as_str);
+            if have != Some("jump-palette-sv") {
+                out.push(format!("slots.json: {page}'s palette defaults to {}, not jump-palette-sv", have.unwrap_or("nothing")));
             }
         }
     }
@@ -2394,41 +2734,53 @@ fn page_breaks(sources: &[(String, String)], routes: &str, slots: &str) -> Vec<S
 #[test]
 fn every_route_is_a_page() {
     // The check reads what it is given: a page per route of the table, each
-    // placing its components; then a page placing nothing, a missing one, a
-    // component kept chrome.
+    // placing its components, the app's pages inside app-frame; then a page
+    // placing nothing, a missing one, a component kept chrome.
     let head = "<script module>\n  export const uses = [];\n</script>\n";
     let sv = |extra: &str| format!("{head}<p{extra}/>\n");
     let mut good: Vec<(String, String)> = Vec::new();
     let mut routes = serde_json::Map::new();
     let mut slots = serde_json::Map::new();
+    let mut frame_lines = String::new();
     for (i, (page, at, places)) in PAGES.iter().enumerate() {
-        let top = if i < APP_PAGES { "<div data-slot=\"top\"></div><div data-slot=\"palette\"></div>" } else { "" };
+        let palette = if i < APP_PAGES { "<div data-slot=\"palette\"></div>" } else { "" };
         let imports: String = places.iter().enumerate().map(|(n, c)| format!("  import C{n} from \"plexus-ui:{c}\";\n")).collect();
         let marks: String = (0..places.len()).map(|n| format!("<C{n} {{id}}/>")).collect();
-        good.push((format!("{page}.svelte"), format!("{head}<script>\n{imports}</script>\n<section class=\"page {page}\">{top}{marks}</section>\n")));
+        good.push((format!("{page}.svelte"), format!("{head}<script>\n{imports}</script>\n<section class=\"page {page}\">{palette}{marks}</section>\n")));
         for c in *places {
             if !good.iter().any(|(f, _)| f == &format!("{c}.svelte")) {
                 good.push((format!("{c}.svelte"), sv("")));
             }
         }
         for r in *at {
-            routes.insert(r.to_string(), Value::from(*page));
+            if i < APP_PAGES {
+                routes.insert(r.to_string(), Value::from(APP_FRAME));
+                routes.insert(format!("#/alone/{}", r.trim_start_matches("#/")), Value::from(*page));
+                frame_lines += &format!("    \"{r}\": \"{page}\",\n");
+            } else {
+                routes.insert(r.to_string(), Value::from(*page));
+            }
         }
         if i < APP_PAGES {
-            slots.insert(page.to_string(), serde_json::json!({ "top": "app-top", "palette": "jump-palette-sv" }));
+            slots.insert(page.to_string(), serde_json::json!({ "palette": "jump-palette-sv" }));
         }
     }
-    good.push(("board-frame.svelte".into(), format!("{head}<div data-slot=\"top\"></div>")));
-    routes.insert("#/board".into(), Value::from("board-frame")); // EDITOR-4: the board; `#/` is page-editor's, from the table
+    let frame = format!("<script module>\n  export const uses = [];\n  export const framePages = {{\n{frame_lines}  }};\n</script>\n<div data-slot=\"top\"></div>\n<div data-slot=\"page\" data-component={{drawn.page}}></div>\n");
+    assert_eq!(frame_pages(&frame).len(), PAGES[..APP_PAGES].iter().map(|(_, at, _)| at.len()).sum::<usize>());
+    good.push((format!("{APP_FRAME}.svelte"), frame.clone()));
+    good.push(("app-top.svelte".into(), format!("{head}<script>\n  import Nav from \"plexus-ui:nav-tree-sv\";\n</script>\n<Nav/>\n")));
+    slots.insert(APP_FRAME.into(), serde_json::json!({ "top": "app-top" }));
+    good.push(("board-frame.svelte".into(), format!("{head}<div data-slot=\"bar\"></div>")));
     routes.insert("#/rhx/ticket/:id".into(), Value::from("page-ticket"));
     let (r, s) = (Value::Object(routes.clone()).to_string(), Value::Object(slots.clone()).to_string());
     assert_eq!(page_breaks(&good, &r, &s), Vec::<String>::new());
+    assert_eq!(app_frame_breaks(&good, &r, &s), Vec::<String>::new());
 
     let mut bad = good.clone();
     bad.retain(|(f, _)| f != "page-orgs.svelte");
     for (f, t) in bad.iter_mut() {
         match f.as_str() {
-            "page-ticket.svelte" => *t = t.replace("  import C5 from \"plexus-ui:ticket-commits\";\n", "").replace("<div data-slot=\"top\"></div>", ""),
+            "page-ticket.svelte" => *t = t.replace("  import C5 from \"plexus-ui:ticket-commits\";\n", "").replace("<div data-slot=\"palette\"></div>", ""),
             "page-releases.svelte" => *t = t.replace("class=\"page page-releases\"", "class=\"releases\""),
             "work-ready.svelte" => *t = sv(" data-back").replace("[]", "[]; // \"plexus-ui:jump-palette-sv\""),
             "page-counts.svelte" => *t = format!("{head}<section class=\"page page-counts\"><p/></section>"),
@@ -2438,34 +2790,56 @@ fn every_route_is_a_page() {
     bad.push(("ticket-page-sv.svelte".into(), sv("")));
     let mut routes2 = routes.clone();
     routes2.insert("#/sv/ticket/:id".into(), Value::from("ticket-page-sv"));
+    routes2.insert("#/users".into(), Value::from("page-users"));
     let mut slots2 = slots.clone();
-    slots2.insert("page-ready".into(), serde_json::json!({ "top": "board-layout-sv" }));
-    slots2.insert("page-releases".into(), serde_json::json!({ "top": "app-top" }));
-    let mut got = page_breaks(&bad, &Value::Object(routes2).to_string(), &Value::Object(slots2).to_string());
+    slots2.insert("page-ready".into(), serde_json::json!({ "palette": "board-layout-sv" }));
+    slots2.insert("page-releases".into(), serde_json::json!({}));
+    let (r2, s2) = (Value::Object(routes2).to_string(), Value::Object(slots2).to_string());
+    let mut got = page_breaks(&bad, &r2, &s2);
     got.sort();
     let mut want = vec![
         "ui/src/ticket-page-sv.svelte, #/sv/ticket/:id's page, places no component: a page is a component of components",
         "routes.json: #/sv/ticket/:id draws ticket-page-sv, not page-ticket",
+        "routes.json: #/users draws page-users alone, not inside app-frame (the app's top is the frame's, APP-120)",
         "ui/src/page-counts.svelte, #/counts/:filter's page, places no component: a page is a component of components",
         "ui/src/page-counts.svelte places no nav-counts (import … from \"plexus-ui:nav-counts\")",
         "ui/src/page-releases.svelte: no <section class=\"page page-releases\">",
         "ui/src/page-orgs.svelte is missing (the page of #/orgs)",
         "ui/src/page-ticket.svelte places no ticket-commits (import … from \"plexus-ui:ticket-commits\")",
-        "ui/src/page-ticket.svelte marks no section top (<div data-slot=\"top\" …>)",
-        "slots.json: page-ready's top defaults to board-layout-sv, not app-top",
-        "slots.json: page-ready's palette defaults to nothing, not jump-palette-sv",
+        "ui/src/page-ticket.svelte marks no section palette (<div data-slot=\"palette\" …>)",
+        "slots.json: page-ready's palette defaults to board-layout-sv, not jump-palette-sv",
         "slots.json: page-releases's palette defaults to nothing, not jump-palette-sv",
         "ui/src/work-ready.svelte keeps the page's chrome (`data-back`): it is page-ready's",
         "ui/src/work-ready.svelte keeps the page's chrome (`\"plexus-ui:jump-palette`): it is page-ready's",
     ];
     want.sort();
     assert_eq!(got, want);
+    // The frame and the routes disagree; a page it names is not drawn alone; its top is another's; the nav is gone.
+    let mut routes3 = routes.clone();
+    routes3.insert("#/quota".into(), Value::from(APP_FRAME));
+    routes3.insert("#/ready".into(), Value::from("page-ready"));
+    routes3.remove("#/alone/orgs");
+    let mut slots3 = slots.clone();
+    slots3.insert(APP_FRAME.into(), serde_json::json!({ "top": "board-layout-sv" }));
+    let navless: Vec<(String, String)> = good.iter().map(|(f, t)| (f.clone(), if f == "app-top.svelte" { sv("") } else { t.clone() })).collect();
+    assert_eq!(
+        app_frame_breaks(&navless, &Value::Object(routes3).to_string(), &Value::Object(slots3).to_string()),
+        [
+            "routes.json: #/quota draws app-frame, whose framePages names no page for it",
+            "ui/src/app-frame.svelte places page-ready at #/ready, which routes.json draws as page-ready, not app-frame",
+            "routes.json: #/alone/orgs draws nothing, not page-orgs (what app-frame places at #/orgs, alone)",
+            "slots.json: app-frame's top defaults to board-layout-sv, not app-top",
+            "ui/src/app-top.svelte places no nav-tree-sv (import … from \"plexus-ui:nav-tree-sv\"): the nav is the sidebar's",
+        ]
+    );
 
     // Then menger's own.
     let root = root();
     let src = root.join("ui/src");
     let sources: Vec<(String, String)> = names_in(&src).into_iter().filter(|f| f.ends_with(".svelte")).map(|f| (f.clone(), std::fs::read_to_string(src.join(&f)).unwrap())).collect();
     let read = |f: &str| std::fs::read_to_string(root.join(f)).unwrap_or_else(|e| panic!("{f}: {e}"));
-    let broken = page_breaks(&sources, &read("ui/routes.json"), &read("ui/slots.json"));
-    assert!(broken.is_empty(), "STUDIO-12, SV-4: every route is a page placing its components:\n  {}", broken.join("\n  "));
+    let (routes, slots) = (read("ui/routes.json"), read("ui/slots.json"));
+    let mut broken = page_breaks(&sources, &routes, &slots);
+    broken.extend(app_frame_breaks(&sources, &routes, &slots));
+    assert!(broken.is_empty(), "STUDIO-12, SV-4, APP-120: every route is a page placing its components:\n  {}", broken.join("\n  "));
 }

@@ -235,7 +235,7 @@
   .chat .about { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font:11px/1.4 var(--mono); color:var(--muted); }
   .chat header button { flex:none; min-width:28px; height:28px; padding:0 6px; font:15px/1 var(--font-text); color:var(--muted); background:none; border:1px solid transparent; border-radius:var(--radius-sm); cursor:pointer; }
   .chat header button.word, .chat[data-phone] header button.word { font:12px/1 var(--font-text); margin-right:6px; }
-  .chat header button:hover { border-color:var(--line); color:var(--ink); }
+  .chat header button:hover, .chat header button:global([data-sheet~=hover]) { border-color:var(--line); color:var(--ink); }
   .chat[data-phone] header { padding:6px 6px 6px 12px; padding-top:max(6px, env(safe-area-inset-top)); }
   .chat[data-phone] header button { min-width:44px; height:44px; font-size:20px; }
   .chat .talk { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; overflow-x:hidden; padding:10px 12px; }
@@ -263,10 +263,10 @@
   .chat footer textarea { flex:1; min-width:0; box-sizing:border-box; max-height:9em; padding:6px 8px; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); resize:none; }
   .chat[data-phone] footer textarea { min-height:44px; padding:10px; }
   .chat footer .send { flex:none; height:32px; padding:0 10px; font:13px var(--font-text); color:var(--bg); background:var(--ink); border:1px solid var(--ink); border-radius:var(--radius-sm); cursor:pointer; }
-  .chat footer .send:disabled { opacity:.4; cursor:default; }
+  .chat footer .send:disabled, .chat footer .send:global([data-sheet~=disabled]) { opacity:.4; cursor:default; }
   .chat footer .pick { flex:none; position:relative; display:grid; place-items:center; width:32px; height:32px; font:18px/1 var(--font-text); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius-sm); cursor:pointer; overflow:hidden; }
   .chat footer .pick input { position:absolute; inset:0; opacity:0; cursor:pointer; font-size:0; }
-  .chat footer .pick:focus-within { box-shadow:0 0 0 2px var(--sel); }
+  .chat footer .pick:focus-within, .chat footer .pick:global([data-sheet~=focus]) { box-shadow:0 0 0 2px var(--sel); }
   .chat[data-phone] footer .pick { width:44px; height:44px; }
   .chat .media { flex:none; margin:0; padding:6px 12px; font:12px/1.4 var(--font-text); color:var(--muted); border-top:1px solid var(--line); overflow-wrap:anywhere; }
   .chat .media[data-chat-unsent] { color:var(--ink); }
