@@ -88,6 +88,7 @@ const PATHS: &[&str] = &[
     "shares",
     // STUDY-2: the study service.
     "study",
+    "threads",
 ];
 
 /// Whether `word` occurs in `text` as an identifier of its own, ignoring
