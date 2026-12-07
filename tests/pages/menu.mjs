@@ -57,7 +57,10 @@ export default async (ctx) => {
     await eventually(`${id}'s head`, async () => (await o.page.locator(`.ticket-head[data-menu-ticket="${id}"]`).count()) === 1, 20_000);
     return o;
   }
-  const items = (page) => menu(page).locator("[role^=menuitem]").evaluateAll((els) => els.map((e) => e.getAttribute("data-menu-item")));
+  // The ticket's part: every item but the field's, the link's, the image's and the page's own, which any spot has.
+  const items = (page) => menu(page).locator("[role^=menuitem]").evaluateAll((els) => els.filter((e) => !e.closest("[data-menu-part]")).map((e) => e.getAttribute("data-menu-item")));
+  const part = (page, name) => menu(page).locator(`[data-menu-part=${name}] [role^=menuitem]`).evaluateAll((els) => els.map((e) => e.getAttribute("data-menu-item")));
+  const PAGE = ["back", "forward", "reload", "copy-page-link"];
 
   await test("menu_sets_a_status_from_a_nav_row", async () => {
     const id = make("the glaze kiln");
@@ -174,13 +177,22 @@ export default async (ctx) => {
       assert(JSON.stringify(all) === JSON.stringify(["open", "open-tab", "copy-id", "copy-link"]), `the four reads alone: ${all}`);
       assert((await menu(page).locator("[data-menu-section]").count()) === 0, "no section part for a viewer");
       await shoot(page, "viewer");
-      // Nothing to offer (no ticket, no section a viewer may set): the browser's menu.
+      // No ticket and no section a viewer may set: still menger's menu (owner, 2026-12-06: "I click all over
+      // and still get the native right click"), the page's own part alone; never the browser's.
+      await page.keyboard.press("Escape");
       await page.locator(".board-head").first().click({ button: "right" });
-      await sleep(300);
-      assert((await menu(page).count()) === 0, "nothing to offer: menger's menu stays shut");
+      await eventually("menger's menu opens anywhere", async () => (await menu(page).count()) === 1, 3_000);
+      assert(JSON.stringify(await items(page)) === "[]", "no ticket part off a ticket");
+      assert(JSON.stringify(await part(page, "page")) === JSON.stringify(PAGE), `the page's own: ${await part(page, "page")}`);
       const last = await page.evaluate(() => window.__menu.at(-1));
-      assert(last?.prevented === false, "and the browser's menu was left to open");
+      assert(last?.prevented === true, "and the browser's menu was kept from opening");
       assert((await engineMenu(page).count()) === 0, "nor the engine's");
+      await page.keyboard.press("Escape");
+      // With Shift held, the browser's.
+      await page.locator(".board-head").first().click({ button: "right", modifiers: ["Shift"] });
+      await sleep(300);
+      assert((await menu(page).count()) === 0, "Shift + right click: menger's menu stays shut");
+      assert((await page.evaluate(() => window.__menu.at(-1)))?.prevented === false, "Shift + right click is the browser's");
     } finally {
       await context.close();
       sy("members", "revoke", "--principal", principal, "--scope", "*");
@@ -256,16 +268,32 @@ export default async (ctx) => {
     } finally { await context.close(); }
   });
 
-  await test("menu_leaves_the_search_field_to_the_browser", async () => {
+  await test("menu_in_a_field_cuts_copies_pastes_and_selects_all", async () => {
     const { page, context } = await open("#/board");
     try {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
       const field = page.locator("[data-form=search] input").first();
-      await field.click({ button: "right" });
-      await sleep(400);
-      assert((await menu(page).count()) === 0, "menger's menu did not open");
+      await field.fill("kiln glaze");
+      await field.evaluate((el) => el.setSelectionRange(0, 10));
+      // A right press on the selected words keeps them selected (one beside them moves the caret).
+      const fb = await field.boundingBox();
+      await page.mouse.click(fb.x + 24, fb.y + fb.height / 2, { button: "right" });
+      await eventually("menger's menu opens in a field", async () => (await menu(page).count()) === 1, 3_000);
+      // (The menu opens only after the browser's is prevented: the handler prevents it first.)
+      assert(JSON.stringify(await part(page, "field")) === JSON.stringify(["cut", "copy", "paste", "select-all"]), `the field's part: ${await part(page, "field")}`);
       assert((await engineMenu(page).count()) === 0, "nor the engine's");
-      const last = await page.evaluate(() => window.__menu.at(-1));
-      assert(last?.tag === "INPUT" && last.prevented === false, `the browser's menu was not prevented: ${JSON.stringify(last)}`);
+      // The right click moved no selection: Cut takes what was selected.
+      const sel = await field.evaluate((el) => [el.selectionStart, el.selectionEnd]);
+      assert(sel[0] === 0 && sel[1] === 10, `the selection stayed: ${sel}`);
+      await menu(page).locator("[data-menu-item=cut]").click();
+      await eventually("Cut takes the selection", async () => (await field.inputValue()) === "", 3_000);
+      assert((await page.evaluate(() => navigator.clipboard.readText())) === "kiln glaze", "and puts it on the clipboard");
+      await field.click({ button: "right" });
+      await menu(page).locator("[data-menu-item=paste]").click();
+      await eventually("Paste puts it back", async () => (await field.inputValue()) === "kiln glaze", 3_000);
+      await field.click({ button: "right" });
+      await menu(page).locator("[data-menu-item=select-all]").click();
+      await eventually("Select all selects the field", async () => (await field.evaluate((el) => el.selectionEnd - el.selectionStart)) === (await field.inputValue()).length, 3_000);
     } finally { await context.close(); }
   });
 

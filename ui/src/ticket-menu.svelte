@@ -13,9 +13,9 @@
      takes it when it goes. Anything else that wants a right click (editor-body's fold) claims it with
      `claimRightClick` and is asked first; nothing else in menger listens for `contextmenu`. It stops every right click before the engine's listener on the document
      hears it, so a plain right click never opens the engine's section menu; with Alt held it touches
-     nothing and the engine's menu opens as before. It leaves the browser its own menu — the event
-     stopped, never prevented — in a text field, a contenteditable or the editor (`.cm-editor`), on a
-     selection inside what was clicked, with Shift held, and where it has nothing to offer.
+     nothing and the engine's menu opens as before. The browser's own menu never opens but with Shift
+     held (owner, 2026-12-06: "I click all over and still get the native right click"): everywhere
+     else, this menu, in a field and on a selection too.
 
      What it offers, in order:
      - on a ticket — the nearest element carrying `data-menu-ticket` (the nav's rows, the board's, the
@@ -34,6 +34,13 @@
        The other components a section may take are not offered (SHELL.176-1: nothing says which a
        section can draw; offering all of them is how the nav broke on 2026-11-13). Alt + right
        click is the engine's menu, which still swaps one.
+     - then, wherever it is: in a field (an input, a textarea, a contenteditable, the editor) Cut, Copy,
+       Paste, Select all, done in that field with its selection put back; else on a selection, Copy; on a
+       link that is no ticket's, Open link, Open link in new tab, Copy link address; on an image, Open
+       image in new tab, Copy image address; and the page's own — Back, Forward, Reload, Copy page link —
+       in the window it came from. Marks: `[data-menu-part=field|selection|link|image|page]`, items
+       `cut|copy|paste|select-all|open-link|open-link-tab|copy-link-address|open-image-tab|
+       copy-image-address|back|forward|reload|copy-page-link`.
 
      The keyboard: the menu key or Shift+F10 (the browser's own context-menu keys, which reach the page
      as a `contextmenu` event on the focused element) open it at that element; focus goes to its
@@ -286,7 +293,7 @@
 
   const SAMPLE = { id: "SHEET-7", uid: null, title: "the kiln's second firing", status: "Coding", kind: "build", labels: ["needs-you"], archived: null };
   // The open menu: where, on what, how it was opened; null when closed.
-  let at = $state(sheet != null ? { x: 0, y: 0, keyboard: false, ref: SAMPLE.id, section: { layout: "page-ticket", slot: "nav" } } : null);
+  let at = $state(sheet != null ? { x: 0, y: 0, keyboard: false, ref: SAMPLE.id, section: { layout: "page-ticket", slot: "nav" }, page: { field: false, text: false, link: null, image: null } } : null);
   let t = $state(sheet != null ? SAMPLE : null); // the ticket, once got
   let missing = $state(false); // the ticket is none, or out of reach
   let may = $state(sheet != null ? Object.fromEntries(WRITES.map((m) => [m, true])) : {});
@@ -408,7 +415,6 @@
     // Asked first: what claimed the right click in the window it came from (the editor's fold, …).
     if (claimed(e)) return;
     let from = isEl(el) ? el : el?.parentElement;
-    if (browsers(from)) return;
     // On a canvas page's cover: what lies beneath it, in the page.
     const keyboard = e.button !== 2; // the menu key and Shift+F10 come as a right click on the focused element, its button not 2
     const under = keyboard ? null : through(from, e.clientX, e.clientY);
@@ -419,19 +425,88 @@
       cy = (cy - r.top) / s - f.clientTop;
       from = under.el;
       win = under.win;
-      if (browsers(from)) return;
     }
     const tk = ticketOf(from, named);
     const section = maySections ? sectionOf(from) : null;
-    if (!tk && !section) return; // nothing to offer: the browser's
+    // Everywhere menger's own menu (owner, 2026-12-06, of the browser's still opening: "I click all over and
+    // still get the native right click"): what the spot offers — a field, a selection, a link, an image — and
+    // the page's own, always. Shift + right click alone is the browser's.
     e.preventDefault();
+    spot = spotOf(from, win);
     if (keyboard) {
       const r = (tk?.el ?? from).getBoundingClientRect();
       cx = r.left + 8;
       cy = r.bottom;
     }
     const { x, y } = inTop(win, cx, cy);
-    show({ x, y, keyboard, win: win === window ? null : win, ref: tk?.ref ?? null, section: section ? { layout: section.layout, slot: section.slot, el: section.el } : null });
+    show({ x, y, keyboard, win: win === window ? null : win, ref: tk?.ref ?? null, section: section ? { layout: section.layout, slot: section.slot, el: section.el } : null,
+           page: { field: !!spot.field, text: !!spot.text, link: tk ? null : spot.link, image: spot.image } });
+  }
+
+  // ── What any spot offers ────────────────────────────────────────────────────────────────────
+  // The spot right-clicked, kept out of `$state` (elements, a range): the field and its selection to put
+  // back before a cut or a paste, the selected text, the link and the image under it, its window.
+  let spot = null;
+  function spotOf(el, win) {
+    let field = el?.closest?.(EDITABLE) ?? (el?.isContentEditable ? el : null);
+    if (field?.localName === "select") field = null;
+    if (field?.localName === "input" && field.selectionStart == null) field = null; // a box, a button: no text
+    if (field?.closest?.(".cm-editor")) field = field.closest(".cm-content") ?? field;
+    const plain = field && field.selectionStart != null;
+    const start = plain ? field.selectionStart : null, end = plain ? field.selectionEnd : null;
+    let text = "", range = null;
+    const sel = win?.getSelection?.();
+    if (plain) text = field.value.slice(start, end);
+    else if (sel && !sel.isCollapsed && sel.rangeCount) { text = sel.toString(); range = sel.getRangeAt(0).cloneRange(); }
+    if (!text.trim()) text = "";
+    const a = el?.closest?.("a[href]"), img = el?.closest?.("img[src]");
+    return { win, field, start, end, text, range,
+      link: a?.href && !/^javascript:/i.test(a.href) ? a.href : null, image: img ? (img.currentSrc || img.src) : null };
+  }
+  /** The field back in focus with the selection it had, in its own window. */
+  function refield(s) {
+    const f = s?.field;
+    if (!f?.isConnected) return false;
+    f.focus({ preventScroll: true });
+    if (s.start != null) f.setSelectionRange(s.start, s.end);
+    else if (s.range) { const sel = s.win.getSelection(); sel.removeAllRanges(); sel.addRange(s.range); }
+    return true;
+  }
+  async function cut() {
+    const s = spot;
+    if (!s?.text) return;
+    if (!(await copyText(s.text))) { said = { refused: "The clipboard is not available — cut with Ctrl+X" }; return; }
+    close(false);
+    if (refield(s)) s.field.ownerDocument.execCommand("delete");
+  }
+  async function paste() {
+    const s = spot;
+    let text = null;
+    try { text = await navigator.clipboard.readText(); } catch { text = null; }
+    if (text == null) { said = { refused: "The clipboard is not readable here — paste with Ctrl+V" }; await tick(); place(); return; }
+    close(false);
+    if (refield(s)) s.field.ownerDocument.execCommand("insertText", false, text);
+  }
+  function selectAll() {
+    const s = spot;
+    close(false);
+    if (!refield(s)) return;
+    if (s.start != null) s.field.select();
+    else s.field.ownerDocument.execCommand("selectAll");
+  }
+  /** The page's own, in the window the right click came from (a canvas page's, not the note's). */
+  function pageDo(what) {
+    const w = spot?.win ?? window;
+    close(false);
+    if (what === "back") w.history.back();
+    else if (what === "forward") w.history.forward();
+    else if (what === "reload") w.location.reload();
+  }
+  function goTo(url, tab) {
+    const w = spot?.win ?? window;
+    close(!tab);
+    if (tab) window.open(url, "_blank", "noopener");
+    else w.location.href = url;
   }
 
   /** Open, in the window the right click came from: a canvas page opens it in itself, not over the canvas. */
@@ -611,7 +686,7 @@
 
 {#if at}
   <div class="ticket-menu" data-surface="ticket-menu" data-ticket-menu data-for={id ?? undefined} data-keyboard={at.keyboard ? "" : undefined}
-       data-sheet-open={sheet != null ? "" : undefined} role="menu" aria-label={id ? `${id}'s menu` : "the section's menu"}
+       data-sheet-open={sheet != null ? "" : undefined} role="menu" aria-label={id ? `${id}'s menu` : at.section ? "the section's menu" : "the page's menu"}
        popover={sheet == null ? "manual" : undefined} bind:this={box}>
     {#if hasTicket}
       <div class="tm-head" data-menu-head>
@@ -683,6 +758,39 @@
         <button type="button" class="tm-item" role="menuitem" data-menu-item="section-default" disabled={!!said?.asking} onclick={backToDefault}>Back to default <code>{sec.default}</code></button>
       {/if}
     {/if}
+    {#if at.page?.field}
+      <div class="tm-grp" role="group" aria-label="the field" data-menu-part="field">
+        <button type="button" class="tm-item" role="menuitem" data-menu-item="cut" disabled={!at.page.text} onclick={cut}>Cut</button>
+        <button type="button" class="tm-item" role="menuitem" data-menu-item="copy" disabled={!at.page.text} onclick={() => copy(spot?.text, "selection")}>Copy</button>
+        <button type="button" class="tm-item" role="menuitem" data-menu-item="paste" onclick={paste}>Paste</button>
+        <button type="button" class="tm-item" role="menuitem" data-menu-item="select-all" onclick={selectAll}>Select all</button>
+      </div>
+    {:else if at.page?.text}
+      <div class="tm-grp" role="group" aria-label="the selection" data-menu-part="selection">
+        <button type="button" class="tm-item" role="menuitem" data-menu-item="copy" onclick={() => copy(spot?.text, "selection")}>Copy</button>
+      </div>
+    {/if}
+    {#if at.page?.link}
+      <div class="tm-grp" role="group" aria-label="the link" data-menu-part="link">
+        <button type="button" class="tm-item" role="menuitem" data-menu-item="open-link" onclick={() => goTo(at.page.link, false)}>Open link</button>
+        <button type="button" class="tm-item" role="menuitem" data-menu-item="open-link-tab" onclick={() => goTo(at.page.link, true)}>Open link in new tab</button>
+        <button type="button" class="tm-item" role="menuitem" data-menu-item="copy-link-address" onclick={() => copy(at.page.link, "link")}>Copy link address</button>
+      </div>
+    {/if}
+    {#if at.page?.image}
+      <div class="tm-grp" role="group" aria-label="the image" data-menu-part="image">
+        <button type="button" class="tm-item" role="menuitem" data-menu-item="open-image-tab" onclick={() => goTo(at.page.image, true)}>Open image in new tab</button>
+        <button type="button" class="tm-item" role="menuitem" data-menu-item="copy-image-address" onclick={() => copy(at.page.image, "image's address")}>Copy image address</button>
+      </div>
+    {/if}
+    {#if at.page}
+      <div class="tm-grp" role="group" aria-label="the page" data-menu-part="page">
+        <button type="button" class="tm-item" role="menuitem" data-menu-item="back" onclick={() => pageDo("back")}>Back</button>
+        <button type="button" class="tm-item" role="menuitem" data-menu-item="forward" onclick={() => pageDo("forward")}>Forward</button>
+        <button type="button" class="tm-item" role="menuitem" data-menu-item="reload" onclick={() => pageDo("reload")}>Reload</button>
+        <button type="button" class="tm-item" role="menuitem" data-menu-item="copy-page-link" onclick={() => copy((spot?.win ?? window).location.href, "page's link")}>Copy page link</button>
+      </div>
+    {/if}
     {#if said?.refused}<p class="tm-refused" role="alert" data-refused>{said.refused}</p>{/if}
     {#if said?.asking}<p class="tm-said" data-loading>…</p>{/if}
   </div>
@@ -708,6 +816,8 @@
   .tm-confirm { color: var(--warn); }
   .tm-in { margin: 3px 0 3px 8px; padding: 3px 6px; font: inherit; font-size: 13px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
   .tm-in:focus-visible, .tm-in:global([data-sheet~=focus]) { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
+  .tm-grp { display: flex; flex-direction: column; }
+  .tm-grp:not(:first-child) { margin-top: 4px; padding-top: 4px; border-top: var(--border) solid var(--line); }
   .tm-rule { height: 0; margin: 4px 2px; border-top: var(--border) solid var(--line); }
   .tm-section { display: flex; flex-direction: column; padding-bottom: 2px; }
   .tm-line { display: flex; gap: 8px; align-items: baseline; padding: 1px 8px; font-size: 13px; }
