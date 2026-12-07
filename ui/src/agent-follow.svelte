@@ -27,6 +27,7 @@
 </script>
 
 <script>
+  import { appControls } from "./app-frame.svelte";
   import { untrack } from "svelte";
   import { wearSaved } from "./theme-picker.svelte";
   import { bus } from "plexus-ui/host";
@@ -44,8 +45,10 @@
     // A bound component is instantiated before its host is inserted.
     const frame = requestAnimationFrame(() => {
       const mark = node.closest("[data-slot]");
-      active = !sheet && window.parent === window && location.pathname === "/app/" &&
-        mark?.parentElement?.parentElement === document.body;
+      active = !sheet && appControls() && location.pathname === "/app/" &&
+        (mark?.parentElement?.parentElement === document.body ||
+          (window.parent !== window && mark?.parentElement?.parentElement?.matches(".page-mark[data-slot=page]") &&
+            mark.closest("app-frame")?.parentElement === document.body));
     });
     return { destroy: () => cancelAnimationFrame(frame) };
   }
@@ -120,7 +123,7 @@
 {/if}
 
 <style>
-  .agent-follow { position: fixed; bottom: max(10px, env(safe-area-inset-bottom)); right: max(12px, env(safe-area-inset-right)); z-index: 18; display: grid; justify-items: end; gap: 5px; color: var(--ink); font: 13px/1.4 var(--font-text); }
+  .agent-follow { position: fixed; bottom: calc(var(--foot, 0px) + 10px); right: max(12px, env(safe-area-inset-right)); z-index: 18; display: grid; justify-items: end; gap: 5px; color: var(--ink); font: 13px/1.4 var(--font-text); }
   .agent-follow.sample { position: relative; inset: auto; }
   button, form { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
   button { padding: 4px 9px; cursor: pointer; }

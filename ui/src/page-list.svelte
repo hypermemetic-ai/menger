@@ -12,7 +12,7 @@
      and lists `ui.history`, `ui.routes.list` and `ui.watch` in its own `uses` (the bus holds the calls
      to the component that makes them).
 
-     `pagesOf(routes)` — the top bar's: every page that takes no argument, aliases out (`#/rhx/…`,
+     `pagesOf(routes)` — the top bar's: every page that takes no argument, aliases out (`#/alone/…`, `#/rhx/…`,
      `#/sv/…`, and a pattern whose component a listed one already shows, kept on that one as `aka`),
      the board's pages first, then the rest by name. `everyPage(routes)` — the palette's: those, each
      taking an argument where a pattern ending in one `:param` extends it (`#/gantt/:filter` beside
@@ -22,10 +22,11 @@
      address an argument is appended to (null when it takes none), `needs` the param in words.
      As a component it is the list itself, every page a link (the sheet draws it). -->
 <script module>
+  import { framePages } from "./app-frame.svelte";
   export const uses = ["ui.history", "ui.routes.list", "ui.watch"];
 
   const BOARD_PAGES = ["board", "queue", "ready", "waves", "filters", "search", "new", "bulk"];
-  const ALIAS = /^#\/(rhx|sv)(\/|$)/;
+  const ALIAS = /^#\/(alone|rhx|sv)(\/|$)/;
   /** What the palette says besides the routes' own names: a command whose name differs from its page's. */
   const NAMED = { "waves under": "#/waves/:id", "new under": "#/new/:parent" };
   /** A param in words, where its name alone does not say it. */
@@ -34,7 +35,10 @@
   export const pageName = (pattern) => pattern.replace(/^#\//, "").replace(/\/$/, "") || "home";
   const rank = (n) => (BOARD_PAGES.includes(n) ? BOARD_PAGES.indexOf(n) : BOARD_PAGES.length);
   const byRank = (a, b) => rank(a.name) - rank(b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-  const routed = (routes) => Object.entries(routes ?? {}).filter(([p, c]) => typeof c === "string" && p.startsWith("#/") && !ALIAS.test(p));
+  const listedPage = (pattern, component) => component === "app-frame" ? framePages[pattern] : component;
+  const routed = (routes) => Object.entries(routes ?? {})
+    .filter(([p, c]) => typeof c === "string" && p.startsWith("#/") && !ALIAS.test(p))
+    .map(([p, c]) => [p, listedPage(p, c)]);
 
   /** What a page taking `param` needs, in words: `id` → "an id", `ids` → "ids", `filter` → "a filter". */
   export const needsOf = (param) => WORDS[param] ?? (param.endsWith("s") ? param : (/^[aeiou]/.test(param) ? "an " : "a ") + param);
@@ -76,7 +80,7 @@
       pages.push({ name: words, href: null, to, needs, component, aka: [] });
     };
     for (const [pattern, component] of routed(routes)) taking(pattern, component, null);
-    for (const [name, pattern] of Object.entries(NAMED)) if (typeof routes?.[pattern] === "string") taking(pattern, routes[pattern], name);
+    for (const [name, pattern] of Object.entries(NAMED)) if (typeof routes?.[pattern] === "string") taking(pattern, listedPage(pattern, routes[pattern]), name);
     return pages.sort(byRank);
   }
 
@@ -128,11 +132,11 @@
 </ul>
 
 <style>
-  .page-list { margin: 0; padding: 0; list-style: none; columns: 2; font-size: 12px; }
+  .page-list { margin: 0; padding: 0; list-style: none; columns: 2; font-size: 13px; }
   .page-list li { padding: 1px 0; }
   .pl-page { color: var(--ink); text-decoration: none; border-radius: var(--radius-sm); }
   .pl-page:hover, .pl-page:global([data-sheet~=hover]) { color: var(--accent); }
   .pl-page:focus-visible, .pl-page:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .pl-to { font-size: 11px; color: var(--muted); }
+  .pl-to { font-size: 13px; color: var(--muted); }
   .pl-none { color: var(--muted); }
 </style>

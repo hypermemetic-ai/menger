@@ -23,7 +23,11 @@
      opens nothing, and a ticket opened at `#/edit/:id` is not remembered). Keys: `escape` (outside
      the text) and the bar's *board* go to `#/board`; `n` is *new*; `/` the
      search. NOTES-4: a note's page is the note on the left and its slot
-     on the right (note-slot, placed by its bound mark), each scrolling on its
+     on the right (APP-122: a canvas note places its live pages and marker here, in the reader’s origin;
+     each is a section of this layout, `live-canvas` and `note-marker` in slots.json, not a bound mark, so
+     an admin may set it to follow a bundle the component is being authored into: `ui slots set --layout
+     editor-screen --slot live-canvas --component live-canvas --follow NAME`, and `ui slots clear` after).
+     The ordinary slot is note-slot, placed by its bound mark, each scrolling on its
      own; under 760 px the two are tabs, the note first; the list of notes is
      a drawer at every width on a note. A ticket is drawn as before, with no
      slot. The page is flat on a note: hairlines, no shadow. NOTES-17 (the
@@ -36,9 +40,19 @@
      columns set inline by the page; in one column there is no divider and
      the share is not used. UI-20: once
      what is on the surface is drawn it says `editor.ready { id }` (sticky)
-     for page-editor's loading tile. -->
+     for page-editor's loading tile.
+     APP-125 (the owner, 2026-12-04, of a note's slot at 390 px: "the size of the slot here show be the full
+     screen by default on mobile. the slot should be considered a micro application living inside the note"):
+     at 760 px or less a note whose slot is filled opens on its slot, and the slot is the whole page: no tab
+     row, no padding (note-slot, placed `whole`, draws the component alone and a capsule over its corner, whose
+     `note` says `note.side` on the bus). The note's text is that one press away, and over it a row names what
+     is built — the component, its version, when and by whom — and is the press back. The side a reader left a
+     note on is this tab's (`menger.note.sides`, session storage): the note opens there again until the tab is
+     closed, and on its slot in a new one. A fill that arrives while a note is read moves nobody. A note with
+     no fill, a text-only note and a note of live pages keep the two tabs, the note first. The page's loading
+     tile stays until the side is known, so the text is never shown first and taken away. -->
 <script module>
-  export const uses = ["tickets.get", "tickets.watch", "notes.list", "notes.watch", "notes.create", "notes.search"];
+  export const uses = ["tickets.get", "tickets.watch", "notes.list", "notes.watch", "notes.create", "notes.search", "notes.slot", "members.mine"];
   export const LAST = "menger.editor.last";
   export const RECENT = "menger.editor.recent";
   /** What `menger.editor.last` names: `note:<id>` a note (`doc:<id>` before NOTES-3), anything else a ticket's id. */
@@ -50,6 +64,8 @@
   export const SPLIT_DEFAULT = 0.42;
   export const SPLIT_MIN = 280;
   /** A kept share: a number strictly between 0 and 1, else none. */
+  /** APP-125: the side of each note a reader chose on a phone, this tab's: `{ <note>: "note" | "slot" }`. */
+  export const SIDES = "menger.note.sides";
   export const splitOf = (v) => { if (typeof v !== "string" || !v.trim()) return null; const n = Number(v); return Number.isFinite(n) && n > 0 && n < 1 ? n : null; };
 </script>
 
@@ -71,7 +87,7 @@
   const byUid = live({ snapshot: "tickets.get", params: () => ({ id: uid }), key: "id", when: () => uid != null && id == null && note == null });
   const resolved = $derived(uid != null && id == null && note == null ? (byUid.rows.find((r) => r.id && r.title != null)?.id ?? null) : null);
   const remembered = () => { try { return localStorage.getItem(LAST) || null; } catch { return null; } };
-  const remember = (v) => { try { localStorage.setItem(LAST, v); } catch { /* a private window */ } };
+  const remember = (v) => { try { if (window.self === window.top) localStorage.setItem(LAST, v); } catch { /* a private window */ } };
   // NOTES-9: the recent are notes alone — a ticket a browser kept there before is left out.
   const readRecent = () => { try { const r = JSON.parse(localStorage.getItem(RECENT) || "[]"); return Array.isArray(r) ? r.filter((x) => x && typeof x.id === "string" && kindOf(x.kind) === "note") : []; } catch { return []; } };
   const notes = live({ snapshot: "notes.list", params: { limit: 200 }, changes: "notes.watch", changes_params: {}, key: "id",
@@ -88,6 +104,20 @@
   const cur = $derived(route ?? (uid != null && id == null && note == null ? null : rememberedInOrg));
   const current = $derived(cur?.id ?? null);
   const isNote = $derived(cur?.kind === "note");
+  const slot = live({ snapshot: "notes.slot", params: () => ({ id: current }), changes: "notes.watch",
+    changes_params: () => ({ id: current }), key: "id", when: () => !!current && isNote,
+    on: { slot_changed: "upsert:slot", props_changed: "upsert:slot" } });
+  const slotRow = $derived(slot.rows.find(r => r.id === current) ?? null);
+  const slotProps = $derived(slotRow?.props ?? {});
+  const canvas = $derived(slotProps["menger.canvas"]);
+  const nested = window.self !== window.top;
+  // How many pages a reader may have loaded: the server holds a person to four sockets unless they are an
+  // admin of `*`. Read here and handed to the section, so live-canvas itself calls nothing but notes.props.
+  const me = live({ snapshot: "members.mine", key: "principal", when: () => !!canvas });
+  const seats = $derived(me.rows.some((r) => r.admin_everywhere) ? 24 : 3);
+  // APP-131 (owner, 2026-12-04: "my name should be a commenter"): the reader's name as the server says it,
+  // handed to both sections, which write it as `by` on what the reader pins, answers and resolves.
+  const reader = $derived(me.rows.find((r) => typeof r.name === "string" && r.name)?.name ?? "");
   $effect(() => { if (route?.kind === "note") { const v = "note:" + route.id; remember(v); last = v; } });
   // The note `#/` opened has an address: `#/note/<id>` takes the place of `#/` (no new history entry).
   // location.replace, not replaceState: the router and the top hear the hashchange.
@@ -110,7 +140,7 @@
   /** The note on the surface goes first in recent, by its title now (NOTES-9: a ticket is not kept there). */
   $effect(() => {
     const title = isNote ? titled.get(current) : null;
-    if (!cur || title == null) return;
+    if (nested || !cur || title == null) return;
     const row = { id: cur.id, title, kind: "note" };
     const next = [row, ...recent.filter((r) => r.id !== row.id)].slice(0, 12);
     if (JSON.stringify(next) === JSON.stringify(recent)) return;
@@ -140,7 +170,15 @@
   const plain = (s) => (s ?? "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*#>_~|]+/g, " ").replace(/\s+/g, " ").trim();
   let listBox = $state(null);
   function findKey(e) {
-    if (e.key === "Enter" && hits.length) { e.preventDefault(); open({ kind: "note", id: hits[0].id }); }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      drawer = false;
+      const toggle = e.currentTarget.closest("app-frame")?.querySelector('.side-link[href="#/"]');
+      if (toggle) toggle.focus();
+      else e.currentTarget.blur();
+    }
+    else if (e.key === "Enter" && hits.length) { e.preventDefault(); open({ kind: "note", id: hits[0].id }); }
     else if (e.key === "ArrowDown") { const first = listBox?.querySelector("[data-hit]"); if (first) { e.preventDefault(); first.focus(); } }
   }
   function hitKey(e) {
@@ -149,7 +187,7 @@
     else if (e.key === "ArrowUp") { e.preventDefault(); searchBox?.focus(); }
   }
   let drawer = $state(false);
-  // NOTES-4: under 760 px the note and its slot are two tabs, the note first.
+  // NOTES-4: at 760 px or less the note and its slot are two tabs, the note first.
   let tab = $state("note");
   $effect(() => {
     const target = current;
@@ -161,6 +199,31 @@
     window.addEventListener("menger.open-work", reveal);
     return () => window.removeEventListener("menger.open-work", reveal);
   });
+  // APP-125: a filled note opens on its slot, unless the reader left it on its text in this tab. Chosen once
+  // a note, when its slot is first known; a fill that arrives later moves nobody.
+  const fill = $derived(slotRow?.fill ?? null);
+  const textOnly = $derived(slotProps["menger.noteLayout"] === "text");
+  const slotKnown = $derived(!!slotRow || ["error", "refused", "closed"].includes(slot.status));
+  const sides = () => { try { const v = JSON.parse(sessionStorage.getItem(SIDES) || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+  let sideOf = $state(null);
+  $effect(() => {
+    const target = current;
+    if (!target || !isNote || sheet || sideOf === target || !slotKnown) return;
+    const opensOnSlot = !!fill && !canvas && !textOnly;
+    untrack(() => {
+      if (opensOnSlot && (nested || sides()[target] !== "note")) tab = "slot";
+      sideOf = target;
+    });
+  });
+  /** A reader's press: the side shown, and kept for this note while the tab lives. */
+  function side(to) {
+    tab = to;
+    if (!current || !isNote || nested) return;
+    try { const kept = sides(); if (to === "note") kept[current] = "note"; else delete kept[current]; sessionStorage.setItem(SIDES, JSON.stringify(kept)); }
+    catch { /* Storage is optional. */ }
+  }
+  b.on("note.side", (d) => { if (d?.note === current && (d.side === "note" || d.side === "slot")) side(d.side); });
+  const hm = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   let searchBox = $state(null);
 
   // NOTES-17: the divider between the note and its slot. The page sets its own columns inline, so a rule a
@@ -169,7 +232,7 @@
   let split = $state(splitOf((() => { try { return localStorage.getItem(SPLIT); } catch { return null; } })()));
   let pageBox = $state(null);
   const pageW = $derived(pageBox?.width ?? 0);
-  const narrowQuery = typeof matchMedia === "function" ? matchMedia("(max-width: 759px)") : null;
+  const narrowQuery = typeof matchMedia === "function" ? matchMedia("(max-width: 760px)") : null;
   let narrow = $state(narrowQuery?.matches ?? false);
   $effect(() => {
     if (!narrowQuery) return;
@@ -179,9 +242,13 @@
   });
   let dragW = $state(null);
   const sideBySide = $derived(!!(current && isNote) && !narrow);
+  // APP-125: on a phone a filled slot is the whole page, and the tabs are gone.
+  const whole = $derived(narrow && !!(current && isNote) && !!fill && !canvas && !textOnly);
+  const showing = $derived(textOnly ? "note" : tab);
   const fit = (w) => (pageW < 2 * SPLIT_MIN ? pageW / 2 : Math.min(pageW - SPLIT_MIN, Math.max(SPLIT_MIN, w)));
   const noteW = $derived(dragW ?? fit((split ?? SPLIT_DEFAULT) * pageW));
   const cols = $derived(!sideBySide ? undefined
+    : canvas && pageW > 0 ? Math.round(noteW * devicePixelRatio) / devicePixelRatio + "px minmax(0, 1fr)"
     : split == null && dragW == null ? "minmax(0, 42fr) minmax(0, 58fr)"
     : pageW > 0 ? `${noteW}px minmax(0, 1fr)` : `minmax(0, ${split}fr) minmax(0, ${1 - split}fr)`);
   // A component in the slot is laid out at its new width by the layout itself (a ResizeObserver hears it, a
@@ -245,20 +312,26 @@
   // UI-20: what is on the surface is drawn — nothing to open (the welcome), or the editor said
   // `editor.drawn` for it — said as `editor.ready { id }`, sticky, for the page's loading tile (page-editor).
   let drawnId = $state(undefined);
+  // The sidebar's Notes, pressed on a note, opens and closes the list.
+  b.on("notes.list", () => (drawer = !drawer));
   b.on("editor.drawn", (d) => (drawnId = d?.id), { last: true });
   let readySaid = undefined;
   $effect(() => {
     const c = current;
-    if ((c == null || drawnId === c) && readySaid !== c) { readySaid = c; untrack(() => b.emit("editor.ready", { id: c }, { sticky: true })); }
+    // APP-125: on a phone a note's side is chosen before the tile lifts.
+    const sided = c == null || !isNote || !narrow || !!sheet || sideOf === c;
+    if ((c == null || drawnId === c) && sided && readySaid !== c) { readySaid = c; untrack(() => b.emit("editor.ready", { id: c }, { sticky: true })); }
   });
   b.keys({
     escape: { to: () => (drawer ? (drawer = false) : b.navigate("#/board")), label: "the board" },
     n: { to: create, label: "a new note" },
-    "/": { to: () => { drawer = true; searchBox?.focus(); }, label: "find a note" },
+    "/": { to: () => { drawer = true; searchBox?.focus(); }, only: true, label: "find a note" },
   });
 </script>
 
 <div class="editor-screen" data-surface="editor-screen" data-ticket={current ?? undefined} data-kind={cur?.kind} data-drawer={drawer ? "open" : undefined}>
+  {#if refused}<p class="refused" data-refused role="alert">{refused}</p>{/if}
+  {#if !(current && isNote)}
   <div class="bar">
     <button type="button" class="btn notes" data-action="notes" aria-expanded={drawer} onclick={() => (drawer = !drawer)}>notes</button>
     {#if current && isNote}
@@ -271,11 +344,10 @@
       <span class="none" data-empty>nothing open yet</span>
     {/if}
     <span class="right">
-      {#if current && isNote && sheet == null}{#key current}<ShareControl note={current}/>{/key}{/if}
       <a class="board" href="#/board" data-action="board"><kbd>esc</kbd> board</a>
     </span>
-    {#if refused}<p class="refused" data-refused role="alert">{refused}</p>{/if}
   </div>
+  {/if}
   <div class="main">
     <nav class="list" data-field="notes" aria-label="notes" bind:this={listBox}>
       <button type="button" class="btn primary new" data-action="new" disabled={making || organization.name === undefined || sheet === "loading"} onclick={create}>+ new note <kbd>n</kbd></button>
@@ -306,16 +378,37 @@
       {/if}
     </nav>
     <button type="button" class="scrim" aria-label="close the notes" tabindex="-1" onclick={() => (drawer = false)}></button>
-    <div class="page" data-two={current && isNote ? "" : undefined} data-tab={current && isNote ? tab : undefined} data-dragging={dragW != null ? "" : undefined} style:grid-template-columns={cols} bind:contentRect={pageBox}>
+    <div class="page" data-two={current && isNote ? "" : undefined} data-tab={current && isNote ? showing : undefined} data-whole={whole ? "" : undefined} data-dragging={dragW != null ? "" : undefined} style:grid-template-columns={cols} bind:contentRect={pageBox}>
       {#if current && isNote}
+        {#if whole}
+          {#if showing === "note"}
+            <button type="button" class="to-slot" data-action="to-slot" aria-label={`${fill.component}, v${fill.n} of ${slotRow.fills?.length ?? fill.n}, built ${hm(fill.at)} by ${fill.by}: show it`} onclick={() => side("slot")}>
+              <span class="ts-name" data-field="component">{fill.component}</span>
+              <span class="ts-meta" data-field="which">v{fill.n} of {slotRow.fills?.length ?? fill.n} · {hm(fill.at)} · {fill.by}</span>
+              <span class="ts-go" aria-hidden="true">›</span>
+            </button>
+          {/if}
+        {:else}
         <div class="tabs" role="tablist" aria-label="the note and its slot">
-          <button type="button" role="tab" class="tab" data-tab="note" aria-selected={tab === "note"} onclick={() => (tab = "note")}>note</button>
-          <button type="button" role="tab" class="tab" data-tab="slot" aria-selected={tab === "slot"} onclick={() => (tab = "slot")}>slot</button>
+          <button type="button" role="tab" class="tab" data-tab="note" aria-selected={showing === "note"} onclick={() => (tab = "note")}>note</button>
+          <button type="button" role="tab" class="tab" data-tab="slot" aria-selected={showing === "slot"} onclick={() => (tab = "slot")}>{canvas ? "Live pages" : "slot"}</button>
         </div>
+        {/if}
         <div class="col note-col" data-col="note">
-          <div class="sheet">{#key `${cur.kind}:${current}`}<Editor id={current} kind={cur.kind} {sheet}/>{/key}</div>
+          <div class="sheet">
+            {#if sheet == null}<div class="note-share">{#key current}<ShareControl note={current}/>{/key}</div>{/if}
+            {#key `${cur.kind}:${current}`}<Editor id={current} kind={cur.kind} {sheet}/>{/key}</div>
         </div>
-        <div class="col slot-col" data-col="slot">{#key current}<NoteSlot note={current}/>{/key}</div>
+        <div class="col slot-col" data-col="slot" data-canvas={canvas ? "" : undefined}>
+          {#key current}
+            {#if canvas && nested}<p class="canvas-message">Pages are not drawn inside a page.</p>
+            {:else if canvas}<div data-slot="live-canvas" data-note={current} data-seats={seats} data-reader={reader} data-config={JSON.stringify(Object.fromEntries(Object.entries(slotProps).filter(([key]) => key === "menger.canvas" || key.startsWith("menger.canvas.frame."))))}></div>
+            {:else}<NoteSlot note={current} whole={whole ? "phone" : ""}/>{/if}
+          {/key}
+        </div>
+        {#if canvas && !nested}
+          {#key current}<div data-slot="note-marker" data-note={current} data-reader={reader} data-props={JSON.stringify(slotProps)}></div>{/key}
+        {/if}
         {#if sideBySide && pageW > 0}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
           <div class="divider" data-field="divider" role="separator" aria-orientation="vertical" aria-label="the note and its slot: drag, or the arrow keys, to share the width; enter or a double-click puts it back"
@@ -341,7 +434,7 @@
 
 <style>
   .editor-screen { display: flex; flex-direction: column; flex: 1; min-height: 0; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
-  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; flex: none; min-height: 36px; padding: 4px 14px; font-size: 12px; color: var(--muted); background: var(--panel); border-bottom: var(--border) solid var(--line); }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; flex: none; min-height: 56px; padding: 6px 20px 6px 24px; font-size: 13px; color: var(--muted); background: var(--bg); }
   .id { color: var(--accent); text-decoration: none; }
   .id:hover, .id:global([data-sheet~=hover]) { text-decoration: underline; }
   .id:focus-visible, .id:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: var(--radius-sm); }
@@ -356,7 +449,7 @@
   .board { display: inline-flex; gap: 5px; align-items: center; color: var(--muted); text-decoration: none; }
   .board:hover, .board:global([data-sheet~=hover]) { color: var(--ink); }
   .board:focus-visible, .board:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: var(--radius-sm); }
-  .btn { display: inline-flex; gap: 5px; align-items: center; padding: 1px 10px; font-size: 12px; line-height: 20px; white-space: nowrap; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: background-color var(--motion-fast) var(--ease); }
+  .btn { display: inline-flex; gap: 5px; align-items: center; padding: 1px 10px; font-size: 13px; line-height: 20px; white-space: nowrap; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: background-color var(--motion-fast) var(--ease); }
   .btn:hover, .btn:global([data-sheet~=hover]) { background: var(--hover); border-color: var(--muted); }
   .btn:focus-visible, .btn:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .btn:disabled, .btn:global([data-sheet~=disabled]) { color: var(--disabled); background: var(--card); border-color: var(--line); cursor: not-allowed; }
@@ -364,13 +457,14 @@
   .btn.primary:disabled, .btn.primary:global([data-sheet~=disabled]) { color: var(--disabled); background: var(--card); border-color: var(--line); }
   .notes { display: none; }
   .refused { flex-basis: 100%; margin: 0; color: var(--warn); }
+  .note-share { display: flex; justify-content: flex-end; height: 0; position: relative; top: -6px; z-index: 3; }
   .main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 232px minmax(0, 1fr); }
   .list { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: auto; padding: 12px 10px 24px; background: var(--panel); border-right: var(--border) solid var(--line); }
   .new { justify-content: center; margin-bottom: 8px; }
-  .find { margin-bottom: 6px; padding: 4px 8px; font: inherit; font-size: 12px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); }
+  .find { margin-bottom: 6px; padding: 4px 8px; font: inherit; font-size: 13px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .find:focus-visible, .find:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 0; }
-  .head { margin: 10px 4px 2px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-  .note { display: block; width: 100%; padding: 4px 6px; overflow: hidden; font: inherit; font-size: 12px; line-height: 1.35; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
+  .head { margin: 10px 4px 2px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .note { display: block; width: 100%; padding: 4px 6px; overflow: hidden; font: inherit; font-size: 13px; line-height: 1.35; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
   .note:hover, .note:global([data-sheet~=hover]) { background: var(--hover); }
   .note:focus-visible, .note:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
   .note[data-current], .note:global([data-sheet~=selected]) { background: var(--row-sel); }
@@ -378,7 +472,7 @@
   .list > * { flex: none; }
   .note.hit { display: flex; flex-direction: column; gap: 3px; white-space: normal; }
   .hit .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hit .snip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+  .hit .snip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
   .hit mark { color: inherit; background: none; font-weight: 600; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 2px; }
   .hit .title mark { color: var(--accent); text-decoration: none; }
   .finding { text-transform: none; letter-spacing: 0; }
@@ -388,8 +482,8 @@
   .welcome { padding: 40px 20px; text-align: center; }
   .lead { margin: 0 0 6px; font: var(--weight-strong) 18px var(--font-display); }
   .muted { margin: 0 0 14px; color: var(--muted); }
-  .none { margin: 2px 6px; font-size: 12px; color: var(--muted); }
-  kbd { display: inline-block; min-width: 16px; padding: 0 4px; font-family: var(--font-text); font-size: 10px; line-height: 15px; text-align: center; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-bottom-width: 2px; border-radius: var(--radius-sm); }
+  .none { margin: 2px 6px; font-size: 13px; color: var(--muted); }
+  kbd { display: inline-block; min-width: 16px; padding: 0 4px; font-family: var(--font-text); font-size: 13px; line-height: 15px; text-align: center; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-bottom-width: 2px; border-radius: var(--radius-sm); }
   @media (max-width: 1023px) {
     .notes { display: inline-flex; }
     .main { grid-template-columns: minmax(0, 1fr); }
@@ -408,22 +502,33 @@
   /* NOTES-4: a note's page — the note on --panel, its slot on --bg, each scrolling alone; the list a drawer at every width. */
   .editor-screen[data-kind=note] .notes { display: inline-flex; }
   .editor-screen[data-kind=note] .main { grid-template-columns: minmax(0, 1fr); }
-  .editor-screen[data-kind=note] .list { position: absolute; z-index: 4; top: 0; bottom: 0; left: 0; width: min(280px, 82vw); transform: translateX(-100%); transition: transform var(--motion-fast) var(--ease); box-shadow: none; border-right: var(--border) solid var(--line); }
+  .editor-screen[data-kind=note] .list { position: absolute; z-index: 4; top: 0; bottom: 0; left: 0; width: min(280px, 82vw); transform: translateX(-100%); transition: transform var(--m-panel) var(--e-enter); box-shadow: none; border-right: var(--border) solid var(--line); }
   .editor-screen[data-kind=note][data-drawer=open] .list { transform: none; }
   .editor-screen[data-kind=note][data-drawer=open] .scrim { display: block; position: absolute; inset: 0; z-index: 3; padding: 0; background: transparent; border: 0; }
   .page[data-two] { display: grid; grid-template-columns: minmax(0, 42fr) minmax(0, 58fr); overflow: hidden; }
   .page[data-two] .col { min-width: 0; min-height: 0; overflow: auto; }
-  .note-col { container: note-col / size; /* NOTES-11: its height too, a third of which caps a note's picture (editor-body) */ background: var(--panel); border-right: var(--border) solid var(--line); }
-  .slot-col { background: var(--bg); }
+  .note-col { container: note-col / size; /* NOTES-11: its height too, a third of which caps a note's picture (editor-body) */ background: var(--bg); }
+  .page[data-two] .slot-col[data-canvas] { overflow: hidden; padding: 0; }
+  .slot-col > :global([data-slot=live-canvas]), .slot-col :global(live-canvas) { display: block; height: 100%; }
+  /* The marker lies over the whole page and takes no row of it: its ink over both columns, its tools floating over the desk. */
+  .page:has(> :global([data-slot=note-marker])) { isolation:isolate; }
+  .page > :global([data-slot=note-marker]) { position:absolute; inset:0; pointer-events:none; }
+  .page:has(:global([data-ink-layer][data-active=true])) .divider { pointer-events:none; }
+  /* Above the ink only: a note with no marker keeps its column under the drawer and its scrim. */
+  .page:has(> :global([data-slot=note-marker])) .note-col:has(:global([data-action=share][aria-expanded=true])),
+  .page:has(> :global([data-slot=note-marker])) .note-col:has(:global(.ask)) { position:relative; z-index:4; }
+  .canvas-message { margin: 24px; color: var(--muted); }
+  .slot-col { background: var(--bg); padding: 22px 20px 22px 8px; }
+  .slot-col:has(:global([data-field=slot][data-app])) { padding: 0; }
   /* NOTES-11: the slot's mark a column the column's height at least, so the slot's card can take the height left. */
   .slot-col > :global([data-slot=note-slot]) { display: flex; flex-direction: column; min-height: 100%; }
   .slot-col > :global([data-slot=note-slot] > note-slot) { display: flex; flex: 1; flex-direction: column; }
-  .page[data-two] .sheet { max-width: 720px; }
+  .page[data-two] .sheet { max-width: 760px; margin: 0; padding: 34px 40px 90px clamp(20px, 5vw, 92px); font-size: 17px; line-height: 1.6; }
   /* NOTES-17: the divider — 9 px to grab, centred on the note's hairline; the line stronger under the pointer and while dragged. */
   .page[data-two] { position: relative; }
   .page[data-dragging] { cursor: col-resize; user-select: none; -webkit-user-select: none; }
   .divider { position: absolute; top: 0; bottom: 0; z-index: 2; width: 9px; cursor: col-resize; touch-action: none; outline: 0; }
-  .divider::before { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--line); transition: background-color var(--motion-fast) var(--ease); }
+  .divider::before { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background-color var(--motion-fast) var(--ease); }
   .divider:hover::before, .divider:global([data-sheet~=hover])::before { background: var(--muted); }
   .divider[data-dragging]::before { background: var(--accent); }
   .divider:focus-visible::before, .divider:global([data-sheet~=focus])::before { left: 3px; width: 3px; background: var(--focus); }
@@ -437,10 +542,22 @@
   .page[data-two]:has(> .slot-col :global([data-field=slot][data-text-only])) > :is(.tabs, .slot-col, .divider) {
     display: none;
   }
-  .tabs { display: none; }
-  @media (max-width: 759px) {
+  .tabs, .to-slot { display: none; }
+  @media (max-width: 760px) {
     .page[data-two] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    /* APP-125: a filled slot is the page, from its top to the app's bar; over the text, one row names it and goes back. */
+    .page[data-two][data-whole][data-tab=slot] { grid-template-rows: minmax(0, 1fr); }
+    .to-slot { display: flex; gap: 10px; align-items: center; box-sizing: border-box; width: 100%; min-height: 44px; padding: env(safe-area-inset-top, 0px) 12px 0 14px; font: inherit; font-family: var(--mono); font-size: 13px; text-align: left; color: var(--muted); background: var(--panel); border: 0; border-bottom: var(--border) solid var(--line); border-radius: 0; cursor: pointer; }
+    .to-slot:hover, .to-slot:global([data-sheet~=hover]) { background: var(--hover); }
+    .to-slot:focus-visible, .to-slot:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
+    .ts-name { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+    .ts-meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ts-go { flex: none; font-size: 16px; line-height: 1; color: var(--ink); }
     .tabs { display: flex; gap: 0; margin: 8px 12px; padding: 2px; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); }
+    .page:has(.slot-col[data-canvas]) .tab { min-height:44px; }
+    .page:has(.slot-col[data-canvas]) .tab[aria-selected=true] { box-shadow:inset 0 -2px var(--ink); font-weight:var(--weight-strong); }
+    .page[data-two] > :global([data-slot=note-marker]) { grid-area:2 / 1; }
+    .page[data-tab=note] > :global([data-slot=note-marker]) { display:none; }
     .tab { flex: 1; padding: 3px 0; font: inherit; font-family: var(--mono); font-size: 13px; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
     .tab[aria-selected=true] { color: var(--ink); background: var(--bg); }
     .tab:focus-visible, .tab:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }

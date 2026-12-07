@@ -12,5 +12,5 @@
 <section class="page page-shared"><SharedThing {sheet}/></section>
 
 <style>
-  .page-shared { height: 100vh; height: 100dvh; }
+  .page-shared { height: 100vh; height: calc(100dvh - var(--foot, 0px)); }
 </style>

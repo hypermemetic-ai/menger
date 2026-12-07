@@ -568,12 +568,12 @@
   .scheme { min-width: 0; padding: 12px 14px 20px; background: var(--bg); color: var(--ink); }
   .scheme + .scheme { border-left: var(--border) solid var(--line); }
   .scheme-name { margin: 0 0 8px; font-size: 15px; font-weight: var(--weight-bold); }
-  .group { margin: 18px 0 4px; font-size: 11px; font-weight: var(--weight-medium); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .group { margin: 18px 0 4px; font-size: 13px; font-weight: var(--weight-medium); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
   .comp { padding: 8px 0 10px; border-top: var(--border) solid var(--line); }
-  .comp-name { margin: 0 0 6px; font-size: 12px; font-weight: var(--weight-strong); color: var(--accent); }
+  .comp-name { margin: 0 0 6px; font-size: 13px; font-weight: var(--weight-strong); color: var(--accent); }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
   .tile { margin: 0; min-width: 0; overflow: hidden; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); }
-  .tile figcaption { padding: 2px 8px; font-size: 10px; color: var(--muted); background: var(--card); border-bottom: var(--border) solid var(--line); }
+  .tile figcaption { padding: 2px 8px; font-size: 13px; color: var(--muted); background: var(--card); border-bottom: var(--border) solid var(--line); }
   .tile[data-sheet-state=loading] figcaption, .tile[data-sheet-state=empty] figcaption { color: var(--ink); }
   .tile[data-sheet-state=refused] figcaption { color: var(--warn); }
   .frame { position: relative; height: 200px; overflow: hidden; contain: layout paint; background: var(--bg); }

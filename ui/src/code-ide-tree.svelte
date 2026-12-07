@@ -107,7 +107,7 @@
   .find input:focus-visible, .find input:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .find input:disabled, .find input:global([data-sheet~=disabled]) { color: var(--disabled); }
   .list { overflow: auto; min-height: 0; padding: 0 0 8px; }
-  .crumb { padding: 2px 8px 4px; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+  .crumb { padding: 2px 8px 4px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
   .row { display: flex; gap: 5px; align-items: center; box-sizing: border-box; width: 100%; padding: 1px 8px; font: inherit; line-height: 1.5; text-align: left; white-space: nowrap; color: var(--ink); background: none; border: 0; border-left: 2px solid transparent; border-radius: 0; cursor: pointer; }
   .row:hover, .row:global([data-sheet~=hover]) { background: var(--hover); }
   .row:focus-visible, .row:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -116,7 +116,7 @@
   .row[aria-current=true] { color: var(--ink); background: var(--row-sel); border-left-color: var(--accent); }
   .tw { flex: none; width: 10px; color: var(--muted); }
   .nm { overflow: hidden; text-overflow: ellipsis; }
-  .note, .dirname { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+  .note, .dirname { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
   .row.match { padding-left: 10px; }
   .match.first { background: var(--sel); }
   .empty { padding: 10px 8px; color: var(--muted); }

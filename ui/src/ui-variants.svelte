@@ -339,9 +339,9 @@
   .ui-variants { display: block; min-width: 0; max-width: 100%; margin: 8px 0; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
   .head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 0 0 8px; }
   .title { font-weight: var(--weight-strong); }
-  .muted { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-  code { font-family: var(--mono); font-size: 12px; }
-  .note { margin: 4px 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .muted { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  code { font-family: var(--mono); font-size: 13px; }
+  .note { margin: 4px 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
   .empty { margin: 10px 0; padding: 10px 12px; color: var(--muted); background: var(--panel); border: var(--border) dashed var(--line); border-radius: var(--radius); }
   .variant { min-width: 0; margin: 0 0 14px; padding: 10px 0 0; border-top: var(--border) solid var(--line); }
   .variant[data-live=true] { border-top-color: var(--live); }
@@ -351,7 +351,7 @@
   .row { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
   .row.stacked { flex-direction: column; align-items: stretch; }
   .pane { min-width: 0; }
-  .px { display: block; margin: 0 0 3px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .px { display: block; margin: 0 0 3px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .box { position: relative; max-width: 100%; overflow: hidden; background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .stage { position: relative; transform-origin: 0 0; }
   .stage :global(iframe) { display: block; max-width: none; }
@@ -360,17 +360,17 @@
   .ctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
   .ask .in { flex: 1 1 160px; min-width: 0; }
   .another { margin: 4px 0 0; padding: 10px 0 0; border-top: var(--border) solid var(--line); }
-  .in { padding: 3px 8px; font: inherit; font-size: 12px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); }
+  .in { padding: 3px 8px; font: inherit; font-size: 13px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .in:focus-visible, .in:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .btn { padding: 3px 10px; font: inherit; font-size: 12px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: border-color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease); }
+  .btn { padding: 3px 10px; font: inherit; font-size: 13px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; transition: border-color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease); }
   .btn:hover:not(:disabled), .btn:global([data-sheet~=hover]):not(:disabled) { border-color: var(--muted); background: var(--hover); }
   .btn:focus-visible, .btn:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .btn:disabled, .btn:global([data-sheet~=disabled]) { color: var(--disabled); cursor: default; }
   .btn.primary { color: var(--bg); background: var(--accent); border-color: var(--accent); }
   .btn.primary:disabled, .btn.primary:global([data-sheet~=disabled]) { opacity: .6; }
-  .said { margin: 0; font-size: 12px; color: var(--live); overflow-wrap: anywhere; }
+  .said { margin: 0; font-size: 13px; color: var(--live); overflow-wrap: anywhere; }
   .said a { color: var(--accent); text-decoration: underline; }
-  .refused { margin: 0; font-size: 12px; color: var(--warn); overflow-wrap: anywhere; }
+  .refused { margin: 0; font-size: 13px; color: var(--warn); overflow-wrap: anywhere; }
   [data-loading] { color: var(--muted); }
   @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
 </style>

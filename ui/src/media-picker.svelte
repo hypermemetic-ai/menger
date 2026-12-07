@@ -119,5 +119,5 @@
   .one { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 6px; text-align: left; }
   .one img, .face { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: var(--hover); color: var(--muted); }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .n { color: var(--muted); font-size: 11px; }
+  .n { color: var(--muted); font-size: 13px; }
 </style>

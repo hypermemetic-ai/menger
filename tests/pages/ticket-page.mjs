@@ -46,6 +46,108 @@ export default async (ctx) => {
     return { ...o, tp };
   }
 
+  // APP-135. Both widths open the same ticket with its details in their default state.
+  let datedTicket;
+  function dated() {
+    if (!datedTicket) {
+      const { id } = made("a dated ticket", "--body", body("First firing"));
+      sy("tickets", "amend", "--id", id, "--body", body("Second firing"));
+      datedTicket = sy("tickets", "get", "--id", id)[0].ticket;
+    }
+    return datedTicket;
+  }
+  for (const [device, width, height, timezoneId] of [
+    ["phone", 390, 844, "Pacific/Kiritimati"],
+    ["desk", 1440, 900, "America/Adak"],
+  ]) {
+    await test(`creation_and_history_on_a_${device}`, async () => {
+      const t = dated();
+      const { context, page } = await openPage(`${ROUTE}${t.id}`);
+      try {
+        await page.setViewportSize({ width, height });
+        const devtools = await context.newCDPSession(page);
+        await devtools.send("Emulation.setTimezoneOverride", { timezoneId });
+        await page.reload();
+        const head = page.locator("[data-surface=ticket-head]");
+        await head.locator("h1").waitFor();
+        const date = head.locator("time[datetime]").first();
+        assert(await date.count() === 1 && await date.isVisible(), "the creation date is visible by the title");
+        const dateBox = await date.boundingBox();
+        assert(dateBox.y >= 0 && dateBox.y + dateBox.height <= height, "the date is visible on opening");
+        const local = await page.evaluate(ms => {
+          const d = new Date(ms);
+          return { day: d.toLocaleDateString(undefined, { dateStyle: "medium" }),
+            full: d.toLocaleString(undefined, { dateStyle: "long", timeStyle: "long" }), iso: d.toISOString() };
+        }, t.created_unix * 1000);
+        assert(await date.getAttribute("datetime") === local.iso && await text(date) === local.day, "the head shows the date in the reader's timezone");
+        const h = page.locator("[data-surface=ticket-history]");
+        const main = page.locator(".tp .cell.main");
+        assert(await main.locator("[data-surface=ticket-history]").count() === 1 && await h.count() === 1, "one history in the main column");
+        assert(await main.evaluate(el => el.lastElementChild.contains(el.querySelector("[data-surface=ticket-history]"))), "history ends the main column");
+        assert(await page.locator("[data-side-hide]").getAttribute("aria-expanded") === String(device === "desk"), "details are in their default state");
+        await h.scrollIntoViewIfNeeded();
+        await eventually("the foot shows the body amendment and the creation", async () =>
+          await h.locator("[data-transition=body]").isVisible() && await h.locator("[data-transition=status]").isVisible());
+        const birth = sy("tickets", "history", "--id", t.id).map(e => e.transition).find(h => h?.field === "status" && h.from == null);
+        const creator = birth.name || birth.actor;
+        const trigger = head.locator("summary:has(time[datetime])");
+        const hover = await trigger.getAttribute("title");
+        assert(hover.includes(creator) && hover.includes(local.full), "hover gives creator and full local time");
+        await trigger.click();
+        const detail = head.locator("details[open]");
+        assert((await detail.innerText()).includes(creator) && (await detail.innerText()).includes(local.full), "one press reveals creator and full local time");
+        const box = await trigger.boundingBox();
+        assert(box.height >= 44 && box.width >= 44, "the date has a finger-sized target");
+      } finally { await context.close(); }
+    });
+  }
+
+  await test("a_transition_arrives_at_the_head_of_history", async () => {
+    const t = made("an open ticket", "--body", body("First firing"));
+    const { page, tp, context } = await open(t.id);
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const h = tp.locator(".main [data-surface=ticket-history]");
+      await eventually("the creation is at the foot", async () => await h.locator("[data-transition=status]").count() === 1);
+      const origin = await ctx.marked(page);
+      sy("tickets", "amend", "--id", t.id, "--body", body("Revised firing"));
+      await eventually("the body amendment arrives live", async () => await h.locator("[data-transition=body]").count() === 1);
+      sy("tickets", "set_status", "--id", t.id, "--status", "Pending", "--message", "Kiln is booked");
+      const first = h.locator("li").first();
+      await eventually("the new status leads the combined history", async () =>
+        await text(first.locator("[data-field=to]")) === "Pending" && await text(first.locator(".why")) === "Kiln is booked");
+      assert(await text(first.locator("[data-field=actor]")) && await text(first.locator("time")), "the new row says who and when");
+      await ctx.sameDocument(page, origin, "a transition and a body amendment");
+    } finally { await context.close(); }
+  });
+
+  await test("a_sixty_entry_history_folds_and_opens", async () => {
+    const t = made("a long history", "--body", body("First firing"));
+    sy("tickets", "amend", "--id", t.id, "--body", body("Second firing"));
+    // One birth, one old body revision, then 58 distinct transitions.
+    for (let i = 1; i <= 58; i++) sy("tickets", "set_status", "--id", t.id,
+      "--status", i % 2 ? "Pending" : "Ready", "--message", `Firing ${i}`);
+    const { tp, context } = await open(t.id);
+    try {
+      const h = tp.locator("[data-surface=ticket-history]");
+      const rows = h.locator("li");
+      await eventually("the latest firing has arrived", async () => (await text(rows.first())).includes("Firing 58"));
+      const shown = await rows.count();
+      assert(shown === 5, `only the newest five are drawn (saw ${shown})`);
+      assert((await rows.locator(".why").allTextContents()).join(",") ===
+        ["Firing 58", "Firing 57", "Firing 56", "Firing 55", "Firing 54"].join(","), "the preview runs newest first");
+      const more = h.getByRole("button", { name: "show all 60", exact: true });
+      assert(await more.count() === 1, "one press offers all sixty entries");
+      assert((await more.boundingBox()).height >= 44, "the fold has a finger-sized target");
+      await more.click();
+      await eventually("all sixty entries, including the old amendment", async () =>
+        await rows.count() === 60 && await h.locator("[data-transition=body]").count() === 1);
+      assert((await text(rows.last())).includes("created"), "creation is last");
+      await h.getByRole("button", { name: "show fewer" }).click();
+      assert(await rows.count() === shown, "folding restores the newest entries");
+    } finally { await context.close(); }
+  });
+
   // The nav beside the ticket: the page's `nav` section in a column left of it, hidden and shown by its
   // button, and hidden still after the page is opened again (this browser keeps it).
   await test("the_nav_sits_beside_the_ticket_and_collapses", async () => {
@@ -104,7 +206,8 @@ export default async (ctx) => {
       const width = () => tp.locator("[data-surface=ticket-body]").evaluate((e) => e.getBoundingClientRect().width);
       const before = await width();
       await page.locator("[data-side-hide]").click();
-      await eventually("hidden, its parts are not placed", async () => (await grid.getAttribute("data-side")) === "closed" && (await tp.locator("[data-mark=ticket-actions], [data-surface=ticket-history], [data-surface=ticket-revisions]").count()) === 0, 5_000);
+      await eventually("hidden, its parts are not placed", async () => (await grid.getAttribute("data-side")) === "closed" && (await tp.locator("[data-mark=ticket-actions], [data-surface=ticket-commits], [data-surface=ticket-revisions]").count()) === 0, 5_000);
+      assert(await tp.locator(".main [data-surface=ticket-history]").isVisible(), "history stays in the main column with details hidden");
       assert((await width()) > before + 200, "the body takes the width");
       await page.reload();
       await eventually("it is hidden still", async () => (await page.locator("[data-surface=ticket-page] .tp").getAttribute("data-side").catch(() => null)) === "closed", 20_000);
@@ -122,7 +225,7 @@ export default async (ctx) => {
     const { page, tp, context } = await open(t.id);
     try {
       const grid = () => page.locator("[data-surface=ticket-page] .tp");
-      const parts = () => page.locator("[data-surface=ticket-page]").locator("[data-mark=ticket-actions], [data-surface=ticket-history], [data-surface=ticket-revisions]").count();
+      const parts = () => page.locator("[data-surface=ticket-page]").locator("[data-mark=ticket-actions], [data-surface=ticket-commits], [data-surface=ticket-revisions]").count();
       const navDrawn = () => page.locator("[data-surface=ticket-nav]").isVisible();
       const state = async () => [await grid().getAttribute("data-side", { timeout: 1000 }).catch(() => null), await grid().getAttribute("data-side-why", { timeout: 1000 }).catch(() => null)];
       const collapsed = (why) => async () => { const [s, w] = await state(); return s === "closed" && w === why && (await parts()) === 0; };
@@ -549,7 +652,8 @@ export default async (ctx) => {
       await eventually("the body, through the view", async () => (await text(b)).includes("fires at cone 6"));
       assert(trimmed(await b.locator("strong").textContent({ timeout: 1000 })) === "glaze", "the body as markdown");
       assert((await tp.locator("[data-surface=ticket-body] [data-field=title], [data-surface=ticket-body] [data-field=status]").count()) === 0, "the page's title and status stay ticket-head's");
-      assert((await tp.locator("[data-surface=ticket-body] [data-slot]").count()) === 0, "the view is no section of ticket-body's");
+      assert(await tp.locator('[data-surface=ticket-body] [data-slot=message-body][data-component=body-content]').count() === 1 &&
+        await tp.locator('[data-surface=ticket-body] [data-slot=prose][data-component=media-draw]').getAttribute("data-version") === await page.locator('meta[name="menger-ui-version"]').getAttribute("content"), "the shared rich child places prose at the loaded interface version");
       assert((await page.locator("[data-surface=page-ticket] [data-surface=editor-body], [data-surface=page-ticket] .cm-editor").count()) === 0, "the page holds no editor (EDITOR-29)");
       assert(!seen.requests.some((u) => /\/components\/ticket-view\.js$/.test(new URL(u).pathname)), "the view's code came inside ticket-body's module");
       sy("tickets", "amend", "--id", t.id, "--body", body("Now *bisque* first.\n"));

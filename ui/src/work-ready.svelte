@@ -82,16 +82,16 @@
   .work-ready { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
   .wr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 14px; background: var(--panel); border-bottom: var(--border) solid var(--line); }
   .wr-count { color: var(--ink); font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
-  .wr-sub { color: var(--muted); font-size: 12px; }
-  .wr-approx { color: var(--muted); font-size: 11px; }
-  .wr-filter { display: flex; gap: 6px; align-items: center; margin-left: 18px; font-size: 11px; color: var(--muted); }
-  .wr-field { width: 340px; max-width: 60vw; padding: 3px 9px; font-size: 12px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); transition: border-color var(--motion-fast) var(--ease); }
+  .wr-sub { color: var(--muted); font-size: 13px; }
+  .wr-approx { color: var(--muted); font-size: 13px; }
+  .wr-filter { display: flex; gap: 6px; align-items: center; margin-left: 18px; font-size: 13px; color: var(--muted); }
+  .wr-field { width: 340px; max-width: 60vw; padding: 3px 9px; font-size: 13px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); transition: border-color var(--motion-fast) var(--ease); }
   .wr-field:hover, .wr-field:global([data-sheet~=hover]) { border-color: var(--muted); }
   .wr-field:focus-visible, .wr-field:global([data-sheet~=focus]) { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
-  .wr-live { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; font-size: 11px; color: var(--muted); }
+  .wr-live { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
   .wr-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--live); }
   .wr-live[data-state=resyncing]::before, .wr-live[data-state=stale]::before { background: var(--warn); }
-  .wr-refused { margin: 0; padding: 6px 14px; font-size: 11px; color: var(--warn); background: var(--panel); border-bottom: var(--border) solid var(--line); }
+  .wr-refused { margin: 0; padding: 6px 14px; font-size: 13px; color: var(--warn); background: var(--panel); border-bottom: var(--border) solid var(--line); }
   .wr-scroll { flex: 1; min-height: 0; overflow: auto; }
   .wr-skel { display: flex; flex-direction: column; }
   .wr-skel i { display: block; height: 12px; margin: 8px 14px; background: var(--skeleton); border-radius: var(--radius-sm); }

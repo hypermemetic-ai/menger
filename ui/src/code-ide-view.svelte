@@ -239,12 +239,13 @@
   .civ { height: 100%; min-height: 0; min-width: 0; background: var(--panel); }
   .civ :global(.cm-editor) { height: 100%; color: var(--ink); background: var(--panel); font-size: 12.5px; }
   .civ :global(.cm-editor.cm-focused) { outline: none; }
-  .civ :global(.cm-scroller) { font-family: var(--font-text); line-height: 1.55; }
+  .civ :global(.cm-scroller) { font-family: var(--mono); line-height: 1.55; }
   .civ :global(.cm-content) { padding: 6px 0; }
   .civ :global(.cm-content:focus-visible), .civ :global(.cm-content[data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
   .civ :global(.cm-line) { padding: 0 12px 0 4px; }
   .civ :global(.cm-gutters) { color: var(--muted); background: var(--panel); border: 0; }
   .civ :global(.cm-lineNumbers .cm-gutterElement) { min-width: 4ch; padding: 0 12px 0 8px; cursor: pointer; user-select: none; }
+  .civ :global(.cm-lineNumbers .cm-gutterElement) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
   .civ :global(.cm-lineNumbers .cm-gutterElement:hover), .civ :global(.cm-lineNumbers .cm-gutterElement[data-sheet~=hover]) { color: var(--accent); }
   .civ :global(.cm-line.cm-marked), .civ :global(.cm-gutterElement.cm-marked-no) { background: var(--code-mark); }
   .civ :global(.cm-gutterElement.cm-marked-no) { color: var(--ink); }

@@ -225,7 +225,8 @@
   // EDITOR-27: a ticket it names is the app's ticket pill, made by the pass every body's ids go through.
   import PillTable, { drawPills } from "./ticket-pills.svelte";
 
-  let { ticket = "", body = "", source = "", n = "0", editor = "" } = $props();
+  let { lookup = "tickets", readonly = "", ticket = "", body = "", source = "", n = "0", editor = "" } = $props();
+  const pillsFor = node => lookup === "tickets" ? drawPills(node) : undefined;
   const tagged = !!inner(source).trim();
   const first = (tagged ? inner(source) : body) || "";
   const holds = !!first.trim();
@@ -283,7 +284,7 @@
   let flash = $state("");
   const editingAt = (u) => edit != null && edit.from === u.from && edit.to === u.to;
   function begin(u) {
-    if (saving) return;
+    if (saving || readonly) return;
     edit = { from: u.from, to: u.to, value: text.split("\n").slice(u.from, u.to).join("\n"), error: "" };
     tick().then(() => root?.querySelector("[data-editing] textarea")?.focus());
   }
@@ -404,7 +405,7 @@
   </div>
 {/snippet}
 
-{#snippet pen(u)}<button type="button" class="spec-pen" data-edit-unit title="Edit this part's markdown" onclick={() => begin(u)}>edit</button>{/snippet}
+{#snippet pen(u)}{#if !readonly}<button type="button" class="spec-pen" data-edit-unit title="Edit this part's markdown" onclick={() => begin(u)}>edit</button>{/if}{/snippet}
 
 {#snippet part(u, kind)}
   {#if editingAt(u)}{@render box()}
@@ -412,7 +413,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="spec-unit" data-unit={kind} ondblclick={() => begin(u)}>
       {@render pen(u)}
-      {#if kind === "tasks"}<SpecTasks text={u.md} onchange={(next) => replace(u, next)}/>
+      {#if kind === "tasks"}<SpecTasks text={u.md} onchange={readonly ? null : (next) => replace(u, next)}/>
       {:else if kind === "empty"}<p class="spec-none">Nothing here yet.</p>
       {:else}{@render words(u.md)}{/if}
     </div>
@@ -459,12 +460,12 @@
 {/snippet}
 
 {#snippet chip(id)}
-  <span class="spec-pill" data-built={id} use:drawPills>{id}</span>
+  <span class="spec-pill" data-built={id} use:pillsFor>{id}</span>
 {/snippet}
 
 {#if any && holds}
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<PillTable/><section class="spec" data-surface="spec-outline" data-holds aria-label={spec.title || "Spec"} bind:this={root} onmousedown={hold} onkeydown={typed} tabindex="-1">
+{#if lookup === "tickets"}<PillTable/>{/if}<section class="spec" data-surface="spec-outline" data-holds aria-label={spec.title || "Spec"} bind:this={root} onmousedown={hold} onkeydown={typed} tabindex="-1">
   {#if spec.title}<h2 class="spec-title">{spec.title}</h2>{/if}
   {@render stats()}
   {#if plain.length}
@@ -476,7 +477,7 @@
   <ul class="spec-kids" data-kids aria-label="The tickets under this one">
     {#each children as k (k.id)}
       <li data-kid={k.id} data-untied={tied.has(k.id) ? undefined : ""}>
-        <span class="spec-pill" use:drawPills>{k.id}</span>
+        <span class="spec-pill" use:pillsFor>{k.id}</span>
         <span class="spec-kid-title">{k.title}</span>
         <span class="spec-kid-kind">{k.kind}</span>
         {#if !tied.has(k.id)}<span class="spec-warn">tied to no requirement</span>{/if}
@@ -607,6 +608,7 @@
   .spec-bar { display: inline-block; vertical-align: middle; width: 56px; height: 4px; margin-left: 4px; background: var(--line); border-radius: var(--radius-pill); overflow: hidden; }
   .spec-bar span { display: block; height: 100%; background: var(--live); }
   .spec-edit { margin-left: auto; color: var(--muted); cursor: pointer; text-decoration: underline; }
+  .spec-edit { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
   .spec-edit:hover, .spec-edit:global([data-sheet~=hover]) { color: var(--ink); }
 
   .spec-sections { display: flex; flex-wrap: wrap; gap: 4px 6px; }
@@ -642,10 +644,10 @@
   .spec-on > .spec-req .spec-name { font-weight: var(--weight-medium); }
   .spec-req-body { display: grid; gap: 8px; min-width: 0; padding: 4px 12px 10px 18px; }
   .spec-scn { display: grid; gap: 2px; padding-left: 10px; border-left: 2px solid var(--line); }
-  .spec-scn-name { color: var(--muted); font-size: 12px; }
+  .spec-scn-name { color: var(--muted); font-size: 13px; }
   .spec-scn dl { display: grid; gap: 2px; }
   .spec-scn dl > div { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: baseline; }
-  .spec-scn dt { font-size: 11px; font-weight: var(--weight-strong); letter-spacing: 0.04em; color: var(--muted); }
+  .spec-scn dt { font-size: 13px; font-weight: var(--weight-strong); letter-spacing: 0.04em; color: var(--muted); }
   .spec-scn [data-step=THEN] dt { color: var(--live); }
   .spec-scn dd :global(p) { margin: 0; }
 
@@ -656,7 +658,7 @@
   .spec .spec-q-opt, .spec .spec-q-save { padding: 3px 10px; border: var(--border) solid var(--line); border-radius: var(--radius-sm); background: var(--panel); }
   .spec .spec-q-opt:hover, .spec .spec-q-save:hover, .spec .spec-q-opt:global([data-sheet~=hover]), .spec .spec-q-save:global([data-sheet~=hover]) { background: var(--hover); }
   .spec .spec-q-opt[aria-pressed=true], .spec .spec-q-opt:global([data-sheet~=checked]) { background: var(--sel); border-color: var(--focus); font-weight: var(--weight-medium); }
-  .spec-q-star { margin-left: 6px; color: var(--muted); font-size: 11px; }
+  .spec-q-star { margin-left: 6px; color: var(--muted); font-size: 13px; }
   .spec-q-tick { display: inline-flex; align-items: center; gap: 4px; }
   .spec-q-reply { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: end; }
   .spec-q textarea, .spec-q-why { font: inherit; color: var(--ink); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-sm); padding: 4px 8px; min-width: 0; }
@@ -669,7 +671,7 @@
   .spec-q-refused { color: var(--warn); }
 
   .spec-unit { position: relative; min-width: 0; }
-  .spec .spec-pen { color: var(--muted); text-decoration: underline; font-size: 12px; }
+  .spec .spec-pen { color: var(--muted); text-decoration: underline; font-size: 13px; }
   .spec .spec-pen:hover, .spec .spec-pen:global([data-sheet~=hover]) { color: var(--ink); }
   .spec-unit > .spec-pen { position: absolute; top: 0; right: 0; z-index: 1; padding: 0 4px; background: var(--panel); border-radius: var(--radius-xs); }
   .spec-on .spec-unit > .spec-pen { background: var(--bg); }
@@ -677,7 +679,7 @@
   .spec-box textarea { width: 100%; box-sizing: border-box; resize: vertical; font-family: var(--font-text); font-size: 13px; line-height: 1.5; color: var(--ink); background: var(--panel); border: var(--border) solid var(--focus); border-radius: var(--radius-sm); padding: 8px 10px; tab-size: 2; }
   .spec-box textarea:focus, .spec-box textarea:global([data-sheet~=focus]) { outline: 2px solid var(--sel); outline-offset: 0; }
   .spec-box-tools { display: flex; align-items: center; gap: 12px; }
-  .spec-hint { color: var(--muted); font-size: 12px; }
+  .spec-hint { color: var(--muted); font-size: 13px; }
 
   /* EDITOR-27: the pills are ticket-pills' own, drawn as every body draws them (the body's sheet around this
      tag); here only their place: whole, one line, never shrunk. A line too narrow for them takes them below. */
@@ -688,8 +690,8 @@
   .spec-kids { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; padding-top: 6px; border-top: var(--border) solid var(--line); }
   .spec-kids li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   .spec-kid-title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .spec-kid-kind { flex: none; color: var(--muted); font-size: 12px; }
-  .spec-kids .spec-warn { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  .spec-kid-kind { flex: none; color: var(--muted); font-size: 13px; }
+  .spec-kids .spec-warn { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 
   .spec-questions { display: grid; gap: 2px; }
   nav .spec-questions { border-top: var(--border) solid var(--line); padding-top: 6px; }

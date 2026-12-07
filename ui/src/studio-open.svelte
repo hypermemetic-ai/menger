@@ -13,6 +13,7 @@
       items.push({ name, version, props, framed });
     }
     for (const mark of body.querySelectorAll("[data-slot][data-layout]")) {
+      if (mark.dataset.layout === "app-frame" && mark.dataset.slot === "page") continue;
       const child = mark.firstElementChild;
       if (!child || child.hasAttribute("data-failed")) continue;
       const name = child.localName;
@@ -40,6 +41,7 @@
 </script>
 
 <script>
+  import { appControls } from "./app-frame.svelte";
   import { bus, live } from "plexus-ui/host";
   import KeysGlobal from "plexus-ui:keys-global";
   let { standalone = false, sheet = null } = $props();
@@ -50,15 +52,16 @@
     const roles = needs.rows.find((r) => r.method === "ui.author")?.roles ?? [];
     return (door.rows[0]?.memberships ?? []).some((m) => m.scope === "*" && roles.includes(m.role));
   });
+  let marker = $state(null);
   let hash = $state(location.hash || "#/");
-  const onApp = !/^\/(studio|frame)(\/|$)/.test(location.pathname) && window.parent === window;
-  const studio = $derived("#/studio/page/" + encodeURIComponent(hash));
+  const onApp = appControls();
+  const studioRoute = $derived(marker?.closest("app-frame") ? "#/alone/" + hash.replace(/^#\/*/, "") : hash);
+  const studio = $derived("#/studio/page/" + encodeURIComponent(studioRoute));
   $effect(() => {
     const moved = () => { hash = location.hash || "#/"; };
     addEventListener("hashchange", moved);
     return () => removeEventListener("hashchange", moved);
   });
-  let marker;
   let opening = $state(false);
   let openError = $state("");
   async function openComponents() {
@@ -71,8 +74,8 @@
       if (!assignments.ok) throw new Error(assignments.message);
       if ((location.hash || "#/") !== from) return;
       const selection = mountedComponents(document.body, assignments.events);
-      rememberSelection(from, selection);
-      b.navigate("#/studio/page/" + encodeURIComponent(from));
+      rememberSelection(studioRoute, selection);
+      b.navigate(studio);
     } catch (err) {
       openError = err.message || "Could not open the page components.";
     } finally {
@@ -96,11 +99,11 @@
 
 <style>
   .studio-command { display: contents; }
-  .top-edit { position: relative; display: inline-flex; gap: 6px; align-items: center; padding: 3px 8px; font-size: 12px; color: var(--accent); text-decoration: none; background: var(--sel); border: var(--border) solid var(--accent); border-radius: var(--radius); cursor: pointer; transition: background-color var(--motion-fast) var(--ease); }
+  .top-edit { position: relative; display: inline-flex; gap: 6px; align-items: center; padding: 3px 8px; font-size: 13px; color: var(--accent); text-decoration: none; background: var(--sel); border: var(--border) solid var(--accent); border-radius: var(--radius); cursor: pointer; transition: background-color var(--motion-fast) var(--ease); }
   .top-edit:hover, .top-edit:global([data-sheet~=hover]) { background: var(--card); }
   .top-edit svg { width: 13px; height: 13px; flex: none; }
   .top-edit .top-kbd { color: var(--accent); border-color: var(--accent); }
-  .top-tip { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; display: none; padding: 5px 9px; font-size: 11px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 18px var(--shadow); white-space: nowrap; text-align: left; pointer-events: none; }
+  .top-tip { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; display: none; padding: 5px 9px; font-size: 13px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 18px var(--shadow); white-space: nowrap; text-align: left; pointer-events: none; }
   .top-edit:focus-visible, .top-edit:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .top-edit:hover .top-tip, .top-edit:focus-visible .top-tip, .top-edit:global([data-sheet~=focus]) .top-tip, .top-edit:global([data-sheet~=hover]) .top-tip { display: block; }
   .top-kbd { font: 11px/17px var(--font-text); border: var(--border) solid var(--accent); border-radius: var(--radius-sm); padding: 0 3px; }

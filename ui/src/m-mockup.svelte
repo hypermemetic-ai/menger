@@ -312,6 +312,7 @@
   import { untrack, getContext, setContext } from "svelte";
   import { bus as member } from "plexus-ui/host";
   import { ticketHref } from "./ticket-links.svelte";
+  import { showPageLayer } from "./message-artifact.svelte";
   import Self from "./m-mockup.svelte";
 
   const bus = member();
@@ -321,10 +322,12 @@
   /** COMPS-20: `only`: the one of its sizes this instance draws, with no head — a pane of its side-by-side row.
    *  COMPS-26: `onSite`: a pane's `as a site` is its mockup's to open. */
   let { source = "", doc = null, prepare = null, only = null, pageName = null, onPhase = null, onNavigate = null, onSite = null } = $props();
+  const inlinePages = getContext("menger:inline-pages");
+  const inline = $derived(inlinePages?.() ?? false);
   const spec = $derived(doc != null ? { kind: "body", attrs: {}, html: doc } : pageSpec(source));
   const all = $derived.by(() => {
     const widths = widthsOf(spec?.attrs ?? {});
-    if (widths.length || spec?.kind !== "page" || spec.whole || spec.attrs.height) return widths;
+    if (inline || widths.length || spec?.kind !== "page" || spec.whole || spec.attrs.height) return widths;
     return [{ w: 390, h: 844 }, { w: 1280, h: 800 }];
   });
   const sizes = $derived(only != null ? all.slice(only, only + 1) : all);
@@ -480,13 +483,7 @@
   });
   $effect(() => {
     if (!site || !box) return;
-    let waiting = 0;
-    const show = () => {
-      if (!box.isConnected) { waiting = requestAnimationFrame(show); return; } // drawn, and not on the page yet
-      try { if (!box.matches(":popover-open")) box.showPopover(); } catch { /* no top layer here: the overlay alone */ }
-    };
-    show();
-    return () => cancelAnimationFrame(waiting);
+    return showPageLayer(box);
   });
   let drag = $state(null);
   const sized = $derived(!!(size || own || full));
@@ -539,7 +536,7 @@
   const edgesOf = (w) => { const d = deviceOf(w); return d === "phone" ? [named.bezel[1] + BUTTONS + 1, named.bezel[0]] : [EDGE[d], EDGE[d]]; };
   const edges = $derived(device ? edgesOf(W) : [0, 0]);
   const edgeX = $derived(edges[0]), edgeY = $derived(edges[1]);
-  const scale = $derived(full ? 1 : sized && col > 0 ? Math.min(1, col / ((drag?.w ?? W) + 2 * edgeX)) : 1);
+  const scale = $derived(full || inline ? 1 : sized && col > 0 ? Math.min(1, col / ((drag?.w ?? W) + 2 * edgeX)) : 1);
   const framed = $derived(spec?.kind === "page" || spec?.kind === "body");
   // A height the page names (`WxH`, or `height=`) is kept; else the device's screen at a named width; else the content's.
   const fixed = $derived(full?.h ?? own?.h ?? size?.h ?? (Number(spec?.attrs?.height) > 0 ? Math.round(Number(spec.attrs.height)) : size ? startHeight(size.w, true) : null));
@@ -632,10 +629,10 @@
     <p class="pf-note" data-field="note">The page is <a href={ticketHref({ id: encodeURIComponent(spec.attrs.ref) })}>{spec.attrs.ref}</a>'s body; open it there.</p>
   {:else if side && only == null && all.length > 1}
     <div class="pf-row" data-field="side">
-      {#each all as s, i (i)}<div class="pf-pane" style:flex={`${s.w + 2 * edgesOf(s.w)[0]} 1 0`}><Self {source} {doc} {prepare} only={i} pageName={displayedName} onNavigate={selectPage} onSite={openSite} onPhase={value => { panePhases[i] = value; }}/></div>{/each}
+      {#each all as s, i (i)}<div class="pf-pane" style:flex={inline ? `0 0 ${s.w + 2 * edgesOf(s.w)[0]}px` : `${s.w + 2 * edgesOf(s.w)[0]} 1 0`}><Self {source} {doc} {prepare} only={i} pageName={displayedName} onNavigate={selectPage} onSite={openSite} onPhase={value => { panePhases[i] = value; }}/></div>{/each}
     </div>
   {:else}
-    <div class="pf-stage" bind:clientWidth={col}>
+    <div class="pf-stage" class:inline bind:clientWidth={col}>
       <div class="pf-box" bind:this={box} class:bare={spec.kind === "body" || !!device} class:held={!!drag} class:full={!!full} class:site={site} popover={site ? "manual" : undefined}
            style:width={sized ? `${Math.round((Wv + 2 * edgeX) * scale)}px` : "100%"} style:height={`${Math.round((Hv + 2 * edgeY) * scale)}px`}>
         <div class="pf-dev" data-device={device ?? undefined} style:width={sized ? `${Wv + 2 * edgeX}px` : "100%"} style:padding={phone ? `0 ${BUTTONS + 1}px` : edgeX ? `${edgeX}px` : null} style:transform={scale < 1 ? `scale(${scale})` : null}>
@@ -657,8 +654,8 @@
           {#if phone}<select data-field="phone" aria-label="The phone it is drawn in" value={phone.id} onchange={(e) => pickPhone(e.currentTarget.value)}>{#each PHONES as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select>{/if}
           {#if own}<button type="button" data-action="reset-size" onclick={() => (own = null)}>reset</button>{/if}
           <button type="button" data-action="reload" onclick={reload}>reload</button>
-          <button type="button" data-action="full" onclick={openFull}>full screen</button>
-          <button type="button" data-action="site" onclick={openSite}>as a site</button>
+          {#if !inline}<button type="button" data-action="full" onclick={openFull}>full screen</button>
+          <button type="button" data-action="site" onclick={openSite}>as a site</button>{/if}
         </div>
       {/if}
     </div>
@@ -672,16 +669,17 @@
 
 <style>
   .pf { display: block; margin: 8px 0; min-width: 0; max-width: 100%; }
-  .pf-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 6px; font-family: var(--font-text); font-size: 12px; color: var(--muted); }
+  .pf-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 6px; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
   .pf-label { color: var(--ink); font-weight: var(--weight-strong); overflow-wrap: anywhere; }
   .pf-about { flex-basis: 100%; overflow-wrap: anywhere; }
   .pf-widths { display: inline-flex; flex-wrap: wrap; gap: 4px; }
-  .pf-widths button { padding: 0 7px; font: inherit; font-size: 11px; line-height: 18px; color: var(--muted); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
+  .pf-widths button { padding: 0 7px; font: inherit; font-size: 13px; line-height: 18px; color: var(--muted); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
   .pf-widths button[aria-pressed=true], .pf-widths button:global([data-sheet~=checked]) { color: var(--ink); border-color: var(--muted); background: var(--panel); }
   .pf-widths button[data-action=page][aria-pressed=true] { color: var(--bg); background: var(--ink); border-color: var(--ink); font-weight: var(--weight-strong); }
   .pf-widths button[data-action=page]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .pf-stage { width: 100%; min-width: 0; }
   .pf-box { position: relative; max-width: 100%; overflow: hidden; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--panel); }
+  .pf-stage.inline > .pf-box { max-width:none; }
   .pf-box.bare { border: 0; border-radius: 0; background: none; }
   .pf-dev { box-sizing: border-box; transform-origin: 0 0; }
   /* COMPS-19: the window — its bar and its corner are drawn only while the pointer is over the mockup, a
@@ -690,21 +688,24 @@
   .pf-row { display: flex; gap: 14px; align-items: flex-start; min-width: 0; }
   .pf-pane { min-width: 0; overflow-wrap: anywhere; }
   .pf-pane > :global(.pf) { margin: 0; }
-  .pf-side { padding: 0 7px; font: inherit; font-size: 11px; line-height: 18px; color: var(--muted); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
+  .pf-side { padding: 0 7px; font: inherit; font-size: 13px; line-height: 18px; color: var(--muted); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
   .pf-side[aria-pressed=true] { color: var(--ink); border-color: var(--muted); background: var(--panel); }
   .pf-box.full { position: fixed; inset: 0; z-index: 2147483000; max-width: none; border: 0; border-radius: 0; background: var(--bg); }
-  .pf-close { position: fixed; top: 10px; right: 10px; z-index: 2147483001; padding: 2px 10px; font-family: var(--font-text); font-size: 12px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; opacity: .35; }
+  .pf-close { position: fixed; top: 10px; right: 10px; z-index: 2147483001; padding: 2px 10px; font-family: var(--font-text); font-size: 13px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; opacity: .35; }
   .pf-close:hover, .pf-close:focus-visible { opacity: 1; }
   .pf-again { right: 72px; }
   .pf-host { right: 141px; }
   /* COMPS-26: as a site the two controls leave the page's own bar alone — at the foot, shown as it opens, then
      gone until the pointer is on them again; always shown where there is no pointer. */
   .pf-box.site { margin: 0; padding: 0; }
+  /* motion-ok: a reading aid that fades by itself, not an answer to a press */
   .pf-box.site .pf-close { top: auto; bottom: 10px; animation: pf-settle 4s ease-out both; }
+  /* motion-ok: stops that fade under the pointer */
   .pf-box.site .pf-close:hover, .pf-box.site .pf-close:focus-visible { animation: none; opacity: 1; }
   @keyframes pf-settle { 0%, 60% { opacity: .8; } 100% { opacity: 0; } }
+  /* motion-ok: stops that fade under the pointer */
   @media (hover: none) { .pf-box.site .pf-close { animation: none; } }
-  .pf-win { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; min-height: 26px; font-family: var(--font-text); font-size: 11px; color: var(--muted); opacity: 0; }
+  .pf-win { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; min-height: 26px; font-family: var(--font-text); font-size: 13px; color: var(--muted); opacity: 0; }
   .pf-win label { display: inline-flex; gap: 4px; align-items: center; }
   .pf-win input { width: 7ch; padding: 1px 4px; font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
   .pf-win select { padding: 0 4px; font: inherit; line-height: 18px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
@@ -730,7 +731,7 @@
   .pf-dev[data-device=tablet] .pf-frames { border-radius: 12px; }
   .pf-dev[data-device=screen] { border-radius: 12px; }
   .pf-dev[data-device=screen] .pf-frames { border-radius: 3px; }
-  .pf-note { margin: 0; font-family: var(--font-text); font-size: 12px; color: var(--muted); }
-  .pf-src summary { cursor: pointer; font-family: var(--font-text); font-size: 12px; color: var(--muted); }
-  .pf-src pre { max-height: 320px; overflow: auto; margin: 4px 0 0; padding: 8px 10px; font-family: var(--font-text); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); border-radius: var(--radius); }
+  .pf-note { margin: 0; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
+  .pf-src summary { cursor: pointer; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
+  .pf-src pre { max-height: 320px; overflow: auto; margin: 4px 0 0; padding: 8px 10px; font-family: var(--mono); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); border-radius: var(--radius); }
 </style>

@@ -1,6 +1,5 @@
 <!-- EDITOR-32: the media page, #/media (owner, 2026-11-15: "a media page that shows all saved media, should be
-     able to get to the tickets they are on too"). svelte/1. The app's top in its `top` section and the
-     palette in its `palette` section (app-top by ui/slots.json), as every page; between, a grid of every
+     able to get to the tickets they are on too"). svelte/1. The page holds its palette and a grid of every
      file `media.list` answers the reader, newest first:
 
      - an image as a thumbnail from `/media/<hash>` — never inside a link or a control, so a click on it
@@ -115,7 +114,6 @@
 </script>
 
 <section class="page page-media">
-  <div data-slot="top" data-here="media"></div>
   <header class="page-title">
     <h1>media</h1>
     <span class="sub">your files, and every file kept for a ticket or a note you can read</span>
@@ -174,16 +172,16 @@
 <span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
 
 <style>
-  .page-media { padding-bottom: 40px; min-height: 100vh; min-height: 100dvh; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
+  .page-media { padding-bottom: 40px; min-height: 100vh; min-height: var(--page-height, calc(100dvh - var(--foot, 0px))); color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
   .page-title { display: flex; align-items: baseline; gap: 12px; max-width: 1340px; margin: 0 auto; padding: 16px 24px 0; }
   .page-title .up { margin-left: auto; white-space: nowrap; }
   .pick { display: none; }
-  .sent { margin: 0 0 12px; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
+  .sent { margin: 0 0 12px; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
   .page-title h1 { margin: 0; font-family: var(--font-display); font-size: 20px; font-weight: var(--weight-strong); color: var(--ink); }
-  .sub { color: var(--muted); font-size: 12px; }
+  .sub { color: var(--muted); font-size: 13px; }
   .media-page { max-width: 1340px; margin: 0 auto; padding: 14px 24px 0; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
-  .chip { padding: 2px 12px; font: inherit; font-size: 12px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); cursor: pointer; }
+  .chip { padding: 2px 12px; font: inherit; font-size: 13px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); cursor: pointer; }
   .chip:hover, .chip:global([data-sheet~=hover]) { background: var(--chip-hover); }
   .chip:focus-visible, .chip:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .chip[aria-pressed=true], .chip:global([data-sheet~=checked]) { color: var(--accent); border-color: var(--accent); background: var(--sel); }
@@ -193,16 +191,16 @@
   .face img { display: block; width: 100%; height: 100%; object-fit: contain; cursor: zoom-in; }
   .card { flex-direction: column; gap: 4px; }
   .ext { font-family: var(--font-display); font-size: 22px; font-weight: var(--weight-strong); color: var(--muted); }
-  .kind { font-size: 11px; color: var(--muted); }
-  .cap { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 10px; font-size: 12px; }
+  .kind { font-size: 13px; color: var(--muted); }
+  .cap { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 10px; font-size: 13px; }
   .line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
   .size, .meta { color: var(--muted); font-variant-numeric: tabular-nums; }
-  .meta { font-size: 11px; }
+  .meta { font-size: 13px; }
   .dl { color: var(--accent); text-decoration: none; }
   .dl:hover { text-decoration: underline; }
   .owners { display: flex; flex-wrap: wrap; gap: 4px; }
-  .owner { padding: 0 8px; font-size: 11px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); text-decoration: none; }
+  .owner { padding: 0 8px; font-size: 13px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); text-decoration: none; }
   .owner:hover { color: var(--accent); background: var(--chip-hover); }
   .owner:focus-visible, .dl:focus-visible, .more:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .end { display: flex; justify-content: center; min-height: 1px; padding: 18px 0 0; }

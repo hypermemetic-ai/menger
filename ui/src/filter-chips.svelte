@@ -277,7 +277,7 @@
 </div>
 
 <style>
-  .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; font-size: 12px; }
+  .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; font-size: 13px; }
   .fc-views { display: inline-flex; gap: 2px; }
   .fc-view { padding: 1px 10px; font: inherit; color: var(--muted); background: none; border: var(--border) solid transparent; border-radius: var(--radius); cursor: pointer; transition: background-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
   .fc-view:hover, .fc-view:global([data-sheet~=hover]) { color: var(--ink); background: var(--hover); }
@@ -298,7 +298,7 @@
   .fc-anchor { position: relative; display: inline-flex; }
   .fc-add { padding: 1px 8px; font: inherit; color: var(--muted); background: none; border: var(--border) dashed var(--chip-line); border-radius: var(--radius); cursor: pointer; transition: color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
   .fc-add:hover, .fc-add:global([data-sheet~=hover]) { color: var(--ink); border-color: var(--muted); }
-  .fc-add kbd { margin-left: 4px; padding: 0 4px; font: inherit; font-size: 10px; border: var(--border) solid var(--line); border-radius: var(--radius-xs); }
+  .fc-add kbd { margin-left: 4px; padding: 0 4px; font: inherit; font-size: 13px; border: var(--border) solid var(--line); border-radius: var(--radius-xs); }
   .fc-clear { margin-left: auto; font: inherit; color: var(--muted); background: none; border: 0; cursor: pointer; }
   .fc-clear:hover, .fc-clear:global([data-sheet~=hover]) { color: var(--ink); }
   .fc-scrim { position: fixed; inset: 0; z-index: 9; }
@@ -314,8 +314,8 @@
   .fc-check { width: 12px; height: 12px; flex: none; border: var(--border) solid var(--line); border-radius: var(--radius-xs); }
   .fc-option[data-on] .fc-check { background: var(--accent); border-color: var(--accent); }
   .fc-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fc-n { margin-left: auto; padding: 0 6px; font-size: 11px; line-height: 16px; color: var(--chip-fg); background: var(--chip-bg); border-radius: var(--radius-pill); font-variant-numeric: tabular-nums; }
-  .fc-note { padding: 4px 8px; font-size: 11px; color: var(--muted); }
+  .fc-n { margin-left: auto; padding: 0 6px; font-size: 13px; line-height: 16px; color: var(--chip-fg); background: var(--chip-bg); border-radius: var(--radius-pill); font-variant-numeric: tabular-nums; }
+  .fc-note { padding: 4px 8px; font-size: 13px; color: var(--muted); }
   .fc-note[data-refused] { color: var(--warn); }
   @media (prefers-reduced-motion: reduce) {
     .fc-view, button.fc-part, .fc-add { transition: none; }

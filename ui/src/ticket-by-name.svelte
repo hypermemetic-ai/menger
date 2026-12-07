@@ -45,10 +45,10 @@
 </section>
 
 <style>
-  .page-named { display: block; min-height: 100vh; min-height: 100dvh; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
+  .page-named { display: block; min-height: 100vh; min-height: calc(100dvh - var(--foot, 0px)); color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
   .wrap { max-width: 1340px; margin: 0 auto; padding: 16px 28px 48px; }
   .wait { min-height: 100vh; background: var(--bg); }
   .empty { margin: 0; padding: 28px; color: var(--muted); }
-  .badge { padding: 0 6px; font-size: 10px; line-height: 16px; text-transform: uppercase; letter-spacing: .06em; color: var(--warn); border: var(--border) dashed var(--warn); border-radius: var(--radius-sm); }
+  .badge { padding: 0 6px; font-size: 13px; line-height: 16px; text-transform: uppercase; letter-spacing: .06em; color: var(--warn); border: var(--border) dashed var(--warn); border-radius: var(--radius-sm); }
   @media (max-width: 960px) { .wrap { padding: 12px 16px 40px; } }
 </style>

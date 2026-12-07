@@ -109,25 +109,25 @@
 <style>
   .orgs-list { max-width: 1180px; margin: 0 auto; padding: 18px 24px 40px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
   .page-head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 14px; }
-  .sub { color: var(--muted); font-size: 12px; }
-  .state { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .sub { color: var(--muted); font-size: 13px; }
+  .state { margin-left: auto; font-size: 13px; color: var(--muted); }
   .panel { overflow: hidden; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); }
   .th, .tr { display: grid; grid-template-columns: minmax(140px, 1fr) 90px 90px minmax(0, 1fr) minmax(0, 2fr); gap: 0 12px; align-items: center; padding: 0 10px; }
-  .th { padding-top: 6px; padding-bottom: 6px; font-size: 11px; font-weight: var(--weight-medium); color: var(--muted); border-bottom: var(--border) solid var(--line); }
+  .th { padding-top: 6px; padding-bottom: 6px; font-size: 13px; font-weight: var(--weight-medium); color: var(--muted); border-bottom: var(--border) solid var(--line); }
   .tr { min-height: 34px; padding-top: 4px; padding-bottom: 4px; border-bottom: var(--border) solid var(--line); transition: background-color var(--motion-fast) var(--ease); }
   .tr:last-child { border-bottom: 0; }
   .tr:hover, .tr:global([data-sheet~=hover]) { background: var(--hover); }
   .name { color: var(--accent); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
-  .mine { margin-left: 6px; font-size: 11px; font-weight: normal; color: var(--muted); }
+  .mine { margin-left: 6px; font-size: 13px; font-weight: normal; color: var(--muted); }
   .rename { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .to { min-width: 0; flex: 1 1 180px; padding: 2px 6px; font: inherit; color: var(--ink); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
-  button { padding: 1px 8px; font: inherit; font-size: 12px; color: var(--ink); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-sm); cursor: pointer; }
+  button { padding: 1px 8px; font: inherit; font-size: 13px; color: var(--ink); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-sm); cursor: pointer; }
   button.quiet { margin-left: 6px; color: var(--muted); background: transparent; border-color: transparent; }
   button:disabled, button:global([data-sheet~=disabled]) { opacity: 0.6; cursor: default; }
-  .said { flex-basis: 100%; font-size: 12px; font-weight: normal; }
-  .meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .said { flex-basis: 100%; font-size: 13px; font-weight: normal; }
+  .meta { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .roots { display: flex; flex-wrap: wrap; gap: 4px; }
-  .chip { padding: 0 7px; font-size: 11px; line-height: 18px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
+  .chip { padding: 0 7px; font-size: 13px; line-height: 18px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
   [data-loading] { color: transparent; background: var(--skeleton); border-radius: var(--radius-sm); }
   .empty { margin: 8px 10px; color: var(--muted); }
   [data-refused] { color: var(--warn); }

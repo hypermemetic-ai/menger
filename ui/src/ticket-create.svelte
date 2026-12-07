@@ -147,7 +147,7 @@
   .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   @media (max-width: 720px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .f { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin-bottom: 12px; }
-  .l { display: flex; gap: 8px; align-items: center; font-size: 11px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .l { display: flex; gap: 8px; align-items: center; font-size: 13px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
   input, textarea { width: 100%; padding: 5px 10px; font: inherit; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); transition: border-color var(--motion-fast) var(--ease); }
   textarea { resize: vertical; font-family: var(--font-text); line-height: 1.5; }
   input:hover, textarea:hover, input:global([data-sheet~=hover]), textarea:global([data-sheet~=hover]) { border-color: var(--muted); }
@@ -157,21 +157,21 @@
   .x { padding: 0 6px; font: inherit; line-height: 18px; color: var(--muted); background: none; border: 0; border-radius: var(--radius-pill); cursor: pointer; }
   .x:hover, .x:global([data-sheet~=hover]) { color: var(--warn); background: var(--hover); }
   .x:focus-visible, .x:global([data-sheet~=focus]) { outline: 2px solid var(--focus); }
-  .tab { padding: 0 8px; font: inherit; font-size: 11px; text-transform: none; letter-spacing: 0; color: var(--muted); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
+  .tab { padding: 0 8px; font: inherit; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--muted); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
   .tab:hover, .tab:global([data-sheet~=hover]) { color: var(--ink); }
   .tab[aria-pressed=true], .tab:global([data-sheet~=checked]) { color: var(--accent); border-color: var(--accent); background: var(--sel); }
   .tab:focus-visible, .tab:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .preview { min-height: 120px; padding: 8px 10px; font-family: var(--sans); line-height: 1.55; overflow-wrap: anywhere; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .preview :global(a) { color: var(--accent); }
-  .preview :global(pre) { overflow: auto; padding: 8px 10px; font-family: var(--font-text); background: var(--bg); border-radius: var(--radius); }
-  .empty, .hint { margin: 0; font-size: 11px; color: var(--muted); }
+  .preview :global(pre) { overflow: auto; padding: 8px 10px; font-family: var(--mono); background: var(--bg); border-radius: var(--radius); }
+  .empty, .hint { margin: 0; font-size: 13px; color: var(--muted); }
   .skeleton { display: block; height: 12px; background: var(--skeleton); border-radius: var(--radius-sm); animation: breathe var(--motion-pulse) var(--ease) infinite alternate; }
   .actions { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
   .go { padding: 5px 16px; font: inherit; font-weight: var(--weight-medium); color: var(--accent); background: var(--sel); border: var(--border) solid var(--accent); border-radius: var(--radius); cursor: pointer; transition: background-color var(--motion-fast) var(--ease); }
   .go:hover, .go:global([data-sheet~=hover]) { background: var(--row-sel); }
   .go:focus-visible, .go:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .go[disabled], .go:global([data-sheet~=disabled]) { color: var(--disabled); background: var(--card); border-color: var(--line); cursor: default; }
-  .refused { margin: 10px 0 0; padding: 6px 10px; color: var(--warn); font-size: 12px; border-left: 2px solid var(--warn); background: var(--panel); }
+  .refused { margin: 10px 0 0; padding: 6px 10px; color: var(--warn); font-size: 13px; border-left: 2px solid var(--warn); background: var(--panel); }
   @keyframes breathe { from { opacity: 1; } to { opacity: .45; } }
   @media (prefers-reduced-motion: reduce) {
     input, textarea, .go { transition: none; }

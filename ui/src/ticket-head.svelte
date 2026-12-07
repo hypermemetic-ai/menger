@@ -28,9 +28,17 @@
                               labels_changed: "upsert:ticket", severity_changed: "upsert:ticket", frozen_changed: "upsert:ticket", hidden_changed: "upsert:ticket",
                               blockers_changed: "upsert:ticket", unlocks_changed: "upsert:ticket", unlocks_removed: "upsert:ticket", parent_changed: "upsert:ticket",
                               commits_linked: "upsert:ticket", commits_unlinked: "upsert:ticket", revision_restored: "upsert:ticket", deleted: "upsert:." } });
-  // The archive's moves are transitions: the spec ticket-history reads, one collection.
-  const history = live({ snapshot: "tickets.history", params: () => ({ id }), changes: "tickets.watch", key: "transition", on: { transition: "upsert:." } });
   const t = $derived(ticket.rows.find((r) => r.title != null));
+  // The archive's moves are transitions: the spec ticket-history reads, one collection.
+  const history = live({ snapshot: "tickets.history", params: () => ({ id: t?.uid || id }), changes: "tickets.watch", key: "transition", on: { transition: "upsert:." } });
+  const created = $derived(t?.created_unix == null ? null : new Date(t.created_unix * 1000));
+  const birth = $derived(history.rows.find(r => r.transition?.ticket === t?.id &&
+    r.transition?.field === "status" && r.transition.from == null)?.transition);
+  const creator = $derived(birth?.name || birth?.actor);
+  const creationDetail = $derived(created && [
+    created.toLocaleString(undefined, { dateStyle: "long", timeStyle: "long" }),
+    creator ? `by ${creator}` : "Creator unrecorded"
+  ].join(" · "));
   const parent = $derived(t?.parent ?? null);
   const siblings = live({ snapshot: "tickets.list", params: () => ({ parent, summary: true, limit: 1000, fields: ["id", "uid", "title"] }), key: "id", when: () => parent != null });
   const sibs = $derived(parent == null ? [] : siblings.rows.map((r) => r.id).filter((x) => !x.includes(".")));
@@ -44,7 +52,7 @@
   // place, no history entry and no route change.
   $effect(() => { if (t?.uid) settle(t); });
   // The last archive transition of this ticket, else get's mark.
-  const moves = $derived(history.rows.map((r) => r.transition).filter((x) => x && x.ticket === id && x.field === "archive").sort((a, z) => a.id - z.id));
+  const moves = $derived(history.rows.map((r) => r.transition).filter((x) => x && x.ticket === t?.id && x.field === "archive").sort((a, z) => a.id - z.id));
   const archived = $derived(moves.length ? moves.at(-1).to === "archived" : t?.archived != null);
 
   b.keys({
@@ -90,6 +98,14 @@
       {/if}
     </div>
     <h1 class="title" data-field="title" data-ticket-title>{t.title}</h1>
+    {#if created}
+      {#key t.id}
+        <details class="created">
+          <summary title={creationDetail}>Created <time datetime={created.toISOString()}>{created.toLocaleDateString(undefined, { dateStyle: "medium" })}</time></summary>
+          <div class="creation-detail">{creationDetail}</div>
+        </details>
+      {/key}
+    {/if}
     <div class="meta">
       <span class="status" data-field="status" data-status={t.status} data-ticket-status>{t.status}</span>
       <span class="labels" data-field="labels">
@@ -105,13 +121,19 @@
 
 <style>
   .ticket-head { padding-bottom: 12px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
-  .ticket-head .top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+  .ticket-head .top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
   .ticket-head .code { color: var(--accent); font-weight: var(--weight-medium); }
   .ticket-head .address { color: var(--muted); }
   .ticket-head .address::before { content: "·"; margin-right: 8px; }
-  .ticket-head .title { margin: 6px 0 10px; font-family: var(--font-display); font-size: 24px; line-height: 1.25; font-weight: var(--weight-strong); overflow-wrap: anywhere; }
-  .ticket-head .meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
-  .ticket-head .status { display: inline-block; padding: 0 7px; font-size: 11px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
+  .ticket-head .title { margin: 14px 0 22px; font-family: var(--font-display); font-size: clamp(28px, 3vw, 44px); line-height: 1.06; view-transition-name: subject; font-family: var(--font-display); font-stretch: var(--title-stretch); font-weight: var(--title-weight); letter-spacing: var(--title-track); max-width: 30ch; text-wrap: balance; overflow-wrap: anywhere; }
+  .ticket-head .title:has(+ .created) { margin-bottom: 0; }
+  .created { font-size: 13px; color: var(--muted); }
+  .created summary { width: fit-content; min-height: 44px; line-height: 44px; cursor: pointer; }
+  .created summary:hover { color: var(--ink); }
+  .created summary:focus-visible { outline: 2px solid var(--focus); }
+  .creation-detail { margin-bottom: 8px; overflow-wrap: anywhere; }
+  .ticket-head .meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+  .ticket-head .status { display: inline-block; padding: 0 7px; font-size: 13px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .ticket-head .status[data-status=Pending] { background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .ticket-head .status[data-status=Ready] { background: var(--st-ready-bg); color: var(--st-ready-fg); }
   .ticket-head .status[data-status=Coding] { background: var(--st-coding-bg); color: var(--st-coding-fg); }
@@ -139,18 +161,18 @@
   .ticket-head .sev[data-severity=Medium] .bars i:nth-child(-n+2) { background: var(--sev-medium); }
   .ticket-head .sev[data-severity=High] .bars i { background: var(--sev-high); }
   .ticket-head .sev[data-severity=Critical] .bars i { background: var(--sev-critical); }
-  .ticket-head .badge { padding: 0 6px; font-size: 10px; line-height: 16px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border: var(--border) dashed var(--muted); border-radius: var(--radius-sm); }
+  .ticket-head .badge { padding: 0 6px; font-size: 13px; line-height: 16px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border: var(--border) dashed var(--muted); border-radius: var(--radius-sm); }
   .ticket-head .sib { display: flex; gap: 10px; margin-left: auto; }
   .ticket-head .sib a { color: var(--muted); text-decoration: none; border-radius: var(--radius-sm); transition: color var(--motion-fast) var(--ease); }
   .ticket-head .sib a:hover, .ticket-head .sib a:global([data-sheet~=hover]) { color: var(--accent); }
   .ticket-head .sib a:focus-visible, .ticket-head .sib a:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .ticket-head .copylink { padding: 0 7px; color: var(--muted); font: inherit; font-size: 11px; line-height: 16px; background: none; border: var(--border) solid var(--line); border-radius: var(--radius-sm); cursor: pointer; overflow-wrap: anywhere; transition: color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
+  .ticket-head .copylink { padding: 0 7px; color: var(--muted); font: inherit; font-size: 13px; line-height: 16px; background: none; border: var(--border) solid var(--line); border-radius: var(--radius-sm); cursor: pointer; overflow-wrap: anywhere; transition: color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
   .ticket-head .copylink:hover, .ticket-head .copylink:global([data-sheet~=hover]) { color: var(--accent); border-color: var(--muted); }
   .ticket-head .copylink:focus-visible, .ticket-head .copylink:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .ticket-head .labels { display: inline-flex; flex-wrap: wrap; gap: 5px; }
-  .ticket-head .label { display: inline-flex; align-items: center; padding: 0 8px; font-size: 11px; line-height: 18px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
-  .ticket-head .none { font-size: 11px; color: var(--disabled); }
-  .ticket-head .status-menu { display: flex; gap: 6px; align-items: center; margin-left: auto; font-size: 11px; }
+  .ticket-head .label { display: inline-flex; align-items: center; padding: 0 8px; font-size: 13px; line-height: 18px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
+  .ticket-head .none { font-size: 13px; color: var(--disabled); }
+  .ticket-head .status-menu { display: flex; gap: 6px; align-items: center; margin-left: auto; font-size: 13px; }
   @media (prefers-reduced-motion: reduce) {
     .ticket-head .sib a, .ticket-head .copylink { transition: none; }
   }

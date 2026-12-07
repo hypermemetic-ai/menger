@@ -33,6 +33,9 @@
 </script>
 
 <script>
+  import { getContext } from "svelte";
+  const inlinePages = getContext("menger:inline-pages");
+  const inline = $derived(inlinePages?.() ?? false);
   /** `source`: the piece's markdown — `<m-live …></m-live>` or a ```live fence. */
   let { source = "" } = $props();
   const spec = $derived.by(() => { const s = pageSpec(source); return s?.kind === "live" ? s : null; });
@@ -43,7 +46,7 @@
   const about = $derived(spec?.attrs?.description || "");
   let col = $state(0);
   const W = $derived(size ? size.w : Math.max(1, col));
-  const scale = $derived(size && col > 0 ? Math.min(1, col / size.w) : 1);
+  const scale = $derived(!inline && size && col > 0 ? Math.min(1, col / size.w) : 1);
   const H = $derived(Math.max(40, Math.min(MAX, size?.h ?? (Number(spec?.attrs?.height) > 0 ? Math.round(Number(spec.attrs.height)) : startHeight(W, !!size)))));
   const live = $derived(spec ? liveView(spec) : null);
 </script>
@@ -65,8 +68,8 @@
     <p class="pf-note" data-field="note">{live.refused} <code>{spec.attrs.route || "#/"}</code></p>
   {:else}
     <div class="pf-stage" bind:clientWidth={col}>
-      <div class="pf-box" style:width={size ? `${Math.round(W * scale)}px` : "100%"} style:height={`${Math.round(H * scale)}px`}>
-        <iframe src={live.src} title={label || "the test app"} loading="lazy" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerpolicy="no-referrer"
+      <div class="pf-box" class:inline style:width={size ? `${Math.round(W * scale)}px` : "100%"} style:height={`${Math.round(H * scale)}px`}>
+        <iframe src={live.src} onload={e => { e.currentTarget.dataset.loaded = ""; }} title={label || "the test app"} loading={inline ? "eager" : "lazy"} sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerpolicy="no-referrer"
                 style:width={size ? `${W}px` : "100%"} style:height={`${H}px`} style:transform={scale < 1 ? `scale(${scale})` : null}></iframe>
       </div>
     </div>
@@ -76,14 +79,15 @@
 
 <style>
   .pf { display: block; margin: 8px 0; min-width: 0; max-width: 100%; }
-  .pf-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 6px; font-family: var(--font-text); font-size: 12px; color: var(--muted); }
+  .pf-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 6px; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
   .pf-label { color: var(--ink); font-weight: var(--weight-strong); overflow-wrap: anywhere; }
   .pf-about { flex-basis: 100%; overflow-wrap: anywhere; }
   .pf-widths { display: inline-flex; gap: 4px; }
-  .pf-widths button { padding: 0 7px; font: inherit; font-size: 11px; line-height: 18px; color: var(--muted); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
+  .pf-widths button { padding: 0 7px; font: inherit; font-size: 13px; line-height: 18px; color: var(--muted); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
   .pf-widths button[aria-pressed=true], .pf-widths button:global([data-sheet~=checked]) { color: var(--ink); border-color: var(--muted); background: var(--panel); }
   .pf-stage { width: 100%; min-width: 0; }
   .pf-box { position: relative; max-width: 100%; overflow: hidden; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--panel); }
+  .pf-box.inline { max-width:none; }
   .pf-box iframe { display: block; max-width: none !important; border: 0; transform-origin: 0 0; }
-  .pf-note { margin: 0; font-family: var(--font-text); font-size: 12px; color: var(--muted); }
+  .pf-note { margin: 0; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
 </style>

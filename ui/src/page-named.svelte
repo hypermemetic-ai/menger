@@ -15,7 +15,6 @@
 </script>
 
 <section class="page page-named">
-  <div data-slot="top" data-here="ticket"></div>
   <TicketByName {id}/>
   <div data-slot="palette"></div>
 </section>
@@ -23,6 +22,5 @@
 <span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
 
 <style>
-  .page-named { min-height: 100vh; min-height: 100dvh; background: var(--bg); }
-  .page-named > [data-slot=top] { position: sticky; top: 0; z-index: 4; }
+  .page-named { min-height: 100vh; min-height: var(--page-height, calc(100dvh - var(--foot, 0px))); background: var(--bg); }
 </style>

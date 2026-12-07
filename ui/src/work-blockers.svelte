@@ -61,14 +61,14 @@
 
 <style>
   .work-blockers { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin: 8px 0; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
-  .wb-h { margin: 0 0 6px; font-size: 11px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .wb-h { margin: 0 0 6px; font-size: 13px; font-weight: var(--weight-medium); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
   .wb-chips { display: flex; flex-wrap: wrap; gap: 6px; }
   /* A chip that is done draws nothing: the sentence shows when no chip is left. */
   .wb-chips:has(:global(.chip)) + .wb-empty { display: none; }
-  .wb-empty { margin: 0; font-size: 12px; color: var(--muted); }
-  .wb-more { grid-column: 1 / -1; margin: 0; font-size: 11px; color: var(--muted); }
-  .wb-hidden { margin: 6px 0 0; font-size: 11px; color: var(--muted); }
-  .wb-refused { margin: 4px 0 0; font-size: 11px; color: var(--warn); }
+  .wb-empty { margin: 0; font-size: 13px; color: var(--muted); }
+  .wb-more { grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--muted); }
+  .wb-hidden { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+  .wb-refused { margin: 4px 0 0; font-size: 13px; color: var(--warn); }
   .wb-skel { display: inline-block; width: 160px; height: 18px; background: var(--skeleton); border-radius: var(--radius-pill); }
   @media (max-width: 720px) {
     .work-blockers { grid-template-columns: 1fr; }

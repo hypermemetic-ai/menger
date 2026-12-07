@@ -72,5 +72,5 @@
     max-width: 100%;
   }
   .svg :global(svg) { display: block; max-width: 100%; height: auto; margin: 0 auto; }
-  .no { font-family: var(--font-text); font-size: 11px; color: var(--warn); }
+  .no { font-family: var(--font-text); font-size: 13px; color: var(--warn); }
 </style>

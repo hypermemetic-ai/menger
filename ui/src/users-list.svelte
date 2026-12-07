@@ -197,6 +197,7 @@
 </script>
 
 <style>
+  .u-row { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
   .users-list { max-width: 1180px; margin: 0 auto; padding: 8px 24px 40px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
   .u-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
   .u-counts { color: var(--muted); }

@@ -201,7 +201,7 @@
   .ip-opt:focus-visible, .ip-opt:global([data-sheet~=focus]) { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--focus); }
   .ip-frame { position: relative; display: block; overflow: hidden; aspect-ratio: 16 / 10; border-radius: var(--radius); background: var(--panel); }
   .ip-frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
-  .ip-none { display: grid; place-items: center; height: 100%; font-family: var(--font-text); font-size: 11px; color: var(--muted); }
+  .ip-none { display: grid; place-items: center; height: 100%; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
   /* The radio's dot, over the image's corner: a ring, filled with a check when picked. */
   .ip-mark { position: absolute; top: 8px; left: 8px; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%;
              border: 2px solid var(--muted); background: var(--card); }
@@ -213,12 +213,13 @@
   .ip-opt[aria-checked=true] .ip-name { color: var(--accent); }
   .ip-text :global(p) { display: inline; margin: 0; }
   .ip-text :global(strong) { font-weight: var(--weight-medium); }
-  .ip-full { position: absolute; top: 12px; right: 12px; padding: 0 6px; font-family: var(--font-text); font-size: 11px; line-height: 18px;
+  .ip-full { position: absolute; top: 12px; right: 12px; padding: 0 6px; font-family: var(--font-text); font-size: 13px; line-height: 18px;
              color: var(--muted); background: var(--card); cursor: pointer; border: var(--border) solid var(--line); border-radius: var(--radius);
              opacity: 0; transition: opacity var(--motion-fast) var(--ease); }
+  .ip-card { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
   .ip-card:hover .ip-full, .ip-full:focus-visible { opacity: 1; }
   .ip-full:hover { color: var(--ink); }
-  .ip-state { margin: 8px 0 0; font-family: var(--font-text); font-size: 11px; color: var(--muted); }
+  .ip-state { margin: 8px 0 0; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
   .image-pick[data-state=refused] .ip-state { color: var(--warn); }
   .image-pick[data-state=saved][data-picked] .ip-state { color: var(--ink); }
   @media (hover: none) { .ip-full { opacity: 1; } }

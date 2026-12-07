@@ -135,8 +135,8 @@
 <style>
   .quota-table { max-width: 1280px; margin: 0 auto; padding: 18px 24px 40px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
   .page-head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; }
-  .sub { color: var(--muted); font-size: 12px; }
-  .state { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .sub { color: var(--muted); font-size: 13px; }
+  .state { margin-left: auto; font-size: 13px; color: var(--muted); }
   .box { margin: 0 0 12px; padding: 8px 12px; color: var(--muted); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); }
   .box b { color: var(--ink); font-variant-numeric: tabular-nums; }
   .box[data-state=warn] { border-color: var(--warn); }
@@ -146,17 +146,18 @@
   .panel { overflow-x: auto; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); }
   .th, .tr { display: grid; grid-template-columns: minmax(170px, 1.6fr) 90px repeat(5, minmax(120px, 1fr)); gap: 0 12px; align-items: center; padding: 0 10px; min-width: 900px; }
   .th { padding-top: 6px; padding-bottom: 6px; border-bottom: var(--border) solid var(--line); }
-  .th button { all: unset; cursor: pointer; font-size: 11px; font-weight: var(--weight-medium); color: var(--muted); }
+  .th button { all: unset; cursor: pointer; font-size: 13px; font-weight: var(--weight-medium); color: var(--muted); }
   .th button[aria-sort=descending], .th button[aria-sort=ascending] { color: var(--accent); }
   .th button[aria-sort=descending]::after { content: " ↓"; }
   .th button[aria-sort=ascending]::after { content: " ↑"; }
   .th button:focus-visible, .cap:focus-visible, .cap:global([data-sheet~=focus]) { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
   .tr { min-height: 36px; padding-top: 4px; padding-bottom: 4px; border-bottom: var(--border) solid var(--line); }
   .tr:last-child { border-bottom: 0; }
+  .tr { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
   .tr:hover, .tr:global([data-sheet~=hover]) { background: var(--hover); }
-  .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-text); font-size: 12px; }
-  .chip { margin-left: 6px; padding: 0 6px; font-family: var(--font-text); font-size: 10px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
-  .num, .cell { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-text); font-size: 13px; }
+  .chip { margin-left: 6px; padding: 0 6px; font-family: var(--font-text); font-size: 13px; color: var(--chip-fg); background: var(--chip-bg); border: var(--border) solid var(--chip-line); border-radius: var(--radius-pill); }
+  .num, .cell { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .cell[data-state=near] [data-field=used] { color: var(--warn); }
   .cell[data-state=over] [data-field=used] { color: var(--warn); font-weight: var(--weight-strong); }
   .of { margin: 0 3px; color: var(--muted); }

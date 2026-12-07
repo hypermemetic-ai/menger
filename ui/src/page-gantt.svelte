@@ -33,7 +33,6 @@
 </script>
 
 <section class="page page-gantt">
-  <div data-slot="top" data-here="gantt"></div>
   <header class="page-title">
     <h1>gantt</h1>
     <form class="pg-filter" onsubmit={go}>
@@ -46,8 +45,7 @@
 </section>
 
 <style>
-  .page-gantt { display: flex; flex-direction: column; height: 100vh; height: 100dvh; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
-  .page-gantt > [data-slot=top] { flex: none; }
+  .page-gantt { display: flex; flex-direction: column; height: 100vh; height: var(--page-height, calc(100dvh - var(--foot, 0px))); color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
   .page-title { flex: none; display: flex; gap: 14px; align-items: center; padding: 8px 14px; background: var(--panel); border-bottom: var(--border) solid var(--line); }
   .page-title h1 { margin: 0; font-family: var(--font-display); font-size: 16px; font-weight: var(--weight-strong); color: var(--ink); }
   .pg-filter { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; }

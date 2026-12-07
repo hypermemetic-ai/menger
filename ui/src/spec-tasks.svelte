@@ -9,39 +9,8 @@
 <script module>
   export const uses = [];
 
-  const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-  const TASK = /^(\s*)([-*])\s+\[([ xX])\]\s+(\S.*)$/;
-
-  /** `text` as rows, in order: a task `{ i, indent, done, num, label }` (`i` its line) or words `{ md }`; with
-   *  `done` and `total`. */
-  export function tasks(text) {
-    const lines = String(text ?? "").split("\n");
-    const rows = [];
-    let done = 0, total = 0, fence = null, run = [];
-    const flush = () => { const md = run.join("\n").replace(/^\n+|\s+$/g, ""); if (md) rows.push({ md }); run = []; };
-    lines.forEach((line, i) => {
-      const f = FENCE.exec(line);
-      if (f) { fence = fence ? (f[1][0] === fence ? null : fence) : f[1][0]; run.push(line); return; }
-      const t = fence ? null : TASK.exec(line);
-      if (!t) { run.push(line); return; }
-      flush();
-      const n = /^(\d+)[.)]\s+(.*)$/.exec(t[4]);
-      const row = { i, indent: t[1].replace(/\t/g, "  ").length, done: t[3] !== " ", num: n ? n[1] : "", label: n ? n[2] : t[4] };
-      total++;
-      if (row.done) done++;
-      rows.push(row);
-    });
-    flush();
-    return { rows, done, total };
-  }
-
-  /** `text` with the box of line `i` ticked, or cleared when it was. */
-  export function toggled(text, i) {
-    const lines = String(text ?? "").split("\n");
-    const t = TASK.exec(lines[i] ?? "");
-    if (t) lines[i] = `${t[1]}${t[2]} [${t[3] === " " ? "x" : " "}] ${t[4]}`;
-    return lines.join("\n");
-  }
+  import { tasks, toggled } from "./body-blocks.svelte";
+  export { tasks, toggled };
 
   /** `text` with a task added after its last one (at its end when it holds none), numbered when they are. */
   export function added(text, label) {
@@ -56,6 +25,7 @@
 </script>
 
 <script>
+  import TaskRow from "./body-blocks.svelte";
   import { markdown } from "plexus-ui/host";
 
   let { text = "", onchange = null } = $props();
@@ -78,12 +48,7 @@
     {#if r.md != null}
       <div class="tasks-md">{@html markdown(r.md)}</div>
     {:else}
-      <div class="tasks-row" class:tasks-done={r.done} style:padding-left={`${Math.min(r.indent, 8) * 9}px`}>
-        <button type="button" class="tasks-box" role="checkbox" aria-checked={r.done ? "true" : "false"} data-task={r.i} disabled={!onchange}
-                aria-label={r.label} onclick={() => onchange?.(toggled(text, r.i))}></button>
-        {#if r.num}<span class="tasks-num">{r.num}.</span>{/if}
-        <span class="tasks-label">{@html markdown(r.label)}</span>
-      </div>
+      <TaskRow row={r} ontoggle={onchange ? () => onchange(toggled(text, r.i)) : null}/>
     {/if}
   {/each}
   {#if onchange}
@@ -101,17 +66,7 @@
   .tasks-count b { color: var(--ink); font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; }
   .tasks-bar { display: inline-block; width: 120px; height: 4px; background: var(--line); border-radius: var(--radius-pill); overflow: hidden; }
   .tasks-bar span { display: block; height: 100%; background: var(--live); }
-  .tasks-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-  .tasks-box { flex: none; align-self: center; width: 16px; height: 16px; padding: 0; background: var(--panel); border: var(--border) solid var(--muted); border-radius: var(--radius-xs); cursor: pointer; position: relative; }
-  .tasks-box:hover, .tasks-box:global([data-sheet~=hover]) { border-color: var(--ink); }
-  .tasks-box:focus-visible, .tasks-box:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .tasks-box[aria-checked=true], .tasks-box:global([data-sheet~=checked]) { background: var(--live); border-color: var(--live); }
-  .tasks-box[aria-checked=true]::after, .tasks-box:global([data-sheet~=checked])::after { content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid var(--panel); border-width: 0 2px 2px 0; transform: rotate(45deg); }
-  .tasks-box:disabled, .tasks-box:global([data-sheet~=disabled]) { cursor: default; opacity: 0.7; }
-  .tasks-num { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .tasks-label { min-width: 0; }
-  .tasks-done .tasks-label { color: var(--muted); text-decoration: line-through; }
-  .tasks-label :global(p), .tasks-md :global(p) { margin: 0; }
+  .tasks-md :global(p) { margin: 0; }
   .tasks-md { color: var(--muted); }
   .tasks-add { display: flex; gap: 6px; margin-top: 6px; }
   .tasks-add input { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-sm); padding: 3px 8px; }

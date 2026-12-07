@@ -1,8 +1,6 @@
 <!-- EDITOR-4: the first screen — a page like every route's (STUDIO-12),
      placing editor-screen by its bound mark: `#/` for the note last opened
-     (NOTES-9: never a ticket), `#/edit/:id` for a given ticket; the app's top in its
-     `top` section and the palette in its `palette` section (app-top and
-     jump-palette-sv by ui/slots.json). A full-height column: the two halves
+     (NOTES-9: never a ticket), `#/edit/:id` for a given ticket; the palette stays in its page section. A full-height column: the two halves
      scroll in their own boxes under the bar (EDITOR-8: one surface and the
      notes beside it). The board is at `#/board`. V2-29, NOTES-3:
      `#/note/:note` opens a note of the notes service on the same surface,
@@ -26,7 +24,6 @@
   b.on("editor.ready", (d) => (said = d ?? {}), { last: true });
   const want = $derived(note ?? doc ?? id ?? null);
   const ready = $derived(said != null && (want == null || said.id === want));
-  let topH = $state(0);
   // ACCESS-73: someone who holds nothing has no notes to write here: waiting-note (in the top) says so,
   // and the surface is not drawn under it.
   let waiting = $state(false);
@@ -34,10 +31,9 @@
 </script>
 
 <section class="page page-editor">
-  <div data-slot="top" data-here="editor" bind:clientHeight={topH}></div>
   {#if !waiting}
     <div data-slot="editor-screen" data-component="editor-screen" data-id={id} data-note={note ?? doc} data-uid={uid}></div>
-    <div class="pe-tile" data-slot="tile" data-ready={ready ? "true" : "false"} style:top={`${topH}px`}></div>
+    <div class="pe-tile" data-slot="tile" data-ready={ready ? "true" : "false"}></div>
   {/if}
   <div data-slot="palette"></div>
 </section>
@@ -45,10 +41,9 @@
 <span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
 
 <style>
-  .page-editor { position: relative; display: flex; flex-direction: column; height: 100vh; height: 100dvh; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
-  .page-editor > [data-slot=top] { flex: none; }
+  .page-editor { position: relative; display: flex; flex-direction: column; height: 100vh; height: var(--page-height, calc(100dvh - var(--foot, 0px))); color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
   .page-editor > :global([data-slot=editor-screen]) { flex: 1; min-height: 0; min-width: 0; display: flex; }
   .page-editor > :global([data-slot=editor-screen]) > :global(*) { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   /* UI-20: the loading tile over the surface (below the top) until what it opens is drawn. */
-  .pe-tile { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; pointer-events: none; }
+  .pe-tile { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
 </style>

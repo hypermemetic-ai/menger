@@ -120,13 +120,14 @@
 </script>
 
 <script>
+  import { appControls } from "./app-frame.svelte";
   import { tick } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import { ticketHref, permalink, copyText, named } from "./ticket-links.svelte";
 
   let { sheet = null } = $props();
   const b = bus();
-  const onApp = !/^\/(studio|frame)(\/|$)/.test(location.pathname) && window.parent === window;
+  const onApp = appControls();
 
   // Who may put a section back: ui.slots.set's roles, held on `*` — known before a right click, so a
   // right click with nothing else to offer is the browser's at once.
@@ -504,7 +505,7 @@
 <style>
   .ticket-menu { position: fixed; inset: auto; margin: 0; z-index: 60; box-sizing: border-box; display: flex; flex-direction: column; min-width: 220px; max-width: min(340px, calc(100vw - 8px)); max-height: calc(100vh - 8px); overflow-y: auto; padding: 4px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 18px var(--shadow); font-size: 13px; }
   .ticket-menu[data-sheet-open] { position: relative; }
-  .tm-head { display: flex; gap: 8px; align-items: baseline; min-width: 0; padding: 4px 8px 6px; font-size: 12px; color: var(--muted); }
+  .tm-head { display: flex; gap: 8px; align-items: baseline; min-width: 0; padding: 4px 8px 6px; font-size: 13px; color: var(--muted); }
   .tm-id { color: var(--accent); font-weight: var(--weight-bold); white-space: nowrap; }
   .tm-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tm-item { display: flex; gap: 8px; align-items: center; width: 100%; padding: 4px 8px; font: inherit; color: var(--ink); text-align: left; text-decoration: none; background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
@@ -512,20 +513,20 @@
   .tm-item:focus-visible, .tm-item:global([data-sheet~=focus]) { outline: none; background: var(--sel); box-shadow: inset 0 0 0 1px var(--focus); }
   .tm-item:focus { outline: none; background: var(--sel); }
   .tm-item:disabled, .tm-item[aria-disabled=true], .tm-item:global([data-sheet~=disabled]) { color: var(--disabled); cursor: default; background: none; }
-  .tm-now { margin-left: auto; font-size: 12px; color: var(--muted); }
-  .tm-caret { width: 10px; font-size: 10px; color: var(--muted); }
+  .tm-now { margin-left: auto; font-size: 13px; color: var(--muted); }
+  .tm-caret { width: 10px; font-size: 13px; color: var(--muted); }
   .tm-group[aria-expanded=true] { font-weight: var(--weight-bold); }
   .tm-sub { display: flex; flex-direction: column; margin: 0 0 2px 10px; padding-left: 4px; border-left: var(--border) solid var(--line); }
   .tm-mark { display: inline-block; width: 12px; color: var(--accent); }
   .tm-opt[aria-checked=true], .tm-opt:global([data-sheet~=checked]) { font-weight: var(--weight-bold); }
   .tm-confirm { color: var(--warn); }
-  .tm-in { margin: 3px 0 3px 8px; padding: 3px 6px; font: inherit; font-size: 12px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
+  .tm-in { margin: 3px 0 3px 8px; padding: 3px 6px; font: inherit; font-size: 13px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
   .tm-in:focus-visible, .tm-in:global([data-sheet~=focus]) { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
   .tm-rule { height: 0; margin: 4px 2px; border-top: var(--border) solid var(--line); }
   .tm-section { display: flex; flex-direction: column; padding-bottom: 2px; }
-  .tm-line { display: flex; gap: 8px; align-items: baseline; padding: 1px 8px; font-size: 12px; }
-  .tm-k { min-width: 48px; font-size: 11px; color: var(--muted); }
-  .tm-section code, .tm-item code { font-size: 12px; color: var(--accent); }
-  .tm-refused { margin: 4px 8px 2px; font-size: 12px; line-height: 1.4; color: var(--warn); white-space: normal; }
-  .tm-said { margin: 4px 8px 2px; font-size: 12px; color: var(--muted); }
+  .tm-line { display: flex; gap: 8px; align-items: baseline; padding: 1px 8px; font-size: 13px; }
+  .tm-k { min-width: 48px; font-size: 13px; color: var(--muted); }
+  .tm-section code, .tm-item code { font-size: 13px; color: var(--accent); }
+  .tm-refused { margin: 4px 8px 2px; font-size: 13px; line-height: 1.4; color: var(--warn); white-space: normal; }
+  .tm-said { margin: 4px 8px 2px; font-size: 13px; color: var(--muted); }
 </style>

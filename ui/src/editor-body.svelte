@@ -593,6 +593,61 @@
     }
     return out;
   }
+  // A marker stroke holds a Yjs relative position, just like a margin mark.
+  // Drawn markdown is a replacement widget: CodeMirror knows its document
+  // range, while the DOM knows where its individual characters wrapped.
+  function glyphs(block, visit) {
+    const walker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
+    const base=view.posAtDOM(block), source=block.widget?.text;
+    const range=document.createRange();
+    let offset=0;
+    for(let node=walker.nextNode();node;node=walker.nextNode()) {
+      if (node.parentElement.closest("[hidden],button,.nm-states,.diagram")) continue;
+      for(let i=0;i<node.length;i++) {
+        if (source!=null) {
+          const found=source.indexOf(node.data[i],offset);
+          if(found<0) continue;
+          offset=found+1;
+        }
+        const index=source==null ? view.posAtDOM(node,i) : base+offset-1;
+        range.setStart(node,i); range.setEnd(node,i+1);
+        if (visit(index,range)) return;
+      }
+    }
+  }
+  function nearestGlyph(x,y) {
+    const blocks=[...view.contentDOM.querySelectorAll("[data-block],.cm-line")];
+    let best=Infinity, hit=null;
+    for (const block of blocks) {
+      const bounds=block.getBoundingClientRect();
+      if (Math.max(bounds.top-y,y-bounds.bottom,0)**2>best) continue;
+      glyphs(block,(index,range)=>{
+        const r=range.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        const dx=r.left+r.width/2-x, dy=r.top+r.height/2-y, d=dx*dx+dy*dy;
+        if (d<best) { best=d; hit={index,x:r.left,y:r.top}; }
+      });
+    }
+    if (!hit) return null;
+    const relative=Y.createRelativePositionFromTypeIndex(ytext,hit.index);
+    return {...hit,key:toB64(Y.encodeRelativePosition(relative))};
+  }
+  function glyphAt(key) {
+    let index;
+    try { index=Y.createAbsolutePositionFromRelativePosition(Y.decodeRelativePosition(fromB64(key)),ydoc)?.index; } catch { return null; }
+    if (index==null || !view) return null;
+    const block=view.domAtPos(index).node;
+    let el=(block.nodeType===1 ? block : block.parentElement)?.closest("[data-block],.cm-line");
+    // domAtPos at a replacement boundary can name the content DOM itself.
+    if (!el?.widget) el=[...view.contentDOM.querySelectorAll("[data-block]")].find(e=>{
+      const start=view.posAtDOM(e);
+      return index>=start && index<start+e.widget.text.length;
+    }) ?? el;
+    let rect;
+    if (el) glyphs(el,(i,r)=>{ if (i===index) { rect=r.getBoundingClientRect(); return true; } });
+    rect=rect?.height ? rect : view.coordsAtPos(index);
+    return rect ? {x:rect.left,y:rect.top} : null;
+  }
   /** The caret into the block drawn as `dom`, at the clicked character, that character held under the pointer. */
   function enter(v, dom, text, ev) {
     let base;
@@ -1064,7 +1119,7 @@
   let askTo = $state(""); // V2-30: a note's question to anyone (""), or to an agent ("agent")
   let marginTick = $state(0); // V2-30: bumped when the text or its layout moved, for the margin
   let marginFrame = null;
-  const moved = () => { if (!marginFrame) marginFrame = requestAnimationFrame(() => { marginFrame = null; marginTick++; }); };
+  const moved = () => { if (!marginFrame) marginFrame = requestAnimationFrame(() => { marginFrame = null; marginTick++; b.emit("note.text.layout",{note:doc_id}); }); };
   let instruction = $state("");
   let askRefused = $state("");
   let askBox = $state(null);
@@ -1329,6 +1384,7 @@
         ],
       }),
     });
+    if (isNote) host.inkText = { nearest:nearestGlyph, at:glyphAt };
     host.editorView = view; // the page tests read the document and the caret through it
     // NOTES-16: a click under a placed component, heard before CodeMirror (which a click on the component's
     // block never reaches, and a click in the editor's end would put at the passage's last line).
@@ -1432,7 +1488,6 @@
   {:else if !t}
     <p class="empty" data-empty data-not-found>No {isNote ? "note" : "ticket"} {doc_id} here{(isNote ? meta.message : ticket.message) ? ` — ${isNote ? meta.message : ticket.message}` : ""}.</p>
   {:else}
-    {#if isNote && synced}<div class="canvas-tools"><button class="pick" type="button" onclick={() => foldMenu.openCanvas()}>Open canvas</button></div>{/if}
     {#if bare}<TicketView edit={bodyMount}/>{:else}<TicketView status={t.status} edit={bodyMount} titleEdit={titleMount}/>{/if}
   {/if}
   {#if isNote && t && synced}<Margin id={doc_id} {ydoc} view={() => view} tick={marginTick}/>{/if}
@@ -1467,10 +1522,9 @@
 </section>
 
 <style>
-  .canvas-tools { display: flex; justify-content: flex-end; }
   .editor-body :global(.blk-in img:not(a img, button img, label img, [role=radio] img, [data-no-zoom] img)) { cursor: zoom-in; } /* EDITOR-31 */
   .editor-body { position: relative; display: block; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
-  .state { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0 0; padding-top: 8px; font-size: 11px; color: var(--muted); border-top: var(--border) solid var(--line); }
+  .state { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0 0; padding-top: 8px; font-size: 13px; color: var(--muted); border-top: var(--border) solid var(--line); }
   .state[data-state=saved]::before { content: "\2713"; color: var(--live); }
   .state[data-state=saving]::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: breathe var(--motion-pulse) var(--ease) infinite alternate; }
   .state[data-state=refused] { color: var(--warn); }
@@ -1482,11 +1536,11 @@
   .revs:focus-visible, .revs:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: var(--radius-sm); }
   .pick[data-action=ask-open] { margin-left: auto; }
   .editor-body :global(.dm-range) { background: var(--hover); text-decoration: underline dotted var(--accent); text-underline-offset: 3px; }
-  .here { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 10px; font-size: 11px; color: var(--muted); }
+  .here { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 10px; font-size: 13px; color: var(--muted); }
   .who { display: inline-flex; gap: 5px; align-items: center; }
   .who .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
   .who[data-agent] .dot { border-radius: var(--radius-xs); }
-  .replay { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; padding: 8px 10px; font-size: 11px; color: var(--muted); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); }
+  .replay { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; padding: 8px 10px; font-size: 13px; color: var(--muted); background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); }
   .scrub { flex: 1 1 200px; min-width: 0; accent-color: var(--accent); }
   .when { flex-basis: 100%; order: 3; }
   .then { flex-basis: 100%; order: 4; padding-top: 8px; border-top: var(--border) solid var(--line); }
@@ -1494,13 +1548,13 @@
   .pick:hover, .pick:global([data-sheet~=hover]) { background: var(--hover); }
   .pick:focus-visible, .pick:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .pick:disabled, .pick:global([data-sheet~=disabled]) { color: var(--disabled); cursor: not-allowed; }
-  kbd { display: inline-block; min-width: 14px; padding: 0 3px; font-family: var(--font-text); font-size: 10px; line-height: 14px; text-align: center; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
+  kbd { display: inline-block; min-width: 14px; padding: 0 3px; font-family: var(--font-text); font-size: 13px; line-height: 14px; text-align: center; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
   .ask { position: absolute; left: 0; right: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 8px; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-lg); box-shadow: 0 6px 18px var(--shadow); }
-  .where { font-size: 11px; color: var(--muted); }
+  .where { font-size: 13px; color: var(--muted); }
   .say { flex: 1; min-width: 150px; padding: 2px 6px; font: inherit; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
   .say:focus-visible, .say:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .no { color: var(--warn); }
-  .asked { margin: 6px 0 0; font-size: 11px; color: var(--muted); }
+  .asked { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
   .asked b { font-weight: var(--weight-medium); color: var(--accent); }
   .link { padding: 0; font: inherit; color: var(--accent); background: none; border: 0; cursor: pointer; text-decoration: underline; }
   .link:hover, .link:global([data-sheet~=hover]) { color: var(--ink); }
@@ -1522,22 +1576,24 @@
   .editor-body :global(.blk) { cursor: text; }
   /* EDITOR-9: the caret's line shows its markdown and nothing more: no frame, tint or highlight. */
   .editor-body :global(.eb-h) { font-family: var(--font-display); font-weight: var(--weight-strong); line-height: 1.3; }
-  .editor-body :global(.eb-h1) { font-size: 20px; }
+  .editor-body :global(.ticket-view > .head .title), .editor-body :global(.ticket-view .blk-in h1) { font-size: clamp(32px, 3.4vw, 52px); line-height: 1.04; font-family: var(--font-display); font-stretch: var(--title-stretch); font-weight: var(--title-weight); letter-spacing: var(--title-track); margin: 0 0 18px; }
+  .editor-body[data-surface] :global(.ticket-view:has(.blk-in h1) > .head .title) { display: none; }
+  .editor-body :global(.eb-h1) { font-size: clamp(34px, 4vw, 60px); line-height: 1.02; letter-spacing: -.045em; font-weight: 640; }
   .editor-body :global(.eb-h2) { font-size: 16px; }
   .editor-body :global(.eb-em) { font-style: italic; }
   .editor-body :global(.eb-strong) { font-weight: var(--weight-strong); }
   .editor-body :global(.eb-strike) { text-decoration: line-through; color: var(--muted); }
-  .editor-body :global(.eb-code) { padding: 0 3px; font-family: var(--font-text); font-size: 12px; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
+  .editor-body :global(.eb-code) { padding: 0 3px; font-family: var(--font-text); font-size: 13px; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
   .editor-body :global(.eb-link) { color: var(--accent); text-decoration: underline; }
-  .editor-body :global(.eb-alt) { color: var(--muted); font-size: 12px; }
-  .editor-body :global(.eb-mk), .editor-body :global(.eb-info) { color: var(--muted); font-family: var(--font-text); font-size: 12px; }
+  .editor-body :global(.eb-alt) { color: var(--muted); font-size: 13px; }
+  .editor-body :global(.eb-mk), .editor-body :global(.eb-info) { color: var(--muted); font-family: var(--font-text); font-size: 13px; }
   .editor-body :global(.eb-bullet) { display: inline-block; width: 1em; color: var(--muted); }
   .editor-body :global(.eb-li) { padding-left: 4px; }
   .editor-body :global(.eb-quote) { padding-left: 14px; color: var(--muted); border-left: 2px solid var(--line); }
   /* EDITOR-25 (the owner: "long text in code blocks can overflow"): the caret's fence wraps at every width,
      its rows hung past each line's own indent (EDITOR-12's phone rule, code-card's): the surface's scroller is
      `overflow: visible`, so a line kept whole would run out of the body's column and widen the page. */
-  .editor-body :global(.eb-fence) { padding: 0 12px; padding-left: calc(12px + (var(--ind, 0) + 2) * 1ch); text-indent: calc((var(--ind, 0) + 2) * -1ch); font-family: var(--font-text); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; background: var(--panel); }
+  .editor-body :global(.eb-fence) { padding: 0 12px; padding-left: calc(12px + (var(--ind, 0) + 2) * 1ch); text-indent: calc((var(--ind, 0) + 2) * -1ch); font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; background: var(--panel); }
   .editor-body :global(.eb-fence .tok-keyword), .editor-body :global(.eb-fence .tok-atom), .editor-body :global(.eb-fence .tok-bool) { color: var(--code-keyword); }
   .editor-body :global(.eb-fence .tok-string), .editor-body :global(.eb-fence .tok-string2), .editor-body :global(.eb-fence .tok-literal) { color: var(--code-string); }
   .editor-body :global(.eb-fence .tok-number) { color: var(--code-number); }
@@ -1549,8 +1605,8 @@
   .editor-body :global(.eb-fence .tok-operator), .editor-body :global(.eb-fence .tok-punctuation) { color: var(--muted); }
   .editor-body :global(.eb-fence-first) { padding-top: 10px; border-radius: var(--radius) var(--radius) 0 0; }
   .editor-body :global(.eb-fence-last) { padding-bottom: 10px; border-radius: 0 0 var(--radius) var(--radius); }
-  .editor-body :global(.eb-html), .editor-body :global(.eb-table), .editor-body :global(.eb-tag) { font-family: var(--font-text); font-size: 12px; color: var(--muted); }
-  .editor-body :global(.eb-upload) { display: block; margin: 4px 0; padding: 6px 10px; font-family: var(--font-text); font-size: 11px; color: var(--muted); background: var(--card); border: var(--border) dashed var(--line); border-radius: var(--radius-lg); }
+  .editor-body :global(.eb-html), .editor-body :global(.eb-table), .editor-body :global(.eb-tag) { font-family: var(--font-text); font-size: 13px; color: var(--muted); }
+  .editor-body :global(.eb-upload) { display: block; margin: 4px 0; padding: 6px 10px; font-family: var(--font-text); font-size: 13px; color: var(--muted); background: var(--card); border: var(--border) dashed var(--line); border-radius: var(--radius-lg); }
   .editor-body :global(.eb-upload[data-state=refused]) { color: var(--warn); border-color: var(--warn); }
   /* NOTES-5: an agent's mark on the surface (note-margin's `noteMarks`, `drawMarks`) — its underline 1.5 px in the ink,
      in the accent when linked; its block's dot in the margin; its line of state in the mono face under the block. */
@@ -1591,7 +1647,7 @@
     .editor-body :global([data-marked] > .nm-mdot), .editor-body :global(.cm-line.nm-dot::before) { left: -10px; width: 6px; height: 6px; }
   }
   .editor-body :global(.eb-hand) { cursor: pointer; background: var(--sel); box-shadow: inset 2px 0 0 var(--accent); }
-  .editor-body :global(.eb-hand::after) { content: attr(data-hand); float: right; padding-left: 8px; font-family: var(--font-text); font-size: 10px; color: var(--muted); }
+  .editor-body :global(.eb-hand::after) { content: attr(data-hand); float: right; padding-left: 8px; font-family: var(--font-text); font-size: 13px; color: var(--muted); }
   /* EDITOR-12: on a phone (under 641 px) the surface never scrolls sideways: every line breaks a long word (the
      caret's fence wraps at every width, EDITOR-25); who is here wraps. */
   @media (max-width: 640px) {
@@ -1607,6 +1663,7 @@
   .editor-body :global(.nm-tag-zoom > .nm-zoom:not(:modal)) { padding-inline-end:32px; }
   .editor-body :global(.nm-cap) { padding-inline-end:34px; }
   .editor-body :global(.nm-expand) { position:absolute; z-index:1; inset-block-start:2px; inset-inline-end:3px; width:27px; height:24px; padding:0; border:0; border-radius:var(--radius-sm); color:var(--muted); background:transparent; font:17px/1 var(--font-text); cursor:zoom-in; }
+  .editor-body :global(.nm-expand) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
   .editor-body :global(.nm-expand:hover), .editor-body :global(.nm-expand:focus-visible) { color:var(--ink); background:var(--hover); }
   .editor-body :global(.nm-expand:focus-visible), .editor-body :global(.nm-zoom-bar button:focus-visible) { outline:2px solid var(--focus); outline-offset:-2px; }
   .editor-body :global(.nm-placed:has(> .nm-zoom > .nm-fill > * > [data-placement=bare]) > .nm-zoom:not(:modal)) { padding-inline-end:32px; }

@@ -121,7 +121,7 @@
   .match { color: inherit; background: var(--sel); border-radius: var(--radius-xs); box-shadow: 0 1px 0 var(--accent); }
   .pick-id { color: var(--accent); font-variant-numeric: tabular-nums; }
   .pick-title { overflow: hidden; text-overflow: ellipsis; }
-  .pick-status { padding: 0 7px; font-size: 11px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
+  .pick-status { padding: 0 7px; font-size: 13px; line-height: 18px; border-radius: var(--radius-md); background: var(--st-draft-bg); color: var(--st-draft-fg); }
   .pick[data-status="Pending"] .pick-status { background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .pick[data-status="Ready"] .pick-status { background: var(--st-ready-bg); color: var(--st-ready-fg); }
   .pick[data-status="Coding"] .pick-status { background: var(--st-coding-bg); color: var(--st-coding-fg); }
@@ -141,7 +141,7 @@
   .kmark[data-kind="execution"] { background: var(--kind-execution); border-radius: var(--radius-xs); }
   .picker-skeleton { height: 12px; margin: 8px; background: var(--skeleton); border-radius: var(--radius-sm); animation: breathe var(--motion-pulse) var(--ease) infinite alternate; }
   .picker-empty { padding: 6px 8px; color: var(--muted); }
-  .picker-refused { padding: 6px 8px; color: var(--warn); font-size: 11px; }
+  .picker-refused { padding: 6px 8px; color: var(--warn); font-size: 13px; }
   @keyframes breathe { from { opacity: 1; } to { opacity: .45; } }
   @media (prefers-reduced-motion: reduce) {
     .pick, .picker-input { transition: none; }
