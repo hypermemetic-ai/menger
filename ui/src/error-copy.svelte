@@ -12,6 +12,8 @@
 <script>
   import { bus } from "plexus-ui/host";
   const b = bus();
+  // SURFACE-10: `sheet`, drawn on the sheet — an error as it stands once copied; no press is heard there.
+  let { sheet = null } = $props();
   function said(el) {
     if (el.dataset.copy) return el.dataset.copy;
     if (el.dataset.frame === "failed") return el.dataset.failed ?? "";
@@ -31,6 +33,7 @@
     try { return document.execCommand("copy"); } catch { return false; } finally { t.remove(); }
   }
   $effect(() => {
+    if (sheet) return;
     const click = async (e) => {
       const el = e.target.closest?.(ERR);
       if (!el || e.button || e.target.closest(OWN) || String(getSelection() ?? "").trim()) return;
@@ -46,3 +49,9 @@
     return () => removeEventListener("click", click);
   });
 </script>
+
+{#if sheet}<p class="copy-sample" data-refused data-copied>A write the server refused, just copied</p>{/if}
+
+<style>
+  .copy-sample { margin: 0; padding: 8px 10px; color: var(--warn); font-size: 13px; }
+</style>

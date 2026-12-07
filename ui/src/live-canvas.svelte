@@ -917,21 +917,21 @@
   header { padding:5px 8px; background:var(--card); cursor:grab; user-select:none; touch-action:none; font:13px var(--mono); }
   strong { margin-right:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   iframe { display:block; width:100%; height:100%; border:0; }
-  .canvas:focus { outline:none; }
+  .canvas:focus, .canvas:global([data-sheet~=focus]) { outline:none; }
   .glass { position:relative; }
   article[data-active] { outline:2px solid var(--focus); }
   .cover { position:absolute; inset:0; cursor:pointer; touch-action:none; }
   .cover span { display:none; position:absolute; top:8px; right:8px; padding:3px 7px; font:13px var(--mono); color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:var(--radius-sm); }
-  .cover:hover span { display:block; }
+  .cover:hover span, .cover:global([data-sheet~=hover]) span { display:block; }
   .canvas[data-commenting], .canvas[data-commenting] .cover { cursor:crosshair; }
-  .canvas[data-commenting] .cover:hover span { display:none; }
+  .canvas[data-commenting] .cover:hover span, .canvas[data-commenting] .cover:global([data-sheet~=hover]) span { display:none; }
   /* The bar stands above the marker's layer (2 in the note's page), so Comment is pressed with the marker on. */
   form { position:absolute; z-index:3; top:10px; left:10px; max-width:calc(100% - 20px); padding:6px 9px; border:1px solid var(--line); border-radius:var(--radius); background:var(--card); }
   form span { font-weight:var(--weight-strong); white-space:nowrap; } label { min-width:0; }
   input { width:10em; min-width:0; }
   button, a, select, input { color:var(--ink); font:inherit; background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); padding:3px 6px; }
   button, a, select { cursor:pointer; text-decoration:none; white-space:nowrap; }
-  button[aria-pressed=true] { border-color:var(--ink); }
+  button[aria-pressed=true], button:global([data-sheet~=checked]) { border-color:var(--ink); }
   output { color:var(--muted); font:12px var(--mono); }
   p { position:absolute; top:48px; left:10px; background:var(--card); color:var(--warn); }
   /* The desk's ink. Its drawings and the pins are children of the desk's one stack, each at its step. */
@@ -951,7 +951,7 @@
     .pin.closed::after { content:""; position:absolute; inset:-9px 0; }
   }
   .pin.closed[data-open] { outline:2px solid var(--accent); outline-offset:1px; }
-  .pin.closed:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .pin.closed:focus-visible, .pin.closed:global([data-sheet~=focus]) { outline:2px solid var(--accent); outline-offset:1px; }
   form kbd { margin-left:3px; font:11px var(--mono); color:var(--muted); }
   .pin[data-resolved] { border-style:dashed; border-color:var(--muted); color:var(--muted); }
   .pin[data-resolved] b { background:var(--muted); }

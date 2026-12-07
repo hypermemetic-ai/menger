@@ -136,7 +136,7 @@
   .ticket-history .by { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
   .fold { min-height: 44px; padding: 0 6px; font: inherit; font-size: 13px; color: var(--accent); border: 0; background: transparent; cursor: pointer; }
   .fold:hover { background: var(--hover); }
-  .fold:focus-visible { outline: 2px solid var(--focus); }
+  .fold:focus-visible, .fold:global([data-sheet~=focus]) { outline: 2px solid var(--focus); }
   .ticket-history .what { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--muted); }
   .ticket-history code { font-family: var(--mono); color: var(--accent); }
   .ticket-history .src { padding: 0 5px; font-size: 13px; line-height: 15px; color: var(--chip-fg); background: var(--chip-bg); border-radius: var(--radius-sm); }

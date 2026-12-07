@@ -347,7 +347,7 @@
   .side-main { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
   .side-link, .top-pages-toggle { position: relative; flex: none; display: flex; align-items: center; gap: 14px; height: 46px; padding: 0 0 0 25px; color: var(--muted); background: none; border: 0; text-align: left; transition: color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease); }
   .side-link[aria-current=page] { color: var(--ink); font-weight: 640; }
-  .side-link:hover, .top-pages-toggle:hover { color: var(--ink); background: var(--hover); }
+  .side-link:hover, .top-pages-toggle:hover, .side-link:global([data-sheet~=hover]), .top-pages-toggle:global([data-sheet~=hover]) { color: var(--ink); background: var(--hover); }
   .side-link span, .top-pages-lbl, .brand, .top-org, .top-search, .side-tools { transition: opacity var(--m-small) linear; }
   .top-pages { display: flex; flex-direction: column; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -355,7 +355,7 @@
   .top-jump, .side-tools :global(.top-edit), .side-tools :global(.tp-toggle), .top-health { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 11px; font-size: 14px; color: var(--muted); background: none; border: 0; text-align: left; }
   .side-tools :global(.top-edit) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
   .side-tools :global(.tp-toggle) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
-  .top-jump:hover, .side-tools :global(.top-edit:hover), .side-tools :global(.tp-toggle:hover) { color: var(--ink); background: var(--hover); }
+  .top-jump:hover, .side-tools :global(.top-edit:hover), .side-tools :global(.tp-toggle:hover), .top-jump:global([data-sheet~=hover]) { color: var(--ink); background: var(--hover); }
   .side-tools :global(.top-tip) { display: none !important; }
   .side-tools :global(.tp-panel) { position: fixed; left: calc(var(--side) + 8px); right: auto; top: auto; bottom: 12px; }
   .top-kbd { margin-left: 2px; padding: 0 4px; font: 12px/18px var(--font-text); color: var(--muted); border: var(--border) solid var(--line); }
@@ -364,7 +364,7 @@
   .top-health::before { content: ""; width: 7px; height: 7px; background: var(--live); margin: 0 4px 0 2px; }
   .top-health[data-state=offline]::before { background: var(--warn); }
   .app-top > :global([data-slot=note-quick]), .app-top > :global([data-slot=keys-global]), .app-top > :global([data-slot=image-zoom]), .app-top > :global([data-slot=ticket-menu]) { display: contents; }
-  .side-link:focus-visible, .side-fold:focus-visible, .top-pages-toggle:focus-visible, .brand:focus-visible, .top-jump:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
+  .side-link:focus-visible, .side-fold:focus-visible, .top-pages-toggle:focus-visible, .brand:focus-visible, .top-jump:focus-visible, .side-link:global([data-sheet~=focus]), .side-fold:global([data-sheet~=focus]), .top-pages-toggle:global([data-sheet~=focus]), .brand:global([data-sheet~=focus]), .top-jump:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -3px; }
   .top-pages-menu { animation: menu-in var(--m-small) var(--e-enter); transform-origin: 0 30%; position: fixed; left: calc(var(--side) + 8px); top: 72px; z-index: 40; display: flex; flex-direction: column; gap: 4px; width: 320px; padding: 10px; background: var(--card); border: var(--border) solid var(--line); box-shadow: 0 10px 30px var(--shadow); }
   .side-tools :global(.tp-panel) { animation: menu-in var(--m-small) var(--e-enter); transform-origin: 0 100%; }
   @keyframes menu-in { from { opacity: 0; transform: scale(.97) translateX(-8px); } }
@@ -372,12 +372,12 @@
   .tree-scrim { position: fixed; z-index: 29; inset: 0 0 var(--foot) var(--side); padding: 0; background: var(--shadow); border: 0; animation: scrim-in var(--m-panel) linear; }
   .tree-head { display: flex; gap: 4px; margin: 0 0 8px; }
   .tree-head a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; font-size: 15px; color: var(--ink); }
-  .tree-head a:hover { background: var(--hover); }
+  .tree-head a:hover, .tree-head a:global([data-sheet~=hover]) { background: var(--hover); }
   @keyframes tree-in { from { opacity: 0; translate: -14px 0; } }
   @keyframes scrim-in { from { opacity: 0; } }
   .side-mark { position: absolute; left: 0; top: 0; width: 3px; height: 20px; margin-top: 13px; background: var(--ink); transition: transform var(--m-panel) var(--e-move), opacity var(--m-small) linear; }
   .top-pages-menu input { padding: 4px 8px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); }
-  .top-pages-menu input:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
+  .top-pages-menu input:focus-visible, .top-pages-menu input:global([data-sheet~=focus]) { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
   .top-pages-list { display: flex; flex-direction: column; max-height: min(60vh, 420px); overflow-y: auto; }
   .top-pages-list a { display: flex; gap: 10px; justify-content: space-between; align-items: baseline; padding: 4px 8px; color: var(--ink); text-decoration: none; border-radius: var(--radius-sm); }
   .top-pages-list a[data-active] { background: var(--sel); }

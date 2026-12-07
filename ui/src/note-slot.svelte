@@ -257,7 +257,7 @@
   .cap:only-child { border-radius: 16px; }
   .cap:hover, .cap:global([data-sheet~=hover]) { background: var(--hover); }
   .cap:focus-visible, .cap:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; z-index: 1; }
-  .cap[aria-pressed=true] { color: var(--bg); background: var(--ink); border-color: var(--ink); }
+  .cap[aria-pressed=true], .cap:global([data-sheet~=checked]) { color: var(--bg); background: var(--ink); border-color: var(--ink); }
   .dot { display: inline-block; width: 7px; height: 7px; background: var(--live); border-radius: 50%; }
   .dot[data-failed] { background: var(--err-fg); }
   .head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; min-height: 44px; /* NOTES-11: as tall with ‹ › as without, so a second fill moves nothing */ font-family: var(--mono); font-size: 13px; color: var(--muted); }

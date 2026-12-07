@@ -302,12 +302,12 @@
   .row-head p { margin: 0; color: var(--muted); font-size: 22px; line-height: 1.35; max-width: 1600px; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .board { position: absolute; }
   .cap { position: absolute; left: 0; bottom: 100%; padding-bottom: 8px; font-size: 18px; color: var(--muted); white-space: nowrap; cursor: zoom-in; user-select: none; }
-  .screen { position: absolute; inset: 0; background: var(--bg); border: 1px solid var(--border, var(--line)); border-radius: 10px; overflow: hidden; box-shadow: 0 10px 40px rgba(0, 0, 0, .18); }
+  .screen { position: absolute; inset: 0; background: var(--bg); border: 1px solid var(--border, var(--line)); border-radius: 10px; overflow: hidden; box-shadow: 0 10px 40px var(--studio-shadow); }
   .screen :global(iframe) { display: block; border: 0; width: 100%; height: 100%; }
   .shield { position: absolute; inset: 0; z-index: 2; cursor: grab; }
   .drag .shield { cursor: grabbing; }
   .bar { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 3; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
-    padding: 6px 8px; background: color-mix(in srgb, var(--panel, var(--bg)) 92%, transparent); border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(8px); box-shadow: 0 4px 18px rgba(0, 0, 0, .12); }
+    padding: 6px 8px; background: color-mix(in srgb, var(--panel, var(--bg)) 92%, transparent); border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(8px); box-shadow: 0 4px 18px var(--studio-bar-shadow); }
   .name { font-family: var(--font-display); font-weight: var(--weight-strong, 650); white-space: nowrap; padding: 0 4px; }
   .muted { color: var(--muted); white-space: nowrap; font-size: 0.9em; }
   .sep { width: 1px; align-self: stretch; background: var(--line); flex: none; }

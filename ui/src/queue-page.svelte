@@ -464,7 +464,7 @@
   .queue-page .q-meta { color: var(--muted); font-size: 13px; }
   .queue-page .q-nav { min-width: 28px; height: 24px; padding: 0; font: inherit; font-size: 16px; line-height: 1; color: var(--ink); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-sm); cursor: pointer; }
   .queue-page .q-nav:first-of-type { margin-left: auto; }
-  .queue-page .q-nav:disabled { opacity: .35; cursor: default; }
+  .queue-page .q-nav:disabled, .queue-page .q-nav:global([data-sheet~=disabled]) { opacity: .35; cursor: default; }
   .queue-page .q-ask { margin: 0; font-weight: var(--weight-medium); white-space: pre-wrap; }
   .queue-page .q-opts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .queue-page .q-opt { padding: 2px 10px; font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-sm); cursor: pointer; }
