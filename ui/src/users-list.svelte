@@ -1,28 +1,33 @@
 <!-- ACCESS-71: everyone who reaches menger, who they are and what they hold — the users page's
      list (page-users, #/users). `members.directory` answers an admin one entry a grant; they are
      grouped by `member` into one row a member: people first, then keys, then teams and everyone
-     signed in, each group by name, with a count of each. A row says who the member is (name, a
-     username that says something new, email, how they sign in: member-words, page-orgs's words,
-     shared), what they hold (each role and the scopes it is held on, the operator's marked), and
-     opens the member on the permissions page (`#/permissions?member=<id>`). A key's row shows its
-     public key on asking (`members.public_key`), as the permissions page does. The find field
-     narrows by name, username, email, sign-in or role. Waiting: `members.requests`, the people
-     who signed in and hold nothing yet — answered to an admin of `*` alone; anyone else is not
-     told of it, and the list is not drawn. ACCESS-73: each with the note they left the admins
-     (`note`, `noted_at`), under the row and beside the way to grant them access. A reader who administers nothing is told so in the
-     service's words, and sees nobody.
-     ACCESS-74: what a member holds is changed in their row. Each grant is its scope and its role
-     as a select that writes on change; Remove beside it asks once, in the row; "Add access" opens
-     grant-editor under the row; under Waiting, "Grant access" opens it with the person as a new
-     subject (`{ new: <principal> }`, sent and never drawn nor put in the address). Every write is
-     `members.set_access`; while one is out the row's controls are held, and the row is drawn
-     again only from the directory read afresh, never from what was asked. A refusal is said in
-     the row in the service's words. The operator's grant is shown, marked, and offers nothing.
-     Who may do what is the service's to say: every grant the directory answers is offered.
+     signed in, each by name. ACCESS-73: the people waiting (`members.requests`, answered to an
+     admin of `*` alone; anyone else is not told of it) with the note they left the admins.
+     ACCESS-74: what a member holds is changed with `members.set_access`; while a write is out the
+     member's controls are held, the member is drawn again only from the directory read afresh,
+     and a refusal is said in the service's words. The operator's grant is shown, marked, and offers
+     nothing. A reader who administers nothing is told so in the service's words.
+     ACCESS-75 (the owner, 2026-12-06: "the users page needs a lot of work"; option A, "Requests
+     first, then a roster", picked): drawn again.
+     - The counts head the page ("8 members · 2 waiting"); the people waiting come FIRST, a band
+       (`[data-surface=users-waiting]`), each with how they sign in, since when, their note and
+       Grant access (`[data-action=grant]`), which opens the panel on grant-editor for them (their
+       principal sent and never drawn nor put in the address).
+     - Then tabs (Everyone, People, Keys, Teams, each with its count) and the find field, which
+       narrows by name, username, email, sign-in or role; then the members as a table on a desktop
+       — Member (name, username, email), Signs in with, Holds (role chips, the operator's marked) —
+       and as cards under 720 px. A row holds no control but its name: a click opens the member.
+     - The member opens in a panel (`[data-surface=users-panel]`): on the right on a desktop, a
+       sheet from the bottom on a phone, over a scrim; Close, Escape or the scrim closes it. In it:
+       who they are, the permissions page on them (`#/permissions?member=<id>`), a key's public key
+       on asking (`members.public_key`), each grant as its role select that writes on change with
+       Remove beside it, asked once in place, and Add access (grant-editor).
+     - "Last here" (the option drew it) is not drawn: the directory does not answer it.
      `sample` (JSON text: the directory's entries, or `{ entries, waiting, orgs, groups }`) draws
-     given rows and keeps its writes to itself, for the sheet and a note's slot; `sheet="loading"`
-     the skeleton, `"confirm"` a removal asked, `"adding"` the first row's Add access open,
-     `"granting"` the first waiting person's. -->
+     given rows and keeps its writes to itself, for the sheet and a note's slot; there the panel is
+     drawn in the flow under the list, not over the page. `sheet="loading"` the skeleton,
+     `"confirm"` the first member opened with a removal asked, `"adding"` the first member opened
+     with Add access open, `"granting"` the first waiting person's panel. -->
 <script module>
   export const uses = ["members.directory", "members.public_key", "members.requests", "members.set_access", "orgs.list", "tickets.nav.groups", "tickets.find"];
 </script>
@@ -52,8 +57,10 @@
   let adding = $state(null);
   let granting = $state(null);
   let given = $state(null);
+  // ACCESS-75: the member (their id) or waiting person (`w:` and their principal) the panel is open on; the tab.
+  let open = $state(null);
+  let tab = $state("all");
 
-  const GROUPS = [["person", "people"], ["key", "keys"], ["group", "teams and everyone"]];
   const byName = (a, b) => memberLabel(a).localeCompare(memberLabel(b), undefined, { sensitivity: "base" });
 
   const members = $derived.by(() => {
@@ -83,13 +90,19 @@
 
   const count = (k) => members.filter((m) => m.kind === k).length;
   const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
-  const counts = $derived([
-    plural(count("person"), "person", "people"),
-    plural(count("key"), "key", "keys"),
-    plural(count("team"), "team", "teams"),
-    ...(count("everyone") ? ["everyone signed in"] : []),
-    ...(waiting ? [waiting.length + " waiting"] : []),
-  ].join(" · "));
+  const counts = $derived([plural(members.length, "member", "members"), ...(waiting ? [waiting.length + " waiting"] : [])].join(" · "));
+  const TABS = [["all", "Everyone"], ["person", "People"], ["key", "Keys"], ["group", "Teams"]];
+  const inTab = (m, k) => k === "all" || groupOf(m) === k;
+  const listed = $derived(shown.filter((m) => inTab(m, tab)));
+  const sub = (m) => [m.identity?.username, m.identity?.email].filter(Boolean);
+  const howOf = (m) => m.kind === "key" ? "A key" : m.kind === "team" ? "A team" : m.kind === "everyone" ? "Every signed-in person" : m.who?.how ?? "";
+
+  // The panel: drawn over the page, but in the flow where a sample is drawn (the sheet, a note's slot).
+  const inline = $derived(sample != null || sheet != null);
+  const openMember = $derived(open && !open.startsWith("w:") ? members.find((m) => m.member === open) ?? null : null);
+  const openWaiting = $derived(open?.startsWith("w:") ? (waiting ?? []).find((w) => "w:" + w.principal === open) ?? null : null);
+  function show(id) { open = id; asking = null; adding = null; granting = id.startsWith("w:") ? id.slice(2) : null; }
+  function close() { open = null; asking = null; adding = null; granting = null; }
 
   function since(unix) {
     const s = Math.max(0, Date.now() / 1000 - unix);
@@ -187,69 +200,133 @@
       waiting = Array.isArray(given) ? null : given.waiting ?? null;
       loaded = true;
       const first = entries.find((e) => !e.operator);
-      if (sheet === "confirm" && first) asking = { member: first.member, scope: first.scope };
-      if (sheet === "adding" && first) adding = first.member;
-      if (sheet === "granting" && waiting?.length) granting = waiting[0].principal;
+      if (sheet === "confirm" && first) { open = first.member; asking = { member: first.member, scope: first.scope }; }
+      if (sheet === "adding" && first) { open = first.member; adding = first.member; }
+      if (sheet === "granting" && waiting?.length) show("w:" + waiting[0].principal);
       return;
     }
     read();
   });
 </script>
 
+
+<svelte:window onkeydown={(e) => { if (e.key === "Escape" && open && !inline) { e.preventDefault(); close(); } }}/>
+
 <style>
   .u-row { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
   .users-list { max-width: 1180px; margin: 0 auto; padding: 8px 24px 40px; color: var(--ink); font-family: var(--font-text); font-size: var(--text-size); }
-  .u-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .u-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
   .u-counts { color: var(--muted); }
-  .u-find { display: block; width: 100%; max-width: 420px; margin: 14px 0 4px; padding: 6px 9px; font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); }
+  button, select { font: inherit; padding: 4px 10px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-sm); cursor: pointer; }
+  button:hover, button:global([data-sheet~=hover]), select:hover { background: var(--hover); }
+  button:focus-visible, button:global([data-sheet~=focus]), select:focus-visible, select:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
+  button:disabled, button:global([data-sheet~=disabled]), select:disabled, select:global([data-sheet~=disabled]) { color: var(--disabled); cursor: default; }
+  .u-pri { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  .u-pri:hover, .u-pri:global([data-sheet~=hover]) { background: var(--accent); text-decoration: underline; }
+  .u-quiet { color: var(--muted); background: transparent; border-color: transparent; }
+  .u-danger { color: var(--warn); border-color: var(--warn); }
+
+  /* The people waiting: first, a band. */
+  .u-wait { margin: 0 0 24px; padding: 10px 16px; border: var(--border) solid var(--line); border-left: 3px solid var(--st-pending-fg); border-radius: var(--radius); background: var(--panel); }
+  .u-wait h2 { margin: 4px 0 2px; font: var(--weight-strong) 12px var(--font-text); letter-spacing: .04em; text-transform: uppercase; color: var(--st-pending-fg); }
+  .u-wait ul { margin: 0; padding: 0; list-style: none; }
+  .u-ask { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; padding: 10px 0; border-top: var(--border) solid var(--line); }
+  .u-ask:first-child { border-top: 0; }
+  .u-ask[data-open] .u-name { color: var(--accent); }
+  .u-ask .u-acts { grid-row: 1 / span 2; grid-column: 2; }
+  .u-ask .u-note, .u-ask .u-none, .u-ask .u-said { grid-column: 1; }
+  .u-none { color: var(--muted); }
+  .u-note { margin: 0; color: var(--muted); }
+  .u-note blockquote { margin: 3px 0 0; padding: 2px 10px; color: var(--ink); font-style: italic; white-space: pre-wrap; overflow-wrap: anywhere; border-left: 3px solid var(--line); }
+
+  /* The members: tabs and find, then a table (cards on a phone). */
+  .u-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 4px; border-bottom: var(--border) solid var(--line); }
+  .u-tabs { display: flex; gap: 2px; }
+  .u-tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 10px; color: var(--muted); }
+  .u-tabs button[aria-selected=true] { color: var(--ink); border-color: var(--accent); font-weight: var(--weight-strong); }
+  .u-tabs i { font-style: normal; color: var(--muted); font-weight: normal; margin-left: 5px; }
+  .u-find { flex: 1; min-width: 180px; max-width: 340px; margin: 6px 0 6px auto; padding: 6px 9px; font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .u-find:focus-visible, .u-find:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  h2 { font: var(--weight-medium) var(--text-size) var(--font-text); color: var(--muted); margin: 22px 0 6px; }
-  .u-list { margin: 0; padding: 0; list-style: none; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); }
-  .u-row { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr) minmax(0, 1.6fr) 150px; gap: 4px 18px; align-items: start; padding: 10px 14px; border-top: var(--border) solid var(--line); }
-  .u-row:first-child { border-top: 0; }
-  .u-row:hover, .u-row:global([data-sheet~=hover]) { background: var(--hover); }
-  .u-row[data-marked] { background: var(--row-sel); }
+  .u-table { width: 100%; border-collapse: collapse; font: inherit; color: inherit; }
+  .u-table th { text-align: left; padding: 8px; color: var(--muted); font-weight: var(--weight-medium); font-size: 12px; }
+  .u-table td { padding: 10px 8px; border-top: var(--border) solid var(--line); vertical-align: top; }
+  .u-row { cursor: pointer; }
+  .u-row:hover td, .u-row:global([data-sheet~=hover]) td { background: var(--hover); }
+  .u-row[data-marked] td { background: var(--row-sel); }
   .u-who { min-width: 0; }
-  .u-name { color: var(--ink); font-weight: var(--weight-strong); text-decoration: none; overflow-wrap: anywhere; }
-  a.u-name:hover, a.u-name:global([data-sheet~=hover]) { color: var(--accent); text-decoration: underline; }
-  a.u-name:focus-visible, a.u-name:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .u-name { display: inline; padding: 0; border: 0; background: none; color: var(--ink); font-weight: var(--weight-strong); text-align: left; overflow-wrap: anywhere; }
+  .u-name:hover { background: none; color: var(--accent); }
   .u-sub, .u-how { color: var(--muted); overflow-wrap: anywhere; }
   .u-sub span + span::before { content: " · "; }
-  .u-holds { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; list-style: none; }
-  .u-g { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-  .u-scope { min-width: 0; overflow-wrap: anywhere; }
-  .u-grant { display: inline-flex; flex-wrap: wrap; gap: 0 5px; max-width: 100%; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--chip-bg); color: var(--chip-fg); border: var(--border) solid var(--chip-line); overflow-wrap: anywhere; }
-  .u-grant b { color: var(--ink); font-weight: var(--weight-medium); }
-  .u-grant[data-operator] { border-style: dashed; }
+  .u-holds { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+  .u-grant { display: inline-flex; flex-wrap: wrap; gap: 0 5px; max-width: 100%; padding: 1px 9px; border-radius: var(--radius-pill); background: var(--chip-bg); color: var(--chip-fg); border: var(--border) solid var(--chip-line); font-size: 12px; overflow-wrap: anywhere; }
+  .u-grant b { color: var(--ink); font-weight: var(--weight-strong); }
+  .u-g[data-role=admin] .u-grant { border-color: var(--accent); }
+  .u-g[data-operator] .u-grant { border-style: dashed; }
   .u-grant small { color: var(--muted); font-size: inherit; }
-  .u-side { display: flex; flex-wrap: wrap; gap: 6px; justify-content: end; white-space: nowrap; }
-  .u-row button, .u-row select { font: inherit; padding: 3px 8px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-sm); cursor: pointer; text-decoration: none; }
-  .u-row select { max-width: 100%; }
-  .u-row .u-quiet { color: var(--muted); background: transparent; border-color: transparent; }
-  .u-row .u-danger { color: var(--warn); border-color: var(--warn); }
-  .u-row button:hover, .u-row button:global([data-sheet~=hover]), .u-row select:hover, .u-row select:global([data-sheet~=hover]) { background: var(--hover); }
-  .u-row button:focus-visible, .u-row button:global([data-sheet~=focus]), .u-row select:focus-visible, .u-row select:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .u-row button:disabled, .u-row button:global([data-sheet~=disabled]), .u-row select:disabled, .u-row select:global([data-sheet~=disabled]) { color: var(--disabled); cursor: default; }
-  .u-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; padding: 2px 8px; border-radius: var(--radius-sm); background: var(--st-blocked-bg); color: var(--st-blocked-fg); overflow-wrap: anywhere; }
-  .u-said { grid-column: 1 / -1; margin: 0; color: var(--muted); overflow-wrap: anywhere; }
-  .u-edit { grid-column: 1 / -1; min-width: 0; padding: 0 10px; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--card); }
-  .u-row[data-open] { background: var(--row-sel); }
-  .u-note { grid-column: 1 / -1; margin: 2px 0 0; color: var(--muted); }
-  .u-note blockquote { margin: 3px 0 0; padding: 4px 10px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--card); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); }
-  .u-key { grid-column: 1 / -1; display: block; overflow-wrap: anywhere; color: var(--muted); }
-  .u-badge { justify-self: start; padding: 1px 8px; border-radius: var(--radius-md); background: var(--st-pending-bg); color: var(--st-pending-fg); }
   .u-empty { color: var(--muted); margin: 18px 0; }
   [role=alert] { color: var(--warn); }
   .u-skel { height: var(--pitch); margin: 6px 0; border-radius: var(--radius-sm); background: var(--skeleton); }
+
+  /* The panel: the member, or a waiting person, opened. */
+  .u-scrim { position: fixed; inset: 0; z-index: 40; background: var(--shadow); }
+  .u-panel { box-sizing: border-box; position: fixed; top: 0; right: 0; bottom: 0; z-index: 41; width: 440px; max-width: 100%; overflow: auto; padding: 18px 20px 28px; background: var(--panel); border-left: var(--border) solid var(--line); box-shadow: -10px 0 30px var(--shadow); }
+  .u-panel.inline { position: static; width: auto; max-width: 560px; margin-top: 18px; border: var(--border) solid var(--line); border-radius: var(--radius); box-shadow: none; }
+  .u-panel header { display: flex; align-items: start; gap: 12px; }
+  .u-panel h3 { flex: 1; margin: 0; font: var(--weight-strong) 18px var(--font-display); overflow-wrap: anywhere; }
+  .u-panel h4 { margin: 20px 0 6px; font: var(--weight-medium) 12px var(--font-text); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .u-panel .u-sub { margin: 4px 0 0; }
+  .u-panel .u-links { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 10px; }
+  .u-panel a { color: var(--accent); }
+  .u-panel .u-holds { display: grid; gap: 0; }
+  .u-panel .u-g { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 0; border-top: var(--border) solid var(--line); }
+  .u-panel .u-scope { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .u-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; padding: 2px 8px; border-radius: var(--radius-sm); background: var(--st-blocked-bg); color: var(--st-blocked-fg); overflow-wrap: anywhere; }
+  .u-key { display: block; margin-top: 8px; overflow-wrap: anywhere; color: var(--muted); }
+  .u-said { margin: 10px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+  .u-edit { margin-top: 14px; min-width: 0; padding: 0 10px; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--card); }
+  .u-add { margin-top: 14px; }
+
   @media (max-width: 720px) {
     .users-list { padding: 8px 12px 24px; }
-    .u-find { max-width: none; }
-    .u-row { grid-template-columns: minmax(0, 1fr) auto; padding: 10px; }
-    .u-how, .u-holds { grid-column: 1 / -1; }
-    .u-side { grid-row: 1; grid-column: 2; }
-    .u-how:empty { display: none; }
+    .u-find { order: -1; min-width: 100%; max-width: none; margin: 0 0 4px; }
+    .u-bar { border-bottom: 0; }
+    .u-tabs { width: 100%; overflow-x: auto; border-bottom: var(--border) solid var(--line); }
+    .u-ask { grid-template-columns: minmax(0, 1fr); }
+    .u-ask .u-acts { grid-row: auto; grid-column: 1; }
+    .u-table thead { display: none; }
+    .u-table, .u-table tbody, .u-row, .u-row td { display: block; }
+    .u-row { padding: 10px 0; border-top: var(--border) solid var(--line); }
+    .u-row:first-child { border-top: 0; }
+    .u-row td { padding: 2px 4px; border: 0; }
+    .u-panel:not(.inline) { top: auto; left: 0; width: 100%; max-height: 82%; border-left: 0; border-top: var(--border) solid var(--line); border-radius: 16px 16px 0 0; box-shadow: 0 -10px 30px var(--shadow); }
   }
 </style>
+
+{#snippet grantLine(m, g)}
+  <li class="u-g" data-scope={g.scope} data-role={g.role} data-operator={g.operator ? "" : null}>
+    {#if g.operator}
+      <span class="u-grant" data-operator><b>{g.role}</b>{g.scope}<small>operator</small></span>
+    {:else}
+      <span class="u-scope" data-field="scope">{g.scope}</span>
+      <select aria-label={"Role on " + g.scope} data-field="role" value={g.role} disabled={!!rowBusy[m.member] || isAsking(m, g)}
+        onchange={(e) => pickRole(m, g, e)}>
+        {#each ROLES as r (r)}<option value={r}>{r}</option>{/each}
+        {#if !ROLES.includes(g.role)}<option value={g.role}>{g.role}</option>{/if}
+      </select>
+      {#if isAsking(m, g)}
+        <span class="u-confirm" role="group" data-confirm aria-label={"Remove " + g.role + " on " + g.scope + "?"}>
+          Remove {g.role} on {g.scope}?
+          <button class="u-danger" data-action="remove-confirm" disabled={!!rowBusy[m.member]} onclick={() => remove(m, g)}>Remove</button>
+          <button data-action="remove-keep" disabled={!!rowBusy[m.member]} onclick={() => (asking = null)}>Keep</button>
+        </span>
+      {:else}
+        <button class="u-quiet" data-action="remove" aria-label={"Remove " + g.role + " on " + g.scope} disabled={!!rowBusy[m.member]}
+          onclick={() => (asking = { member: m.member, scope: g.scope })}>Remove</button>
+      {/if}
+    {/if}
+  </li>
+{/snippet}
 
 <section class="users-list" data-surface="users-list" aria-busy={busy}>
   {#if sheet === "loading"}
@@ -258,94 +335,102 @@
     <p role="alert" data-refused>{refused}</p>
   {:else if loaded}
     <div class="u-head"><span class="u-counts" data-field="counts">{counts}</span></div>
-    <input class="u-find" type="search" data-field="find" placeholder="Find by name, email, sign-in or role" aria-label="Find a member" bind:value={query}/>
-    {#if error}<p role="alert">{error}</p>{/if}
-    {#each GROUPS as [g, title] (g)}
-      {@const rows = shown.filter((m) => groupOf(m) === g)}
-      {#if rows.length}
-        <h2>{title} ({rows.length})</h2>
-        <ul class="u-list" aria-label={title}>
-          {#each rows as m (m.member)}
-            <li class="u-row" data-member={m.member} data-kind={m.kind} aria-busy={!!rowBusy[m.member]} data-open={adding === m.member ? "" : null}>
-              <div class="u-who">
-                <a class="u-name" data-field="name" href={"#/permissions?member=" + m.member}>{memberLabel(m)}</a>
-                {#if m.who && (m.who.username || m.who.email)}
-                  <div class="u-sub">{#if m.who.username}<span data-field="username">{m.who.username}</span>{/if}{#if m.who.email}<span data-field="email">{m.who.email}</span>{/if}</div>
-                {/if}
-              </div>
-              <div class="u-how" data-field="sign-in">{m.kind === "key" ? "A key" : m.kind === "team" ? "A team" : m.kind === "everyone" ? "Every signed-in person" : m.who?.how ?? ""}</div>
-              <ul class="u-holds" data-field="holds" aria-label={"What " + memberLabel(m) + " holds"}>
-                {#each m.grants as g (g.scope + (g.operator ? " operator" : ""))}
-                  <li class="u-g" data-scope={g.scope} data-role={g.role} data-operator={g.operator ? "" : null}>
-                    {#if g.operator}
-                      <span class="u-grant" data-operator><b>{g.role}</b>{g.scope}<small>operator</small></span>
-                    {:else}
-                      <span class="u-scope" data-field="scope">{g.scope}</span>
-                      <select aria-label={"Role on " + g.scope} data-field="role" value={g.role} disabled={!!rowBusy[m.member] || isAsking(m, g)}
-                        onchange={(e) => pickRole(m, g, e)}>
-                        {#each ROLES as r (r)}<option value={r}>{r}</option>{/each}
-                        {#if !ROLES.includes(g.role)}<option value={g.role}>{g.role}</option>{/if}
-                      </select>
-                      {#if isAsking(m, g)}
-                        <span class="u-confirm" role="group" data-confirm aria-label={"Remove " + g.role + " on " + g.scope + "?"}>
-                          Remove {g.role} on {g.scope}?
-                          <button class="u-danger" data-action="remove-confirm" disabled={!!rowBusy[m.member]} onclick={() => remove(m, g)}>Remove</button>
-                          <button data-action="remove-keep" disabled={!!rowBusy[m.member]} onclick={() => (asking = null)}>Keep</button>
-                        </span>
-                      {:else}
-                        <button class="u-quiet" data-action="remove" aria-label={"Remove " + g.role + " on " + g.scope} disabled={!!rowBusy[m.member]}
-                          onclick={() => (asking = { member: m.member, scope: g.scope })}>Remove</button>
-                      {/if}
-                    {/if}
-                  </li>
-                {/each}
-              </ul>
-              <div class="u-side">
-                {#if m.kind === "key"}
-                  <button disabled={busy} aria-expanded={!!revealed[m.member]} onclick={() => reveal(m)}>{revealed[m.member] ? "Hide public key" : "Show public key"}</button>
-                {/if}
-                <button data-action="add-access" aria-expanded={adding === m.member} disabled={!!rowBusy[m.member]}
-                  onclick={() => (adding = adding === m.member ? null : m.member)}>Add access</button>
-              </div>
-              {#if revealed[m.member]}<code class="u-key" data-field="public-key">{revealed[m.member]}</code>{/if}
-              {#if said[m.member]?.error}<p class="u-said" role="alert" data-field="refused">{said[m.member].error}</p>{/if}
-              {#if said[m.member]?.notice}<p class="u-said" role="status" data-field="said">{said[m.member].notice}</p>{/if}
-              {#if adding === m.member}
-                <div class="u-edit">
-                  <GrantEditor member={m.member} label={"Add access for " + memberLabel(m)} run={(w) => change(m.member, w)} disabled={!!rowBusy[m.member]}
-                    onsaved={() => (adding = null)} oncancel={() => (adding = null)} sample={editorSample}/>
-                </div>
+    {#if waitingShown.length}
+      <section class="u-wait" data-surface="users-waiting" aria-label="waiting">
+        <h2>{waitingShown.length} waiting for access</h2>
+        <ul>
+          {#each waitingShown as w (w.principal)}
+            <li class="u-ask" data-waiting data-open={open === "w:" + w.principal ? "" : null}>
+              <div class="u-who"><span class="u-name" data-field="name">{w.name || "Unnamed"}</span> <span class="u-sub">· {providerWords(w.provider)} · signed in {since(w.since)}</span></div>
+              {#if w.note}
+                <figure class="u-note"><figcaption class="u-sub">Their note, written <span data-field="noted-at">{since(w.noted_at)}</span>:</figcaption><blockquote data-field="note">{w.note}</blockquote></figure>
+              {:else}
+                <span class="u-none">Left no note.</span>
               {/if}
+              <div class="u-acts"><button class="u-pri" data-action="grant" aria-expanded={open === "w:" + w.principal} onclick={() => (open === "w:" + w.principal ? close() : show("w:" + w.principal))}>Grant access</button></div>
+              {#if said["w:" + w.principal]?.error}<p class="u-said" role="alert" data-field="refused">{said["w:" + w.principal].error}</p>{/if}
             </li>
           {/each}
         </ul>
-      {/if}
-    {/each}
-    {#if waitingShown.length}
-      <h2>waiting ({waitingShown.length})</h2>
-      <ul class="u-list" aria-label="waiting" data-surface="users-waiting">
-        {#each waitingShown as w (w.principal)}
-          <li class="u-row" data-waiting data-open={granting === w.principal ? "" : null}>
-            <div class="u-who"><span class="u-name" data-field="name">{w.name || "Unnamed"}</span><div class="u-sub">signed in {since(w.since)}</div></div>
-            <div class="u-how">{providerWords(w.provider)}</div>
-            <div class="u-holds"><span class="u-badge">holds nothing yet</span></div>
-            <div class="u-side"><button data-action="grant" aria-expanded={granting === w.principal} onclick={() => (granting = granting === w.principal ? null : w.principal)}>Grant access</button></div>
-            {#if w.note}
-              <figure class="u-note"><figcaption>Their note, written <span data-field="noted-at">{since(w.noted_at)}</span>:</figcaption><blockquote data-field="note">{w.note}</blockquote></figure>
-            {/if}
-            {#if said["w:" + w.principal]?.error}<p class="u-said" role="alert" data-field="refused">{said["w:" + w.principal].error}</p>{/if}
-            {#if granting === w.principal}
-              <div class="u-edit">
-                <GrantEditor grantee={w.principal} label={"Grant access to " + (w.name || "Unnamed")} run={(wr) => change("w:" + w.principal, wr)}
-                  disabled={!!rowBusy["w:" + w.principal]} onsaved={() => (granting = null)} oncancel={() => (granting = null)} sample={editorSample}/>
-              </div>
-            {/if}
-          </li>
-        {/each}
-      </ul>
+      </section>
     {/if}
-    {#if !shown.length && !waitingShown.length}
+    <div class="u-bar">
+      <div class="u-tabs" role="tablist" aria-label="Members">
+        {#each TABS as [k, l] (k)}<button role="tab" data-tab={k} aria-selected={tab === k} onclick={() => (tab = k)}>{l}<i>{members.filter((m) => inTab(m, k)).length}</i></button>{/each}
+      </div>
+      <input class="u-find" type="search" data-field="find" placeholder="Find by name, email, sign-in or role" aria-label="Find a member" bind:value={query}/>
+    </div>
+    {#if error}<p role="alert">{error}</p>{/if}
+    {#if listed.length}
+      <table class="u-table">
+        <thead><tr><th>Member</th><th>Signs in with</th><th>Holds</th></tr></thead>
+        <tbody>
+          {#each listed as m (m.member)}
+            <tr class="u-row" data-member={m.member} data-kind={m.kind} data-marked={open === m.member ? "" : null} aria-busy={!!rowBusy[m.member]} onclick={() => show(m.member)}>
+              <td class="u-who">
+                <button class="u-name" data-field="name" aria-haspopup="dialog" onclick={(e) => { e.stopPropagation(); show(m.member); }}>{memberLabel(m)}</button>
+                {#if sub(m).length}
+                  <div class="u-sub">{#if m.identity?.username}<span data-field="username">{m.identity.username}</span>{/if}{#if m.identity?.email}<span data-field="email">{m.identity.email}</span>{/if}</div>
+                {/if}
+              </td>
+              <td class="u-how" data-field="sign-in">{howOf(m)}</td>
+              <td>
+                <ul class="u-holds" data-field="holds" aria-label={"What " + memberLabel(m) + " holds"}>
+                  {#each m.grants as g (g.scope + (g.operator ? " operator" : ""))}
+                    <li class="u-g" data-scope={g.scope} data-role={g.role} data-operator={g.operator ? "" : null}><span class="u-grant" data-operator={g.operator ? "" : null}><b>{g.role}</b>{g.scope}{#if g.operator}<small>operator</small>{/if}</span></li>
+                  {/each}
+                </ul>
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {:else if !waitingShown.length || needle}
       <p class="u-empty" data-empty>{needle ? "Nobody matches “" + query.trim() + "”." : "Nobody holds a grant you administer."}</p>
+    {/if}
+
+    {#if openMember || openWaiting}
+      {#if !inline}<div class="u-scrim" data-action="close-scrim" onclick={close} aria-hidden="true"></div>{/if}
+      {#if openMember}
+        {@const m = openMember}
+        <div class="u-panel" class:inline data-surface="users-panel" data-panel-member={m.member} data-kind={m.kind} role="dialog" aria-label={memberLabel(m)}>
+          <header><h3 data-field="panel-name">{memberLabel(m)}</h3><button class="u-quiet" data-action="close" onclick={close}>Close</button></header>
+          <p class="u-sub">{#each [...sub(m), howOf(m)].filter(Boolean) as part}<span>{part}</span>{/each}</p>
+          <div class="u-links">
+            <a data-action="permissions" href={"#/permissions?member=" + m.member}>Open on the permissions page</a>
+            {#if m.kind === "key"}
+              <button disabled={busy} aria-expanded={!!revealed[m.member]} onclick={() => reveal(m)}>{revealed[m.member] ? "Hide public key" : "Show public key"}</button>
+            {/if}
+          </div>
+          {#if revealed[m.member]}<code class="u-key" data-field="public-key">{revealed[m.member]}</code>{/if}
+          <h4>Holds</h4>
+          <ul class="u-holds" data-field="panel-holds" aria-label={"Change what " + memberLabel(m) + " holds"}>
+            {#each m.grants as g (g.scope + (g.operator ? " operator" : ""))}{@render grantLine(m, g)}{/each}
+          </ul>
+          {#if said[m.member]?.error}<p class="u-said" role="alert" data-field="refused">{said[m.member].error}</p>{/if}
+          {#if said[m.member]?.notice}<p class="u-said" role="status" data-field="said">{said[m.member].notice}</p>{/if}
+          {#if adding === m.member}
+            <div class="u-edit">
+              <GrantEditor member={m.member} label={"Add access for " + memberLabel(m)} run={(w) => change(m.member, w)} disabled={!!rowBusy[m.member]}
+                onsaved={() => (adding = null)} oncancel={() => (adding = null)} sample={editorSample}/>
+            </div>
+          {:else}
+            <button class="u-add" data-action="add-access" aria-expanded="false" disabled={!!rowBusy[m.member]} onclick={() => (adding = m.member)}>Add access</button>
+          {/if}
+        </div>
+      {:else}
+        {@const w = openWaiting}
+        <div class="u-panel" class:inline data-surface="users-panel" data-panel-waiting role="dialog" aria-label={"Grant access to " + (w.name || "Unnamed")}>
+          <header><h3>Grant {w.name || "Unnamed"} access</h3><button class="u-quiet" data-action="close" onclick={close}>Close</button></header>
+          <p class="u-sub"><span>{providerWords(w.provider)}</span><span>signed in {since(w.since)}</span></p>
+          {#if w.note}<figure class="u-note"><blockquote>{w.note}</blockquote></figure>{/if}
+          {#if said["w:" + w.principal]?.error}<p class="u-said" role="alert" data-field="refused">{said["w:" + w.principal].error}</p>{/if}
+          <div class="u-edit">
+            <GrantEditor grantee={w.principal} label={"Grant access to " + (w.name || "Unnamed")} run={(wr) => change("w:" + w.principal, wr)}
+              disabled={!!rowBusy["w:" + w.principal]} onsaved={close} oncancel={close} sample={editorSample}/>
+          </div>
+        </div>
+      {/if}
     {/if}
   {:else}
     <p class="u-empty" role="status">Loading members…</p>
