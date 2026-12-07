@@ -59,6 +59,39 @@ export default async (ctx) => {
   assert(note?.id, "the note was made");
   const all = (got) => got.includes("ticket:" + titled) && got.includes("ticket:" + bodied) && got.includes("note:" + note.id);
 
+  await test("cmd_k_results_update_without_entry_or_exit_animations", async () => {
+    const { page, context } = await open("#/board");
+    try {
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await pal(page).waitFor({ state: "attached" });
+      await page.locator("body").click({ position: { x: 700, y: 880 } });
+      await page.keyboard.press("Control+k");
+      await field(page).waitFor();
+      await page.evaluate(() => {
+        window.paletteUpdates = [];
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (...args) {
+          if (this.closest(".palette-sheet") || (this.dataset.still === "ghost" && this.querySelector(".palette-cmd, .palette-hit"))) {
+            window.paletteUpdates.push(this.tagName);
+          }
+          return animate.apply(this, args);
+        };
+      });
+      await page.keyboard.type(">");
+      await settled(page, "pages offered", (got) => got.length > 2);
+      await page.keyboard.press("ArrowDown");
+      assert(await pal(page).locator("[data-results] li:nth-child(2) [data-selected]").count() === 1, "the down arrow selects the next result");
+      await page.keyboard.type("queue");
+      await settled(page, "pages narrowed", (got) => got[0] === "page:queue");
+      const animated = await page.evaluate(() => window.paletteUpdates);
+      assert(animated.length === 0, `search update animated ${animated.join(", ")}`);
+      await page.keyboard.press("Enter");
+      await eventually("enter opens queue", async () => (await hash(page)) === "#/queue", 8_000);
+    } finally {
+      await context.close();
+    }
+  });
+
   await test("at_390_search_under_more_finds_a_page_by_its_name_with_no_prefix_and_enter_opens_it", async () => {
     const { page, context, errors } = await phone("#/board");
     // More, then Search: the page that is the search.
