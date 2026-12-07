@@ -6,7 +6,8 @@
   export const uses = [];
   /** What opens over a page moves however it was opened: the engine takes its own keys before anyone else hears them. */
   const OVER = "[role=dialog], [role=menu], [role=listbox], [data-scrim], [data-engine-keys]";
-  const SKIP = ".cm-editor, [contenteditable], .board-window, .board-space, canvas, svg, [data-still], [data-failure], [data-tile], .md, .ticket-view";
+  // Cmd-K animates the dialog itself. Its rows, counts and loading state update in place as the reader types.
+  const SKIP = "[data-palette] [role=dialog] > *, .cm-editor, [contenteditable], .board-window, .board-space, canvas, svg, [data-still], [data-failure], [data-tile], .md, .ticket-view";
 </script>
 
 <script>
