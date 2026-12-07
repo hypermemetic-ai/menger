@@ -84,7 +84,7 @@
   ul { list-style: none; padding: 0; margin: 0; }
   .row { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 9px 12px; background: var(--panel); border-bottom: var(--border) solid var(--line); overflow-wrap: anywhere; }
   strong { margin-right: 6px; font-weight: var(--weight-medium); }
-  span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  span { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
   .times { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; }
   button { font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-sm); padding: 4px 10px; cursor: pointer; }
   button:focus-visible { outline: 2px solid var(--focus); }
