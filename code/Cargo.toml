@@ -6,7 +6,7 @@
 # go through the media service's `Remote` and its rules.
 [package]
 name = "menger-code"
-version = "0.12.0"
+version = "0.13.0"
 edition = "2021"
 license = "MIT"
 description = "menger's code service — a GitHub ref resolved to a commit, the commit fetched once, its tree and files answered from what is kept"
@@ -16,7 +16,7 @@ repository = "https://github.com/hypermemetic-ai/menger"
 # The server-side fetch and every rule of it (`Remote`: public addresses
 # only, pinned, redirects checked, a time limit, a byte cap) — media's, taken
 # as it is, never copied.
-menger-media = { path = "../media", version = "0.12.0" }
+menger-media = { path = "../media", version = "0.13.0" }
 # The 0.11 line (KEEL-48), by published version (PLEXUS-16), through the umbrella
 # (PLEXUS-44), as media takes it.
 plexus-rpc = { version = "0.11.0", default-features = false, features = ["child-ws"] }

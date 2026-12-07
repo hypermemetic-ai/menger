@@ -3,15 +3,15 @@
 # is asked of the notes and tickets services through the seam, as the caller.
 [package]
 name = "menger-shares"
-version = "0.12.0"
+version = "0.13.0"
 edition = "2021"
 license = "MIT"
 description = "menger's shares service — one note or one ticket made public and private again, its media following it"
 repository = "https://github.com/hypermemetic-ai/menger"
 
 [dependencies]
-menger-tickets-api = { path = "../tickets-api", version = "0.12.0" }
-menger-notes = { path = "../notes", version = "0.12.0" }
+menger-tickets-api = { path = "../tickets-api", version = "0.13.0" }
+menger-notes = { path = "../notes", version = "0.13.0" }
 plexus-rpc = { version = "0.11.0", default-features = false, features = ["child-ws"] }
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
