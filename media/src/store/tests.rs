@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::kinds;
+use crate::allowance::Reservation;
 use base64::Engine;
 
 /// A PNG of `w`×`h` as the bytes `sniff` reads — the signature, IHDR, and
@@ -191,6 +192,7 @@ async fn an_abandoned_upload_is_swept_with_its_part_file() {
     assert_eq!(gone, vec![Dropped { upload: b.upload.clone(), reservation: Some("hold".into()) }]);
     assert!(!dir.path().join("media/blobs/tmp").join(format!("{}.part", b.upload)).exists());
     assert!(matches!(s.chunk(&b.upload, "key:aa", 10, vec![1]).await, Err(StoreError::NotFound(_))));
+    assert!(matches!(s.cancel(&b.upload, "key:aa", "key:aa", &Unlimited).await, Err(StoreError::NotFound(_))));
 }
 
 fn has_tables(path: &Path) -> bool {
@@ -271,4 +273,195 @@ async fn each_keeper_is_charged_once_and_the_reads_agree() {
     let all = s.usage_charged().await.unwrap();
     assert_eq!(all, vec![("key:aa".into(), 1, n), ("key:bb".into(), 1, n), ("key:dd".into(), 1, y.len() as u64)]);
     assert_eq!(s.unattributed().await.unwrap(), (2, z.len() as u64 + preview.info.bytes), "the ticket's unrecorded file and the preview");
+}
+
+#[tokio::test]
+async fn cancel_removes_the_received_bytes_and_keeps_no_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(&dir);
+    let before = s.usage("key:aa").await.unwrap();
+    let id = s.begin(on("V-1"), None, 300_000_000, None, "key:aa".into(), Some("r1".into())).await.unwrap().upload;
+    for i in 0..30 {
+        s.chunk(&id, "key:aa", i * 4_000_000, vec![42; 4_000_000]).await.unwrap();
+    }
+    assert_eq!(s.blobs.uploaded(&id).await.unwrap(), 120_000_000);
+    let rows = s.open_uploads(Some("key:aa".into())).await.unwrap();
+    assert_eq!((rows[0].ticket.as_deref(), rows[0].note.as_deref()), (Some("V-1"), None));
+    assert_eq!(s.cancel(&id, "key:aa", "key:aa", &Unlimited).await.unwrap(), (120_000_000, 0));
+    assert!(matches!(s.blobs.uploaded(&id).await, Err(BlobError::NotFound(_))));
+    assert_eq!(s.usage("key:aa").await.unwrap(), before);
+    assert_eq!(s.count(), 0);
+    assert!(s.hashing().is_empty());
+}
+
+#[tokio::test]
+async fn an_old_unfinished_upload_migrates_without_inventing_times() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("media.db");
+    let id = "1234567890abcdef1234567890abcdef";
+    {
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch("CREATE TABLE uploads (
+            id TEXT PRIMARY KEY, ticket TEXT NOT NULL, principal TEXT NOT NULL, put_by TEXT NOT NULL,
+            name TEXT, size INTEGER NOT NULL, received INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL,
+            reservation TEXT, finishing INTEGER NOT NULL DEFAULT 0
+        )").unwrap();
+        old.execute("INSERT INTO uploads VALUES (?1, 'doc:old-note', '', 'key:aa', 'old.pdf', 10, 5, ?2, 'old-hold', 1)", params![id, now()]).unwrap();
+        let blobs = DiskStore::open(&default_blob_dir(&path)).unwrap();
+        blobs.begin_upload(id).await.unwrap();
+        blobs.append(id, 0, vec![7; 5]).await.unwrap();
+    }
+    let s = open(&dir);
+    let rows = s.open_uploads(Some("key:aa".into())).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!((row.upload.as_str(), row.note.as_deref(), row.received), (id, Some("old-note"), 5));
+    assert_eq!((row.began, row.held_until, row.held), (None, None, None));
+    assert_eq!(row.drops_at, row.touched + UPLOAD_TTL);
+    assert_eq!(s.cancel(id, "key:aa", "key:aa", &Unlimited).await.unwrap(), (5, 0));
+    assert!(matches!(s.blobs.uploaded(id).await, Err(BlobError::NotFound(_))));
+    drop(s);
+    assert!(open(&dir).open_uploads(None).await.unwrap().is_empty());
+}
+
+/// A real on-disk upload paused partway through appending its next chunk.
+#[derive(Debug)]
+struct PausedAppend {
+    disk: DiskStore,
+    writing: tokio::sync::Notify,
+    proceed: tokio::sync::Notify,
+}
+
+#[async_trait::async_trait]
+impl BlobStore for PausedAppend {
+    async fn begin_upload(&self, id: &str) -> Result<(), BlobError> { self.disk.begin_upload(id).await }
+    async fn append(&self, id: &str, offset: u64, mut bytes: Vec<u8>) -> Result<u64, BlobError> {
+        let rest = bytes.split_off(bytes.len() / 2);
+        let at = self.disk.append(id, offset, bytes).await?;
+        self.writing.notify_one();
+        self.proceed.notified().await;
+        self.disk.append(id, at, rest).await
+    }
+    async fn uploaded(&self, id: &str) -> Result<u64, BlobError> { self.disk.uploaded(id).await }
+    async fn abort(&self, id: &str) -> Result<(), BlobError> { self.disk.abort(id).await }
+    async fn put(&self, hash: &str, bytes: Vec<u8>) -> Result<(), BlobError> { self.disk.put(hash, bytes).await }
+    async fn seal(&self, id: &str) -> Result<(), BlobError> { self.disk.seal(id).await }
+    async fn read_sealed(&self, id: &str, at: u64, len: usize) -> Result<Vec<u8>, BlobError> { self.disk.read_sealed(id, at, len).await }
+    async fn commit(&self, id: &str, hash: &str) -> Result<(), BlobError> { self.disk.commit(id, hash).await }
+    async fn get_range(&self, hash: &str, at: u64, len: usize) -> Result<Vec<u8>, BlobError> { self.disk.get_range(hash, at, len).await }
+    async fn stat(&self, hash: &str) -> Result<Option<u64>, BlobError> { self.disk.stat(hash).await }
+    async fn delete(&self, hash: &str) -> Result<(), BlobError> { self.disk.delete(hash).await }
+    async fn list_orphans(&self, age: std::time::Duration) -> Result<Vec<String>, BlobError> { self.disk.list_orphans(age).await }
+    fn describe(&self) -> String { self.disk.describe() }
+}
+
+#[tokio::test]
+async fn cancel_waits_while_a_chunk_is_partway_to_disk() {
+    for actor in ["key:aa", "key:admin"] {
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = Arc::new(PausedAppend { disk: DiskStore::open(dir.path()).unwrap(), writing: Default::default(), proceed: Default::default() });
+        let s = Arc::new(MediaStore::open_with(&dir.path().join("media.db"), blobs.clone()).unwrap());
+        let id = s.begin(on("V-1"), None, 10, None, "key:aa".into(), Some("r1".into())).await.unwrap().upload;
+        let (writer, upload) = (s.clone(), id.clone());
+        let chunk = tokio::spawn(async move { writer.chunk(&upload, "key:aa", 0, vec![4; 6]).await });
+        blobs.writing.notified().await;
+        assert_eq!(blobs.uploaded(&id).await.unwrap(), 3);
+        let mut cancel = Box::pin(s.cancel(&id, actor, "key:aa", &Unlimited));
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(100), &mut cancel).await.is_err());
+        blobs.proceed.notify_one();
+        assert_eq!(chunk.await.unwrap().unwrap().received, 6);
+        assert_eq!(cancel.await.unwrap(), (6, 0));
+        assert!(matches!(s.blobs.uploaded(&id).await, Err(BlobError::NotFound(_))));
+    }
+}
+
+#[derive(Debug, Default)]
+struct PausedQuota {
+    settling: tokio::sync::Notify,
+    proceed: tokio::sync::Notify,
+}
+
+#[async_trait::async_trait]
+impl Allowance for PausedQuota {
+    async fn reserve(&self, _: &str, _: &str, _: u64) -> Result<Reservation, crate::allowance::Denied> { unreachable!() }
+    async fn commit(&self, id: &str, amount: Option<u64>) {
+        assert_eq!((id, amount), ("r1", Some(4)));
+        self.settling.notify_one();
+        self.proceed.notified().await;
+    }
+    async fn release_amount(&self, id: &str) -> Result<u64, String> {
+        assert_eq!(id, "r1");
+        self.settling.notify_one();
+        self.proceed.notified().await;
+        Ok(4)
+    }
+}
+
+#[tokio::test]
+async fn finish_and_cancel_wait_through_quota_settlement() {
+    for (actor, finish_first) in [("key:aa", true), ("key:aa", false), ("key:admin", true), ("key:admin", false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let s = open(&dir);
+        let id = s.begin(on("V-1"), None, 4, None, "key:aa".into(), Some("r1".into())).await.unwrap().upload;
+        s.chunk(&id, "key:aa", 0, vec![7; 4]).await.unwrap();
+        let quota = PausedQuota::default();
+        let mut finish = Box::pin(s.finish_with(&id, "key:aa", &quota));
+        let mut cancel = Box::pin(s.cancel(&id, actor, "key:aa", &quota));
+        if finish_first {
+            tokio::select! { _ = &mut finish => panic!("finished before commit"), _ = quota.settling.notified() => {} }
+            assert!(tokio::time::timeout(std::time::Duration::from_millis(100), &mut cancel).await.is_err());
+            quota.proceed.notify_one();
+            assert_eq!(finish.await.unwrap().put.info.bytes, 4);
+            assert!(matches!(cancel.await, Err(StoreError::NotFound(_))));
+        } else {
+            tokio::select! { _ = &mut cancel => panic!("canceled before release"), _ = quota.settling.notified() => {} }
+            assert!(tokio::time::timeout(std::time::Duration::from_millis(100), &mut finish).await.is_err());
+            quota.proceed.notify_one();
+            assert_eq!(cancel.await.unwrap(), (4, 4));
+            assert!(matches!(finish.await, Err(StoreError::NotFound(_))));
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_started_cancel_finishes_if_its_reader_disconnects() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(&dir);
+    let id = store.begin(on("V-1"), None, 4, None, "key:aa".into(), Some("r1".into())).await.unwrap().upload;
+    store.chunk(&id, "key:aa", 0, vec![1; 3]).await.unwrap();
+    let quota = Arc::new(PausedQuota::default());
+    let (s, q, upload) = (store.clone(), quota.clone(), id.clone());
+    let (sent, done) = tokio::sync::oneshot::channel();
+    let mut reply = Box::pin(crate::streams::writing(async move {
+        let (received, released) = s.cancel(&upload, "key:aa", "key:aa", q.as_ref()).await.unwrap();
+        sent.send((received, released)).unwrap();
+        crate::MediaEvent::Canceled { upload, principal: "key:aa".into(), received, released }
+    }));
+    tokio::select! { _ = &mut reply => panic!("answered before release"), _ = quota.settling.notified() => {} }
+    drop(reply);
+    quota.proceed.notify_one();
+    assert_eq!(done.await.unwrap(), (3, 4));
+    assert!(store.open_uploads(None).await.unwrap().is_empty());
+    assert!(matches!(store.blobs.uploaded(&id).await, Err(BlobError::NotFound(_))));
+}
+
+
+#[tokio::test]
+async fn an_admin_and_owner_canceling_together_release_the_hold_once() {
+    for (first, second) in [("key:aa", "key:admin"), ("key:admin", "key:aa")] {
+        let dir = tempfile::tempdir().unwrap();
+        let store = open(&dir);
+        let id = store.begin(on("V-1"), None, 4, None, "key:aa".into(), Some("r1".into())).await.unwrap().upload;
+        store.chunk(&id, "key:aa", 0, vec![1; 3]).await.unwrap();
+        let quota = PausedQuota::default();
+        let mut a = Box::pin(store.cancel(&id, first, "key:aa", &quota));
+        let mut b = Box::pin(store.cancel(&id, second, "key:aa", &quota));
+        tokio::select! { _ = &mut a => panic!("canceled before release"), _ = quota.settling.notified() => {} }
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(100), &mut b).await.is_err());
+        quota.proceed.notify_one();
+        assert_eq!(a.await.unwrap(), (3, 4));
+        assert!(matches!(b.await, Err(StoreError::NotFound(_))));
+        assert!(store.open_uploads(None).await.unwrap().is_empty());
+        assert!(matches!(store.blobs.uploaded(&id).await, Err(BlobError::NotFound(_))));
+    }
 }

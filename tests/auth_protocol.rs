@@ -336,6 +336,8 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     ("media.begin", Today::Editor, None),
     ("media.chunk", Today::Editor, None),
     ("media.finish", Today::Editor, None),
+    ("media.cancel", Today::SignedIn, None), // owner and admin grants checked inside
+    ("media.open_uploads", Today::SignedIn, None),
     ("media.fetch", Today::Editor, None),
     // V2-29: the notes service — a viewer reads, follows and is present, an
     // editor writes (live updates and whole bodies), an admin deletes and
@@ -566,6 +568,8 @@ async fn a_caller_s_view_lists_only_what_it_holds_and_refusals_are_typed() {
         view(&agent).await,
         BTreeMap::from([
             ("auth".to_string(), names(&["providers", "login", "signup", "whoami", "logout", "requires"])),
+            // Anyone signed in can list their uploads. Cancel conceals other owners’ IDs.
+            ("media".to_string(), names(&["cancel", "open_uploads"])),
             ("members".to_string(), names(&["mine", "access", "note"])),
             ("quota".to_string(), names(&["usage", "history"])),
             ("session".to_string(), names(&["whoami", "login", "logout", "providers"])),

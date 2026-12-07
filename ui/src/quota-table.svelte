@@ -16,11 +16,11 @@
 
 <script>
   import { bus } from "plexus-ui/host";
-  let { sheet = null } = $props();
+  let { sheet = null, readonly = false, uploads_editable = false } = $props();
   const b = bus();
 
   const COLUMNS = [
-    ["media.bytes", "files"], ["notes.bytes", "notes"], ["tickets.bytes", "tickets"],
+    ["media.bytes", "files"], ["media.uploads", "open uploads"], ["notes.bytes", "notes"], ["tickets.bytes", "tickets"],
     ["media.fetch.calls", "fetches / day"], ["media.egress.bytes", "served / day"],
   ];
   let sort = $state("bytes");
@@ -44,6 +44,7 @@
     status = "live";
   }
   $effect(() => { sort; load(); });
+  b.on("media.uploads_changed", load);
 
   function amount(unit, n) {
     if (n == null) return "unlimited";
@@ -104,13 +105,14 @@
         <span class="num" data-field="stored">{amount("bytes", row.bytes)}</span>
         {#each COLUMNS as [source] (source)}
           {@const s = cell(row, source)}
+          {@const locked = readonly || (source === "media.uploads" && !uploads_editable)}
           <span class="cell" data-cell={source} data-state={over(s) ? "over" : near(s) ? "near" : "ok"}>
             <span data-field="used">{amount(s.unit, s.used)}</span>
             <span class="of">/</span>
             {#if editing && editing.principal === row.principal && editing.source === source}
               <input data-cap-input="" aria-label={`${source} cap for ${row.principal}`} bind:value={editing.text} onkeydown={save} onblur={() => (editing = null)} use:focus/>
             {:else}
-              <button type="button" class="cap" data-action="quota.set" disabled={row.exempt} title={row.exempt ? "an admin of everything is never capped" : `the cap (${s.from}) — click to change`} onclick={() => edit(row, s)}>{amount(s.unit, s.cap)}</button>
+              <button type="button" class="cap" data-action="quota.set" disabled={row.exempt || !!locked} title={row.exempt ? "an admin of everything is never capped" : locked ? s.from : `the cap (${s.from}) — click to change`} onclick={() => edit(row, s)}>{amount(s.unit, s.cap)}</button>
             {/if}
           </span>
         {/each}
@@ -144,7 +146,7 @@
   .box[data-state=full] { border-color: var(--warn); background: var(--hover); }
   .said { margin: 0 0 10px; color: var(--warn); }
   .panel { overflow-x: auto; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius-lg); }
-  .th, .tr { display: grid; grid-template-columns: minmax(170px, 1.6fr) 90px repeat(5, minmax(120px, 1fr)); gap: 0 12px; align-items: center; padding: 0 10px; min-width: 900px; }
+  .th, .tr { display: grid; grid-template-columns: minmax(170px, 1.6fr) 90px repeat(6, minmax(120px, 1fr)); gap: 0 12px; align-items: center; padding: 0 10px; min-width: 1060px; }
   .th { padding-top: 6px; padding-bottom: 6px; border-bottom: var(--border) solid var(--line); }
   .th button { all: unset; cursor: pointer; font-size: 13px; font-weight: var(--weight-medium); color: var(--muted); }
   .th button[aria-sort=descending], .th button[aria-sort=ascending] { color: var(--accent); }
