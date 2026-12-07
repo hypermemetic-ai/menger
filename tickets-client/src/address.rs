@@ -14,18 +14,18 @@
 //!
 //!   A code keys no hash map:
 //!
-//! ```compile_fail
+//! ```compile_fail,E0599
 //! use std::collections::HashMap;
-//! use menger_tickets_api::Code;
+//! use menger_tickets_client::Code;
 //! let mut by_code: HashMap<Code, u32> = HashMap::new();
 //! by_code.insert(Code::parse("THEME").unwrap(), 1);
 //! ```
 //!
 //! nor an ordered one, nor a set:
 //!
-//! ```compile_fail
+//! ```compile_fail,E0277
 //! use std::collections::BTreeSet;
-//! use menger_tickets_api::Code;
+//! use menger_tickets_client::Code;
 //! let mut codes = BTreeSet::new();
 //! codes.insert(Code::parse("THEME").unwrap());
 //! ```
@@ -34,7 +34,7 @@
 //!
 //! ```
 //! use std::collections::HashMap;
-//! use menger_tickets_api::ShortcodeId;
+//! use menger_tickets_client::ShortcodeId;
 //! let mut by_id: HashMap<ShortcodeId, u32> = HashMap::new();
 //! by_id.insert(ShortcodeId::new("THEME"), 1);
 //! ```
