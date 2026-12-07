@@ -1,5 +1,12 @@
+<!-- A passage's steps that need more than a click (owner, 2026-12-06: "merge the two right click menus
+     into one"): the actions themselves are a group of the app's one right-click menu (ticket-menu),
+     answered by editor-body's claim; choosing one opens here only what it needs — the summary's field
+     (`collapse`), the comment's (`comment`), a request's progress and refusal (`send`) — or the canvas. -->
 <script module>
   export const uses = [];
+  /** What the agent is asked (editor-body's items name them). */
+  export const SUMMARY = "AI summary: Summarize the selected passage concisely. Reply here with the summary.";
+  export const REORGANIZE = "Reorganize selection: Rewrite the selected passage in a clearer order. Preserve its meaning and details. Reply here with the reorganized draft.";
 </script>
 
 <script>
@@ -36,6 +43,9 @@
     contents.observe(refresh);
     return () => contents.unobserve(refresh);
   });
+
+  /** Whether this note has a canvas to open. */
+  export function hasCanvas() { return !!drawing; }
 
   export async function openCanvas() {
     if (!drawing || canvasOpen) return;
@@ -104,8 +114,10 @@
   let origin;
   let actions = $state(null), busy = $state(false);
   let title = $state(""), issue = $state("");
+  let mode = $state(null); // collapse | comment | send: the one step shown; null: all (no caller now)
 
-  export async function open(text, x, y, submit) {
+  export async function open(text, x, y, submit, step = null, prompt = null) {
+    mode = step;
     const line = text.split(/\r?\n/).find(s => s.trim())?.trim().replace(/^#{1,6}\s+/, "") || text.trim();
     const sentence = line.match(/^.*?[.!?](?:\s|$)/u)?.[0].trim() || line;
     title = Array.from(sentence).length > 90 ? Array.from(sentence).slice(0, 89).join("").trimEnd() + "…" : sentence;
@@ -118,6 +130,8 @@
     await tick();
     menu.showPopover();
     position();
+    if (step === "comment") return compose();
+    if (step === "send") return request(prompt);
     (input || commentAction || firstAction)?.focus({ preventScroll: true });
     input?.select();
   }
@@ -188,12 +202,13 @@
     <label>Summary<input bind:this={input} bind:value={title} maxlength="240" autocomplete="off" required /></label>
     <button type="submit" disabled={busy || !title.trim()}>Collapse selection</button>
   </form>{/if}
-  <div class="agent-actions" aria-busy={busy}>
+  {#if mode === "send"}<p role="status" data-sending>{busy ? "Asking…" : ""}</p>{/if}
+  {#if !mode}<div class="agent-actions" aria-busy={busy}>
     {#if drawing}<button type="button" disabled={busy} onclick={openCanvas}>Open canvas</button>{/if}
     {#if actions?.comment}<button type="button" bind:this={commentAction} disabled={busy} onclick={compose}>Add comment</button>{/if}
-    {#if actions?.request}<button type="button" bind:this={firstAction} disabled={busy} onclick={() => request("AI summary: Summarize the selected passage concisely. Reply here with the summary.")}>AI summary</button>
-    <button type="button" disabled={busy} onclick={() => request("Reorganize selection: Rewrite the selected passage in a clearer order. Preserve its meaning and details. Reply here with the reorganized draft.")}>Reorganize selection</button>{/if}
-  </div>
+    {#if actions?.request}<button type="button" bind:this={firstAction} disabled={busy} onclick={() => request(SUMMARY)}>AI summary</button>
+    <button type="button" disabled={busy} onclick={() => request(REORGANIZE)}>Reorganize selection</button>{/if}
+  </div>{/if}
   {/if}
   {#if issue}<p role="status">{issue}</p>{/if}
 </div>

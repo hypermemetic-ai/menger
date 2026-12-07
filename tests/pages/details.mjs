@@ -14,6 +14,9 @@ const EPIC = "FOLD";
 
 export default async (ctx) => {
   const { test, assert, eventually, sleep, openPage, sy, fs, path, session } = ctx;
+  // Owner, 2026-12-06: "merge the two right click menus into one". A passage's actions are a group of the app's
+  // one right-click menu (ticket-menu); one that needs typing then opens its field alone ("Selection actions").
+  const pick = (page, name) => page.locator("[data-ticket-menu] [data-menu-part=passage]").getByRole("menuitem", { name });
   const bodyFile = (name, text) => { const f = path.join(path.dirname(session), `details-${name}.md`); fs.writeFileSync(f, text); return `@${f}`; };
   const createdId = (out, what) => {
     const c = out.find((e) => e.type === "created" || e.ticket?.id);
@@ -282,6 +285,8 @@ After the folds.
         return { x: r.left, y: (r.top + r.bottom) / 2 };
       }, passage);
       await page.mouse.click(point.x, point.y, { button: "right" });
+      assert(await page.locator("[data-ticket-menu]").count() === 1, "one menu");
+      await pick(page, "Collapse selection").click();
       const menu = page.getByRole("dialog", { name: "Selection actions" });
       const summary = menu.getByRole("textbox", { name: "Summary" });
       assert(await summary.inputValue() === "Fold the signatures.", "first sentence offered");
@@ -307,7 +312,7 @@ After the folds.
       // of the note holds no button for it (owner, 2026-12-04: "open canvas doesn't belong here").
       assert(await page.getByRole("button", { name: "Open canvas", exact: true }).count() === 0, "no Open canvas button on the note itself");
       await page.locator(scopeD).getByText("Draw here.", { exact: true }).click({ button: "right" });
-      await page.getByRole("dialog", { name: "Selection actions" }).getByRole("button", { name: "Open canvas", exact: true }).click();
+      await pick(page, "Open canvas").click();
       const dialog = page.getByRole("dialog", { name: "Drawing canvas" });
       for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: 800 });
@@ -349,7 +354,7 @@ After the folds.
       await b.page.setViewportSize({ width: 390, height: 844 });
       const openCanvas = async page => {
         await page.locator(scopeD).getByText(body, { exact: true }).click({ button: "right" });
-        await page.getByRole("dialog", { name: "Selection actions" }).getByRole("button", { name: "Open canvas", exact: true }).click();
+        await pick(page, "Open canvas").click();
         const dialog = page.getByRole("dialog", { name: "Drawing canvas" });
         await dialog.waitFor();
         return dialog;
@@ -396,7 +401,7 @@ After the folds.
       const menu = page.getByRole("dialog", { name: "Selection actions" });
       const note = page.locator(scopeD);
       await note.getByText(passage, { exact: true }).click({ button: "right" });
-      await menu.getByRole("button", { name: "Add comment" }).click();
+      await pick(page, "Add comment").click();
       const post = menu.getByRole("button", { name: "Post comment" });
       assert(await post.isDisabled(), "empty comments cannot be posted");
       await menu.getByRole("textbox", { name: "Comment" }).fill("Which version?");
@@ -413,7 +418,7 @@ After the folds.
         view.dispatch({ selection: { anchor: start, head: start + 7 } });
         view.contentDOM.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
       });
-      await menu.getByRole("button", { name: "Add comment" }).click();
+      await pick(page, "Add comment").click();
       await menu.getByRole("textbox", { name: "Comment" }).fill("The tested revision.");
       await post.click();
       await menu.waitFor({ state: "hidden" });
@@ -449,7 +454,7 @@ After the folds.
           view.dispatch({ selection: { anchor: start, head: start + passage.length } });
           view.contentDOM.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
         }, passage);
-        await page.getByRole("dialog", { name: "Selection actions" }).getByRole("button", { name: action }).click();
+        await pick(page, action).click();
         let thread;
         await eventually("anchored agent question", () => {
           thread = sy("notes", "threads", "--id", id).map(row => row.thread).find(t => t?.question.startsWith(action + ":"));
