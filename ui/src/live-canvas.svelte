@@ -578,6 +578,9 @@
     };
     event.preventDefault();
   }
+  function editDraft(event) {
+    if (draft) draft.text = event.currentTarget.value;
+  }
   async function saveComment() {
     const held = draft, text = held?.text.trim();
     draft = null;
@@ -1038,7 +1041,7 @@
   {#if ring}<div class="target" data-comment-target="draft" style:left={ring[0]+'px'} style:top={ring[1]+'px'} style:width={ring[2]+'px'} style:height={ring[3]+'px'} style:z-index={layers.top}></div>{/if}
   {@const left = flipped((frames.find(f=>f.id===draft.frame)?.x ?? 0)+draft.x)}
   <div class="pin" data-comment-draft data-flipped={left ? "" : undefined} style:left={draft.x+'px'} style:top={draft.y+'px'} style:z-index={layers.top} style:transform={'scale('+1/view.zoom+')'+(left ? ' translateX(-100%)' : '')}>
-    <span class="words"><textarea rows="2" aria-label="Comment" placeholder="Comment, then enter" bind:value={draft.text} onkeydown={draftKey} use:focusNow></textarea>{#if draft.el}<small data-comment-on>on {on(draft.el)}</small>{/if}</span>
+    <span class="words"><textarea rows="2" aria-label="Comment" placeholder="Comment, then enter" value={draft?.text ?? ""} oninput={editDraft} onkeydown={draftKey} use:focusNow></textarea>{#if draft.el}<small data-comment-on>on {on(draft.el)}</small>{/if}</span>
   </div>
 {/snippet}
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1087,7 +1090,7 @@
   </div>
   {#if phone && draft}
     <div class="phone-draft" data-comment-draft>
-      <textarea rows="1" aria-label="Comment" placeholder="Write a comment" bind:value={draft.text} onkeydown={draftKey} use:focusNow></textarea>
+      <textarea rows="1" aria-label="Comment" placeholder="Write a comment" value={draft?.text ?? ""} oninput={editDraft} onkeydown={draftKey} use:focusNow></textarea>
       <button type="button" disabled={!draft.text.trim()} onclick={saveComment}>Pin</button>
       <button type="button" aria-label="Cancel comment" onclick={()=>draft=null}>×</button>
     </div>
