@@ -25,8 +25,8 @@ use crate::store::NotesStore;
 use crate::streams::{many, once};
 use crate::vocab::{AgentName, BuildStep, ComponentName, SlotProps, SlotSay, VersionRef, ThreadId, ThreadText, NoteAwareness, NoteBody, NoteId, NoteQuery, NoteSession, NoteTitle, NoteUpdate, NoteVector, MarkId, MarkLabel, MarkLink};
 use futures::Stream;
-use menger_tickets_api::address::OrgId;
-use menger_tickets_api::members::Role;
+use menger_tickets_client::address::OrgId;
+use menger_tickets_client::members::Role;
 use std::sync::Arc;
 
 /// The activation: the store over `notes.db`, the seam to the running

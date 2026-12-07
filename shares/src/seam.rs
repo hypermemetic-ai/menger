@@ -5,9 +5,9 @@
 
 use futures::TryStreamExt;
 use menger_notes::{Fill, NotesClient, NotesEvent};
-use menger_tickets_api::members::Role;
-use menger_tickets_api::vocab::TicketRef;
-use menger_tickets_api::{TicketsClient, TicketsEvent};
+use menger_tickets_client::members::Role;
+use menger_tickets_client::vocab::TicketRef;
+use menger_tickets_client::{TicketsClient, TicketsEvent};
 use plexus_rpc::core::plexus::{AuthContext, DynamicHub, HubTransport};
 use std::sync::{Arc, OnceLock, Weak};
 

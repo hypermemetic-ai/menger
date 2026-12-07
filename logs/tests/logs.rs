@@ -7,7 +7,7 @@
 use async_trait::async_trait;
 use menger_logs::allowance::{Allowance, Denied};
 use menger_logs::{Answer, Caller, LogsEvent, LogsService, LogsStore, Reach, Seen};
-use menger_tickets_api::members::Role;
+use menger_tickets_client::members::Role;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

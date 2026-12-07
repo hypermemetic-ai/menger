@@ -558,14 +558,14 @@ macro_rules! ticket_text {
         }
 
         /// ACCESS-8: stored as its text.
-        #[cfg(feature = "server")]
+        #[cfg(feature = "storage")]
         impl rusqlite::ToSql for $name {
             fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
                 self.0.to_sql()
             }
         }
 
-        #[cfg(feature = "server")]
+        #[cfg(feature = "storage")]
         impl rusqlite::types::FromSql for $name {
             fn column_result(v: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
                 String::column_result(v).map(Self)
@@ -983,7 +983,7 @@ mod tests {
 /// Test-only conveniences: a literal as a code or an id, and a comparison
 /// with one — so a test can write `"A".into()`. Never in a build that
 /// serves: there, text becomes an identity only through the resolver.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 mod literals {
     use super::{Code, ShortcodeId, TicketId, TicketName};
 
@@ -1073,5 +1073,21 @@ mod literals {
         fn eq(&self, o: &String) -> bool {
             self.as_str() == o
         }
+    }
+}
+
+/// A shortcode's id as a column holds it — its text, as before ORG-3.
+#[cfg(feature = "storage")]
+impl rusqlite::ToSql for ShortcodeId {
+    fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
+        Ok(rusqlite::types::ToSqlOutput::Borrowed(rusqlite::types::ValueRef::Text(self.as_str().as_bytes())))
+    }
+}
+
+/// …and read back.
+#[cfg(feature = "storage")]
+impl rusqlite::types::FromSql for ShortcodeId {
+    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
+        value.as_str().map(ShortcodeId::new)
     }
 }

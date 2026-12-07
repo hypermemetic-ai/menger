@@ -35,8 +35,8 @@ pub(super) fn load(conn: &rusqlite::Connection) -> rusqlite::Result<Identities> 
     let mut stmt = conn.prepare("SELECT principal,username,email,provider,method,signed_in_at FROM member_identities")?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
-        let seen = Identity { username: row.get(1)?, email: row.get(2)?, provider: row.get(3)?, method: row.get(4)? }.fit();
-        if !seen.is_empty() {
+        let seen = fit_identity(Identity { username: row.get(1)?, email: row.get(2)?, provider: row.get(3)?, method: row.get(4)? });
+        if !empty_identity(&seen) {
             kept.insert(row.get(0)?, Kept { seen, at: row.get(5)? });
         }
     }
@@ -55,20 +55,18 @@ fn is_key(principal: &str) -> bool {
     principal.starts_with("key:") || principal.starts_with("nostr:")
 }
 
-impl Identity {
-    /// Each field fit to show, or dropped; an email is one with an `@` and no space.
-    pub(crate) fn fit(self) -> Self {
-        Self {
-            username: fit(self.username),
-            email: fit(self.email).filter(|e| e.contains('@') && !e.contains(char::is_whitespace)),
-            provider: fit(self.provider),
-            method: fit(self.method),
-        }
+/// Each field fit to show, or dropped. An email has an @ and no space.
+fn fit_identity(seen: Identity) -> Identity {
+    Identity {
+        username: fit(seen.username),
+        email: fit(seen.email).filter(|e| e.contains('@') && !e.contains(char::is_whitespace)),
+        provider: fit(seen.provider),
+        method: fit(seen.method),
     }
+}
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.username.is_none() && self.email.is_none() && self.provider.is_none() && self.method.is_none()
-    }
+fn empty_identity(seen: &Identity) -> bool {
+    seen.username.is_none() && seen.email.is_none() && seen.provider.is_none() && seen.method.is_none()
 }
 
 impl Kept {
@@ -123,8 +121,8 @@ impl Store {
             return;
         }
         let (seen, at) = said();
-        let seen = seen.fit();
-        let moved = !seen.is_empty() && self.identity_moved(principal, &seen, at).is_some();
+        let seen = fit_identity(seen);
+        let moved = !empty_identity(&seen) && self.identity_moved(principal, &seen, at).is_some();
         let emailed = seen.email.is_some() || self.member_identity(principal).is_some_and(|k| k.email.is_some());
         let naming = emailed && self.names_unmade(principal);
         if !moved && !naming {
@@ -146,8 +144,8 @@ impl Store {
     /// The write behind [`Store::observe_member_identity`]: `seen` put over
     /// what is kept of `principal`, in the file and the cache.
     pub(crate) async fn keep_member_identity(&self, principal: String, seen: Identity, at: i64) {
-        let seen = seen.fit();
-        if is_key(&principal) || seen.is_empty() {
+        let seen = fit_identity(seen);
+        if is_key(&principal) || empty_identity(&seen) {
             return;
         }
         let serial = self.serial().await;

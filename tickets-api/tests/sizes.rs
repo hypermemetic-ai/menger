@@ -20,7 +20,7 @@ const BUDGETS: &[(&str, usize)] = &[
     // ACCESS-13: on the frame, as activation/mod.rs — 1,642 lines, nearly
     // all of them the methods' and parameters' docs (the schema's
     // descriptions); every body a few lines. ACCESS-14..18 take methods out.
-    ("tickets-api/src/activation/mod.rs", 1750),
+    ("tickets-client/src/declarations/tickets.rs", 1750),
     // ACCESS-19: members and session on the frame — their logic beside
     // each, in members_activation/.
     // TETHER-12: members.pairing — one method's docs; its logic in streams.rs.
@@ -30,7 +30,7 @@ const BUDGETS: &[(&str, usize)] = &[
     ("tickets-api/src/members_activation.rs", 248),
     // ACCESS-66: members.access — six methods' docs; their logic in access_streams.rs.
     ("tickets-api/src/members_activation/access.rs", 170),
-    ("tickets-api/src/orgs_activation.rs", 240),
+    ("tickets-client/src/declarations/orgs.rs", 240),
     ("tickets-api/src/session_activation.rs", 250),
     // Not an activation, held all the same: the store's write path.
     ("tickets-api/src/store/mod.rs", 5900),
@@ -126,8 +126,8 @@ fn every_activation_and_the_store_stay_within_their_budgets() {
 
 #[test]
 fn the_tickets_activation_is_under_1750_lines() {
-    let (_, lines, _) = held().into_iter().find(|(p, ..)| p == "tickets-api/src/activation/mod.rs").expect("the tickets activation");
-    assert!(lines < 1750, "tickets-api/src/activation/mod.rs is {lines} lines: {}", advice("activation/mod.rs"));
+    let (_, lines, _) = held().into_iter().find(|(p, ..)| p == "tickets-client/src/declarations/tickets.rs").expect("the tickets activation");
+    assert!(lines < 1750, "tickets-client/src/declarations/tickets.rs is {lines} lines: {}", advice("activation/mod.rs"));
 }
 
 /// ACCESS-13: the most lines a method's body takes on the frame — a permit
@@ -167,9 +167,9 @@ fn off_the_frame(text: &str) -> Vec<String> {
 
 #[test]
 fn the_tickets_activation_is_declarations() {
-    let path = root().join("tickets-api/src/activation/mod.rs");
+    let path = root().join("tickets-client/src/declarations/tickets.rs");
     let found = off_the_frame(&std::fs::read_to_string(&path).unwrap());
-    assert!(found.is_empty(), "tickets-api/src/activation/mod.rs is off the frame (ACCESS-13): {}\n{}", advice("activation/mod.rs"), found.join("\n"));
+    assert!(found.is_empty(), "tickets-client/src/declarations/tickets.rs is off the frame (ACCESS-13): {}\n{}", advice("activation/mod.rs"), found.join("\n"));
 }
 
 /// ACCESS-19: `members` and `session` take the same frame (V2-4: the
@@ -191,12 +191,12 @@ fn members_and_session_are_declarations() {
 /// declarations too: no body over [`BODY_MAX`], no `description =`.
 #[test]
 fn every_child_of_tickets_is_declarations() {
-    let dir = root().join("tickets-api/src/activation");
+    let dirs = ["tickets-api/src/activation", "tickets-client/src/declarations"];
     let mut found = Vec::new();
-    for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+    for entry in dirs.iter().flat_map(|dir| std::fs::read_dir(root().join(dir)).unwrap()).flatten() {
         let path = entry.path();
         let text = std::fs::read_to_string(&path).unwrap_or_default();
-        if path.file_name().is_some_and(|n| n != "mod.rs") && path.extension().is_some_and(|e| e == "rs") && declares_activation(&text) {
+        if path.file_name().is_some_and(|n| n != "mod.rs" && n != "tickets.rs" && n != "orgs.rs") && path.extension().is_some_and(|e| e == "rs") && declares_activation(&text) {
             found.extend(off_the_frame(&text).into_iter().map(|f| format!("{}: {f}", path.display())));
         }
     }

@@ -9,7 +9,7 @@ use crate::caller::Caller;
 use crate::events::{Note, NotesEvent};
 use crate::seam::{grant_of, Seam};
 use crate::store::{NotesStore, Listing, StoreError};
-use menger_tickets_api::members::Role;
+use menger_tickets_client::members::Role;
 use std::sync::Arc;
 
 /// One event, as a method's stream.

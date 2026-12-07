@@ -2455,7 +2455,7 @@ dependencies = [
  "async-stream",
  "async-trait",
  "futures",
- "menger-tickets-api",
+ "menger-tickets-client",
  "plexus-rpc",
  "rusqlite",
  "schemars",
@@ -2475,7 +2475,7 @@ dependencies = [
  "base64 0.22.1",
  "futures",
  "menger-notes",
- "menger-tickets-api",
+ "menger-tickets-client",
  "plexus-rpc",
  "reqwest 0.12.28",
  "rusqlite",
@@ -2498,7 +2498,7 @@ dependencies = [
  "async-stream",
  "base64 0.22.1",
  "futures",
- "menger-tickets-api",
+ "menger-tickets-client",
  "plexus-rpc",
  "rusqlite",
  "schemars",
@@ -2538,7 +2538,7 @@ version = "0.12.0"
 dependencies = [
  "futures",
  "menger-notes",
- "menger-tickets-api",
+ "menger-tickets-client",
  "plexus-rpc",
  "rusqlite",
  "schemars",
@@ -2554,7 +2554,7 @@ version = "0.12.0"
 dependencies = [
  "futures",
  "menger-notes",
- "menger-tickets-api",
+ "menger-tickets-client",
  "plexus-rpc",
  "rusqlite",
  "schemars",
@@ -2578,10 +2578,10 @@ dependencies = [
  "libc",
  "menger-quota",
  "menger-tickets-api",
+ "menger-tickets-client",
  "plexus-client",
  "plexus-macros",
  "plexus-rpc",
- "pulldown-cmark",
  "roaring",
  "rusqlite",
  "schemars",
@@ -2591,6 +2591,23 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "menger-tickets-client"
+version = "0.12.0"
+dependencies = [
+ "futures",
+ "plexus-client",
+ "plexus-macros",
+ "plexus-rpc",
+ "pulldown-cmark",
+ "rusqlite",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
  "uuid",
 ]
 

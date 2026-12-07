@@ -25,7 +25,7 @@ use crate::store::{Listed, MediaStore, Owner, StoreError};
 use crate::vocab::{MediaHash, MediaKind};
 use futures::StreamExt;
 use menger_notes::seam::Answer as NoteAnswer;
-use menger_tickets_api::members::Role;
+use menger_tickets_client::members::Role;
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;

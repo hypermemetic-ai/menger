@@ -5,8 +5,8 @@ use crate::seam::{Answer, Seam};
 use crate::store::{Kind, Share, SharesStore};
 use futures::Stream;
 use menger_notes::NoteId;
-use menger_tickets_api::members::Role;
-use menger_tickets_api::vocab::TicketRef;
+use menger_tickets_client::members::Role;
+use menger_tickets_client::vocab::TicketRef;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 

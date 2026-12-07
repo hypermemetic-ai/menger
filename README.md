@@ -242,6 +242,8 @@ synapse -P 4460 menger tickets health
 cargo run --features login -- stop --data-dir /tmp/menger-dev   # its log: /tmp/menger-dev/menger.log
 ```
 
+On Linux, add `--no-default-features` before `--features login` to use the system allocator in a development build. Release builds use jemalloc by default.
+
 **Every file of a server is named after its database** (SCRATCH-NAMES).
 The ui, media, notes, quota, code, logs and study services each keep a file beside the
 database unless its flag (`--ui-db-path`, `--media-db-path`,
