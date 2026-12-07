@@ -100,7 +100,8 @@
   const CODE = `code,pre,samp{font-family:var(--mono);font-variant-ligatures:contextual common-ligatures;letter-spacing:0}`;
   function framed(node, l) {
     // The document inside the frame scrolls. Only the whole-screen slot gives it the scrollbar's width.
-    const themed = () => tokens() + faces() + CODE + (l.hideScrollbar ? ":root{scrollbar-width:none}" : "");
+    // The frame's fill layout makes every body child flex, including its startup script.
+    const themed = () => tokens() + faces() + CODE + "body>script{display:none}" + (l.hideScrollbar ? ":root{scrollbar-width:none}" : "");
     const turned = new MutationObserver(() => f?.update({ theme: themed() }));
     turned.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
     const scheme = matchMedia("(prefers-color-scheme: dark)"), scheming = () => f?.update({ theme: themed() });

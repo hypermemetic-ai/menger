@@ -418,6 +418,7 @@ export default async (ctx) => {
     fill(id, v1, "nodes on a ring");
     const { page, context } = await openPage(`#/note/${id}`);
     await eventually("the graph", async () => (await graph(page).count()) === 1, 10_000);
+    assert(await graph(page).evaluate(() => [...document.querySelectorAll("body > script")].every((script) => script.getClientRects().length === 0)), "the frame's startup script occupies no space above the component");
     const sizes = () => page.evaluate(() => { const h = (s) => Math.round(document.querySelector(s).getBoundingClientRect().height); return { frame: h("[data-field=fill]:not(.coming) iframe"), stack: h("[data-field=fill-stack]"), col: h("[data-col=slot]"), inner: document.querySelector("[data-field=fill-stack]").scrollHeight - document.querySelector("[data-field=fill-stack]").clientHeight }; });
     const a = await sizes();
     assert(Math.abs(a.frame - a.stack) <= 1 && a.frame >= 320 && a.inner <= 1, `the frame is its card's height, nothing scrolling in it: ${JSON.stringify(a)}`);
