@@ -179,7 +179,7 @@ impl ThreadsActivation {
         if !self.seam.holds(u.context(), grant, &t.org)? {
             return Ok(false);
         }
-        if let Some(id) = &t.note {
+        if let Some(id) = t.note.as_ref().or(t.legacy_doc.as_ref()) {
             let n = self.store.get(id).await;
             return Ok(n.is_ok_and(|n| n.org == t.org)
                 && self.seam.holds(u.context(), "notes.get", &t.org)?);

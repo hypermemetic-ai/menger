@@ -57,9 +57,9 @@
   $effect(()=>{
     if (!reader || notes.status!=="live") return;
     const titles=names, pending=new Set(titles.keys()), found=new Map();
-    let active=true,running=0,scheduled=false;
+    let active=true,running=0;
     indexed=new Map();commentIssue="";
-    function publish(){if(active && !scheduled){scheduled=true;queueMicrotask(()=>{scheduled=false;if(active) indexed=new Map(found);});}}
+    function publish(){indexed=new Map(found);}
     async function read(id){
       const base="#/note/"+id,place=titles.get(id);
       const [threadEvents,slotEvents]=await Promise.all([b.call("notes.threads",{id}).then(resultRows),b.call("notes.slot",{id}).then(resultRows)]);

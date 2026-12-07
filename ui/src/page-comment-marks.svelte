@@ -64,7 +64,7 @@
 </script>
 <script>
   import {bus,markdown} from "plexus-ui/host";
-  import {mediaLinks} from "./ticket-view.svelte";
+  import {mediaLinks} from "./body-blocks.svelte";
   import Files,{commentUploads,fileEvents,appendFile} from "./comment-files.svelte";
   let {enabled=true}=$props();
   const b=bus();
@@ -197,5 +197,5 @@
 
   a { position:fixed;z-index:45;width:20px;height:20px;transform:translate(-50%,-50%);display:grid;place-items:center;border-radius:50%; }
   a::after { content:"";width:11px;height:9px;border-radius:5px 5px 5px 1px;background:var(--accent);border:2px solid var(--card);box-shadow:0 0 0 1px var(--ink); }
-  a:focus-visible { outline:2px solid var(--focus); }
+  a:focus-visible, a:global([data-sheet~=focus]) { outline:2px solid var(--focus); }
 </style>

@@ -57,6 +57,6 @@
 <style>
   .file { position:relative; display:inline-grid; place-items:center; flex:none; box-sizing:border-box; width:32px; height:32px; border:1px solid var(--line); border-radius:var(--radius-sm); color:var(--ink); background:var(--card); cursor:pointer; }
   .file input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
-  .file:focus-within { outline:2px solid var(--focus); }
+  .file:focus-within, .file:global([data-sheet~=focus]) { outline:2px solid var(--focus); }
   @media(pointer:coarse),(max-width:760px) { .file { width:44px; height:44px; } }
 </style>
