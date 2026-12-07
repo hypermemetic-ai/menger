@@ -209,7 +209,8 @@ Every firing SHALL be logged.
       assert.equal(await page.locator(`${H} [data-req="A firing is logged"]`).getAttribute("data-bare"), "");
       await req.click();
       const bodyOf = page.locator(`${H} [data-req-body]`);
-      await eventually("the requirement's code is a card", async () => (await bodyOf.locator(".code").count()) === 1, 10_000);
+      // APP-137: a body is drawn by body-renderer, its fence a code card (code-card) as on a ticket's page.
+      await eventually("the requirement's code is a card", async () => (await bodyOf.locator("[data-surface=code-card]").count()) === 1, 10_000);
       const said = await bodyOf.innerText();
       assert.match(said, /SHALL hold its temperature/);
       assert.match(said, /Box<dyn Kiln>/);

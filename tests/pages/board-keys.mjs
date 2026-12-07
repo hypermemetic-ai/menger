@@ -24,6 +24,15 @@
 // after the host had it; a document listener says whether it reached the page.
 import { browserSession, devPrincipal } from "../../scripts/throwaway-login.mjs";
 
+/** A token's light and dark values as the page computes them (`rgb(r, g, b)`), read from ui/theme.toml. */
+function themeRgb(fs, path, token) {
+  const toml = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "../../ui/theme.toml"), "utf8");
+  const m = new RegExp(`^"${token}"\\s*=\\s*\\['(#[0-9a-f]{6})',\\s*'(#[0-9a-f]{6})'`, "mi").exec(toml);
+  if (!m) throw new Error(`ui/theme.toml has no ${token}`);
+  const rgb = (h) => `rgb(${parseInt(h.slice(1, 3), 16)}, ${parseInt(h.slice(3, 5), 16)}, ${parseInt(h.slice(5, 7), 16)})`;
+  return { light: rgb(m[1]), dark: rgb(m[2]) };
+}
+
 export default async (ctx) => {
   const { test, assert, eventually, sleep, openPage, marked, sameDocument, sy, main, section, boardUp, BOARDS, server, path, fs, ticketAt } = ctx;
   const B = BOARDS.sv;
@@ -67,7 +76,8 @@ export default async (ctx) => {
   const checked = (page) => main(page, B).locator(".board-row[data-checked]").evaluateAll((els) => els.map((e) => e.getAttribute("data-id")));
   const layoutSays = (page, attr) => section(page, B, "keys").locator("[data-surface=keys-help]").getAttribute(attr);
   const hash = (page) => page.evaluate(() => location.hash);
-  const top = (page) => section(page, B, "top").locator("[data-surface=app-top]");
+  // APP-120: the top is app-frame's `top` section (app-top), around every page of the frame, the board's among them.
+  const top = (page) => page.locator("app-frame [data-slot=top][data-here] [data-surface=app-top]");
 
   await test("the_top_shows_the_health_and_no_epic", async () => {
     const health = () => sy("tickets", "health").find((e) => e.type === "health").ticket_count;
@@ -110,8 +120,10 @@ export default async (ctx) => {
       document.documentElement.dataset.theme = theme;
       return getComputedStyle(document.querySelector("[data-surface=app-top]")).backgroundColor;
     }, theme);
-    assert((await bg("light")) === "rgb(255, 255, 255)", "light: the top on --panel");
-    assert((await bg("dark")) === "rgb(28, 27, 25)", "dark: the top on --panel's dark");
+    // The values are ui/theme.toml's (the margin redesign moved --panel).
+    const panel = themeRgb(fs, path, "--panel");
+    assert((await bg("light")) === panel.light, `light: the top on --panel (${panel.light})`);
+    assert((await bg("dark")) === panel.dark, `dark: the top on --panel's dark (${panel.dark})`);
     const help = page.locator("[data-surface=keys-help]");
     assert((await help.locator("[data-chord]").count()) >= 8, "keys-help lists the board's chords at the nav's foot");
   });
@@ -133,11 +145,16 @@ export default async (ctx) => {
   await test("the_top_lists_every_page_live", async () => {
     // What the live bundle routes (ui/routes.json, no row over it yet): no `:param`, no `#/rhx/` or `#/sv/`
     // alias, one entry per component; the board's pages first, then the rest by name.
-    const routes = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "../../ui/routes.json"), "utf8"));
+    const ui = path.join(path.dirname(new URL(import.meta.url).pathname), "../../ui");
+    const routes = JSON.parse(fs.readFileSync(path.join(ui, "routes.json"), "utf8"));
+    // APP-120: a route to app-frame draws the page app-frame's route→page map names for it (its module script's `framePages`).
+    const frameModule = /<script module>([\s\S]*?)<\/script>/.exec(fs.readFileSync(path.join(ui, "src", "app-frame.svelte"), "utf8"))[1];
+    const { framePages } = await import("data:text/javascript;charset=utf-8," + encodeURIComponent(frameModule));
     const FIRST = ["board", "queue", "ready", "waves", "filters", "search", "new", "bulk"];
     const nameOf = (p) => p.replace(/^#\//, "").replace(/\/$/, "") || "home";
-    // The permissions page also has the orgs address. The menu lists its first name.
-    const free = Object.entries(routes).filter(([p]) => !p.includes("/:") && !/^#\/(rhx|sv)\//.test(p) && p !== "#/permissions");
+    // The permissions page also has the orgs address. The menu lists its first name. `#/alone/…` is each page alone, an alias too.
+    const free = Object.entries(routes).filter(([p]) => !p.includes("/:") && !/^#\/(rhx|sv|alone)(\/|$)/.test(p) && p !== "#/permissions")
+      .map(([p, c]) => [p, c === "app-frame" ? framePages[p] : c]);
     const rest = free.map(([p]) => nameOf(p)).filter((n) => !FIRST.includes(n)).sort();
     const want = [...FIRST, ...rest];
     assert(new Set(free.map(([, c]) => c)).size === free.length, `the non-alias routes are one per component: ${JSON.stringify(free)}`);
@@ -370,9 +387,10 @@ export default async (ctx) => {
     const { page } = await board("#/f/ready");
     const pencil = top(page).locator('[data-action="page.edit"]');
     await eventually("the pencil is lit for an editor", async () => (await pencil.count()) === 1, 5_000);
-    const want = "#/studio/page/" + encodeURIComponent("#/f/ready");
+    // APP-120: a page inside app-frame is opened in the studio alone, `#/alone/…` (the frame's sidebar is not the page's).
+    const want = "#/studio/page/" + encodeURIComponent("#/alone/f/ready");
     assert(((await pencil.getAttribute("href")) ?? "") === want, `the pencil goes to ${want}: ${await pencil.getAttribute("href")}`);
-    assert(((await pencil.textContent()) ?? "").includes(want.replace("/studio/", "")) || ((await pencil.getAttribute("title")) ?? "").includes("#/f/ready"), "its tooltip names where it goes");
+    assert(((await pencil.textContent()) ?? "").includes(want.replace("/studio/", "")) || ((await pencil.getAttribute("title")) ?? "").includes("f/ready"), "its tooltip names where it goes");
     // The host's overlay lists it under the global keys.
     await calm(page);
     await page.keyboard.press("?");
@@ -388,7 +406,7 @@ export default async (ctx) => {
       return u.pathname === "/app/" && u.hash === want;
     }, 5_000);
     const captured = await page.evaluate(() => JSON.parse(sessionStorage.getItem("menger.studio.page")));
-    assert(captured.route === "#/f/ready", "the selection belongs to the page just left");
+    assert(captured.route === "#/alone/f/ready", `the selection belongs to the page just left: ${captured.route}`);
     const names = captured.items.map(item => item.name);
     for (const name of ["app-top", "board-rows-sv", "keys-global"]) assert(names.includes(name), `${name} is on the canvas handoff`);
     assert(names.length === new Set(names).size, "one entry per component definition");

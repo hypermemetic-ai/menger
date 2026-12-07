@@ -32,6 +32,12 @@ export default async (ctx) => {
   const facets = (page) => page.locator("[data-surface=nav-facets]");
   // SURFACE-2: the board is board-frame (`#/board`, `#/f/:filter`); SV-4: the rhx board is retired.
   const boardLayout = "board-frame";
+  // SHELL.176-3: `#/board` opens on Recent (changed within 24h), and the seed's tickets are older: a few
+  // changed now, so the board the cases below open on has rows.
+  for (let i = 0; i < 3; i++) {
+    const made = sy("tickets", "create", "--epic", "RECENT", ...(i === 0 ? ["--kind", "scope"] : []), "--title", `changed today ${i + 1}`);
+    if (!made.some((e) => e.type === "created")) throw new Error(`a recent ticket: ${JSON.stringify(made)}`);
+  }
   const held = (filter) => sy("tickets", "nav", "counts", "--filter", filter).filter((e) => e.type === "count").reduce((a, c) => a + c.held, 0);
 
   // PERF-22: the rows are what the person waits for. On the board the nav's
@@ -70,9 +76,11 @@ export default async (ctx) => {
       try {
         await eventually(`${route} drawn`, async () => (await page.locator(drawn).count()) > 0, 5000);
         const calls = await sentCalls(page);
-        const first = await mark(page, "plexus-ui:first-call");
+        // APP-120: the page is app-frame's `page` section, filled after the frame's top has made its first calls:
+        // at once is from the page's section mounted (the first call when a route draws its page directly).
+        const first = (await mark(page, "plexus-ui:section-mounted:page")) ?? (await mark(page, "plexus-ui:first-call"));
         const t = calls.find((c) => c.method === method)?.t;
-        assert(t != null && first != null && t - first < 50, `${route}: ${method} asked at once, no board to wait for (+${(t - first).toFixed(1)} ms after the first call)`);
+        assert(t != null && first != null && t - first < 50, `${route}: ${method} asked at once, no board to wait for (+${(t - first).toFixed(1)} ms after the page was mounted)`);
       } finally {
         await context.close();
       }
@@ -93,7 +101,8 @@ export default async (ctx) => {
         for (const f of ["board-rows-sv.svelte"]) {
           const at = path.join(ui, "src", f);
           if (!fs.existsSync(at)) continue;
-          fs.writeFileSync(at, fs.readFileSync(at, "utf8").replace(".board-count { color: var(--ink);", ".board-count { color: var(--accent);"));
+          // The same edit as the suite's v2 (tests/pages_browser.mjs): the rule matched where it now stands in the sheet.
+          fs.writeFileSync(at, fs.readFileSync(at, "utf8").replace(/(\.board-count \{[^}]*?[; ]color: )var\(--ink\);/, "$1var(--accent);"));
           fs.appendFileSync(at, '<p class="board-newer">the newer board</p>\n');
         }
         // …and the facets' changed.

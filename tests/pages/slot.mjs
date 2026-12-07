@@ -218,7 +218,8 @@ export default async (ctx) => {
     const cols = await page.evaluate(() => ["note", "slot"].map((c) => { const e = document.querySelector(`[data-col=${c}]`); const r = e.getBoundingClientRect(); return { x: r.x, w: r.width, scroll: getComputedStyle(e).overflowY }; }));
     assert(cols[0].x < cols[1].x && cols[0].w > 300 && cols[1].w > 500, `the note left, the slot right: ${JSON.stringify(cols)}`);
     assert(cols.every((c) => c.scroll === "auto"), `each scrolls alone: ${JSON.stringify(cols)}`);
-    assert((await page.locator("[data-surface=editor-screen] .list").evaluate((e) => e.getBoundingClientRect().right <= 0)), "the list of notes is a drawer, closed");
+    // Closed, the drawer stands left of the page (APP-120: the page begins at the sidebar's edge, which covers it).
+    assert((await page.locator("[data-surface=editor-screen] .list").evaluate((e) => e.getBoundingClientRect().right <= e.closest("[data-surface=editor-screen]").getBoundingClientRect().left + 1)), "the list of notes is a drawer, closed");
 
     // Typing, scrolled down, the caret in the text.
     const noteCol = page.locator("[data-col=note]");
@@ -556,7 +557,9 @@ export default async (ctx) => {
     const { id, page, context } = await shared("Kept");
     const other = note("Another", "Another note.");
     const before = sy("notes", "get", "--id", id).find((e) => e.type === "note").note;
-    await drag(page, -200);
+    // APP-120: the page is the window less the sidebar, so a share 200 px narrower than the default would be
+    // under the note's 280 px stop at 1200; 100 px narrower keeps it a fraction both widths draw.
+    await drag(page, -100);
     const b1 = await boxes(page);
     const kept = await page.evaluate((k) => localStorage.getItem(k), SPLIT);
     assert(near(Number(kept), b1.note.w / b1.page.w, 0.001), `the note's fraction of the page, kept: ${kept}`);
@@ -683,11 +686,13 @@ export default async (ctx) => {
     const component = "scroll-page";
     scrollVersion ??= author(component, `<script module>export const uses = [];</script>
       <script>let {props} = $props();</script>
-      <article class:fits={JSON.parse(props).size === "fits"} data-scroll-page>Slot content</article>
+      <article><div class:fits={JSON.parse(props).size === "fits"} data-scroll-page>Slot content</div></article>
       <style>
-        article { height: 1200px; }
+        div { height: 1200px; }
         .fits { height: 100vh; }
       </style>`);
+    // The frame fills (plexus-ui's fill: its root, here the article, is the frame's height, shrunk to it):
+    // what is taller than the screen is the content inside the root, as a tall component's is.
     const id = note("Scrollbar", "A note with a " + size + " component.");
     sy("notes", "props", "--id", id, "--patch", JSON.stringify({ size }));
     fillWith(id, component, scrollVersion);

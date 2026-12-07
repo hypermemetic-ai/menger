@@ -36,7 +36,8 @@ export default async (ctx) => {
   const got = (id) => sy("tickets", "get", "--id", id).find((e) => e.type === "ticket")?.ticket;
   const menu = (page) => page.locator("[data-ticket-menu]");
   const engineMenu = (page) => page.locator("[data-engine-menu]");
-  const navRow = (page, id) => page.locator(`[data-layout=page-ticket][data-slot=nav] .nav-row[data-menu-ticket="${id}"]`);
+  // APP-120: the nav is the sidebar's tree (app-top's), opened by Tickets pressed again on a ticket's page.
+  const navRow = (page, id) => page.locator(`[data-surface=app-top] [data-surface=tree] .nav-row[data-menu-ticket="${id}"]`);
   const setCalls = async (page, from, method) => (await sentCalls(page)).slice(from).filter((c) => c.method === method);
   /** Whether the open menu's box is inside the window. */
   const inside = (page) => menu(page).evaluate((el) => {
@@ -53,6 +54,9 @@ export default async (ctx) => {
   }
   async function ticketPage(id, opts) {
     const o = await open(`#/ticket/${id}`, opts);
+    const tickets = o.page.locator('[data-surface=app-top] a.side-link[href="#/board"]');
+    await eventually("Tickets offers the tree", async () => (await tickets.getAttribute("aria-expanded")) === "false", 20_000);
+    await tickets.click();
     await eventually(`${id}'s nav row`, async () => (await navRow(o.page, id).count()) === 1, 20_000);
     await eventually(`${id}'s head`, async () => (await o.page.locator(`.ticket-head[data-menu-ticket="${id}"]`).count()) === 1, 20_000);
     return o;
@@ -125,6 +129,9 @@ export default async (ctx) => {
     const { page, context } = await ticketPage(id);
     try {
       const head = page.locator(`.ticket-head[data-menu-ticket="${id}"] h1`);
+      // APP-120: the open tree's scrim covers the page; Escape closes the tree.
+      await page.keyboard.press("Escape");
+      await eventually("the tree closed", async () => (await page.locator("[data-surface=app-top] [data-surface=tree]").count()) === 0, 5_000);
       await head.click({ button: "right" });
       await eventually("Kind is offered", async () => (await menu(page).locator("[data-menu-item=kind]").count()) === 1, 5_000);
       await menu(page).locator("[data-menu-item=kind]").click();
@@ -244,7 +251,14 @@ export default async (ctx) => {
     const { page, context } = await ticketPage(id);
     try {
       const row = navRow(page, id).locator("a.link");
+      const tickets = page.locator('[data-surface=app-top] a.side-link[href="#/board"]');
       const reopen = async (why) => {
+        // APP-120: what closes the menu (Escape, a press outside, a route) closes the tree too: opened again first.
+        if ((await navRow(page, id).count()) === 0) {
+          await eventually("Tickets offers the tree", async () => (await tickets.getAttribute("aria-expanded")) === "false", 5_000);
+          await tickets.click();
+          await eventually(`${id}'s nav row again`, async () => (await navRow(page, id).count()) === 1, 10_000);
+        }
         await row.click({ button: "right" });
         await eventually(`open (${why})`, async () => (await menu(page).count()) === 1, 5_000);
       };
@@ -256,11 +270,11 @@ export default async (ctx) => {
       await eventually("a press outside closes it", async () => (await menu(page).count()) === 0, 3_000);
       await reopen("scroll");
       // The page scrolling by itself (the nav moving to the open ticket) is not the person's: it stays open.
-      await page.evaluate(() => document.querySelector("[data-surface=ticket-nav]")?.dispatchEvent(new Event("scroll")));
+      await page.evaluate(() => document.querySelector("[data-surface=app-top] [data-surface=tree]").dispatchEvent(new Event("scroll")));
       await sleep(150);
       assert((await menu(page).count()) === 1, "a scroll that is not the person's leaves it open");
       // Their wheel outside the menu closes it, at once (no clock).
-      await page.evaluate(() => document.querySelector("[data-surface=ticket-nav]")?.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 120 })));
+      await page.evaluate(() => document.querySelector("[data-surface=app-top] [data-surface=tree]").dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 120 })));
       await eventually("the person's scroll closes it", async () => (await menu(page).count()) === 0, 3_000);
       await reopen("route");
       await page.evaluate(() => { location.hash = "#/search/kiln"; });
@@ -314,34 +328,35 @@ export default async (ctx) => {
     } finally { await context.close(); }
   });
 
+  // APP-120: the ticket's page has no `nav` section (the tree is app-top's); the board's frame keeps sections of its
+  // own, `facets` (nav-facets by default) among them: put another component there, and the menu puts it back.
   await test("menu_puts_a_section_back_to_its_default", async () => {
-    const id = make("the section's kiln");
-    const set = sy("ui", "slots", "set", "--layout", "page-ticket", "--slot", "nav", "--component", "app-top");
-    assert(set.some((e) => e.type === "set"), `nav set to app-top: ${JSON.stringify(set)}`);
-    const { page, context } = await open(`#/ticket/${id}`);
+    const set = sy("ui", "slots", "set", "--layout", "board-frame", "--slot", "facets", "--component", "nav-counts");
+    assert(set.some((e) => e.type === "set"), `facets set to nav-counts: ${JSON.stringify(set)}`);
+    const { page, context } = await open(`#/f/${encodeURIComponent("· order code")}`);
     try {
-      const navSec = page.locator("[data-layout=page-ticket][data-slot=nav]");
-      await eventually("the nav is filled by app-top", async () => (await navSec.locator("app-top").count()) === 1, 20_000);
+      const sec = page.locator("[data-layout=board-frame][data-slot=facets]");
+      await eventually("the facets' section is filled by nav-counts", async () => (await sec.locator("nav-counts [data-surface=nav-counts]").count()) === 1, 20_000);
       const from = (await sentCalls(page)).length;
-      await navSec.locator(".top-health").first().click({ button: "right" });
+      await sec.locator("[data-surface=nav-counts]").click({ button: "right" });
       await eventually("the section's part", async () => (await menu(page).locator("[data-menu-section]").count()) === 1, 5_000);
-      assert((await menu(page).locator("[data-section-name]").textContent()).includes("page-ticket · nav"), "it names the section");
-      assert((await menu(page).locator("[data-section-component]").textContent()) === "app-top", "app-top fills it");
-      assert((await menu(page).locator("[data-section-default]").textContent()) === "nav-tree-sv", "nav-tree-sv is its default");
+      assert((await menu(page).locator("[data-section-name]").textContent()).includes("board-frame · facets"), "it names the section");
+      assert((await menu(page).locator("[data-section-component]").textContent()) === "nav-counts", "nav-counts fills it");
+      assert((await menu(page).locator("[data-section-default]").textContent()) === "nav-facets", "nav-facets is its default");
       await shoot(page, "section");
       await menu(page).locator("[data-menu-item=section-default]").click();
-      await eventually("the nav returns", async () => (await navSec.locator("nav-tree-sv").count()) === 1, 10_000);
+      await eventually("the facets return", async () => (await sec.locator("nav-facets").count()) === 1, 10_000);
       assert((await setCalls(page, from, "ui.slots.clear")).length === 1, "one ui.slots.clear");
       await eventually("the menu closes", async () => (await menu(page).count()) === 0, 3_000);
       // At its default, the part says so and offers no way back.
-      await eventually("the nav marks the open ticket again", async () => (await navRow(page, id).count()) === 1, 10_000);
-      await navSec.click({ button: "right", position: { x: 6, y: 6 } });
+      await eventually("the facets' chips drawn again", async () => (await sec.locator("[data-surface=nav-facets] [data-facet]").count()) > 0, 10_000);
+      await sec.locator("[data-surface=nav-facets]").click({ button: "right", position: { x: 6, y: 6 } });
       await eventually("the section's part again", async () => (await menu(page).locator("[data-menu-section]").count()) === 1, 5_000);
-      assert((await menu(page).locator("[data-section-default]").textContent()) === "nav-tree-sv", "its default");
+      assert((await menu(page).locator("[data-section-default]").textContent()) === "nav-facets", "its default");
       assert((await menu(page).locator("[data-menu-item=section-default]").count()) === 0, "no back to default at the default");
     } finally {
       await context.close();
-      sy("ui", "slots", "clear", "--layout", "page-ticket", "--slot", "nav");
+      sy("ui", "slots", "clear", "--layout", "board-frame", "--slot", "facets");
     }
   });
 };

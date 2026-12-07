@@ -179,7 +179,12 @@ export default async (ctx) => {
   await test("the_global_keys_are_one_registry_on_every_page", async () => {
     const ui = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "..", "ui");
     const slots = JSON.parse(fs.readFileSync(path.join(ui, "slots.json"), "utf8"));
-    const bare = Object.entries(slots).filter(([, s]) => "palette" in s && s.top !== "app-top").map(([l]) => l);
+    // APP-120: a page app-frame draws has the frame's top (app-frame's `top` is app-top); any other layout with a palette has its own.
+    const frameModule = /<script module>([\s\S]*?)<\/script>/.exec(fs.readFileSync(path.join(ui, "src", "app-frame.svelte"), "utf8"))[1];
+    const { framePages } = await import("data:text/javascript;charset=utf-8," + encodeURIComponent(frameModule));
+    const framed = new Set(Object.values(framePages));
+    assert(slots["app-frame"]?.top === "app-top", `app-frame's top is app-top: ${JSON.stringify(slots["app-frame"])}`);
+    const bare = Object.entries(slots).filter(([l, s]) => "palette" in s && s.top !== "app-top" && !framed.has(l)).map(([l]) => l);
     assert(bare.length === 0, `a layout's top is not app-top, so it has no global keys: ${bare.join(", ")}`);
     assert(fs.readFileSync(path.join(ui, "src", "app-top.svelte"), "utf8").includes('"plexus-ui:keys-global"'), "app-top places keys-global");
     const GLOBAL = ["ctrl+k", "ctrl+shift+l", "shift+meta+l", "g n", "ctrl+alt+n", "alt+meta+n", "ctrl+s", "meta+s", "ctrl+e"];

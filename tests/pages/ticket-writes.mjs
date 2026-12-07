@@ -15,6 +15,15 @@ import fs from "node:fs";
 import { browserSession, devPrincipal } from "../../scripts/throwaway-login.mjs";
 import { sentCalls } from "../../scripts/ui-throwaway.mjs";
 
+/** A token's light and dark values as the page computes them (`rgb(r, g, b)`), read from ui/theme.toml. */
+function themeRgb(fs, path, token) {
+  const toml = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "../../ui/theme.toml"), "utf8");
+  const m = new RegExp(`^"${token}"\\s*=\\s*\\['(#[0-9a-f]{6})',\\s*'(#[0-9a-f]{6})'`, "mi").exec(toml);
+  if (!m) throw new Error(`ui/theme.toml has no ${token}`);
+  const rgb = (h) => `rgb(${parseInt(h.slice(1, 3), 16)}, ${parseInt(h.slice(3, 5), 16)}, ${parseInt(h.slice(5, 7), 16)})`;
+  return { light: rgb(m[1]), dark: rgb(m[2]) };
+}
+
 export default async (ctx) => {
   const { test, assert, eventually, sleep, openPage, sy, server, path, ticketAt } = ctx;
   const EPIC = "WRIT";
@@ -92,7 +101,9 @@ export default async (ctx) => {
       }, theme);
       const light = await ground("light");
       const dark = await ground("dark");
-      assert(light === "rgb(255, 255, 255)" && dark === "rgb(28, 27, 25)", `the sheet is --panel in both schemes: ${light} / ${dark}`);
+      // The values are ui/theme.toml's (the margin redesign moved --panel: #f3f1ec, and #000000 dark).
+      const panel = themeRgb(ctx.fs, ctx.path, "--panel");
+      assert(light === panel.light && dark === panel.dark, `the sheet is --panel in both schemes: ${light} / ${dark}, the theme's ${panel.light} / ${panel.dark}`);
       if (process.env.PAGES_SHOTS) await page.screenshot({ path: path.join(process.env.PAGES_SHOTS, "ticket-edit-dark.png"), fullPage: true });
       await ground("light");
       if (process.env.PAGES_SHOTS) await page.screenshot({ path: path.join(process.env.PAGES_SHOTS, "ticket-edit-light.png"), fullPage: true });

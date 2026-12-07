@@ -23,6 +23,8 @@ export default async ({ test, assert, openPage, sy, server, session, fs, path, v
     await search.fill("");
     await eventually("clearing restores the catalog", async () => await row.count() > 1);
     await page.setViewportSize({ width: 390, height: 844 });
+    // On a phone the bar's Studio is under More (the margin redesign; owner, 2026-12-04: "search can also be in the ...").
+    await page.locator('[data-surface=app-top] [data-action="pages.open"]').click();
     await page.getByRole("link", { name: "Open page components in Studio" }).waitFor({ state: "visible" });
   });
 
