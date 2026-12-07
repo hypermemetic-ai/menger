@@ -129,6 +129,15 @@
     if (!files.length) return;
     e.preventDefault(); e.stopPropagation(); attach(c,files);
   }
+  // Scale the mounted surface around its own top edge, including inside a zoomed canvas.
+  function frameMotion() {
+    return {
+      duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 260,
+      easing: t => t * t * (3 - 2 * t),
+      css: t => `transform-origin:50% 0;scale:1 ${t};opacity:${Math.min(1, t * 2)};`
+    };
+  }
+
   // A phone dialog can be opened from a clipped or hidden slot. Move the
   // component element with it: the engine observes this element for bound marks.
   // Its parent's mark stays in place to deliver replies and close the thread.
@@ -320,7 +329,7 @@
 {#if c}
 {#key phone}
   {@const r = c.resolved}
-  <section class="chat" bind:clientHeight={chatHeight} use:windowed={phone} role="dialog" aria-label={"Comment "+c.number} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-resolved={r ? "" : undefined} ondragover={e=>{ if ([...(e.dataTransfer?.types ?? [])].includes("Files")) e.preventDefault(); }} ondrop={e=>droppedOn(e,c)}
+  <section transition:frameMotion|global data-frame-motion class="chat" bind:clientHeight={chatHeight} use:windowed={phone} role="dialog" aria-label={"Comment "+c.number} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-resolved={r ? "" : undefined} ondragover={e=>{ if ([...(e.dataTransfer?.types ?? [])].includes("Files")) e.preventDefault(); }} ondrop={e=>droppedOn(e,c)}
     style:--artifact-limit={0.4*(phone ? tall?.h ?? window.innerHeight : chatAt?.h ?? CHAT_H)+"px"} style:left={phone ? undefined : (chatAt?.x ?? 8)+'px'} style:top={phone ? (tall?.top ?? 0)+'px' : (chatAt?.y ?? 8)+'px'}
     style:width={phone ? undefined : (chatAt?.w ?? CHAT_W)+'px'} style:height={phone ? (tall ? tall.h+'px' : undefined) : (chatAt?.h ?? CHAT_H)+'px'} style:visibility={phone || chatAt ? undefined : 'hidden'}>
     <!-- svelte-ignore a11y_no_static_element_interactions -->

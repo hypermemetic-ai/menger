@@ -80,6 +80,57 @@
   const groupOf = (m) => (m.kind === "team" || m.kind === "everyone" ? "group" : m.kind);
 
 
+  // Let the browser size the real cells, then move the visible columns to those proportions.
+  function smoothColumns(table) {
+    const group = table.querySelector("colgroup");
+    const cols = [...group.children];
+    const headers = [...table.tHead.rows[0].cells];
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    let targets = [], animations = [], frame = 0, lastWidth = -1;
+    const cancel = () => { animations.forEach(animation => animation.cancel()); animations = []; };
+    function measure() {
+      frame = 0;
+      if (getComputedStyle(table).display !== "table" || !table.clientWidth) {
+        cancel();
+        targets = [];
+        return;
+      }
+      const width = table.getBoundingClientRect().width;
+      const proportions = () => headers.map(cell => 100 * cell.getBoundingClientRect().width / width);
+      const from = proportions();
+      table.style.tableLayout = "auto";
+      group.style.display = "none";
+      const to = proportions();
+      group.style.removeProperty("display");
+      table.style.removeProperty("table-layout");
+      if (to.every((w, i) => Math.abs(w - targets[i]) < 0.05)) return;
+      cancel();
+      targets = to;
+      cols.forEach((col, i) => {
+        col.style.width = to[i] + "%";
+        if (!reduced.matches && Math.abs(from[i] - to[i]) >= 0.05) {
+          animations.push(col.animate([{width: from[i]+"%"}, {width: to[i]+"%"}],
+            { duration: 440, easing: "cubic-bezier(.4,0,.2,1)" }));
+        }
+      });
+    }
+    function schedule() { if (!frame) frame = requestAnimationFrame(measure); }
+    const content = new MutationObserver(schedule);
+    content.observe(table.tBodies[0], { childList: true, subtree: true, characterData: true });
+    const resize = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width !== lastWidth) { lastWidth = entry.contentRect.width; schedule(); }
+    });
+    resize.observe(table.parentElement);
+    document.fonts.addEventListener("loadingdone", schedule);
+    reduced.addEventListener("change", cancel);
+    schedule();
+    return { destroy() {
+      cancelAnimationFrame(frame); cancel(); resize.disconnect(); content.disconnect();
+      document.fonts.removeEventListener("loadingdone", schedule);
+      reduced.removeEventListener("change", cancel);
+    }};
+  }
+
   function words(m) {
     const kindWord = m.kind === "key" ? "key" : m.kind === "team" ? "team" : m.kind === "everyone" ? "everyone" : "";
     return [...m.names, m.identity?.username, m.identity?.email, m.who?.how, m.identity?.method, m.identity?.provider, kindWord,
@@ -248,7 +299,7 @@
   .u-tabs i { font-style: normal; color: var(--muted); font-weight: normal; margin-left: 5px; }
   .u-find { flex: 1; min-width: 180px; max-width: 340px; margin: 6px 0 6px auto; padding: 6px 9px; font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .u-find:focus-visible, .u-find:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .u-table { width: 100%; border-collapse: collapse; font: inherit; color: inherit; }
+  .u-table { table-layout: fixed; width: 100%; border-collapse: collapse; font: inherit; color: inherit; }
   .u-table th { text-align: left; padding: 8px; color: var(--muted); font-weight: var(--weight-medium); font-size: 12px; }
   .u-cell { max-height: var(--flow-content, none); overflow: var(--flow-overflow, visible); }
   .u-table td { padding: calc(10px * var(--flow-space, 1)) 8px; border-top: var(--border) solid var(--line); vertical-align: top; }
@@ -296,7 +347,7 @@
     .u-tabs { width: 100%; overflow-x: auto; border-bottom: var(--border) solid var(--line); }
     .u-ask { grid-template-columns: minmax(0, 1fr); }
     .u-ask .u-acts { grid-row: auto; grid-column: 1; }
-    .u-table thead { display: none; }
+    .u-table thead, .u-table colgroup { display: none; }
     .u-table, .u-table tbody, .u-row, .u-row td { display: block; }
     .u-row { padding: 10px 0; border-top: var(--border) solid var(--line); }
     .u-row:first-child { border-top: 0; }
@@ -368,7 +419,8 @@
     {#if listed.length}
       <!-- motion-ok: listFlow handles the directory and its keyed rows in both directions -->
       <div transition:listFlow data-still="list-flow">
-        <table class="u-table">
+        <table class="u-table" use:smoothColumns>
+          <colgroup><col/><col/><col/></colgroup>
           <thead><tr><th>Member</th><th>Signs in with</th><th>Holds</th></tr></thead>
           <tbody>
             {#each listed as m (m.member)}
