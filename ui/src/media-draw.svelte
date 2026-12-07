@@ -179,9 +179,12 @@
   const lookup = $derived(descriptor(pills)?.kind === "tickets");
   setContext("menger:ticket-pills", node => lookup ? drawPills(node) : null);
   setContext("menger:pill-lookup", () => lookup);
+  // The body's ticket or note, to a reader too (EDITOR-30: a viewer's image-pick reads the answer and is refused
+  // a pick in the service's words; code-ide says who must fetch): what a tag may write is `access`'s, and the
+  // service's. Not while the access is still being checked.
   setContext("menger:body-of", () => {
     const resource = descriptor(owner);
-    return resource?.access === "write" ? resource : null;
+    return resource?.id && (resource.access === "write" || resource.access === "read") ? resource : null;
   });
 </script>
 

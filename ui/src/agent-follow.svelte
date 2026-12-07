@@ -47,7 +47,8 @@
       const mark = node.closest("[data-slot]");
       active = !sheet && appControls() && location.pathname === "/app/" &&
         (mark?.parentElement?.parentElement === document.body ||
-          (window.parent !== window && mark?.parentElement?.parentElement?.matches(".page-mark[data-slot=page]") &&
+          // APP-120: a page app-frame draws, in the app's own window or in a note's live frame (APP-122).
+          (mark?.parentElement?.parentElement?.matches(".page-mark[data-slot=page]") &&
             mark.closest("app-frame")?.parentElement === document.body));
     });
     return { destroy: () => cancelAnimationFrame(frame) };

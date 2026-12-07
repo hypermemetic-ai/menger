@@ -362,7 +362,7 @@
           if (!("children" in props)) props.children = f.kids;
           if (ctx?.scoped && ["spec-outline","tweet-writer"].includes(f.tag)) {
             for (const key of ["ticket","note","editor","n","source"]) delete props[key];
-            props.readonly = ctx.of?.id ? "" : "true";
+            props.readonly = ctx.of?.id && (ctx.of.access ?? "write") === "write" ? "" : "true";
             props.lookup = ctx.lookup ? "tickets" : "none";
           }
           if (f.src) { props.source = f.src.source; if (f.src.n != null) props.n = String(f.src.n); }

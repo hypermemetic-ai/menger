@@ -14,7 +14,10 @@
 //     shift and meta twins) in a `keys(…)` / `.keys(…)` literal.
 //
 // Plain keys stay a field's own: Enter in an input, Escape, the arrows in a
-// list. `node tests/keys_check.mjs [DIR]` prints each refusal and exits 1;
+// list — and a handler of plain keys may step aside for a modified one: a
+// guard `if (a || e.ctrlKey || e.altKey) return;` (its condition reads and
+// `||` alone) hears no chord, it leaves every one to the engine and the
+// browser (alt+left stays the browser's back), so it is not refused. `node tests/keys_check.mjs [DIR]` prints each refusal and exits 1;
 // tests/pages/keys.mjs runs it as its first case.
 import fs from "node:fs";
 import path from "node:path";
@@ -57,7 +60,11 @@ function bodyOf(src, name) {
 }
 
 /** Every name the handler's text calls or names, then what those read — two levels, the file's own functions. */
+/** `if (…) return;` whose condition is names, property reads, `!` and `||` alone: it declines, it binds nothing. */
+const STEP_ASIDE = /\bif\s*\(\s*!?[\w$.?]+(?:\s*\|\|\s*!?[\w$.?]+)*\s*\)\s*return\s*;/g;
+
 function reads(src, text, depth = 2, seen = new Set()) {
+  text = text.replace(STEP_ASIDE, "");
   if (MOD_READ.test(text)) return true;
   if (!depth) return false;
   for (const [, name] of text.matchAll(/\b([A-Za-z_$][\w$]*)\b/g)) {

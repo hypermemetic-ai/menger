@@ -294,7 +294,9 @@
   const reply = (q) => b.call("notes.reply", { id: q.note, thread: q.thread, body: texts[q.key] ?? "" }).then((a) => answered(q, a));
   const resolve = (q) => b.call("notes.resolve", { id: q.note, thread: q.thread }).then(said);
   const send = (q) => (q.input ? answer(q, { type: "text", text: texts[q.key] ?? "" }) : reply(q));
-  const sendKey = (ev, q) => { if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); send(q); } };
+  // EDITOR-13: ctrl+enter in a reply box sends it — the engine's chord, heard in the box it was pressed in (`data-reply`).
+  const replyKey = (ev) => { const key = ev?.target?.data?.reply; const q = key == null ? null : [...rows.flatMap((r) => asks(r)), ...groups.flatMap((g) => g.items)].find((x) => String(x.key) === String(key)); if (q) send(q); };
+  $effect(() => { const send_ = { to: replyKey, label: "send the reply", in_inputs: true }; return b.keys({ "ctrl+enter": send_, "meta+enter": send_ }); });
 </script>
 
 {#snippet panel(items)}
@@ -325,7 +327,7 @@
       </div>
     {:else}
       <div class="q-reply">
-        <textarea class="q-in" name="reply" rows="2" spellcheck="false" placeholder="your reply" aria-label="your reply" bind:value={texts[q.key]} onkeydown={(ev) => sendKey(ev, q)}></textarea>
+        <textarea class="q-in" name="reply" rows="2" spellcheck="false" placeholder="your reply" aria-label="your reply" bind:value={texts[q.key]} data-reply={q.key}></textarea>
         {#if q.input}
           <button class="q-act q-send" data-action="tickets.inputs.answer" data-idle={(texts[q.key] ?? "").trim() === "" ? "true" : "false"} onclick={() => send(q)}>answer</button>
         {:else}

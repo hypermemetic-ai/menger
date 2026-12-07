@@ -183,16 +183,19 @@
   }
   // Keep the page menu in step with the address.
   let hash = $state(location.hash || "#/");
-  const hashMoved = () => (hash = location.hash || "#/");
+  let moves = $state(0);
+  const hashMoved = (e) => { hash = location.hash || "#/"; if (e?.type === "hashchange") moves++; };
+  // V2-42: an old link settled in place to the uid form (`menger.address`: no hashchange) names its ticket too.
   $effect(() => {
     addEventListener("hashchange", hashMoved);
-    return () => removeEventListener("hashchange", hashMoved);
+    addEventListener("menger.address", hashMoved);
+    return () => { removeEventListener("hashchange", hashMoved); removeEventListener("menger.address", hashMoved); };
   });
   // The tree: Tickets pressed again, on a page of tickets. Going anywhere closes it.
   const onTickets = $derived(/^#\/(board|f|ticket|t)\b/.test(hash));
   const ticketHere = $derived(hash.match(/^#\/ticket\/([A-Za-z0-9.]+-\d+)/)?.[1] ?? hash.match(/^#\/t\/[^/]+\/([A-Z][A-Z0-9.]*-\d+)/)?.[1] ?? null);
   let tree = $state(false);
-  $effect(() => { void hash; tree = false; open = false; });
+  $effect(() => { void moves; tree = false; open = false; });
   $effect(() => { if (tree) return b.keys({ escape: { to: () => (tree = false), in_inputs: true, only: true, label: "close the tree" } }); });
   // The page you are on: the listed one the hash names, else the page's own word (`here`).
   const current = $derived(pages.find((p) => p.href === hash.split("?")[0])?.name ?? (pages.some((p) => p.name === here) ? here : null) ?? here);
