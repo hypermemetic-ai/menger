@@ -148,9 +148,16 @@ export default async function(ctx) {
       await action.click();
       const pageDraft = article.locator("[data-comment-draft] textarea");
       await pageDraft.fill("Frame review");
+      await pageDraft.evaluate(field=>{
+        const files=new DataTransfer();
+        const png=Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="),c=>c.charCodeAt(0));
+        files.items.add(new File([png],"first.png",{type:"image/png"}));
+        field.dispatchEvent(new ClipboardEvent("paste",{clipboardData:files,bubbles:true,cancelable:true}));
+      });
+      await eventually("the first comment accepts a clipboard image",async()=>/!\[first\]\(media:[0-9a-f]{64}\)/.test(await pageDraft.inputValue()));
       await pageDraft.press("Enter");
       await eventually("the frame comment kept the page it was on", () =>
-        Object.values(props(id)).some(c => c?.text === "Frame review" && c.frame === "phone"
+        Object.values(props(id)).some(c => c?.text?.startsWith("Frame review\n\n![first](media:") && c.frame === "phone"
           && Math.abs(c.x-100) <= 1 && Math.abs(c.y-200) <= 1 && c.el?.route === "#/queue"));
 
       const desk = await bounds(p,viewport);

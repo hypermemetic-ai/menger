@@ -414,6 +414,9 @@
 </script>
 
 <script>
+  import {watchMarkPreference} from "./page-comment-marks.svelte";
+  let commentMarks=$state(true);
+  $effect(()=>watchMarkPreference(value=>commentMarks=value));
   import { tick as settled, untrack } from "svelte";
   import { bus, live, markdown } from "plexus-ui/host";
   import * as Y from "yjs";
@@ -497,7 +500,7 @@
 
   // The underlines, set whole whenever the threads or the text move.
   $effect(() => {
-    const ranges = open.filter((t) => !t.gone && t.z > t.a);
+    const ranges = commentMarks ? open.filter((t) => !t.gone && t.z > t.a) : [];
     untrack(() => {
       const v = view();
       if (!v) return;

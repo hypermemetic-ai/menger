@@ -323,6 +323,8 @@
         {/each}
         <button class="q-act q-send" data-action="tickets.inputs.answer" onclick={() => answer(q, { type: "multi", options: ticks[q.key] ?? [] })}>answer</button>
       </div>
+    {:else if !q.input && !q.thread}
+      <a class="q-act" href={q.href}>Open comment</a>
     {:else}
       <div class="q-reply">
         <textarea class="q-in" name="reply" rows="2" spellcheck="false" placeholder="your reply" aria-label="your reply" bind:value={texts[q.key]} onkeydown={(ev) => sendKey(ev, q)}></textarea>
@@ -392,7 +394,7 @@
       {/if}
     {/if}
     {#if groups.length}
-      <h2 class="q-band" data-open-questions>Open questions</h2>
+      <h2 class="q-band" data-open-questions>{groups.some(g=>g.items.some(q=>q.kind.endsWith("comment"))) ? "Open questions and comments" : "Open questions"}</h2>
       {#each groups as g, i (g.key)}
         {@const n = g.items.length}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

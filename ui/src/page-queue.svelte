@@ -6,10 +6,11 @@
      SV-4: real Svelte (svelte/1), page-queue.rhx's port (ui/retired-rhx/). -->
 <script module>
   export const suite = "questions";
-  export const uses = ["members.mine", "notes.watch", "notes.waiting", "notes.list"];
+  export const uses = ["members.mine", "notes.watch", "notes.list", "notes.slot", "notes.threads", "notes.get"];
 </script>
 
 <script>
+  import {resultRows} from "./page-comment-marks.svelte";
   import { bus, live } from "plexus-ui/host";
   import QueuePage from "plexus-ui:queue-page";
 
@@ -17,10 +18,6 @@
   const me = live({ snapshot: "members.mine", key: "principal" });
   const identity=$derived(me.rows.find(r=>r.admin_everywhere!=null));
   const reader=$derived(identity?.name || identity?.principal);
-  // Thread.to is a text offset. A live snapshot parameter named to would
-  // make the host compare that offset with a recipient on every watch upsert.
-  const waiting=live({snapshot:"notes.waiting",when:()=>!!reader,
-    changes:"notes.watch",key:"thread",on:{asked:"upsert:thread",resolved:"upsert:thread"}});
   const notes=live({snapshot:"notes.list",params:{limit:1000},changes:"notes.watch",key:"id",
     on:{page:"upsert:.",created:"upsert:note",renamed:"upsert:note",deleted:"upsert:."}});
   const page=$derived(notes.rows.find(r=>"remaining" in r));
@@ -54,14 +51,58 @@
     }
     return all;
   });
-  const threads=$derived(waiting.rows.filter(t=>!t.resolved && (t.to_whom===reader || t.to_whom===identity?.principal) && names.has(t.id)).map(t=>({
-    key:"note:"+t.thread,note:t.id,thread:t.thread,place:names.get(t.id),question:t.question,kind:"note thread",time:t.at,
-    href:"#/note/"+t.id+"?thread="+encodeURIComponent(t.thread)
-  })));
+  let indexed=$state.raw(new Map()), commentIssue=$state("");
+  // Read each visible note once on entry. Keep changes heard during the initial read
+  // behind that read, so an older snapshot cannot put a resolved comment back.
+  $effect(()=>{
+    if (!reader || notes.status!=="live") return;
+    const titles=names, pending=new Set(titles.keys()), found=new Map();
+    let active=true,running=0,paint;
+    indexed=new Map();commentIssue="";
+    function publish(){if(active && !paint) paint=requestAnimationFrame(()=>{paint=0;indexed=new Map(found);});}
+    async function read(id){
+      const base="#/note/"+id,place=titles.get(id);
+      const [threadEvents,slotEvents]=await Promise.all([b.call("notes.threads",{id}).then(resultRows),b.call("notes.slot",{id}).then(resultRows)]);
+      const out=[],props=slotEvents.find(e=>e.slot)?.slot?.props ?? {};
+      for(const {thread:t} of threadEvents) if(t && !t.resolved && (!t.to_whom || t.to_whom===reader || t.to_whom===identity?.principal)){
+        out.push({key:"note:"+id+":"+t.thread,note:id,thread:t.thread,place,question:t.question,kind:t.to_whom?"note thread":"note comment",time:t.at,href:base+"?thread="+encodeURIComponent(t.thread)});
+      }
+      for(const [key,c] of Object.entries(props)){
+        if(!c?.text) continue;
+        if(key.startsWith("menger.comment.")){
+          const pin=key.slice("menger.comment.".length);
+          if(!props["menger.resolved."+pin]) out.push({key:id+":"+key,note:id,place,question:c.text,kind:"canvas comment",time:c.at,href:base+"?comment="+encodeURIComponent(pin)});
+        } else if(key.startsWith("menger.page-comment.") && !c.thread){
+          out.push({key:id+":"+key,note:id,place,question:c.text,kind:"page comment",time:c.at,href:base});
+        }
+      }
+      if(place?.startsWith("Comment on ") && !out.some(q=>q.kind==="page comment")){
+        const row=resultRows(await b.call("notes.get",{id})).find(e=>e.note)?.note;
+        if(row?.body) out.push({key:id+":body",note:id,place,question:row.body.replace(/\n\nhttps?:\/\/\S+\s*$/,""),kind:"page comment",time:row.created_at*1000,href:base});
+      }
+      return out;
+    }
+    const busy=new Set();
+    function pump(){
+      for(const id of pending){
+        if(!active || running>=4) break;
+        if(busy.has(id)) continue;
+        pending.delete(id);busy.add(id);running++;
+        read(id).then(rows=>{if(active){found.set(id,rows);publish();}}).catch(e=>{if(active){found.delete(id);commentIssue=e.message;publish();}}).finally(()=>{running--;busy.delete(id);if(active)pump();});
+      }
+    }
+    const sub=b.stream("notes.watch",{},({content:e})=>{
+      const id=e?.thread?.id || e?.slot?.id || e?.id;
+      if(titles.has(id) && ["asked","resolved","props_changed","slot_changed","saved","updated"].includes(e.type)){pending.add(id);pump();}
+    });
+    pump();
+    return ()=>{active=false;cancelAnimationFrame(paint);sub.stop();};
+  });
+  const threads=$derived([...indexed.values()].flat());
 </script>
 
 <section class="page page-queue">
-  <QueuePage threads={JSON.stringify(threads)} noteissue={issue || notes.message || waiting.message || ""}/>
+  <QueuePage threads={JSON.stringify(threads)} noteissue={issue || commentIssue || notes.message || ""}/>
   <div data-slot="palette"></div>
 </section>
 

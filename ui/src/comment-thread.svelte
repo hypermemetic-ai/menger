@@ -23,6 +23,7 @@
 </script>
 
 <script>
+  import Files, { commentUploads, appendFile, fileEvents } from "./comment-files.svelte";
   import { tick } from "svelte";
   import ConfirmContent, { positionOf } from "./confirm-content.svelte";
   import BodyRenderer from "./body-renderer.svelte";
@@ -90,44 +91,10 @@
   // margin does) and its link is put into the words being written: `![name](media:<hash>)` for an image,
   // `[name](media:<hash>)` for anything else. While it is sent the foot says so; one that is refused says why
   // and the words written so far stay. One message carries a file whole, so 7 MiB at most.
-  const MEDIA_MAX = 7*1024*1024;
-  const sending = new SvelteMap(), unsent = new SvelteMap();
-  const uploads = new Map();
-  async function attach(c, files) {
-    if (uploads.has(c.id)) { uploads.get(c.id).push(...files); return; }
-    const queue = [...files];
-    const owner = note ? {note} : {ticket};
-    uploads.set(c.id, queue);
-    unsent.delete(c.id);
-    while (queue.length) {
-      const file = queue.shift();
-      const name = (file.name || "file").slice(0,120);
-      if (file.size > MEDIA_MAX) { unsent.set(c.id, name+" is larger than 7 MiB and was not sent."); continue; }
-      sending.set(c.id, name);
-      let stored = null, why = "";
-      try {
-        const data = await new Promise((done,fail) => { const r = new FileReader(); r.onload = () => done(String(r.result).replace(/^data:[^,]*,/,"")); r.onerror = () => fail(r.error ?? Error("could not be read")); r.readAsDataURL(file); });
-        const r = await b.call("media.put",{...owner,data,name,mime:file.type || undefined});
-        stored = r.events?.find(e => e.type === "stored") ?? null;
-        if (!stored) why = String(r.events?.find(e => e.message)?.message ?? r.message ?? r.events?.[0]?.reason ?? r.events?.[0]?.type ?? "refused");
-      } catch (e) { why = String(e?.message ?? e); }
-      if (!stored) { unsent.set(c.id, name+" was not sent: "+why); continue; }
-      const label = name.replace(/\.[a-z0-9]+$/i,"").replace(/[[\]\n]/g," ");
-      const was = (drafts.get(c.id) ?? "").replace(/\s+$/,"");
-      drafts.set(c.id, (was ? was+"\n\n" : "")+(stored.kind === "image" || file.type.startsWith("image/") ? "!" : "")+"["+label+"](media:"+stored.hash+")\n");
-    }
-    sending.delete(c.id);
-    uploads.delete(c.id);
-  }
-  function pastedInto(e, c) {
-    const files = [...(e.clipboardData?.files ?? [])];
-    if (!files.length) return;
-    e.preventDefault(); attach(c,files);
-  }
-  function droppedOn(e, c) {
-    const files = [...(e.dataTransfer?.files ?? [])];
-    if (!files.length) return;
-    e.preventDefault(); e.stopPropagation(); attach(c,files);
+  const uploads = commentUploads(params=>b.call("media.put",params));
+  const {sending, errors:unsent} = uploads;
+  function attach(c, files) {
+    if (c) uploads.add(c.id, files, note ? {note} : {ticket}, link => drafts.set(c.id, appendFile(drafts.get(c.id),link)));
   }
   // Scale the mounted surface around its own top edge, including inside a zoomed canvas.
   function frameMotion() {
@@ -329,7 +296,7 @@
 {#if c}
 {#key phone}
   {@const r = c.resolved}
-  <section transition:frameMotion|global data-frame-motion class="chat" bind:clientHeight={chatHeight} use:windowed={phone} role="dialog" aria-label={"Comment "+c.number} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-resolved={r ? "" : undefined} ondragover={e=>{ if ([...(e.dataTransfer?.types ?? [])].includes("Files")) e.preventDefault(); }} ondrop={e=>droppedOn(e,c)}
+  <section transition:frameMotion|global data-frame-motion class="chat" bind:clientHeight={chatHeight} use:windowed={phone} role="dialog" aria-label={"Comment "+c.number} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-resolved={r ? "" : undefined} use:fileEvents={files=>attach(c,files)}
     style:--artifact-limit={0.4*(phone ? tall?.h ?? window.innerHeight : chatAt?.h ?? CHAT_H)+"px"} style:left={phone ? undefined : (chatAt?.x ?? 8)+'px'} style:top={phone ? (tall?.top ?? 0)+'px' : (chatAt?.y ?? 8)+'px'}
     style:width={phone ? undefined : (chatAt?.w ?? CHAT_W)+'px'} style:height={phone ? (tall ? tall.h+'px' : undefined) : (chatAt?.h ?? CHAT_H)+'px'} style:visibility={phone || chatAt ? undefined : 'hidden'}>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -357,8 +324,8 @@
         cancel={()=>deleting=null} accept={()=>{ act("delete"); deleting=null; }}/>
     {/if}
     <footer>
-      <label class="pick" title="Add a picture or a file"><input type="file" multiple aria-label="Add a picture or a file" data-chat-file onchange={e=>{ const f=[...e.currentTarget.files]; e.currentTarget.value=""; attach(c,f); }}/><span aria-hidden="true">+</span></label>
-      <textarea rows={phone ? 1 : 2} aria-label="Respond" placeholder={phone ? "Respond" : "Respond, then enter"} value={drafts.get(c.id) ?? ""} oninput={e=>drafts.set(c.id,e.currentTarget.value)} onkeydown={e=>replyKey(e,c)} onpaste={e=>pastedInto(e,c)}></textarea>
+      <Files choose={files=>attach(c,files)}/>
+      <textarea rows={phone ? 1 : 2} aria-label="Respond" placeholder={phone ? "Respond" : "Respond, then enter"} value={drafts.get(c.id) ?? ""} oninput={e=>drafts.set(c.id,e.currentTarget.value)} onkeydown={e=>replyKey(e,c)}></textarea>
       <button type="button" class="send" aria-label="Send response" disabled={!(drafts.get(c.id) ?? "").trim() || !!sending.get(c.id) || !!pending.get(c.id)} onclick={()=>saveReply(c)}>Send</button>
     </footer>
     {#if !phone}

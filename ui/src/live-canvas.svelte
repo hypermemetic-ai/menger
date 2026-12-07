@@ -50,7 +50,8 @@
      Written through `ui.author`: the styles stand before the markup so that a save in the middle
      of writing does not compile and nothing half-written is drawn. -->
 <script module>
-  export const uses = ["notes.props", "notes.slot", "notes.watch", "notes.may"];
+  import {pathOf} from "./page-comment-marks.svelte";
+  export const uses = ["notes.props", "notes.slot", "notes.watch", "notes.may", "media.put"];
   const sizes = [[390,844], [768,1024], [1280,800]];
   const validRoute = route => typeof route === "string" && /^#\/[^\s#]*$/.test(route);
   const clamp = (z, floor = .125) => Math.min(4, Math.max(floor, z));
@@ -208,23 +209,6 @@
     }
     return doc.elementFromPoint(point.x,point.y);
   }
-  // A path that finds the element again: from the nearest component that is alone on its page,
-  // else from the body, by tag and place among its kind. No class is in it: a class comes and goes.
-  function pathOf(el, doc) {
-    const steps = [];
-    let n = el;
-    for (; n && n.nodeType === 1 && n !== doc.body && n !== doc.documentElement; n = n.parentElement) {
-      const tag = n.localName;
-      if (tag.includes("-") && doc.getElementsByTagName(tag).length === 1) { steps.unshift(tag); break; }
-      let i = 1, twins = false;
-      for (let s = n.previousElementSibling; s; s = s.previousElementSibling) if (s.localName === tag) { i++; twins = true; }
-      for (let s = n.nextElementSibling; s && !twins; s = s.nextElementSibling) if (s.localName === tag) twins = true;
-      steps.unshift(tag+(twins ? ":nth-of-type("+i+")" : ""));
-    }
-    if (n === doc.body) steps.unshift("body");
-    while (steps.length > 1 && steps.join(" > ").length > 600) steps.shift();
-    return steps.join(" > ");
-  }
   const named = /^(id|role|href|type|name|class|data-(action|field|id|tab|col|slot|surface|kind|state))$/;
   function describe(el, doc) {
     const within = [];
@@ -251,9 +235,11 @@
   }
 </script>
 <script>
+  import {watchMarkPreference} from "./page-comment-marks.svelte";
   import { tick, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import ConfirmContent, { positionOf } from "./confirm-content.svelte";
+  import Files, { commentUploads, appendFile, fileEvents } from "./comment-files.svelte";
   import Thread from "plexus-ui:comment-thread";
   // `seats`: how many pages this reader may have loaded at once. The note's page says it (it reads
   // members.mine; this component calls only what an editor holds on `*`, so it can be authored).
@@ -375,6 +361,8 @@
     }
     return {bands, z, top:n+1};
   });
+  let marksVisible=$state(true);
+  $effect(()=>watchMarkPreference(value=>marksVisible=value));
   let commenting = $state(false), draft = $state(null);
   const articleOf = id => [...(viewport?.querySelectorAll("article") ?? [])].find(a => a.dataset.frameId === id);
   const pageOf = id => { try { return articleOf(id)?.querySelector("iframe")?.contentDocument ?? null; } catch { return null; } };
@@ -565,7 +553,7 @@
         error = allowed.message || "Editing access is required to add a comment to this canvas.";
         return;
       }
-      if (draft?.text.trim()) {
+      if (draft?.text.trim() || uploads.sending.has(draft)) {
         error = "Finish the open comment or press Escape to discard it.";
         canvas.querySelector("[data-comment-draft] textarea")?.focus({preventScroll:true});
         return;
@@ -578,11 +566,17 @@
     };
     event.preventDefault();
   }
+  const uploads = commentUploads(params=>b.call("media.put",params));
+  function addFiles(files) {
+    const target=draft;
+    if (target) uploads.add(target,files,{note},link=>{ target.text=appendFile(target.text,link); });
+  }
   function editDraft(event) {
     if (draft) draft.text = event.currentTarget.value;
   }
   async function saveComment() {
     const held = draft, text = held?.text.trim();
+    if (uploads.sending.has(held)) return;
     draft = null;
     if (!text) return;
     const id = crypto.randomUUID().slice(0,13);
@@ -628,6 +622,16 @@
   // A following slot mounts its replacement while the old canvas is still on
   // screen. Carry its selected pin across this author call, including from a
   // canvas that only kept the selection on its DOM. A fresh visit starts closed.
+  let linked=$state(""), openedLink="";
+  $effect(()=>{
+    const route=()=>{linked=new URLSearchParams(location.hash.split("?")[1]).get("comment") || "";openedLink="";};
+    route();window.addEventListener("hashchange",route);return ()=>window.removeEventListener("hashchange",route);
+  });
+  $effect(()=>{
+    if(linked && openedLink!==linked && comments.some(c=>c.id===linked)){
+      openedLink=linked;opened=true;chat=linked;
+    }
+  });
   const openPins = new WeakMap();
   let resumed = $state.raw(null);
   for (const pin of document.querySelectorAll('[data-canvas-world] .pin[data-comment][data-open]')) {
@@ -811,7 +815,7 @@
       if (g?.f && moving) write(moving.id,{...saved.find(f=>f.id===moving.id),...moving});
       else if (click && g.pin) openChat(g.pin);
       else if (click && chat != null && !g.f && !g.cover) chat = null;
-      else if (click && commenting && !g.f) { if (draft?.text.trim()) saveComment(); draft = {...spot(e,g.cover),text:""}; }
+      else if (click && commenting && !g.f && !uploads.sending.has(draft)) { if (draft?.text.trim()) saveComment(); draft = {...spot(e,g.cover),text:""}; }
       else if (click && g.cover) enterPage(g.cover);
       gesture = null;
     }
@@ -970,7 +974,10 @@
   polyline { fill:none; stroke-linecap:round; stroke-linejoin:round; }
   .pin { position:absolute; display:flex; align-items:flex-start; gap:6px; width:max-content; max-width:240px; padding:5px 7px; transform-origin:0 0; font:13px/1.35 var(--font-text); color:var(--ink); background:var(--card); border:1px solid var(--ink); border-radius:var(--radius-sm); cursor:default; }
   .pin b { flex:none; min-width:1.5em; padding:0 3px; text-align:center; font:12px/1.5 var(--mono); color:var(--bg); background:var(--ink); border-radius:var(--radius-sm); }
-  .pin .words { overflow-wrap:anywhere; }
+  .pin .words { min-width:0; overflow-wrap:anywhere; }
+  [data-comment-draft] textarea { box-sizing:border-box; width:100%; min-width:0; max-width:100%; }
+  .phone-draft { flex-wrap:wrap; }
+  .phone-draft small { flex-basis:100%; order:1; overflow-wrap:anywhere; }
   .pin .said { white-space:pre-wrap; }
   /* A closed pin: one size, whatever it holds. */
   .pin.closed { box-sizing:border-box; align-items:center; width:176px; max-width:none; height:28px; padding:0 6px; overflow:hidden; cursor:pointer; user-select:none; }
@@ -983,6 +990,7 @@
   .pin.closed[data-open] { outline:2px solid var(--accent); outline-offset:1px; }
   .pin.closed:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
   form kbd { margin-left:3px; font:11px var(--mono); color:var(--muted); }
+  .pin[hidden] {display:none;}
   .pin[data-resolved] { border-style:dashed; border-color:var(--muted); color:var(--muted); }
   .pin[data-resolved] b { background:var(--muted); }
   .target[data-resolved] { border-color:var(--muted); }
@@ -1016,10 +1024,10 @@
   {@const at = place(c, lost)}
   {@const r = resolved.get(c.id)}
   {@const said = repliesOf(c.id)}
-  {#if at.box}<div class="target" data-comment-target={c.id} data-resolved={r ? "" : undefined} style:left={at.box[0]+'px'} style:top={at.box[1]+'px'} style:width={at.box[2]+'px'} style:height={at.box[3]+'px'} style:z-index={layers.z.get(c.id)}></div>{/if}
+  {#if marksVisible && at.box}<div class="target" data-comment-target={c.id} data-resolved={r ? "" : undefined} style:left={at.box[0]+'px'} style:top={at.box[1]+'px'} style:width={at.box[2]+'px'} style:height={at.box[3]+'px'} style:z-index={layers.z.get(c.id)}></div>{/if}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="pin closed" role="button" tabindex="0" aria-expanded={chat===c.id} aria-label={"Pinned comment "+(comments.indexOf(c)+1)+": "+c.text.slice(0,80)} title={c.text.slice(0,300)}
-    data-comment={c.id} data-open={chat===c.id ? "" : undefined} data-resolved={r ? "" : undefined} data-lost={lost ? "" : undefined} data-gone={at.gone ? "" : undefined} data-flipped={at.flip ? "" : undefined}
+    hidden={!marksVisible && chat!==c.id} data-comment={c.id} data-open={chat===c.id ? "" : undefined} data-resolved={r ? "" : undefined} data-lost={lost ? "" : undefined} data-gone={at.gone ? "" : undefined} data-flipped={at.flip ? "" : undefined}
     style:left={at.x+'px'} style:top={at.y+'px'} style:z-index={layers.z.get(c.id)} style:transform={'scale('+1/view.zoom+')'+(at.flip ? ' translateX(-100%)' : '')}
     onclick={e=>{ if (e.pointerType !== "touch" && !e.sourceCapabilities?.firesTouchEvents) openChat(c.id); }} onkeydown={e=>{ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openChat(c.id); } }}>
     <b>{comments.indexOf(c)+1}</b><span class="said" data-comment-words>{c.text}</span>{#if said.length}<span class="count" data-reply-count title={said.length+(said.length === 1 ? " response" : " responses")}>{said.length}</span>{/if}
@@ -1035,13 +1043,17 @@
   <a href={"/app/"+f.route} target="_blank" rel="noopener" aria-label="Open in tab" title="Open in tab">↗</a>
   <button title="Remove frame" aria-label="Remove frame" type="button" onclick={e=>frameAction("remove",f,e.currentTarget)}>×</button>
 {/snippet}
+{#snippet uploadStatus()}
+  {#if uploads.sending.has(draft)}<small role="status">Sending {uploads.sending.get(draft)}…</small>{/if}
+  {#if uploads.errors.has(draft)}<small role="alert">{uploads.errors.get(draft)}</small>{/if}
+{/snippet}
 {#snippet composer()}
   {@const f = draft.box ? frames.find(f=>f.id===draft.frame) : null}
   {@const ring = f ? outlined(f,Math.max(0,draft.box[0]),Math.max(0,draft.box[1]),Math.min(f.w,draft.box[0]+draft.box[2]),Math.min(f.h,draft.box[1]+draft.box[3])) : null}
   {#if ring}<div class="target" data-comment-target="draft" style:left={ring[0]+'px'} style:top={ring[1]+'px'} style:width={ring[2]+'px'} style:height={ring[3]+'px'} style:z-index={layers.top}></div>{/if}
   {@const left = flipped((frames.find(f=>f.id===draft.frame)?.x ?? 0)+draft.x)}
-  <div class="pin" data-comment-draft data-flipped={left ? "" : undefined} style:left={draft.x+'px'} style:top={draft.y+'px'} style:z-index={layers.top} style:transform={'scale('+1/view.zoom+')'+(left ? ' translateX(-100%)' : '')}>
-    <span class="words"><textarea rows="2" aria-label="Comment" placeholder="Comment, then enter" value={draft?.text ?? ""} oninput={editDraft} onkeydown={draftKey} use:focusNow></textarea>{#if draft.el}<small data-comment-on>on {on(draft.el)}</small>{/if}</span>
+  <div class="pin" use:fileEvents={addFiles} data-comment-draft data-flipped={left ? "" : undefined} style:left={draft.x+'px'} style:top={draft.y+'px'} style:z-index={layers.top} style:transform={'scale('+1/view.zoom+')'+(left ? ' translateX(-100%)' : '')}>
+    <Files choose={addFiles}/><span class="words"><textarea rows="2" aria-label="Comment" placeholder="Comment, then enter" value={draft?.text ?? ""} oninput={editDraft} onkeydown={draftKey} use:focusNow></textarea>{@render uploadStatus()}{#if draft.el}<small data-comment-on>on {on(draft.el)}</small>{/if}</span>
   </div>
 {/snippet}
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1089,9 +1101,11 @@
     {#if !phone && draft && draft.frame==null}{@render composer()}{/if}
   </div>
   {#if phone && draft}
-    <div class="phone-draft" data-comment-draft>
+    <div class="phone-draft" use:fileEvents={addFiles} data-comment-draft>
+      <Files choose={addFiles}/>
       <textarea rows="1" aria-label="Comment" placeholder="Write a comment" value={draft?.text ?? ""} oninput={editDraft} onkeydown={draftKey} use:focusNow></textarea>
-      <button type="button" disabled={!draft.text.trim()} onclick={saveComment}>Pin</button>
+      {@render uploadStatus()}
+      <button type="button" disabled={!draft.text.trim() || uploads.sending.has(draft)} onclick={saveComment}>Pin</button>
       <button type="button" aria-label="Cancel comment" onclick={()=>draft=null}>×</button>
     </div>
   {/if}

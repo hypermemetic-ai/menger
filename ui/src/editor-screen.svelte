@@ -195,9 +195,11 @@
     if (!target || !isNote || sheet) return;
     try { if (sessionStorage.getItem("menger.session.work.open") === target) tab = "slot"; }
     catch { /* Storage is optional. */ }
+    const openComment=()=>{if(new URLSearchParams(location.hash.split("?")[1]).has("comment")) tab="slot";};
+    openComment();window.addEventListener("hashchange",openComment);
     const reveal = event => { if (event.detail?.note === target) tab = "slot"; };
     window.addEventListener("menger.open-work", reveal);
-    return () => window.removeEventListener("menger.open-work", reveal);
+    return () => {window.removeEventListener("menger.open-work",reveal);window.removeEventListener("hashchange",openComment);};
   });
   // APP-125: a filled note opens on its slot, unless the reader left it on its text in this tab. Chosen once
   // a note, when its slot is first known; a fill that arrives later moves nobody.

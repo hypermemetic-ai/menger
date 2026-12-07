@@ -286,6 +286,24 @@ export default async (ctx) => {
       await eventually("the comment was posted", async () => (await menu(page).count()) === 0, 5_000);
       const writes = await setCalls(page, from, "notes.create");
       assert(writes.length === 1 && writes[0].params.body.includes(text) && writes[0].params.body.endsWith(hash), "the comment links back to the clicked page");
+      const pin=page.getByRole("link",{name:"Open comment: "+text,exact:true});
+      await pin.waitFor();
+      const href=await pin.getAttribute("href");
+      const toggle=async()=>{
+        await page.locator(".board-head").first().click({button:"right",position:{x:12,y:8}});
+        await menu(page).getByRole("menuitemcheckbox",{name:"Show comment marks"}).click();
+        await page.keyboard.press("Escape");
+      };
+      await toggle();
+      await pin.waitFor({state:"detached"});
+      await page.reload();
+      await page.locator(".board-head").first().waitFor();
+      await toggle();
+      await pin.waitFor();
+      await page.evaluate(()=>location.hash="#/queue");
+      const row=page.locator('[data-group="n:'+href.split("/").pop()+'"]');
+      await row.locator("[data-field=title]").click();
+      await row.locator("[data-panel] [data-field=question]").filter({hasText:text}).waitFor();
       const kept = sy("notes", "search", "--query", text);
       assert(kept.some(e => e.type === "search_hit"), "the note service can find the saved comment");
     } finally { await context.close(); }
