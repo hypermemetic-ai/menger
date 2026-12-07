@@ -465,7 +465,10 @@ export default async (ctx) => {
     const c = document.querySelector(`.nm-placed[data-placed="${m}"]`), u = c.closest(".nm-under");
     const words = (el) => { const t = el && document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.data.trim() ? 1 : 3) }).nextNode(); if (!t) return null; const r = document.createRange(); r.selectNodeContents(t); return r.getClientRects()[0].top; };
     const box = (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left }; };
-    return { card: box(c), under: box(u), next: words(u.nextElementSibling) };
+    // The first words after the block: past the empty lines a click under it made (each its own line).
+    let n = u.nextElementSibling;
+    while (n && !n.textContent.trim()) n = n.nextElementSibling;
+    return { card: box(c), under: box(u), next: words(n) };
   }, m);
   /** The box of the editor's line holding `words`. */
   const lineBox = (page, words) => page.evaluate(({ s, words }) => { const l = [...document.querySelector(s).editorView.contentDOM.querySelectorAll(".cm-line")].find((x) => x.textContent.includes(words)); const r = l?.getBoundingClientRect(); return r ? { top: r.top, bottom: r.bottom } : null; }, { s: BODY, words });

@@ -238,7 +238,9 @@ export default async (ctx) => {
   await test("g_q_from_the_board_opens_the_queue", async () => {
     const { context, page } = await openPage("#/board", { signedIn: true });
     try {
-      await page.locator("[data-chord='g q']").waitFor();
+      // The board's keymap (keys-help) is held but not shown since the redesign (board-frame's `keys`, hidden; APP-120):
+      // its `g q` row there says the chord is bound.
+      await page.locator("[data-chord='g q']").waitFor({ state: "attached" });
       await page.keyboard.press("g");
       await page.keyboard.press("q");
       await page.locator("[data-surface=queue-page]").waitFor();

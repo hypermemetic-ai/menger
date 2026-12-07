@@ -219,7 +219,7 @@
 <script>
   import { tick } from "svelte";
   import { bus, live, markdown } from "plexus-ui/host";
-  import TicketView from "./ticket-view.svelte";
+  import TicketView, { blocks } from "./ticket-view.svelte";
   import SpecTasks from "./spec-tasks.svelte";
   import { tagSpans, wroteOwn } from "./tag-source.svelte";
   // EDITOR-27: a ticket it names is the app's ticket pill, made by the pass every body's ids go through.
@@ -335,10 +335,14 @@
     const r = await persist(spliced(text, u.from, u.to, next));
     flash = r.ok ? "" : String(r.message ?? "refused");
   }
-  const editKey = (ev) => {
-    if (ev.key === "Escape") { ev.preventDefault(); edit = null; }
-    else if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); commit(); }
-  };
+  // Escape is the box's own plain key; EDITOR-13: its ctrl+enter (save) is the engine's chord, bound while the box is open.
+  const editKey = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); edit = null; } };
+  const keyBus = holds ? (b ?? bus()) : null;
+  $effect(() => {
+    if (!edit || !keyBus) return;
+    const save = { to: () => commit(), label: "save this part", in_inputs: true, only: true };
+    return keyBus.keys({ "ctrl+enter": save, "meta+enter": save });
+  });
 
   const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
   const smooth = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
@@ -391,7 +395,10 @@
   </p>
 {/snippet}
 
-{#snippet words(md)}{#if md}<div class="spec-md"><TicketView body={md}/></div>{/if}{/snippet}
+<!-- APP-137: a part's words drawn piece by piece (`fragments`), as media-draw draws the body this sits in:
+     ticket-view's body-renderer would place body-content inside the body-content drawing this, a cycle the
+     engine refuses and leaves empty (the part's code no card). -->
+{#snippet words(md)}{#if md}<div class="spec-md"><TicketView body={md} fragments={blocks(md, false)}/></div>{/if}{/snippet}
 
 {#snippet box()}
   <div class="spec-box" data-editing>

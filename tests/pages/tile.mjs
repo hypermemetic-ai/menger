@@ -27,7 +27,7 @@ const WATCH = () => {
       if (seen.get(el) !== s) { seen.set(el, s); T.log.push([now, s]); }
     }
     if (T.readyAt == null && document.querySelector("[data-slot=tile][data-ready=true] [data-tile]")) T.readyAt = now;
-    if (document.querySelector("[data-tile] .mt-cover")) T.covers++;
+    if (document.querySelector("[data-tile] .cover")) T.covers++;
   };
   new MutationObserver(look).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state", "data-ready"] });
 };
@@ -66,20 +66,23 @@ export default async (ctx) => {
   /** The board's rows drawn, then a pause, so what the next route moves is the only thing loading. */
   const settledOn = async (page, what) => { await eventually(what, async () => (await page.locator("[data-tile][data-state=done]").count()) >= 1, 20_000); await sleep(400); };
 
+  /** The margin redesign's loading mark (9300f657, "a flat loading mark", which took the quiet rule's place): over
+   *  the part that waits, Menger's square of eight in the theme's ink with the word "Loading", hidden from a reader of
+   *  the page (`aria-hidden`), filled one square after another unless the reader asks for less motion; no canvas. */
   async function waiting(page, reduced) {
-    const rule = page.getByRole("progressbar", { name: "Loading page" });
-    await rule.waitFor();
-    const appearance = await rule.evaluate((el) => {
-      const bounds = el.getBoundingClientRect();
-      const point = document.elementFromPoint(bounds.left + 1, bounds.top + 1);
-      return { height: bounds.height, width: bounds.width, motion: getComputedStyle(el).animationName,
-        pointer: getComputedStyle(el).pointerEvents, intercepted: !!point?.closest("[data-tile]"),
+    const cover = page.locator("[data-tile][data-state=shown] .cover").first();
+    await cover.waitFor();
+    const appearance = await cover.evaluate((el) => {
+      const tile = el.closest("[data-tile]"), mark = el.querySelector(".mark"), square = mark?.querySelector("i");
+      const over = el.getBoundingClientRect(), under = tile.offsetParent?.getBoundingClientRect();
+      return { hidden: tile.getAttribute("aria-hidden"), squares: mark?.querySelectorAll("i").length ?? 0, mark: mark?.getBoundingClientRect().width ?? 0,
+        word: el.querySelector(".word")?.textContent ?? "", motion: square ? getComputedStyle(square).animationName : null,
+        covers: !!under && Math.abs(over.width - under.width) <= 1 && Math.abs(over.height - under.height) <= 1, canvas: tile.querySelectorAll("canvas").length,
         scroll: document.scrollingElement.scrollWidth - innerWidth };
     });
-    assert(appearance.height <= 2 && appearance.width <= 56 && appearance.scroll <= 0, JSON.stringify(appearance));
-    assert(appearance.pointer === "none" && !appearance.intercepted, "the indicator lets input through");
-    assert((appearance.motion === "none") === reduced, "animation follows the reader’s motion preference");
-    assert(await page.locator("[data-tile] .mt-cover, [data-tile] canvas").count() === 0, "content remains visible");
+    assert(appearance.squares === 8 && appearance.mark >= 56 && appearance.mark <= 92 && /^(Still loading|Loading)$/.test(appearance.word.trim()), `the square of eight and its word: ${JSON.stringify(appearance)}`);
+    assert(appearance.hidden === "true" && appearance.covers && appearance.canvas === 0 && appearance.scroll <= 0, `it covers the part that waits, unread, no canvas, nothing sideways: ${JSON.stringify(appearance)}`);
+    assert((appearance.motion === "none") === reduced, `animation follows the reader’s motion preference: ${appearance.motion}`);
   }
 
   await test("a_warm_load_never_shows_the_tile", async () => {
@@ -114,8 +117,10 @@ export default async (ctx) => {
         await page.screenshot({ path: path.join(SHOTS, `tile-${width}-${scheme}.png`) });
         const done = await when(page, t0, "done");
         const l = await log(page);
-        assert(l.readyAt != null && Math.abs((t0 + done) - l.readyAt) < 150, "the page has no hand-off delay");
-        assert(l.webgl === 0 && l.covers === 0, "no page-sized lens or WebGL context");
+        // Ready, the mark fades over the page in .32 s (menger-tile's `leave`, --m-small) and is done: the page is not held longer.
+        assert(l.readyAt != null && Math.abs((t0 + done) - l.readyAt - 320) < 150, `the page is handed off in the mark's .32 s fade: done ${(t0 + done - l.readyAt).toFixed(0)} ms after ready`);
+        assert(l.webgl === 0, "no WebGL context");
+        assert(await page.locator("[data-tile] .cover").count() === 0, "ready, the mark is gone from over the page");
         assert(errors.length === 0, errors.join(" | "));
       } finally { await context.close(); }
     }
@@ -131,7 +136,7 @@ export default async (ctx) => {
       assert(shown >= 195 && shown < 600, `shown after 200 ms: at ${shown.toFixed(0)} ms`);
       const done = await when(page, t0, "done", 19_000);
       assert(done >= 15_000 && done < 17_500, `indicator retired at ${done.toFixed(0)} ms`);
-      const after = await page.evaluate(() => ({ covers: document.querySelectorAll("[data-tile] .mt-cover").length, state: document.querySelector("[data-tile]")?.getAttribute("data-state") }));
+      const after = await page.evaluate(() => ({ covers: document.querySelectorAll("[data-tile] .cover").length, state: document.querySelector("[data-tile]")?.getAttribute("data-state") }));
       assert(after.covers === 0 && after.state === "done", `no cover over the page while it still waits: ${JSON.stringify(after)}`);
       // The read answers at 21 s: the page draws, and the tile is not shown a second time for it.
       await eventually("the ticket's title", async () => (await page.locator("[data-surface=ticket-page] h1, [data-surface=ticket-page] [data-field=title]").first().textContent({ timeout: 500 }).catch(() => ""))?.trim().length > 0, 12_000);
@@ -162,7 +167,7 @@ export default async (ctx) => {
       done = await when(page, t0, "done", 10_000);
       assert(shown >= 195 && done >= 1400, `the note: shown at ${shown.toFixed(0)}, ready at ${done.toFixed(0)} ms`);
       await eventually("the note's editor", async () => (await page.locator("[data-surface=editor-body] .cm-content").count()) === 1, 5_000);
-      assert(await page.evaluate(() => !document.querySelector("[data-tile] canvas, [data-tile] .mt-cover")), "nothing of the tile left");
+      assert(await page.evaluate(() => !document.querySelector("[data-tile] canvas, [data-tile] .cover")), "nothing of the tile left");
       assert(errors.length === 0, `no page errors: ${errors.join(" | ")}`);
     } finally { await context.close(); }
   });

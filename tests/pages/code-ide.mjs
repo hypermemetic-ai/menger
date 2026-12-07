@@ -431,23 +431,29 @@ export default async (ctx) => {
   const agent = (...a) => synapse(server, agentSession, ...a);
   const sessionsOf = () => agent("ui", "sessions").filter((e) => e.type === "session");
   const show = (to, ...more) => agent("ui", "show", "--to", to, ...more);
+  // APP-126, APP-120: the dock is app-top — the sidebar on a desk, the floating bar on a phone (Take A: its places
+  // Tickets, Notes, Queue and More, icons alone; Search and Studio under More). Each place opens its page and says it
+  // is the one you are on; each is a touch target inside the window; the page ends above the phone's bar, beside the sidebar.
   await test("bottom_dock_navigates_at_phone_and_desktop_sizes", async () => {
-    const { context, page } = await openPage("#/hello");
+    const { context, page } = await openPage("#/");
     try {
       for (const width of [320, 1280]) {
         await page.setViewportSize({ width, height: 800 });
-        const nav = page.getByRole("navigation", { name: "Menger", exact: true });
-        for (const name of ["Tickets", "Search", "Notes"]) {
+        const dockEl = page.locator("[data-surface=app-top]");
+        const nav = dockEl.getByRole("navigation", { name: "Main", exact: true });
+        for (const name of ["Tickets", "Queue", "Notes"]) {
           const link = nav.getByRole("link", { name, exact: true });
           await link.click();
-          await eventually("current destination " + name, async () => await link.getAttribute("aria-current") === "location");
+          await eventually("current destination " + name, async () => await link.getAttribute("aria-current") === "page");
           const bounds = await link.boundingBox();
           assert(bounds && bounds.width >= 44 && bounds.height >= 44 && bounds.x >= 0 &&
             bounds.x + bounds.width <= width && bounds.y + bounds.height <= 800, name + " has a visible touch target");
         }
-        const editor = await page.locator(".page-editor").boundingBox();
-        const dock = await nav.boundingBox();
-        assert(editor && dock && editor.y + editor.height <= dock.y, "the editor ends above the dock");
+        await page.locator(".page-editor").first().waitFor();
+        const editor = await page.locator(".page-editor").first().boundingBox();
+        const dock = await dockEl.boundingBox();
+        if (width <= 720) assert(editor && dock && editor.y + editor.height <= dock.y + 1, `the editor ends above the bar: ${JSON.stringify([editor, dock])}`);
+        else assert(editor && dock && editor.x >= dock.x + dock.width - 1, `the editor stands beside the sidebar: ${JSON.stringify([editor, dock])}`);
       }
     } finally { await context.close(); }
   });

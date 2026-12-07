@@ -224,9 +224,12 @@ export default async (ctx) => {
       const box = (e) => e.getBoundingClientRect();
       const img = s.querySelector("img[alt='a wide picture']"), ifr = s.querySelector(".mx-embed iframe"), svg = s.querySelector("[data-surface=mermaid-diagram] svg");
       const col = img.closest(".blk, [data-block]") ?? img.parentElement;
-      return { col: box(col).width, img: [box(img).width, box(img).height], ifr: [box(ifr).width, box(ifr).height], svg: box(svg).width };
+      // Its shape by its content box: a picture is framed (a border, APP-120), which a border-box adds to both sides.
+      const cs = getComputedStyle(img), px = (k) => parseFloat(cs[k]) || 0;
+      const inner = [box(img).width - px("borderLeftWidth") - px("borderRightWidth") - px("paddingLeft") - px("paddingRight"), box(img).height - px("borderTopWidth") - px("borderBottomWidth") - px("paddingTop") - px("paddingBottom")];
+      return { col: box(col).width, img: [box(img).width, box(img).height], shape: inner[0] / inner[1], ifr: [box(ifr).width, box(ifr).height], svg: box(svg).width };
     }, scope);
-    assert(m.img[0] <= m.col + 1 && Math.abs(m.img[0] / m.img[1] - 2000 / 120) < 0.6, `${what}: the picture fits, its shape kept (${m.img} in ${m.col})`);
+    assert(m.img[0] <= m.col + 1 && Math.abs(m.shape - 2000 / 120) < 0.6, `${what}: the picture fits, its shape kept (${m.img}, ${m.shape.toFixed(2)} within its frame, in ${m.col})`);
     assert(m.ifr[0] <= m.col + 1 && Math.abs(m.ifr[0] / m.ifr[1] - 16 / 9) < 0.05, `${what}: the player fits at 16:9 (${m.ifr})`);
     assert(m.svg <= m.col + 1, `${what}: the diagram scaled down (${m.svg} in ${m.col})`);
   };
@@ -254,10 +257,12 @@ export default async (ctx) => {
         // The title wraps.
         const title = await page.locator(`${S} [data-field=title]`).evaluate((e) => ({ h: e.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(e).lineHeight) }));
         assert(title.h > title.lh * 1.5, `the title wraps (${title.h})`);
-        // The list is a drawer: off the screen, then over it when asked for, inside the width.
-        await page.locator(`${S} [data-action=notes]`).click();
+        // The list is a drawer: off the screen, then over it when asked for, inside the width. On a note it is
+        // asked for by Notes pressed again (APP-120: the sidebar's, the phone's bar; a note's page has no bar of its own).
+        await page.locator('[data-surface=app-top] a.side-link[href="#/"]').click();
         await eventually("the drawer opens", async () => (await page.locator(`${S}[data-drawer=open]`).count()) === 1, 3_000);
-        await sleep(300);
+        // It slides in at a panel's pace (--m-panel, the margin redesign's relaxed one): measured once it is in.
+        await eventually("the drawer is in", async () => page.evaluate((s) => { const l = document.querySelector(`${s} nav.list`); return !!l && l.getAnimations().length === 0 && l.getBoundingClientRect().left >= 0; }, S), 3_000);
         await fits(page, S, `the doc at ${w}, the drawer open`);
         await page.keyboard.press("Escape");
         await eventually("the drawer closes", async () => (await page.locator(`${S}[data-drawer=open]`).count()) === 0, 3_000);
@@ -383,8 +388,13 @@ export default async (ctx) => {
         assert(c.ws === "pre" && c.ox === "auto" && c.sw > c.cw, `${route}: the card scrolls its own code, unwrapped: ${JSON.stringify(c)}`);
         const page0 = await page.evaluate(() => [document.scrollingElement.scrollWidth, document.documentElement.clientWidth]);
         assert(page0[0] === page0[1], `${route}: the page itself never scrolls sideways (${page0})`);
-        const t = await page.locator(`${S} table`).first().evaluate((tb) => getComputedStyle(tb.querySelector("tbody tr")).display);
-        assert(t === "table-row", `${route}: the table a table at 1440 (${t})`);
+        // The table stacks by its column, not by the window (ticket-view's container, 640px): at 1440 the ticket's
+        // column is wide and its table a table; the note's text column stands beside the note's slot (APP-120's
+        // note page, ~400px), so its table is stacked as on a phone, each cell still labelled.
+        const t = await page.locator(`${S} table`).first().evaluate((tb) => ({ display: getComputedStyle(tb.querySelector("tbody tr")).display, column: tb.closest("[data-surface=ticket-view]").getBoundingClientRect().width, labelled: [...tb.querySelectorAll("tbody td")].every((td) => td.hasAttribute("data-label")) }));
+        if (t.column > 640) assert(t.display === "table-row", `${route}: the table a table in a ${t.column}px column at 1440 (${t.display})`);
+        else assert(t.display === "block" && t.labelled, `${route}: the table stacked, labelled, in a ${t.column}px column at 1440 (${JSON.stringify(t)})`);
+        if (route.startsWith("#/ticket/")) assert(t.column > 640, `${route}: the ticket's column is wide at 1440 (${t.column})`);
       } finally {
         await context.close();
       }

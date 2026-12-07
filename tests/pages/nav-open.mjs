@@ -1,12 +1,14 @@
 // SHELL.176-4 (the owner, 2026-11-14: "I want the nav to always show the
-// ticket i'm open on"): the nav beside a ticket (page-ticket's `nav` section,
-// nav-tree-sv, handed the open ticket as `data-current`) opens the way to the
+// ticket i'm open on"): the nav of a ticket — APP-120: the sidebar's tree
+// (app-top's `[data-surface=tree]`, nav-tree-sv handed the open ticket as
+// `current`), opened by Tickets pressed again and closed by any move, so it is
+// opened again after each move here — opens the way to the
 // ticket, marks its row and scrolls it into the nav's column — by a link, by
 // back and forward, past a node's first page — and leaves the scroll alone once
 // the person has moved the nav; a ticket the tree does not hold is pinned
 // above the rows, saying why — at once, from what was read (FRAME-67), never while a page on the way is out.
 //
-// Marks: `[data-surface=ticket-nav]` (the column, the scroller), in it the
+// Marks: `[data-surface=tree]` (the column, the scroller), in it the
 // nav's row `[data-nav-current=<id>]` (its link `[aria-current=page]`), the
 // pin `[data-nav-pinned=<id>]` with `[data-nav-pinned-why]`, `[data-nav-mode]`.
 // NAV_SHOTS=DIR keeps a screenshot of each case there.
@@ -36,20 +38,29 @@ export default async (ctx) => {
     assert(m?.ticket?.id, `made "${title}": ${JSON.stringify(m)}`);
     return m.ticket.id;
   };
-  const navOf = (page) => page.locator("[data-surface=ticket-nav]");
+  const navOf = (page) => page.locator("[data-surface=app-top] [data-surface=tree]");
+  /** The tree, opened by Tickets pressed again on a ticket's page (on the board, the first press opens it too). */
+  async function showTree(page) {
+    const tickets = page.locator('[data-surface=app-top] a.side-link[href="#/board"]');
+    await eventually("Tickets offers the tree", async () => (await navOf(page).count()) === 1 || (await tickets.getAttribute("aria-expanded")) === "false", 20_000);
+    if ((await navOf(page).count()) === 0) await tickets.click();
+    await eventually("the tree is drawn", async () => (await navOf(page).locator("[data-nav-mode]").count()) > 0, 20_000);
+  }
   const marked = (page, id) => navOf(page).locator(`[data-nav] .nav-body [data-nav-current="${id}"]`);
   /** Whether the row is inside the nav column's visible box. */
   const inView = (page, id) => marked(page, id).first().evaluate((el) => {
-    const sc = el.closest("[data-surface=ticket-nav]");
+    const sc = el.closest("[data-surface=tree]");
     const r = el.getBoundingClientRect(), b = sc.getBoundingClientRect();
     return r.top >= b.top - 1 && r.bottom <= b.bottom + 1;
   });
   async function openTicket(id) {
     const o = await openPage("#/board");
-    await o.page.locator("[data-nav]").getByRole("button", { name: "Filter and sort tickets" }).click();
-    await o.page.locator("[data-nav]").getByRole("combobox", { name: "Ticket filter" }).selectOption("all");
+    await showTree(o.page);
+    await navOf(o.page).locator("[data-nav]").getByRole("button", { name: "Filter and sort tickets" }).click();
+    await navOf(o.page).locator("[data-nav]").getByRole("combobox", { name: "Ticket filter" }).selectOption("all");
     await o.page.evaluate(id => { location.hash = "#/ticket/" + id; }, id);
-    await eventually("the nav is drawn beside the ticket", async () => (await navOf(o.page).locator("[data-nav-mode]").count()) > 0, 20_000);
+    await eventually("the ticket is drawn", async () => (await o.page.locator("[data-surface=ticket-page]").count()) === 1, 20_000);
+    await showTree(o.page);
     return o;
   }
 
@@ -79,14 +90,19 @@ export default async (ctx) => {
       await eventually(`${c} marked`, async () => (await marked(page, c).count()) === 1, 20_000);
       // Another ticket in another shortcode, by a link from the page.
       await page.evaluate((id) => { location.hash = `#/ticket/${id}`; }, other.root);
+      await showTree(page);
       await eventually(`${other.root} marked, ${c} not`, async () => (await marked(page, other.root).count()) === 1 && (await marked(page, c).count()) === 0, 20_000);
       await page.goBack();
+      await showTree(page);
       await eventually(`back: ${c} marked again`, async () => (await marked(page, c).count()) === 1 && (await marked(page, other.root).count()) === 0, 20_000);
       await page.goForward();
+      await showTree(page);
       await eventually(`forward: ${other.root} marked again`, async () => (await marked(page, other.root).count()) === 1, 20_000);
       await page.evaluate((id) => { location.hash = `#/ticket/${id}`; }, d);
+      await showTree(page);
       await eventually(`${d} marked`, async () => (await marked(page, d).count()) === 1, 20_000);
       await page.reload();
+      await showTree(page);
       await eventually(`reloaded: ${d} marked`, async () => (await marked(page, d).count()) === 1, 20_000);
     } finally { await context.close(); }
   });
@@ -125,6 +141,7 @@ export default async (ctx) => {
         };
       });
       await page.reload();
+      await showTree(page);
       const nav = navOf(page);
       await eventually("the shortcodes are drawn", async () => (await nav.locator("[data-nav-group]").count()) > 0, 20_000);
       const box = await nav.boundingBox();
@@ -200,6 +217,7 @@ export default async (ctx) => {
       await context.addInitScript(ARM);
       const page = await context.newPage();
       await page.goto(`${ctx.server.origin}/app/#/ticket/${c}`);
+      await showTree(page);
       await eventually(`${c} marked, ${bb}'s row drawn`, async () => (await marked(page, c).count()) === 1 && (await rowLink(page, bb).count()) === 1, 20_000);
       await rowLink(page, bb).tap();
       await eventually(`the address is ${bb}'s`, async () => ctx.ticketAt(await page.evaluate(() => location.hash), bb), 5_000);
@@ -207,7 +225,8 @@ export default async (ctx) => {
       await eventually("the page heard the address change", async () => (await tapTimes(page)).moved != null, 5_000);
       const t = await tapTimes(page);
       assert(t.down != null && t.moved != null && t.moved - t.down < 50, `the address changed within 50 ms of the tap (${Math.round(t.moved - t.down)} ms)`);
-      // The opener still opens and closes the row on a tap, and follows nothing.
+      // The opener still opens and closes the row on a tap, and follows nothing (the move closed the tree: open it again).
+      await showTree(page);
       await eventually(`${bb} marked`, async () => (await marked(page, bb).count()) === 1, 20_000);
       const item = navOf(page).locator(`.nav-body [role=treeitem]:has(> .nav-row [data-nav-toggle="${bb}"])`).first();
       const was = await item.getAttribute("aria-expanded");
@@ -222,6 +241,7 @@ export default async (ctx) => {
     try {
       await context.addInitScript(ARM);
       await page.reload();
+      await showTree(page);
       await eventually(`${c} marked, ${bb}'s row drawn`, async () => (await marked(page, c).count()) === 1 && (await rowLink(page, bb).count()) === 1, 20_000);
       // A double click opens or closes the row and follows nothing.
       const item = navOf(page).locator(`.nav-body [role=treeitem]:has(> .nav-row [data-nav-toggle="${bb}"])`).first();
@@ -259,12 +279,14 @@ export default async (ctx) => {
         };
       });
       await page.reload();
-      await eventually("the board is drawn", async () => (await page.locator("[data-nav] [data-nav-group]").count()) > 0, 20_000);
+      await eventually("the board is drawn", async () => (await page.locator("[data-board][data-drawn]").count()) > 0, 20_000);
       await sleep(500);
       const t0 = await page.evaluate(() => performance.now());
       await page.evaluate((id) => { location.hash = `#/ticket/${id}`; }, d);
-      await eventually(`${d} drawn, its body and its row in the nav`, async () => (await page.locator(`[data-surface=ticket-page][data-ticket="${d}"] [data-ticket-title]`).count()) === 1
-        && (await page.getByText(MARK).count()) > 0 && (await marked(page, d).count()) === 1, 20_000);
+      await eventually(`${d} drawn, its body`, async () => (await page.locator(`[data-surface=ticket-page][data-ticket="${d}"] [data-ticket-title]`).count()) === 1
+        && (await page.getByText(MARK).count()) > 0, 20_000);
+      await showTree(page);
+      await eventually(`${d}'s row in the nav`, async () => (await marked(page, d).count()) === 1, 20_000);
       await sleep(1500);
       const gets = (await sentCalls(page)).filter((x) => x.t >= t0 && x.method === "tickets.get" && x.params.id === d);
       assert(gets.length === 1, `tickets.get for ${d} is sent once (${gets.length})`);
@@ -298,12 +320,14 @@ export default async (ctx) => {
         };
       });
       await page.reload();
-      await eventually("the board is drawn", async () => (await page.locator("[data-nav] [data-nav-group]").count()) > 0, 20_000);
+      await eventually("the board is drawn", async () => (await page.locator("[data-board][data-drawn]").count()) > 0, 20_000);
       await sleep(500);
       const t0 = await page.evaluate(() => performance.now());
       await page.evaluate((u) => { location.hash = `#/t/${u}`; }, uid);
-      await eventually(`${d} drawn by its uid, its body and its row in the nav`, async () => (await page.locator(`[data-surface=ticket-by-uid][data-uid="${uid}"] [data-surface=ticket-page][data-ticket="${d}"] [data-ticket-title]`).count()) === 1
-        && (await page.getByText(MARK).count()) > 0 && (await marked(page, d).count()) === 1, 20_000);
+      await eventually(`${d} drawn by its uid, its body`, async () => (await page.locator(`[data-surface=ticket-by-uid][data-uid="${uid}"] [data-surface=ticket-page][data-ticket="${d}"] [data-ticket-title]`).count()) === 1
+        && (await page.getByText(MARK).count()) > 0, 20_000);
+      await showTree(page);
+      await eventually(`${d}'s row in the nav`, async () => (await marked(page, d).count()) === 1, 20_000);
       await sleep(1500);
       const gets = (await sentCalls(page)).filter((x) => x.t >= t0 && x.method === "tickets.get");
       const byUid = gets.filter((x) => x.params.id === uid).length, byKey = gets.filter((x) => x.params.id === d).length;

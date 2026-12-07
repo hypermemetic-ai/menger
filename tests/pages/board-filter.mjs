@@ -60,7 +60,15 @@ export default async (ctx) => {
     sy("tickets", "filters", "save", "--name", name, "--filter", `(ticket ${older} or ticket ${other} or ticket ${newest}) · order changed`);
     const { page, context } = await openPage("#/board");
     try {
-      const nav = page.locator("[data-nav]").first();
+      // APP-120: the nav is the sidebar's tree, opened by Tickets pressed again on the board (and closed by a reload).
+      const tickets = page.locator('[data-surface=app-top] a.side-link[href="#/board"]');
+      const openTree = async () => {
+        await eventually("Tickets offers the tree", async () => (await tickets.getAttribute("aria-expanded")) === "false", 20_000);
+        await tickets.click();
+        await page.locator("[data-surface=tree] [data-nav]").waitFor();
+      };
+      await openTree();
+      const nav = page.locator("[data-surface=tree] [data-nav]").first();
       const options = nav.getByRole("button", { name: "Filter and sort tickets" });
       assert(await options.getAttribute("aria-expanded") === "false", "filters start collapsed");
       await options.click();
@@ -80,6 +88,7 @@ export default async (ctx) => {
       await eventually("the flat sort can change independently of membership", async () =>
         JSON.stringify(await flat.evaluateAll(els => els.map(el => el.dataset.navFlatRow))) === JSON.stringify([older, other, newest]), 5000);
       await page.reload();
+      await openTree();
       await options.click();
       await eventually("the saved tree filter survives reload", async () => (await picker.inputValue()) === "saved:" + name, 10000);
       await nav.getByRole("button", { name: "Flat", exact: true }).click();

@@ -25,6 +25,7 @@
 
 <script>
   import { live } from "plexus-ui/host";
+  import { ticketHref } from "./ticket-links.svelte";
   import AppTop from "plexus-ui:app-top";
   import BoardFrame from "plexus-ui:board-frame";
   import BoardLayoutSv from "plexus-ui:board-layout-sv";
@@ -316,7 +317,7 @@
       ["nav-children-sv", NavChildrenSv, (t) => ({ parent: t }), ["hover", "focus"], { empty: { parent: NONE } }],
       // v1's tree: a shortcode as its root's row, and the row both draw with.
       ["nav-group-sv", NavGroupSv, (t) => ({ g: { shortcode: code(t), epic: code(t), root: t, root_row: { title: `the ticket ${t}`, status: "Ready", kind: "scope" }, done: 3, total: 12, docs: 0, host: null } }), ["hover", "focus"], {}],
-      ["nav-row-sv", NavRowSv, (t) => ({ id: t, href: `#/ticket/${t}`, title: `the ticket ${t}`, kind: "build", status: "Coding", expandable: true, children: 3 }), ["hover", "focus"], {}],
+      ["nav-row-sv", NavRowSv, (t) => ({ id: t, href: ticketHref({ id: t }, "#/"), title: `the ticket ${t}`, kind: "build", status: "Coding", expandable: true, children: 3 }), ["hover", "focus"], {}],
       ["nav-facets", NavFacets, (t) => ({ filter: "status Ready" }), ["hover", "focus", "selected"], fil],
       ["nav-counts", NavCounts, (t) => ({ filter: "status Ready", label: "ready" }), ["hover", "focus"], fil],
       ["filters-saved", FiltersSaved, F, ["hover", "focus"], {}],
