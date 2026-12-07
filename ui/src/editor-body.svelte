@@ -185,7 +185,7 @@
 <script>
   import SearchSelect from "./search-select.svelte";
   import { editorPlace } from "./editor-place.svelte";
-  import NoteFoldMenu from "./note-fold-menu.svelte";
+  import NoteFoldMenu, { SUMMARY, REORGANIZE } from "./note-fold-menu.svelte";
   import { claimRightClick } from "./ticket-menu.svelte";
   import { getAllContexts, mount, setContext, tick, unmount, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
@@ -1252,8 +1252,10 @@
 
   let yUndoMgr = null; // a note's CRDT undo (NOTES-16: a click's line is a step of its own)
   let foldMenu;
-  // The application has one right-click handler (ticket-menu's); a selected passage's own command is
-  // claimed through it, asked before its menu, never a listener of its own. True takes the click.
+  // The application has one right-click handler and one menu (ticket-menu's; owner, 2026-12-06: "merge the
+  // two right click menus into one"). A passage's actions are not a menu of their own: the claim answers
+  // them as a group, drawn first in that menu; one that needs typing (a summary, a comment) then opens its
+  // field alone, where the right click was (note-fold-menu).
   $effect(() => claimRightClick(foldSelection));
   function foldSelection(ev) {
     if (!view || ev.altKey || (ev.shiftKey && ev.button === 2) || !view.contentDOM.contains(ev.target)) return;
@@ -1274,8 +1276,6 @@
       }
     }
     const text = view.state.sliceDoc(from, to);
-    ev.preventDefault();
-    ev.stopPropagation();
     const box = view.coordsAtPos(from);
     // Relative positions keep the selected characters anchored while the summary is being named.
     const start = isNote ? Y.createRelativePositionFromTypeIndex(ytext, from, 0) : null;
@@ -1328,12 +1328,21 @@
       });
       return true;
     }
-    foldMenu.open(text, keyboard ? box?.left ?? 0 : ev.clientX, keyboard ? box?.bottom ?? 0 : ev.clientY, {
+    const x = keyboard ? box?.left ?? 0 : ev.clientX, y = keyboard ? box?.bottom ?? 0 : ev.clientY;
+    const acts = {
       collapse: onSelection && isNote ? collapse : null,
       request: onSelection ? prompt => request(prompt, "agent") : null,
       comment: isNote ? body => request(body, "") : null,
-    });
-    return true;
+    };
+    const items = [];
+    if (acts.collapse) items.push({ id: "collapse", label: "Collapse selection…", run: () => foldMenu.open(text, x, y, acts, "collapse") });
+    if (acts.comment) items.push({ id: "comment", label: "Add comment…", run: () => foldMenu.open(text, x, y, acts, "comment") });
+    if (acts.request) {
+      items.push({ id: "ai-summary", label: "AI summary", run: () => foldMenu.open(text, x, y, acts, "send", SUMMARY) });
+      items.push({ id: "reorganize", label: "Reorganize selection", run: () => foldMenu.open(text, x, y, acts, "send", REORGANIZE) });
+    }
+    if (foldMenu.hasCanvas()) items.push({ id: "open-canvas", label: "Open canvas", run: () => foldMenu.openCanvas() });
+    return items.length ? { label: onSelection ? "the selection" : "the line", items } : false;
   }
   function init(tk) {
     acked = isNote ? null : tk.body;

@@ -140,13 +140,19 @@
     return () => { const i = h.claimants.indexOf(fn); if (i >= 0) h.claimants.splice(i, 1); leave(h); };
   }
 
-  /** Whether a claimant in the window the right click came from took it. */
+  /** What the claimants in the window the right click came from answered: true when one took it; else the
+   *  groups they offer for the one menu (`{ label, items: [{ id, label, run }] }`), drawn first in it. */
   function claimed(e) {
     const el = e.composedPath?.()[0] ?? e.target;
-    if (e.altKey || (e.shiftKey && e.button === 2)) return false;
+    if (e.altKey || (e.shiftKey && e.button === 2)) return [];
     const share = shareOf(el?.ownerDocument?.defaultView ?? window);
-    for (const claim of [...(share?.claimants ?? [])]) if (claim(e) === true) return true;
-    return false;
+    const groups = [];
+    for (const claim of [...(share?.claimants ?? [])]) {
+      const r = claim(e);
+      if (r === true) return true;
+      if (r && Array.isArray(r.items) && r.items.length) groups.push({ label: String(r.label ?? ""), items: [...r.items] });
+    }
+    return groups;
   }
 
   /** The window that holds the right click above `w`: the nearest same-origin ancestor that holds it, or
@@ -172,7 +178,7 @@
       const from = (e.composedPath?.()[0] ?? e.target)?.ownerDocument?.defaultView;
       const menu = shareOf(window).heard[0] ?? (from && from !== window ? shareOf(from)?.heard[0] : null);
       if (menu) menu(e);
-      else if (!e.altKey && claimed(e)) e.stopPropagation();
+      else if (!e.altKey && claimed(e) === true) e.stopPropagation();
     };
     const loaded = (e) => { if (e.target?.localName === "iframe") adoptFrame(e.target); };
     const gone = () => { shareOf(window).frames.get(w)?.(); shareOf(window).frames.delete(w); };
@@ -413,7 +419,8 @@
     if (e.shiftKey && e.button === 2) return; // the browser's, asked for
     let win = el?.ownerDocument?.defaultView ?? window;
     // Asked first: what claimed the right click in the window it came from (the editor's fold, …).
-    if (claimed(e)) return;
+    const offered = claimed(e);
+    if (offered === true) return;
     let from = isEl(el) ? el : el?.parentElement;
     // On a canvas page's cover: what lies beneath it, in the page.
     const keyboard = e.button !== 2; // the menu key and Shift+F10 come as a right click on the focused element, its button not 2
@@ -440,7 +447,7 @@
     }
     const { x, y } = inTop(win, cx, cy);
     show({ x, y, keyboard, win: win === window ? null : win, ref: tk?.ref ?? null, section: section ? { layout: section.layout, slot: section.slot, el: section.el } : null,
-           page: { field: !!spot.field, text: !!spot.text, link: tk ? null : spot.link, image: spot.image } });
+           page: { field: !!spot.field, text: !!spot.text, link: tk ? null : spot.link, image: spot.image, extra: offered } });
   }
 
   // ── What any spot offers ────────────────────────────────────────────────────────────────────
@@ -688,6 +695,14 @@
   <div class="ticket-menu" data-surface="ticket-menu" data-ticket-menu data-for={id ?? undefined} data-keyboard={at.keyboard ? "" : undefined}
        data-sheet-open={sheet != null ? "" : undefined} role="menu" aria-label={id ? `${id}'s menu` : at.section ? "the section's menu" : "the page's menu"}
        popover={sheet == null ? "manual" : undefined} bind:this={box}>
+    {#each at.page?.extra ?? [] as g, gi (gi)}
+      <div class="tm-grp" role="group" aria-label={g.label} data-menu-part="passage">
+        {#each g.items as it (it.id)}
+          <button type="button" class="tm-item" role="menuitem" data-menu-item={it.id} onclick={() => { const run = it.run; close(false); run(); }}>{it.label}</button>
+        {/each}
+      </div>
+    {/each}
+    {#if at.page?.extra?.length && (hasTicket || missing || (at.section && sec))}<div class="tm-rule" role="separator"></div>{/if}
     {#if hasTicket}
       <div class="tm-head" data-menu-head>
         <b class="tm-id">{id ?? "…"}</b>{#if t?.title}<span class="tm-title">{t.title}</span>{/if}
