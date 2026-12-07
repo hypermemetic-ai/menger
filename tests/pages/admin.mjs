@@ -278,10 +278,30 @@ export default async (ctx) => {
       }
       // Typing narrows: part of her email (else her name), whatever its case.
       const part = (said.email ? said.email.split("@")[0] : entry.names[0]).slice(0, 8).toUpperCase();
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await list.evaluate(el => el.style.setProperty("--m-small", "1500ms"));
       await list.locator("[data-field=find]").fill(part);
-      await eventually("only the members it matches", async () => (await list.locator("[data-member]").count()) >= 1 && (await row.count()) === 1);
-      const left = await list.locator("[data-member]").count();
-      assert(left < members.size, `the list narrowed: ${left} of ${members.size}`);
+      const departing = list.locator("tr[data-member][inert]").first();
+      await departing.waitFor({ state: "attached" });
+      const phases = await departing.evaluate(async el => {
+        const animation = el.getAnimations().find(a => a.effect.getKeyframes().some(f => "--flow-content" in f));
+        if (!animation) throw Error("the departing directory row has no layout transition");
+        animation.pause();
+        const sample = async fraction => {
+          animation.currentTime = animation.effect.getTiming().duration * fraction;
+          await new Promise(requestAnimationFrame);
+          return { height: el.getBoundingClientRect().height, opacity: Number(getComputedStyle(el).opacity) };
+        };
+        const phases = [await sample(0), await sample(0.25), await sample(0.8)];
+        animation.finish();
+        return phases;
+      });
+      const [start, fading, closing] = phases;
+      assert(fading.opacity < start.opacity && Math.abs(fading.height - start.height) <= 1, "the row fades in its original space");
+      assert(closing.opacity === 0 && closing.height < fading.height && closing.height > 0, "the gap closes after the row disappears");
+      await list.evaluate(el => el.style.removeProperty("--m-small"));
+      await eventually("only matching rows remain", async () =>
+        (await list.locator("[data-member][inert]").count()) === 0 && (await list.locator("[data-member]").count()) < members.size && (await row.count()) === 1);
       await list.locator("[data-field=find]").fill("zz-nobody-zz");
       await eventually("nobody matches, said", async () => (await list.locator("[data-empty]").count()) === 1 && (await list.locator("[data-member]").count()) === 0);
       await list.locator("[data-field=find]").fill(part);

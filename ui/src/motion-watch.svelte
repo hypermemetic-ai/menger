@@ -4,6 +4,30 @@
      (with a reason, scripts/motion-lint.mjs). Nothing runs for a reader who asks for less motion. -->
 <script module>
   export const uses = [];
+  /** A keyed list entry opens its space before fading in. Reversing the transition fades it
+   *  in place before closing the gap. Table cells clip their contents to --flow-content. */
+  export function listFlow(node) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return { duration: 0 };
+    const style = getComputedStyle(node);
+    const height = node.getBoundingClientRect().height;
+    const px = property => parseFloat(style.getPropertyValue(property)) || 0;
+    const top = px("padding-top"), bottom = px("padding-bottom");
+    const before = px("margin-top"), after = px("margin-bottom");
+    const tableRow = style.display === "table-row";
+    const content = tableRow ? Math.max(0, ...Array.from(node.cells, cell => cell.firstElementChild?.getBoundingClientRect().height ?? 0)) : 0;
+    const time = style.getPropertyValue("--m-small").trim() || "320ms";
+    const duration = parseFloat(time) * (time.endsWith("ms") ? 1 : 1000);
+    function css(t) {
+      const phase = Math.min(1, t / 0.55);
+      const space = phase * phase * (3 - 2 * phase);
+      const opacity = Math.max(0, (t - 0.55) / 0.45);
+      const paint = `opacity:${opacity};translate:0 ${4 * (1 - opacity)}px;`;
+      if (tableRow) return paint + `--flow-content:${content * space}px;--flow-space:${space};--flow-overflow:clip;`;
+      return paint + `box-sizing:border-box;overflow:clip;max-height:${height * space}px;padding-top:${top * space}px;padding-bottom:${bottom * space}px;margin-top:${before * space}px;margin-bottom:${after * space}px;`;
+    }
+    return { duration, css };
+  }
+
   /** What opens over a page moves however it was opened: the engine takes its own keys before anyone else hears them. */
   const OVER = "[role=dialog], [role=menu], [role=listbox], [data-scrim], [data-engine-keys]";
   // Cmd-K animates the dialog itself. Its rows, counts and loading state update in place as the reader types.
