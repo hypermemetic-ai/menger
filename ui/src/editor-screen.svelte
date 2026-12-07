@@ -20,8 +20,8 @@
      what it holds as it goes. `#/` opens the note last opened in this browser
      (`menger.editor.last`: `note:<id>` — `doc:<id>`, as a browser kept it
      before NOTES-3, read the same; NOTES-9: a ticket's id kept there before
-     opens nothing, and a ticket opened at `#/edit/:id` is not remembered). Keys: `escape` (outside
-     the text) and the bar's *board* go to `#/board`; `n` is *new*; `/` the
+     opens nothing, and a ticket opened at `#/edit/:id` is not remembered). Keys: the bar's *board*
+     goes to `#/board` (`escape` closes the notes drawer and goes nowhere: owner, 2026-12-06); `n` is *new*; `/` the
      search. NOTES-4: a note's page is the note on the left and its slot
      on the right (APP-122: a canvas note places its live pages and marker here, in the reader’s origin;
      each is a section of this layout, `live-canvas` and `note-marker` in slots.json, not a bound mark, so
@@ -323,7 +323,9 @@
     if ((c == null || drawnId === c) && sided && readySaid !== c) { readySaid = c; untrack(() => b.emit("editor.ready", { id: c }, { sticky: true })); }
   });
   b.keys({
-    escape: { to: () => (drawer ? (drawer = false) : b.navigate("#/board")), label: "the board" },
+    // Escape closes the notes drawer and goes nowhere (owner, 2026-12-06: "need to remove the esc taking us
+    // back to the tickets page").
+    escape: { to: () => { if (drawer) drawer = false; }, label: "close the notes" },
     n: { to: create, label: "a new note" },
     "/": { to: () => { drawer = true; searchBox?.focus(); }, only: true, label: "find a note" },
   });
@@ -344,7 +346,7 @@
       <span class="none" data-empty>nothing open yet</span>
     {/if}
     <span class="right">
-      <a class="board" href="#/board" data-action="board"><kbd>esc</kbd> board</a>
+      <a class="board" href="#/board" data-action="board">board</a>
     </span>
   </div>
   {/if}
