@@ -191,6 +191,8 @@
   import MessageArtifact from "plexus-ui:message-artifact";
   import ImageViewer from "plexus-ui:image-viewer";
   import ConfirmContent from "plexus-ui:confirm-content";
+  import CommentFiles from "plexus-ui:comment-files";
+  import PageCommentMarks from "plexus-ui:page-comment-marks";
   import CommentThread from "plexus-ui:comment-thread";
   import LiveCanvas from "plexus-ui:live-canvas";
   import NoteMarker from "plexus-ui:note-marker";
@@ -509,6 +511,8 @@
       ["image-viewer", ImageViewer, () => ({ sheet: "open" }), [], {}],
       ["confirm-content", ConfirmContent, () => ({ sheet: "inline", at: { x: 0, y: 0 }, words: "Delete this comment and its 2 responses?" }), [], {}],
       // APP-127, APP-131: a pin's thread, its comment and a response.
+      ["comment-files", CommentFiles, () => ({ choose: () => {} }), [], {}, true],
+      ["page-comment-marks", PageCommentMarks, () => ({ enabled: false }), [], {}, true],
       ["comment-thread", CommentThread, () => ({ channel: "sheet.thread", entry: JSON.stringify(THREAD), replies: JSON.stringify(THREAD_REPLIES) }), [], {}, true],
       // APP-122: a note's canvas and its marker, for a note that is not there.
       ["live-canvas", LiveCanvas, () => ({ note: "zzqqxxjj", config: "{}" }), [], {}, true],
