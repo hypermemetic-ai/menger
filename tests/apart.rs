@@ -348,11 +348,11 @@ fn breaks(pkgs: &[(String, String, Option<String>)], wanted: &[&str], together: 
 /// at no less.
 const PLEXUS_LINE: &[(&str, &str, u64)] = &[
     ("plexus-rpc", "0.11", 0),
-    ("plexus-core", "0.11", 3),
+    ("plexus-core", "0.11", 4),
     ("plexus-macros", "0.11", 2),
     ("plexus-client", "0.11", 0),
     ("plexus-transport", "0.10", 1),
-    ("plexus-auth-core", "0.3", 4),
+    ("plexus-auth-core", "0.3", 5),
     ("plexus-login", "0.5", 0),
     ("plexus-webapp", "0.4", 0),
     ("plexus-ui-service", "0.4", 1),
