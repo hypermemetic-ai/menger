@@ -227,7 +227,12 @@ fn offences(all: &[(&str, Value)]) -> Vec<String> {
     let mut note = |path: &str, carrier: String, name: String, text: String| {
         // Canvas writes return the notes slot response. The media service checks
         // attachment access through threads.may. Keep other thread methods scoped.
-        let words = gone_in(if path == "threads" { &carrier } else { path }, &text);
+        let vocabulary = match (path, name.as_str()) {
+            ("threads", "<NoteId>" | "<SlotProps>") => "notes",
+            ("threads", _) => carrier.as_str(),
+            _ => path,
+        };
+        let words = gone_in(vocabulary, &text);
         if !words.is_empty() {
             // An answer's name without its method: `tickets.*→archived`.
             let name = match name.split_once('→') {
