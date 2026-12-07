@@ -527,7 +527,7 @@
     draft = null;
     if (!words) setCommenting(false);
   }
-  $effect(() => { if (commenting) return b.keys({ escape: { to: leave, in_inputs: true, only: true, label: "Leave Comment" } }); });
+  $effect(() => { if (commenting || draft) return b.keys({ escape: { to: leave, in_inputs: true, only: true, label: "Leave Comment" } }); });
   // What a press on a page is on: the newest marking whose box holds the press picks the biggest
   // element inside it; with no marking there, the element under the press.
   function target(frame, x, y) {
@@ -551,6 +551,32 @@
     }
     const p = local(e);
     return {frame:null, x:Math.round((p.x-view.x)/view.zoom), y:Math.round((p.y-view.y)/view.zoom)};
+  }
+  // The shared menu captures the spot on right click. The page or desk can scroll before Comment is chosen.
+  function offerComment(event) {
+    const { frame } = event.detail;
+    const frameId = frame?.closest("article[data-frame-id]")?.dataset.frameId;
+    const anchor = spot(event.detail, frameId);
+    const canvas = viewport, id = note;
+    event.detail.open = async () => {
+      const allowed = await b.call("notes.may", {id, role:"editor"});
+      if (!canvas.isConnected || note !== id) return;
+      if (!allowed.events?.some(e => e.type === "may" && e.held)) {
+        error = allowed.message || "Editing access is required to add a comment to this canvas.";
+        return;
+      }
+      if (draft?.text.trim()) {
+        error = "Finish the open comment or press Escape to discard it.";
+        canvas.querySelector("[data-comment-draft] textarea")?.focus({preventScroll:true});
+        return;
+      }
+      chat = null;
+      use(null);
+      b.emit("canvas.tool", {note, tool:"comment"});
+      error = "";
+      draft = {...anchor, text:""};
+    };
+    event.preventDefault();
   }
   async function saveComment() {
     const held = draft, text = held?.text.trim();
@@ -904,7 +930,8 @@
     node.addEventListener("wheel",wheel,{passive:false});
     node.addEventListener("markerwheel",markerWheel);
     node.addEventListener("markerpinch",markerPinch);
-    return {destroy() { node.removeEventListener("wheel",wheel); node.removeEventListener("markerwheel",markerWheel); node.removeEventListener("markerpinch",markerPinch); }};
+    node.addEventListener("menger:comment-at", offerComment);
+    return {destroy() { node.removeEventListener("wheel",wheel); node.removeEventListener("markerwheel",markerWheel); node.removeEventListener("markerpinch",markerPinch); node.removeEventListener("menger:comment-at",offerComment); }};
   }
 </script>
 <style>
