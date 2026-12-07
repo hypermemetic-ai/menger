@@ -72,6 +72,7 @@
   import PageQuota from "plexus-ui:page-quota";
   import PageUsage from "plexus-ui:page-usage";
   import QuotaTable from "plexus-ui:quota-table";
+  import OpenUploads from "plexus-ui:open-uploads";
   import QuotaUsage from "plexus-ui:quota-usage";
   // V2-68: the whole system's, on #/usage for an admin of *.
   import QuotaTotal from "plexus-ui:quota-total";
@@ -428,6 +429,7 @@
       ["waiting-note", WaitingNote, () => ({ sample: JSON.stringify({ note: "I'm on the kiln team, I need the KILN tickets", at: AT }) }), ["hover", "focus", "disabled"], { empty: { sample: "{}" } }, false, { hover: ["button"], focus: ["textarea"], disabled: ["button"] }],
       // APP-119: the app's pages, the top bar's menu and the palette's `>` read from it.
       ["page-list", PageList, F, ["hover", "focus"], {}],
+      ["open-uploads", OpenUploads, F, [], {}],
       ["quota-usage", QuotaUsage, F, [], { loading: { sheet: "loading" } }],
       ["quota-total", QuotaTotal, F, ["hover", "focus"], { loading: { sheet: "loading" } }],
       ["quota-history", QuotaHistory, F, ["hover", "focus"], { loading: { sheet: "loading" } }],

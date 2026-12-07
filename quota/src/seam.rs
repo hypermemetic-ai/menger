@@ -87,8 +87,12 @@ impl Seam {
     /// ceiling layer), asked now. Not attached, or no gate (ACCESS-24: none
     /// serves without one): no one does.
     pub fn admin_everywhere(&self, ctx: &AuthContext) -> bool {
+        self.holds_everywhere(ctx, ADMIN_GRANT)
+    }
+
+    pub(crate) fn holds_everywhere(&self, ctx: &AuthContext, grant: &str) -> bool {
         let Some((service, _)) = self.service() else { return false };
-        service.gate().is_some_and(|gate| gate.check_everywhere(Some(ctx), &plexus_rpc::auth_core::grants::Grant::new(ADMIN_GRANT)).is_ok())
+        service.gate().is_some_and(|gate| gate.check_everywhere(Some(ctx), &plexus_rpc::auth_core::grants::Grant::new(grant)).is_ok())
     }
 
     /// Whether `principal` is exempt from every cap: an admin of `*` (the
@@ -261,9 +265,9 @@ impl Meter for QuotaSeam {
         let (p, s) = (Self::principal(principal)?, Self::source(source)?);
         let events = self.client()?.reserve(p, s, amount).try_collect::<Vec<_>>().await.map_err(|e| Refusal::Failed(format!("quota.reserve: {e}")))?;
         match events.as_slice() {
-            [QuotaEvent::Reserved { ticket, remaining, .. }] => Ok(Hold { ticket: Some(ticket.clone()), remaining: *remaining }),
+            [QuotaEvent::Reserved { ticket, remaining, expires }] => Ok(Hold { ticket: Some(ticket.clone()), remaining: *remaining, expires: Some(*expires) }),
             [QuotaEvent::OverAllowance { source, used, cap, asked, .. }] => Err(Refusal::OverAllowance { source: source.clone(), used: *used, cap: *cap, asked: *asked }),
-            [QuotaEvent::TooManyAtOnce { source, open, max, .. }] => Err(Refusal::TooManyAtOnce { source: source.clone(), open: *open, max: *max }),
+            [QuotaEvent::TooManyAtOnce { source, open, max, from, expires, .. }] => Err(Refusal::TooManyAtOnce { source: source.clone(), open: *open, max: *max, from: from.clone(), expires: *expires }),
             [QuotaEvent::BoxFull { used_percent, full_percent, .. }] => Err(Refusal::BoxFull { used_percent: *used_percent, full_percent: *full_percent }),
             [QuotaEvent::Error { message }] => Err(Refusal::Failed(message.clone())),
             other => Err(Refusal::Failed(format!("quota.reserve answered {other:?}"))),
@@ -281,12 +285,15 @@ impl Meter for QuotaSeam {
         }
     }
 
-    async fn release(&self, hold: Hold) {
-        let Some(t) = hold.ticket.as_deref().and_then(Self::ticket) else { return };
-        if let Ok(c) = self.client() {
-            if let Err(e) = c.release(t).try_collect::<Vec<_>>().await {
-                tracing::warn!("V2-31: quota.release: {e}");
-            }
+    async fn release_amount(&self, hold: Hold) -> Result<u64, Refusal> {
+        let Some(id) = hold.ticket else { return Ok(0) };
+        let t = Self::ticket(&id).ok_or_else(|| Refusal::Failed(format!("invalid reservation id {id}")))?;
+        let events = self.client()?.release(t).try_collect::<Vec<_>>().await.map_err(|e| Refusal::Failed(format!("quota.release: {e}")))?;
+        match events.as_slice() {
+            [QuotaEvent::Released { amount, .. }] => Ok(*amount),
+            [QuotaEvent::Error { message }] if *message == crate::ledger::LedgerError::NoHold(id).to_string() => Ok(0),
+            [QuotaEvent::Error { message }] => Err(Refusal::Failed(message.clone())),
+            other => Err(Refusal::Failed(format!("quota.release answered {other:?}"))),
         }
     }
 

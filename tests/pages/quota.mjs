@@ -20,12 +20,12 @@
 // The owner (an admin of *, exempt) and an editor of its own, made here;
 // every case leaves the editor's allowance as the default.
 import path from "node:path";
+import { connect } from "../../deploy/menger-call.mjs";
 import { browserCall, browserSession, devPrincipal } from "../../scripts/throwaway-login.mjs";
-import { sentCalls, synapse } from "../../scripts/ui-throwaway.mjs";
+import { sentCalls } from "../../scripts/ui-throwaway.mjs";
 
 export default async (ctx) => {
-  const { test, assert, eventually, openPage, sy, server, session, fake } = ctx;
-  const work = path.dirname(session);
+  const { test, assert, eventually, openPage, sy, server, fake } = ctx;
   const text = async (loc) => String(await loc.first().textContent({ timeout: 2000 })).trim();
   const shots = process.env.QUOTA_SHOTS || null;
 
@@ -68,11 +68,257 @@ export default async (ctx) => {
     return u === 0 ? `${n} B` : `${(Math.round(v * 10) / 10).toString()} ${units[u]}`;
   };
 
+  const rpc = (who, method, params) => browserCall(`ws://127.0.0.1:${server.ws}`, server.origin, who, method, params);
+  async function begin(who, name, size) {
+    const events = await rpc(who, "media.begin", { name, size });
+    const id = events.find((e) => e.type === "upload")?.upload;
+    assert(id, `began ${name}: ${JSON.stringify(events)}`);
+    return id;
+  }
+
+  await test("usage_cancels_an_upload_and_refreshes_held_bytes", async () => {
+    const first = await begin(s, "first.mov", 300000000);
+    const second = await begin(s, "second.mov", 300000000);
+    const chunk = await rpc(s, "media.chunk", { upload: first, offset: 0, data: "YWJj" });
+    assert(chunk[0]?.type === "chunked", "the first file has received three bytes");
+    const { page, context } = await openAs(s, "#/usage");
+    try {
+      const origin = await page.evaluate(() => performance.timeOrigin);
+      const uploads = page.locator("[data-surface=open-uploads]");
+      const row = uploads.locator(`[data-upload="${first}"]`);
+      const held = page.locator('[data-id="media.bytes"] [data-field=held]');
+      const bar = page.locator('[data-id="media.bytes"] [data-bar]');
+      await eventually("both places held", async () => (await text(held)) === "+600 MB in flight" && (await uploads.locator("[data-upload]").count()) === 2);
+      const fill = Number(await bar.getAttribute("data-fill"));
+      const heldFill = () => bar.locator("[data-held-fill]").getAttribute("data-held-fill");
+      const before = Number(await heldFill());
+      for (const part of ["first.mov", "3 B of 300 MB received", "Started", "Last activity", "Place frees"]) {
+        assert((await text(row)).includes(part), `the row shows ${part}`);
+      }
+      const button = row.getByRole("button", { name: "Cancel", exact: true });
+      page.once("dialog", (dialog) => dialog.dismiss());
+      await button.click();
+      assert(!(await sentCalls(page)).some((c) => c.method === "media.cancel"), "declining sends nothing");
+      page.once("dialog", (dialog) => dialog.accept());
+      await button.click();
+      await eventually("the row and held bytes change", async () => (await row.count()) === 0 && (await text(held)) === "+300 MB in flight" && Number(await bar.getAttribute("data-fill")) < fill);
+      assert(before > 0 && Number(await heldFill()) === before / 2, "the held part of the bar halved");
+      assert((await uploads.locator("[data-upload]").count()) === 1 && (await uploads.locator(`[data-upload="${second}"]`).count()) === 1, "the other upload stays");
+      const cancels = (await sentCalls(page)).filter((c) => c.method === "media.cancel");
+      assert(cancels.length === 1 && cancels[0].params.upload === first && !("principal" in cancels[0].params), "one self-cancel with only the upload id");
+      assert(await page.evaluate(() => performance.timeOrigin) === origin, "same document");
+    } finally {
+      for (const upload of [first, second]) await rpc(s, "media.cancel", { upload });
+      await context.close();
+    }
+  });
+
+  await test("usage_asks_only_for_the_viewers_own_open_uploads", async () => {
+    const principal = devPrincipal("quota-viewer");
+    const grant = sy("members", "grant", "--principal", principal, "--scope", "*", "--role", "viewer");
+    assert(grant.some((e) => e.type === "grant"), "viewer granted");
+    const viewer = await browserSession(server.origin, "quota-viewer");
+    const { page, context } = await openAs(viewer, "#/usage");
+    try {
+      await eventually("their open uploads asked for", async () => (await sentCalls(page)).some((c) => c.method === "media.open_uploads"));
+      await eventually("usage loaded", async () => (await page.locator('[data-id="media.bytes"]').count()) === 1);
+      const asked = (await sentCalls(page)).filter((c) => c.method === "media.open_uploads");
+      assert(asked.every((c) => !Object.keys(c.params).length), "every list asked for the caller alone");
+      assert((await page.locator("[data-surface=open-uploads]").count()) === 0, "empty list draws nothing");
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test("admin_reads_open_uploads_by_principal", async () => {
+    const owner = await browserSession(server.origin, "owner");
+    const a = await begin(s, "mine-one.pdf", 40);
+    const b = await begin(owner, "their.pdf", 60);
+    const c = await begin(s, "mine-two.pdf", 50);
+    const { page, context } = await openPage(`#/usage/${encodeURIComponent(editor)}`);
+    const uploads = page.locator("[data-surface=open-uploads]");
+    try {
+      await eventually("one principal's two uploads", async () => (await uploads.locator("[data-upload]").count()) === 2);
+      assert((await uploads.locator(`[data-principal="${editor}"]`).count()) === 2, "the named principal alone");
+      await eventually("the admin can cancel either upload", async () => (await uploads.getByRole("button", { name: "Cancel" }).count()) === 2);
+      assert((await sentCalls(page)).some((c) => c.method === "media.open_uploads" && c.params.principal === editor), "asked for that principal");
+      await page.goto(`${server.origin}/app/#/quota`);
+      await eventually("everyone's three uploads", async () => (await uploads.locator("[data-upload]").count()) === 3);
+      const grouped = await uploads.locator("[data-upload]").evaluateAll((rows) => rows.map((r) => r.dataset.principal));
+      assert(grouped.join() === [editor, editor, owner.principal].sort().join(), "each principal's uploads together");
+      assert((await uploads.getByRole("heading", { level: 3 }).allTextContents()).join() === [editor, owner.principal].sort().join(), "one heading per principal");
+      await eventually("the admin can cancel in each group", async () => (await uploads.getByRole("button", { name: "Cancel" }).count()) === 3);
+    } finally {
+      for (const [who, upload] of [[s, a], [s, c], [owner, b]]) await rpc(who, "media.cancel", { upload });
+      await context.close();
+    }
+  });
+
+  await test("admin_cancels_another_principals_upload_on_usage_and_quota", async () => {
+    const owner = await browserSession(server.origin, "owner");
+    const own = await begin(owner, "same.pdf", 64);
+    const first = await begin(s, "same.pdf", 300000000);
+    const second = await begin(s, "same.pdf", 300000000);
+    const { page, context } = await openPage(`#/usage/${encodeURIComponent(editor)}`);
+    const uploads = page.locator("[data-surface=open-uploads]");
+    const row = (upload) => uploads.locator(`[data-upload="${upload}"]`);
+    async function confirm(upload, accept) {
+      let prompt;
+      page.once("dialog", async (dialog) => {
+        prompt = dialog.message();
+        if (accept) await dialog.accept(); else await dialog.dismiss();
+      });
+      await row(upload).getByRole("button", { name: "Cancel", exact: true }).click();
+      assert(prompt === `Cancel ${editor}’s upload of same.pdf?`, `confirm the exact file and principal: ${prompt}`);
+    }
+    const cancels = async () => (await sentCalls(page)).filter((c) => c.method === "media.cancel");
+    try {
+      const start = await page.evaluate(() => performance.timeOrigin);
+      const held = page.locator('[data-surface=quota-usage] [data-id="media.bytes"] [data-field=held]');
+      await eventually("two uploads held", async () => (await text(held)) === "+600 MB in flight" && (await row(first).count()) === 1);
+      await confirm(first, false);
+      assert(!(await cancels()).length && (await row(first).count()) === 1, "declining leaves the upload alone");
+      await confirm(first, true);
+      await eventually("the named person's upload and hold released", async () => (await row(first).count()) === 0 && (await text(held)) === "+300 MB in flight");
+      let sent = await cancels();
+      assert(sent.length === 1 && sent[0].params.upload === first && sent[0].params.principal === editor, "one cancel naming the owner");
+      assert(await page.evaluate(() => performance.timeOrigin) === start, "usage updated without reload");
+
+      await page.goto(`${server.origin}/app/#/quota`);
+      const table = page.locator("[data-surface=quota-table]");
+      await eventually("two principals in the table", async () => (await row(own).count()) === 1 && (await row(second).count()) === 1 && (await table.locator("[data-total]").count()) === 1);
+      const priorCancels = (await cancels()).length;
+      const before = (await sentCalls(page)).filter((c) => c.method === "quota.table").length;
+      const origin = await page.evaluate(() => performance.timeOrigin);
+      await confirm(second, true);
+      await eventually("the group disappears and the table refreshes", async () => (await row(second).count()) === 0 && !(await uploads.locator("h3").allTextContents()).includes(editor) && (await sentCalls(page)).filter((c) => c.method === "quota.table").length > before);
+      sent = (await cancels()).slice(priorCancels);
+      assert(sent.length === 1 && sent[0].params.upload === second && sent[0].params.principal === editor, "the table cancels the selected owner's file");
+      assert((await row(own).count()) === 1, "the other owner's file with the same name stays");
+      assert(!(await rpc(s, "media.open_uploads", {})).some((e) => e.type === "open_upload"), "both canceled on the service");
+      assert((await rpc(s, "quota.usage", {}))[0].sources.find((r) => r.source === "media.bytes").held === 0, "the uploader's holds are gone");
+      assert(await page.evaluate(() => performance.timeOrigin) === origin, "table updated without reload");
+    } finally {
+      for (const [who, upload] of [[s, first], [s, second], [owner, own]]) await rpc(who, "media.cancel", { upload });
+      await context.close();
+    }
+  });
+
+  await test("an_editor_sees_only_their_own_cancel_controls", async () => {
+    const owner = await browserSession(server.origin, "owner");
+    const own = await begin(s, "mine.pdf", 32);
+    const other = await begin(owner, "private.pdf", 32);
+    const { page, context } = await openAs(s, "#/usage");
+    try {
+      const uploads = page.locator("[data-surface=open-uploads]");
+      await eventually("their own cancel", async () => (await uploads.locator(`[data-upload="${own}"] button`).count()) === 1);
+      assert((await uploads.locator("[data-upload]").count()) === 1 && !(await uploads.locator(`[data-upload="${other}"]`).count()), "no foreign upload on the personal page");
+      for (const route of [`#/usage/${encodeURIComponent(owner.principal)}`, "#/quota"]) {
+        await page.goto(`${server.origin}/app/${route}`);
+        await eventually("the admin view is unavailable", async () => (await page.locator(".page-usage [data-refused], .page-quota [data-refused]").count()) === 1);
+        assert((await uploads.count()) === 0, "no foreign controls drawn");
+        assert(!(await sentCalls(page)).some((c) => c.method === "media.open_uploads" && (c.params.everyone || c.params.principal)), "no foreign list requested");
+      }
+    } finally {
+      await rpc(s, "media.cancel", { upload: own });
+      await rpc(owner, "media.cancel", { upload: other });
+      await context.close();
+    }
+  });
+
+  await test("an_admin_with_a_viewer_ceiling_sees_only_read_controls", async () => {
+    const owner = await browserSession(server.origin, "owner");
+    const upload = await begin(owner, "view-only.pdf", 50);
+    const { page, context } = await openPage("", { signedIn: false });
+    try {
+      const [limited] = await rpc(owner, "auth.login", { flow: { session: { ceiling: ["viewer@*"] } } });
+      assert(limited.type === "session" && limited.token, "the owner minted a viewer session");
+      await context.addCookies(owner.cookies);
+      // The shell uses its browser cookie. Forward its RPC frames as the actual
+      // restricted session, whose bearer can only ride a socket's upgrade.
+      await page.routeWebSocket(/.*/, (route) => {
+        const peer = connect(`ws://127.0.0.1:${server.ws}`, { Authorization: `Bearer ${limited.token}` });
+        route.onMessage(async (message) => (await peer).send(message));
+        route.onClose(async () => (await peer).close());
+        return peer.then((socket) => { socket.onmessage = (message) => route.send(message); });
+      });
+      await page.goto(`${server.origin}/app/#/usage`);
+      const row = page.locator(`[data-upload="${upload}"]`);
+      await eventually("the viewer can read their open upload", async () => (await row.count()) === 1);
+      assert((await row.getByRole("button", { name: "Cancel" }).count()) === 0, "the ceiling removes the cancel grant");
+      await page.goto(`${server.origin}/app/#/quota`);
+      await eventually("the restricted quota page", async () => (await page.locator(".page-quota [data-refused]").count()) === 1);
+      const calls = await sentCalls(page);
+      assert(!calls.some((c) => c.method === "quota.table" || (c.method === "media.open_uploads" && c.params.everyone)), "the ceiling applies to the page's requests");
+    } finally {
+      await context.close();
+      await rpc(owner, "media.cancel", { upload });
+    }
+  });
+
+  await test("delegating_quota_set_keeps_foreign_uploads_private", async () => {
+    const owner = await browserSession(server.origin, "owner");
+    const original = (await rpc(owner, "auth.roles", {})).find((r) => r.role === "editor");
+    assert(original && !original.all, "the editor's editable grants");
+    const target = devPrincipal("quota-cap-holder");
+    const params = { principal: target, source: "tickets.bytes" };
+    const other = await begin(owner, "restricted.pdf", 32);
+    let context;
+    try {
+      const grants = [...new Set([...original.grants, "quota.table", "quota.set", "media.cancel"])];
+      assert((await rpc(owner, "auth.role_set", { role: "editor", grants }))[0]?.type === "role", "table and cap editing delegated");
+      assert((await rpc(s, "quota.set", { ...params, cap: "500" }))[0]?.type === "allowance", "editor really can set an ordinary cap");
+      const opened = await openAs(s, `#/usage/${encodeURIComponent(owner.principal)}`);
+      context = opened.context;
+      const { page } = opened;
+      await eventually("delegated usage can be read", async () => (await page.locator('[data-surface=quota-usage] [data-id="media.bytes"]').count()) === 1);
+      assert((await page.locator("[data-surface=open-uploads]").count()) === 0, "no foreign file on the person's usage page");
+      assert(!(await sentCalls(page)).some((c) => c.method === "media.open_uploads" && c.params.principal), "no named upload query");
+      await page.goto(`${server.origin}/app/#/quota`);
+      const person = page.locator(`[data-surface=quota-table] [data-id="${target}"]`);
+      const ordinary = person.locator('[data-cell="tickets.bytes"] [data-action="quota.set"]');
+      await eventually("ordinary cap can be edited", async () => (await ordinary.count()) === 1 && await ordinary.isEnabled());
+      assert((await page.locator("[data-surface=open-uploads]").count()) === 0, "no foreign files or cancel controls in the table");
+      assert(!(await sentCalls(page)).some((c) => c.method === "media.open_uploads" && c.params.everyone), "no request for everyone's uploads");
+      const uploadCap = person.locator('[data-cell="media.uploads"] [data-action="quota.set"]');
+      assert(await uploadCap.isDisabled(), "an upload limit is editable only by a global admin");
+    } finally {
+      await context?.close();
+      await rpc(owner, "quota.set", { ...params, cap: "clear" });
+      assert((await rpc(owner, "auth.role_set", { role: "editor", grants: original.grants }))[0]?.type === "role", "original role restored");
+      await rpc(owner, "media.cancel", { upload: other });
+    }
+  });
+
+  await test("quota_edits_the_open_upload_limit_in_place", async () => {
+    const upload = await begin(s, "report.pdf", 80);
+    const { page, context } = await openPage("#/quota");
+    try {
+      const cell = page.locator(`[data-id="${editor}"] [data-cell="media.uploads"]`);
+      await eventually("one upload open", async () => (await text(cell.locator("[data-field=used]"))) === "1");
+      await cell.getByRole("button").click();
+      const input = cell.locator("[data-cap-input]");
+      await input.fill("8");
+      await input.press("Enter");
+      await eventually("limit updated", async () => (await text(cell.getByRole("button"))) === "8");
+      await page.goto(`${server.origin}/app/#/usage/${encodeURIComponent(editor)}`);
+      const row = page.locator('[data-surface=quota-usage] [data-id="media.uploads"]');
+      await eventually("personal usage shows the new allowance", async () => (await text(row.locator("[data-field=cap]"))) === "8");
+      assert(await text(row.locator("[data-field=used]")) === "1", "the count of current uploads");
+      assert(await row.getAttribute("data-window") === "open", "open now");
+      assert(await text(row.locator("[data-field=from]")) === "personal cap", "own allowance");
+    } finally {
+      sy("quota", "set", "--principal", editor, "--source", "media.uploads", "--cap", "clear");
+      await rpc(s, "media.cancel", { upload });
+      await context.close();
+    }
+  });
+
   await test("usage_page_a_bar_per_source", async () => {
     const { page, context } = await openAs(s, "#/usage");
     const root = page.locator("[data-surface=quota-usage]");
     try {
-      await eventually("a row per source", async () => (await root.locator("[data-id]").count()) === 11);
+      await eventually("a row per source", async () => (await root.locator("[data-id]").count()) === 12);
       const tickets = root.locator('[data-id="tickets.bytes"]');
       // V2-40: one 4,321-byte ticket is kept twice — its current body (the
       // tickets row) and its first revision's copy (revision_bodies) — 8.6 KB.
@@ -213,7 +459,7 @@ export default async (ctx) => {
       assert(above, "above the person's own");
       // An admin looking at another person: the section too.
       await page.goto(`${server.origin}/app/#/usage/${encodeURIComponent(editor)}`);
-      await eventually("the editor's usage", async () => (await page.locator("[data-surface=quota-usage] [data-id]").count()) === 11, 5_000);
+      await eventually("the editor's usage", async () => (await page.locator("[data-surface=quota-usage] [data-id]").count()) === 12, 5_000);
       await eventually("and the system's", async () => (await root.locator("[data-total]").count()) === 1, 5_000);
       await shoot(page, "usage-admin");
     } finally {
@@ -224,9 +470,9 @@ export default async (ctx) => {
   await test("usage_page_shows_no_one_else_the_whole_system", async () => {
     const { page, context } = await openAs(s, "#/usage");
     try {
-      await eventually("their own usage", async () => (await page.locator("[data-surface=quota-usage] [data-id]").count()) === 11, 5_000);
-      await eventually("the roles asked", async () => (await sentCalls(page)).some((c) => c.method === "auth.requires" && c.params.method === "quota.table"), 5_000);
-      await eventually("who they are asked", async () => (await sentCalls(page)).some((c) => c.method === "auth.whoami"), 5_000);
+      await eventually("their own usage", async () => (await page.locator("[data-surface=quota-usage] [data-id]").count()) === 12, 5_000);
+      await eventually("the caller’s effective quota grants asked", async () => (await sentCalls(page)).some((c) => c.method === "quota.schema"), 5_000);
+      await eventually("who they are asked", async () => (await sentCalls(page)).some((c) => c.method === "members.mine"), 5_000);
       await page.waitForTimeout(500);
       assert((await page.locator("[data-surface=quota-total]").count()) === 0, "no whole-system section");
       assert(!(await sentCalls(page)).some((c) => c.method === "quota.table"), "quota.table never asked");
@@ -302,7 +548,8 @@ export default async (ctx) => {
     assert((await history({ days: 7 })).filter((e) => e.type === "point").length === 7 * 11, "their own: every source, every day");
     const { page, context } = await openAs(s, `#/usage/${encodeURIComponent(owner)}`);
     try {
-      await eventually("refused on the page", async () => (await page.locator("[data-surface=quota-history] [data-refused]").count()) === 1, 5_000);
+      await eventually("refused on the page", async () => (await page.locator(".page-usage [data-refused]").count()) === 1, 5_000);
+      assert(!(await sentCalls(page)).some((c) => ["quota.history", "quota.usage", "media.open_uploads"].includes(c.method)), "no private request sent");
       assert((await page.locator("[data-surface=quota-history] [data-series]").count()) === 0, "no line drawn");
     } finally {
       await context.close();
@@ -312,7 +559,8 @@ export default async (ctx) => {
   await test("quota_table_is_an_admins", async () => {
     const { page, context } = await openAs(s, "#/quota");
     try {
-      await eventually("refused", async () => (await page.locator("[data-surface=quota-table] [data-refused]").count()) === 1);
+      await eventually("refused", async () => (await page.locator(".page-quota [data-refused]").count()) === 1);
+      assert(!(await sentCalls(page)).some((c) => ["quota.table", "media.open_uploads"].includes(c.method)), "no admin request sent");
     } finally {
       await context.close();
     }

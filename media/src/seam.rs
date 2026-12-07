@@ -85,6 +85,13 @@ impl Seam {
         menger_notes::seam::may(service, caller.clone(), note, role).await
     }
 
+    /// Signed-in admission lets anyone reach cancel. This check requires a
+    /// role that grants media.cancel within the caller's session ceiling.
+    pub(crate) fn may_cancel(&self, caller: &AuthContext) -> bool {
+        self.service().is_some_and(|service| service.gate().is_some_and(|gate|
+            gate.check(Some(caller), &plexus_rpc::auth_core::grants::Grant::new("media.cancel"), None).is_ok()))
+    }
+
     /// Whether `caller` holds `grant` (a method's dotted path, `media.get`)
     /// on `*`, as the running service's gate answers it now — what an image
     /// put with no ticket is answered to besides its putter. KEEL-48: the

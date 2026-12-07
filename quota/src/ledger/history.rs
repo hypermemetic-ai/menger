@@ -11,7 +11,7 @@
 //! source, marked `estimate` — what the stores keep now, laid back along
 //! when it was written; what was deleted since is not in it.
 
-use super::{known, Ledger, LedgerError};
+use super::{counted_source, known, Ledger, LedgerError};
 use crate::sources::{self, Window};
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -91,7 +91,7 @@ impl Ledger {
         let start = today - n as i64 + 1;
         let conn = self.lock();
         let mut out = Vec::new();
-        for src in sources::SOURCES.iter().filter(|s| source.is_none_or(|w| w == s.name)) {
+        for src in sources::SOURCES.iter().filter(|s| s.window != Window::Open && source.is_none_or(|w| w == s.name)) {
             let mut sum = vec![(0u64, false); n];
             let mut stmt = conn.prepare_cached(
                 "SELECT principal, day, used, estimate FROM history WHERE source = ?1 AND day <= ?2 AND (?3 IS NULL OR principal = ?3) ORDER BY principal, day",
@@ -115,7 +115,7 @@ impl Ledger {
     /// ledger counted it (or today) is kept as an estimate; a day kept
     /// already is left. How many points were written.
     pub fn backfill(&self, principal: &str, source: &str, cumulative: &[(i64, u64)], now: i64) -> Result<usize, LedgerError> {
-        known(source)?;
+        counted_source(source)?;
         let today = now.div_euclid(DAY);
         let mut conn = self.lock();
         let tx = conn.transaction()?;
@@ -152,13 +152,13 @@ fn fill(sum: &mut [(u64, bool)], rows: impl Iterator<Item = (i64, u64, bool)>, s
             match window {
                 Window::Total => cur = (u, e),
                 Window::Day if d == day => today = Some((u, e)),
-                Window::Day => {}
+                Window::Day | Window::Open => {}
             }
             rows.next();
         }
         let (u, e) = match window {
             Window::Total => cur,
-            Window::Day => today.unwrap_or((0, false)),
+            Window::Day | Window::Open => today.unwrap_or((0, false)),
         };
         slot.0 += u;
         slot.1 |= e && u > 0;
@@ -210,7 +210,10 @@ mod tests {
             l.commit_at(&r.ticket, None, at(d)).unwrap();
         }
         let pts = l.history(&Whose::One("key:a".into()), None, 5, at(d0 + 3)).unwrap();
-        assert_eq!(pts.len(), 5 * sources::SOURCES.len(), "every source, every day");
+        for source in sources::SOURCES {
+            let days = if source.window == Window::Open { 0 } else { 5 };
+            assert_eq!(of(&pts, source.name).len(), days, "history of {}", source.name);
+        }
         assert_eq!(of(&pts, "media.bytes"), vec![(d0 - 1, 0, false), (d0, 100, false), (d0 + 1, 100, false), (d0 + 2, 150, false), (d0 + 3, 120, false)]);
         assert_eq!(of(&pts, "media.fetch.calls").iter().map(|p| p.1).collect::<Vec<_>>(), vec![0, 1, 0, 1, 0]);
         let all = l.history(&Whose::Everyone, Some("media.bytes"), 3, at(d0 + 3)).unwrap();

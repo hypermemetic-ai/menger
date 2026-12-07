@@ -7,7 +7,7 @@
 //! after.
 
 use crate::activation::MediaActivation;
-use crate::allowance::{source, Allowance};
+use crate::allowance::{settle, source, Allowance};
 use crate::caller::Caller;
 use crate::image::MediaEvent;
 use crate::kinds;
@@ -16,9 +16,16 @@ use crate::store::{MediaStore, Owner, StoreError, UPLOAD_TTL};
 use menger_notes::seam::Answer as NoteAnswer;
 use menger_notes::NoteId;
 use crate::vocab::{FileName, MediaData, MediaHash, UploadId, WebUrl};
+use menger_tickets_api::access::ADMINISTER;
 use menger_tickets_api::members::Role;
 use menger_tickets_api::vocab::TicketRef;
 use std::sync::{Arc, RwLock, Weak};
+
+/// Once a write has started, finish its blob, database and quota work
+/// even if the client stops reading the reply.
+pub(crate) async fn writing(f: impl std::future::Future<Output = MediaEvent> + Send + 'static) -> MediaEvent {
+    tokio::spawn(f).await.unwrap_or_else(|e| MediaEvent::Error { message: format!("upload task failed: {e}") })
+}
 
 /// `not_found` for the ticket `t` names.
 fn no_ticket(t: &TicketRef) -> MediaEvent {
@@ -62,16 +69,6 @@ async fn owner(seam: &Seam, user: &Caller, ticket: Option<&TicketRef>, note: Opt
         Ok(Answer::Held(id)) => Ok(Owner::Ticket(id)),
         Ok(Answer::NotHeld | Answer::NotFound) => Err(no_ticket(t)),
         Err(message) => Err(MediaEvent::Error { message: format!("{message} (nothing was kept)") }),
-    }
-}
-
-/// V2-69: commits `id` — the kept file's bytes — when the put made the file
-/// the putter's (`charged`: new to them, though another may keep it too),
-/// else releases it.
-async fn settle(allowance: &dyn Allowance, id: &str, put: Option<&crate::store::Put>) {
-    match put {
-        Some(p) if p.charged => allowance.commit(id, Some(p.info.bytes)).await,
-        _ => allowance.release(id).await,
     }
 }
 
@@ -231,6 +228,36 @@ pub(crate) async fn usage(me: MediaActivation, user: Caller, (principal, everyon
     }]
 }
 
+/// A signed-in caller sees their own uploads. Choosing a principal or
+/// asking for everyone requires admin on every data scope.
+pub(crate) async fn open_uploads(me: MediaActivation, user: Caller, principal: Option<String>, everyone: bool) -> Vec<MediaEvent> {
+    if (everyone || principal.is_some()) && me.seam.held_everywhere(user.context(), ADMINISTER) != Some(true) {
+        return vec![MediaEvent::Error { message: "listing a named principal's uploads, or everyone's, is an admin of *'s".into() }];
+    }
+    let whose = if everyone { None } else { Some(principal.unwrap_or_else(|| user.principal().to_string())) };
+    match me.store.open_uploads(whose).await {
+        Ok(rows) => {
+            let held = rows.iter().filter(|r| r.held == Some(true)).count();
+            let principals = everyone.then(|| rows.iter().map(|r| &r.principal).collect::<std::collections::HashSet<_>>().len());
+            let end = MediaEvent::End { uploads: rows.len(), held, principals };
+            rows.into_iter().map(MediaEvent::OpenUpload).chain(std::iter::once(end)).collect()
+        }
+        Err(e) => vec![MediaEvent::Error { message: e.to_string() }],
+    }
+}
+
+pub(crate) async fn cancel(me: MediaActivation, user: Caller, upload: UploadId, principal: Option<String>) -> MediaEvent {
+    let actor = user.principal();
+    let owner = principal.as_deref().unwrap_or(actor);
+    if !me.seam.may_cancel(user.context()) || (owner != actor && me.seam.held_everywhere(user.context(), ADMINISTER) != Some(true)) {
+        return no_upload(upload.as_str());
+    }
+    match me.store.cancel(upload.as_str(), actor, owner, me.allowance().as_ref()).await {
+        Ok((received, released)) => MediaEvent::Canceled { upload: upload.into_string(), principal: owner.to_owned(), received, released },
+        Err(e) => said(e, || no_upload(upload.as_str())),
+    }
+}
+
 /// `media.begin`: a new upload, its size held against the caller's
 /// allowance — or the caller's own upload again, from what it has.
 pub(crate) async fn begin(me: MediaActivation, user: Caller, ticket: Option<TicketRef>, note: Option<NoteId>, name: Option<FileName>, size: Option<u64>, upload: Option<UploadId>) -> MediaEvent {
@@ -256,7 +283,7 @@ pub(crate) async fn begin(me: MediaActivation, user: Caller, ticket: Option<Tick
         Ok(r) => r,
         Err(d) => return d.into(),
     };
-    match me.store.begin(on, name.map(FileName::into_string), size, me.max_upload, user.principal().to_string(), Some(held.id.clone())).await {
+    match me.store.begin_with_expiry(on, name.map(FileName::into_string), size, me.max_upload, user.principal().to_string(), Some(held.id.clone()), held.expires).await {
         Ok(b) => answer(b),
         Err(e) => {
             allowance.release(&held.id).await;
@@ -283,14 +310,8 @@ pub(crate) async fn chunk(me: MediaActivation, user: Caller, upload: UploadId, o
 /// `media.finish`: the caller's upload kept; its reservation committed when
 /// the bytes are new, released when they were kept already or refused.
 pub(crate) async fn finish(me: MediaActivation, user: Caller, upload: UploadId) -> MediaEvent {
-    let allowance = me.allowance();
-    match me.store.finish(upload.as_str(), user.principal()).await {
-        Ok(done) => {
-            if let Some(id) = &done.reservation {
-                settle(allowance.as_ref(), id, Some(&done.put)).await;
-            }
-            MediaEvent::stored(done.put.info, done.put.duplicate)
-        }
+    match me.store.finish_with(upload.as_str(), user.principal(), me.allowance().as_ref()).await {
+        Ok(done) => MediaEvent::stored(done.put.info, done.put.duplicate),
         // An incomplete upload keeps its reservation; any other refusal
         // dropped the upload, and so its hold.
         Err(StoreError::Refused(p @ crate::image::Problem::Incomplete { .. })) => p.into(),

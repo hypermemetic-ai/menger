@@ -41,9 +41,10 @@
     status = "live";
   }
   load();
+  b.on("media.uploads_changed", load);
 
   const NAMES = {
-    "media.bytes": "files kept", "media.fetch.bytes": "fetched today", "media.fetch.calls": "fetches today",
+    "media.bytes": "files kept", "media.uploads": "open uploads", "media.fetch.bytes": "fetched today", "media.fetch.calls": "fetches today",
     "media.egress.bytes": "served today", "notes.bytes": "notes", "notes.count": "notes made",
     "tickets.bytes": "tickets", "tickets.count": "tickets made", "questions.count": "questions asked",
     "code.bytes": "code kept",
@@ -60,7 +61,7 @@
   }
   const short = (p) => (p.length > 26 ? p.slice(0, 14) + "…" + p.slice(-8) : p);
   const unitOf = (s) => (s.unit === "bytes" ? "bytes" : "a count");
-  const windowOf = (s) => (s.window === "day" ? "today (UTC)" : "kept");
+  const windowOf = (s) => (s.window === "day" ? "today (UTC)" : s.window === "open" ? "open now" : "kept");
 </script>
 
 <section class="quota-total" data-surface="quota-total">

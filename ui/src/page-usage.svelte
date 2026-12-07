@@ -1,33 +1,36 @@
 <!-- V2-31: a person's usage page — #/usage (yours), #/usage/:principal (an admin's look at another): quota-usage and the palette. SV-4: real Svelte (svelte/1), page-usage.rhx's port (ui/retired-rhx/).
-     V2-68: above it, for an admin of `*` — `quota.table`'s roles (`auth.requires`) held on `*`
-     (`auth.whoami`'s memberships), as app-top decides an editor — quota-total, the whole system's;
-     anyone else's page places nothing and asks no `quota.table`.
+     V2-68: the caller's quota schema says whether it may ask the whole system's table.
+     V2-77: under the usage, open-uploads — the reader's open uploads (an admin's look: that principal's), each with a cancel where the caller may.
      V2-70: below the person's own, quota-history — their consumption over time (the system's is in quota-total). -->
 <script module>
-  export const uses = ["auth.requires", "auth.whoami"];
+  export const uses = ["quota.schema", "media.schema", "members.mine"];
 </script>
 
 <script>
-  import { live } from "plexus-ui/host";
+  import { quotaAccess } from "./quota-usage.svelte";
+  import OpenUploads from "plexus-ui:open-uploads";
   import QuotaUsage from "plexus-ui:quota-usage";
   import QuotaTotal from "plexus-ui:quota-total";
   import QuotaHistory from "plexus-ui:quota-history";
   let { principal = null } = $props();
 
-  // V2-68: who may see everyone's — quota.table's roles, one held on *.
-  const needs = live({ snapshot: "auth.requires", params: { method: "quota.table" }, key: "method", on: {} });
-  const door = live({ snapshot: "auth.whoami", params: {}, key: "principal", on: {} });
-  const admin = $derived.by(() => {
-    const roles = needs.rows.find((r) => r.method === "quota.table")?.roles ?? [];
-    return (door.rows[0]?.memberships ?? []).some((m) => m.scope === "*" && roles.includes(m.role));
-  });
+  const access = quotaAccess();
+  const own = $derived(!principal || principal === access.principal);
+  const mayReadUsage = $derived(own || access.maySet);
 </script>
 
 <section class="page page-usage">
   <header class="page-title"><h1>usage</h1></header>
-  {#if admin}<QuotaTotal/>{/if}
-  <QuotaUsage {principal}/>
-  <QuotaHistory {principal}/>
+  {#if access.table && access.maySet}<QuotaTotal/>{/if}
+  {#if mayReadUsage}<QuotaUsage {principal}/>{/if}
+  {#if own || access.admin}
+    <OpenUploads principal={own ? null : principal} cancelable={access.mayCancel || null}/>
+  {/if}
+  {#if mayReadUsage}
+    <QuotaHistory {principal}/>
+  {:else if access.ready && !access.admin}
+    <p class="page-title" data-refused="">Only an admin of everything can see someone else's usage.</p>
+  {/if}
   <div data-slot="palette"></div>
 </section>
 

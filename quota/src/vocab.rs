@@ -12,9 +12,9 @@ pub struct SourceUse {
     pub source: String,
     /// bytes | count | calls.
     pub unit: String,
-    /// total | day (a day's counter starts at nothing each UTC day).
+    /// total | day | open (the number of live reservations).
     pub window: String,
-    /// Committed so far (in this window).
+    /// Committed so far, or the current count for an open window.
     pub used: u64,
     /// Reserved, not yet committed (an upload in flight).
     pub held: u64,
@@ -35,7 +35,9 @@ pub enum QuotaEvent {
     /// `reserve` refused: `used` (with what is reserved) + `asked` would pass `cap`. Nothing held.
     OverAllowance { source: String, used: u64, cap: u64, asked: u64, message: String },
     /// `reserve` refused: `open` reservations of `source` in flight, at most `max` at once.
-    TooManyAtOnce { source: String, open: u32, max: u32, message: String },
+    /// `from` names the effective allowance. `expires` is the earliest expiry
+    /// in unix seconds, or null when the cap is zero and nothing is held.
+    TooManyAtOnce { source: String, open: u32, max: u32, from: String, expires: Option<i64>, message: String },
     /// `reserve` refused: the data disk is past the full line. Nothing held.
     BoxFull { used_percent: f64, full_percent: f64, message: String },
     /// `commit`'s answer: `amount` counted; `used` after it.
@@ -74,7 +76,7 @@ impl From<crate::Refusal> for QuotaEvent {
         let message = r.to_string();
         match r {
             crate::Refusal::OverAllowance { source, used, cap, asked } => QuotaEvent::OverAllowance { source, used, cap, asked, message },
-            crate::Refusal::TooManyAtOnce { source, open, max } => QuotaEvent::TooManyAtOnce { source, open, max, message },
+            crate::Refusal::TooManyAtOnce { source, open, max, from, expires } => QuotaEvent::TooManyAtOnce { source, open, max, from, expires, message },
             crate::Refusal::BoxFull { used_percent, full_percent } => QuotaEvent::BoxFull { used_percent, full_percent, message },
             crate::Refusal::UnknownSource { .. } | crate::Refusal::Failed(_) => QuotaEvent::Error { message },
         }
@@ -128,7 +130,7 @@ fn source(t: &str) -> Result<String, String> {
 }
 
 text_type!(
-    /// A source by name: media.bytes, media.fetch.bytes, media.fetch.calls, media.egress.bytes, notes.bytes, notes.count, tickets.bytes, tickets.count, questions.count, code.bytes, logs.bytes.
+    /// A source by name: media.bytes, media.uploads, media.fetch.bytes, media.fetch.calls, media.egress.bytes, notes.bytes, notes.count, tickets.bytes, tickets.count, questions.count, code.bytes, logs.bytes.
     SourceName,
     source
 );
@@ -138,7 +140,7 @@ fn cap(t: &str) -> Result<String, String> {
     if t.eq_ignore_ascii_case("clear") || t.eq_ignore_ascii_case("inherit") {
         return Ok("clear".into());
     }
-    crate::plan::parse_cap(t).map(|_| t.to_string())
+    crate::plan::parse_cap(t).map(|_| t.to_string()).map_err(|e| format!("{e}. {}", crate::ledger::LedgerError::InvalidUploadCap))
 }
 
 text_type!(

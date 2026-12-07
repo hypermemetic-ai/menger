@@ -61,7 +61,8 @@ impl QuotaActivation {
     /// `principal` holds `amount` of `source` against their cap. One
     /// transaction: used + reserved + `amount` within the cap, else
     /// `over_allowance { source, used, cap, asked }`; `too_many_at_once`
-    /// past the source's limit on reservations in flight (uploads: 2);
+    /// at the effective limit (media.uploads for media.bytes), with open, max,
+    /// from, and the earliest expiry in unix seconds (expires);
     /// `box_full` once the data disk is past the plan's full line — each
     /// with nothing held. Admins of `*` and the operator are never capped.
     /// The hold expires (the plan's hold time, an hour) unless committed or
@@ -126,7 +127,7 @@ impl QuotaActivation {
     /// UTC day), used, held (reserved, not yet committed), cap (none:
     /// unlimited) and `from` — own, team:<name>, default, or exempt.
     /// `bytes` is what the principal stores: its byte sources counted for
-    /// good. Anyone signed in, for themselves.
+    /// good. media.uploads counts live media.bytes reservations. Anyone signed in, for themselves.
     #[plexus_rpc::macros::method(group = "read", example(note = "mine", params = r#"{}"#))]
     pub async fn usage(
         &self,
@@ -137,7 +138,7 @@ impl QuotaActivation {
         futures::stream::once(crate::streams::usage(self.clone(), user, principal.map(PrincipalName::into_string)))
     }
 
-    /// Your consumption over time: a point per source per UTC day, oldest first, then end; an admin of * names anyone, or everyone (the system's sum per day).
+    /// Your consumption over time: a point per historical source per UTC day, oldest first, then end; an admin of * names anyone, or everyone (the system's sum per day).
     ///
     /// V2-70: one `point { day, source, used, estimate }` per source (or
     /// only `source`) per day of the last `days` (90 unless said; at most
@@ -191,7 +192,9 @@ impl QuotaActivation {
     ///
     /// Exactly one of `principal`, `team`, `default: true`. A principal's
     /// own allowance wins; else their teams' largest; else the default.
-    /// `clear` removes it (it falls back; a default cleared is unlimited).
+    /// For media.uploads give a whole number from 0 to 16. A clear falls back
+    /// to the next allowance. Clearing its default restores the plan’s original
+    /// upload limit. Other sources accept unlimited when the default is cleared.
     /// A cap below what is used blocks new writes of the source and
     /// deletes nothing. Yields `allowance { holder, source, cap, cleared }`.
     #[plexus_rpc::macros::method(
@@ -211,7 +214,7 @@ impl QuotaActivation {
         default: Option<bool>,
         /// The source, e.g. media.bytes.
         source: SourceName,
-        /// unlimited | a number | a number with a unit (2 GB) | clear.
+        /// For media.uploads, 0 to 16 or clear. Other sources take unlimited, a number, a number with a unit (2 GB), or clear.
         cap: CapText,
     ) -> impl Stream<Item = QuotaEvent> + Send + 'static {
         let who = (principal.map(PrincipalName::into_string), team.map(TeamRef::into_string), default.unwrap_or(false));

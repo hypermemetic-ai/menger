@@ -30,7 +30,8 @@
 //! holds its image's bytes in `data`, read from there. `unfurls` keeps what
 //! a link unfurled to, for a day.
 
-use crate::image::{self, MediaInfo, Problem};
+use crate::allowance::{settle, Allowance, Unlimited};
+use crate::image::{self, MediaInfo, OpenUpload, Problem};
 use crate::kinds;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::{Path, PathBuf};
@@ -73,6 +74,8 @@ pub const TABLES: &str = "
             received    INTEGER NOT NULL DEFAULT 0,
             at          INTEGER NOT NULL,
             reservation TEXT,
+            began       INTEGER,
+            held_until  INTEGER,
             finishing   INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS unfurls (
@@ -206,6 +209,8 @@ pub enum StoreError {
     NotFound(String),
     /// The file.
     Db(String),
+    /// Quota settlement failed after dropping the upload.
+    Allowance(String),
 }
 
 impl std::fmt::Display for StoreError {
@@ -213,6 +218,7 @@ impl std::fmt::Display for StoreError {
         match self {
             StoreError::Refused(p) => write!(f, "{p} (nothing was kept)"),
             StoreError::NotFound(h) => write!(f, "no file {h}"),
+            StoreError::Allowance(e) => write!(f, "the upload was dropped, but its reservation could not be released: {e}"),
             StoreError::Db(e) => write!(f, "the media file: {e}"),
         }
     }
@@ -305,12 +311,19 @@ impl MediaStore {
                 conn.execute_batch(&format!("ALTER TABLE media ADD COLUMN {column} {decl}"))?;
             }
         }
+        let columns: Vec<String> = conn.prepare("SELECT name FROM pragma_table_info('uploads')")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        for column in ["began", "held_until"] {
+            if !columns.iter().any(|c| c == column) {
+                conn.execute_batch(&format!("ALTER TABLE uploads ADD COLUMN {column} INTEGER"))?;
+            }
+        }
         // A finish the process died in the middle of is unfinished again.
         conn.execute("UPDATE uploads SET finishing = 0", [])?;
         if !had {
             tracing::info!("media:     {} (new: the tables made, empty)", path.display());
         }
-        Ok(Self { conn: Mutex::new(conn), path: path.to_path_buf(), blobs, hashing: Mutex::new(HashMap::new()), writing: Mutex::new(HashMap::new()) })
+        let writing = conn.prepare("SELECT id FROM uploads")?.query_map([], |r| Ok((r.get(0)?, Arc::default())))?.collect::<Result<_, _>>()?;
+        Ok(Self { conn: Mutex::new(conn), path: path.to_path_buf(), blobs, hashing: Mutex::new(HashMap::new()), writing: Mutex::new(writing) })
     }
 
     /// The file it keeps.
@@ -331,8 +344,8 @@ impl MediaStore {
         self.hashing.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    fn writer(&self, upload: &str) -> Arc<tokio::sync::Mutex<()>> {
-        self.writing.lock().unwrap_or_else(|p| p.into_inner()).entry(upload.to_string()).or_default().clone()
+    fn writer(&self, upload: &str) -> Result<Arc<tokio::sync::Mutex<()>>, StoreError> {
+        self.writing.lock().unwrap_or_else(|p| p.into_inner()).get(upload).cloned().ok_or_else(|| StoreError::NotFound(upload.to_string()))
     }
 
     fn done_writing(&self, upload: &str) {
@@ -410,6 +423,11 @@ impl MediaStore {
     /// `put_by`, its bytes held under `reservation` (the allowance's). `size`
     /// is checked against `max` only when the server names one.
     pub async fn begin(self: &Arc<Self>, owner: Owner, name: Option<String>, size: u64, max: Option<u64>, put_by: String, reservation: Option<String>) -> Result<Begun, StoreError> {
+        self.begin_with_expiry(owner, name, size, max, put_by, reservation, None).await
+    }
+
+    /// Begin with the reservation expiry the allowance returned.
+    pub(crate) async fn begin_with_expiry(self: &Arc<Self>, owner: Owner, name: Option<String>, size: u64, max: Option<u64>, put_by: String, reservation: Option<String>, expires: Option<i64>) -> Result<Begun, StoreError> {
         if size == 0 {
             return Err(StoreError::Refused(Problem::Empty));
         }
@@ -420,22 +438,81 @@ impl MediaStore {
         let id = uuid::Uuid::new_v4().simple().to_string();
         self.blobs.begin_upload(&id).await?;
         let upload = id.clone();
+        self.writing.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone(), Arc::default());
+        self.hashing().insert(id.clone(), (<sha2::Sha256 as sha2::Digest>::new(), 0));
         let made = self
             .blocking(move |conn| {
                 let (ticket, principal) = owner.columns();
                 conn.execute(
-                    "INSERT INTO uploads (id, ticket, principal, put_by, name, size, at, reservation) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                    params![upload, ticket, principal, put_by, name, size as i64, now(), reservation],
+                    "INSERT INTO uploads (id, ticket, principal, put_by, name, size, at, began, reservation, held_until) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9)",
+                    params![upload, ticket, principal, put_by, name, size as i64, now(), reservation, expires],
                 )?;
                 Ok(())
             })
             .await;
         if let Err(e) = made {
+            self.done_writing(&id);
             let _ = self.blobs.abort(&id).await;
             return Err(e);
         }
-        self.hashing().insert(id.clone(), (<sha2::Sha256 as sha2::Digest>::new(), 0));
         Ok(Begun { upload: id, size, received: 0, new: true })
+    }
+
+    /// The open uploads for one principal, or for everyone in principal order.
+    pub async fn open_uploads(self: &Arc<Self>, principal: Option<String>) -> Result<Vec<OpenUpload>, StoreError> {
+        self.blocking(move |conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, put_by, ticket, principal, name, size, received, began, at, held_until, reservation IS NOT NULL FROM uploads
+                 WHERE (?1 IS NULL OR put_by = ?1) AND finishing = 0 ORDER BY put_by, began, rowid",
+            )?;
+            let now = now();
+            let rows = stmt.query_map([principal], |r| {
+                let owner = Owner::of(r.get(2)?, r.get(3)?);
+                let (ticket, note) = match owner {
+                    Owner::Ticket(t) => (Some(t), None),
+                    Owner::Note(n) => (None, Some(n)),
+                    _ => (None, None),
+                };
+                let began: Option<i64> = r.get(7)?;
+                let touched: i64 = r.get(8)?;
+                let held_until: Option<i64> = r.get::<_, Option<i64>>(9)?.filter(|t| *t > now);
+                let has_reservation: bool = r.get(10)?;
+                let held = if began.is_none() && has_reservation { None } else { Some(held_until.is_some()) };
+                Ok(OpenUpload {
+                    upload: r.get(0)?, principal: r.get(1)?, ticket, note, name: r.get(4)?,
+                    size: r.get(5)?, received: r.get(6)?, began, touched,
+                    held, held_until, drops_at: touched + UPLOAD_TTL,
+                })
+            })?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        }).await
+    }
+
+    /// Drop a part under the same lock as its chunk and finish. Keep the
+    /// row until abort succeeds so the caller can retry an I/O failure.
+    pub async fn cancel(self: &Arc<Self>, upload: &str, actor: &str, owner: &str, allowance: &dyn Allowance) -> Result<(u64, u64), StoreError> {
+        let writer = self.writer(upload)?;
+        let _one = writer.lock().await;
+        let (id, who) = (upload.to_string(), owner.to_string());
+        let (received, reservation, name, size): (u64, Option<String>, Option<String>, u64) = self.blocking(move |conn| {
+            conn.query_row("SELECT received, reservation, name, size FROM uploads WHERE id = ?1 AND put_by = ?2 AND finishing = 0",
+                params![id, who], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?.ok_or(StoreError::NotFound(id))
+        }).await?;
+        self.blobs.abort(upload).await?;
+        let id = upload.to_string();
+        self.blocking(move |conn| {
+            if conn.execute("DELETE FROM uploads WHERE id = ?1", [&id])? == 0 {
+                return Err(StoreError::NotFound(id));
+            }
+            Ok(())
+        }).await?;
+        tracing::info!(actor, owner, upload, name = name.as_deref().unwrap_or(""), size, "canceled upload");
+        let released = match reservation {
+            Some(id) => allowance.release_amount(&id).await.map_err(StoreError::Allowance),
+            None => Ok(0),
+        };
+        self.done_writing(upload);
+        Ok((received, released?))
     }
 
     /// EDITOR-10: the caller's upload `upload` again, after a dropped
@@ -461,7 +538,7 @@ impl MediaStore {
         if bytes.is_empty() {
             return Err(StoreError::Refused(Problem::Empty));
         }
-        let writer = self.writer(upload);
+        let writer = self.writer(upload)?;
         let _one = writer.lock().await;
         let (id, who) = (upload.to_string(), by.to_string());
         let row = self
@@ -505,8 +582,13 @@ impl MediaStore {
     /// under that hash — dropped, when those bytes are kept already. The
     /// row is written and the upload gone.
     pub async fn finish(self: &Arc<Self>, upload: &str, by: &str) -> Result<Finished, StoreError> {
+        self.finish_with(upload, by, &Unlimited).await
+    }
+
+    /// The service's finish holds the writer through quota settlement.
+    pub(crate) async fn finish_with(self: &Arc<Self>, upload: &str, by: &str, allowance: &dyn Allowance) -> Result<Finished, StoreError> {
         let (id, who) = (upload.to_string(), by.to_string());
-        let writer = self.writer(upload);
+        let writer = self.writer(upload)?;
         let _one = writer.lock().await;
         let row = self
             .blocking(move |conn| {
@@ -531,16 +613,22 @@ impl MediaStore {
             Ok(f) => f,
             Err(e) => {
                 let _ = self.blobs.abort(upload).await;
+                self.blocking(move |conn| Ok(conn.execute("DELETE FROM uploads WHERE id = ?1", [&id])?)).await?;
+                if let Some(id) = &reservation {
+                    allowance.release(id).await;
+                }
                 self.done_writing(upload);
-                let _ = self.blocking(move |conn| Ok(conn.execute("DELETE FROM uploads WHERE id = ?1", [&id])?)).await;
                 return Err(e);
             }
         };
-        self.done_writing(upload);
         let (hash, found) = found;
         let info = MediaInfo { hash, mime: found.mime.into(), bytes: size, width: found.width, height: found.height, kind: found.kind.as_str().into(), name };
         let put = self.row(info, Owner::of(ticket, principal), Some(by.to_string())).await?;
         self.blocking(move |conn| Ok(conn.execute("DELETE FROM uploads WHERE id = ?1", [&id])?)).await?;
+        if let Some(id) = &reservation {
+            settle(allowance, id, Some(&put)).await;
+        }
+        self.done_writing(upload);
         Ok(Finished { put, reservation })
     }
 

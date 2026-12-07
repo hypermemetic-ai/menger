@@ -18,7 +18,7 @@ pub enum Refusal {
     OverAllowance { source: String, used: u64, cap: u64, asked: u64 },
     /// As many reservations of `source` are open as are allowed at once
     /// (`max`; the free tier: 2 uploads at a time).
-    TooManyAtOnce { source: String, open: u32, max: u32 },
+    TooManyAtOnce { source: String, open: u32, max: u32, from: String, expires: Option<i64> },
     /// The data disk is `used_percent` full, past `full_percent`: free-tier
     /// writes wait until an admin makes room.
     BoxFull { used_percent: f64, full_percent: f64 },
@@ -35,7 +35,23 @@ impl std::fmt::Display for Refusal {
                 let n = |v: u64| amount(source, v);
                 write!(f, "over your allowance of {source}: {} used of {}, and this asks {} more (an admin raises it with quota.set)", n(*used), n(*cap), n(*asked))
             }
-            Refusal::TooManyAtOnce { source, open, max } => write!(f, "{open} of {source} already in flight, at most {max} at once: wait for one to finish"),
+            Refusal::TooManyAtOnce { source, open, max, from, expires } => {
+                let what = if source == "media.bytes" { "uploads" } else { source.as_str() };
+                write!(f, "{open} open {what}, at most {max} (limit from {from})")?;
+                if source == "media.bytes" {
+                    write!(f, ". An admin can raise it with quota.set --source media.uploads")?;
+                    if *open > 0 {
+                        write!(f, ". To drop an upload, use media cancel")?;
+                    }
+                }
+                if let Some(at) = expires {
+                    let minutes = (at.saturating_sub(crate::ledger::now()).max(0) as u64).div_ceil(60);
+                    let what = if open == max { "A place frees" } else { "The first reservation expires" };
+                    let unit = if minutes == 1 { "minute" } else { "minutes" };
+                    write!(f, ". {what} in {minutes} {unit} if nothing finishes sooner")?;
+                }
+                Ok(())
+            }
             Refusal::BoxFull { used_percent, full_percent } => {
                 write!(f, "the server's disk is {used_percent:.0}% full (writes stop at {full_percent:.0}%): nothing was written; an admin makes room")
             }
@@ -89,6 +105,8 @@ mod tests {
 pub struct Hold {
     pub ticket: Option<String>,
     pub remaining: Option<u64>,
+    /// When the reservation expires (unix seconds).
+    pub expires: Option<i64>,
 }
 
 /// The quota service, as a service writing for a principal sees it.
@@ -99,7 +117,13 @@ pub trait Meter: Send + Sync {
     /// The write landed: `amount` of it counts (none: all reserved).
     async fn commit(&self, hold: Hold, amount: Option<u64>);
     /// The write did not land: nothing counts.
-    async fn release(&self, hold: Hold);
+    async fn release(&self, hold: Hold) {
+        if let Err(e) = self.release_amount(hold).await {
+            tracing::warn!("quota.release: {e}");
+        }
+    }
+    /// The amount returned by releasing a hold, zero when it has expired.
+    async fn release_amount(&self, hold: Hold) -> Result<u64, Refusal>;
     /// A deletion: `amount` of `source` back to `principal`.
     async fn credit(&self, principal: &str, source: &str, amount: u64);
 }
@@ -118,7 +142,7 @@ impl Meter for Unmetered {
         }
     }
     async fn commit(&self, _: Hold, _: Option<u64>) {}
-    async fn release(&self, _: Hold) {}
+    async fn release_amount(&self, _: Hold) -> Result<u64, Refusal> { Ok(0) }
     async fn credit(&self, _: &str, _: &str, _: u64) {}
 }
 

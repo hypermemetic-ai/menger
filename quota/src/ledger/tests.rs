@@ -57,7 +57,7 @@ fn over_the_cap_is_refused_typed_with_the_numbers() {
     assert_eq!(e, Refusal::OverAllowance { source: "media.bytes".into(), used: 90, cap: 100, asked: 11 });
     assert!(l.reserve(&who, "media.bytes", 10, T0, None).is_ok(), "exactly to the cap fits");
     l.set(&Holder::Principal("key:a".into()), "media.bytes", Some(Cap::Unlimited), "admin").unwrap();
-    assert_eq!(l.reserve(&who, "media.bytes", 1, T0, None).unwrap_err(), Refusal::TooManyAtOnce { source: "media.bytes".into(), open: 2, max: 2 }, "two uploads in flight: the third waits");
+    assert_eq!(l.reserve(&who, "media.bytes", 1, T0, None).unwrap_err(), Refusal::TooManyAtOnce { source: "media.bytes".into(), open: 2, max: 2, from: "default".into(), expires: Some(T0 + 3600) }, "two uploads in flight: the third waits");
 }
 
 #[test]
@@ -192,4 +192,135 @@ fn two_connections_on_one_file_never_double_count() {
         .collect();
     let passed = threads.into_iter().filter(|_| true).map(|t| t.join().unwrap()).filter(|ok| *ok).count();
     assert_eq!(passed, 10);
+}
+
+#[test]
+fn upload_limits_resolve_for_each_principal_and_clear_back_to_the_default() {
+    let (_dir, l) = open();
+    let source = sources::MEDIA_UPLOADS;
+    let mut who = Who { principal: "key:member".into(), teams: vec!["small".into(), "large".into()], exempt: false };
+    let own = Holder::Principal(who.principal.clone());
+    let set = |holder, n: Option<u64>| l.set(&holder, source, n.map(Cap::At), "admin").unwrap();
+    let upload = |who: &Who| l.reserve(who, "media.bytes", 1, T0, None);
+    let line = |who: &Who| l.usage(who, T0).unwrap().into_iter().find(|l| l.source.name == source).unwrap();
+    set(Holder::Team("small".into()), Some(4));
+    set(Holder::Team("large".into()), Some(8));
+    let mut holds = Vec::new();
+    for _ in 0..5 {
+        holds.push(upload(&who).unwrap());
+    }
+    let team = line(&who);
+    assert_eq!((team.used, team.cap, team.from), (5, Cap::At(8), CapFrom::Team("large".into())));
+    for hold in holds.drain(3..) {
+        l.release(&hold.ticket).unwrap();
+    }
+    set(own.clone(), Some(3));
+    assert!(matches!(upload(&who), Err(Refusal::TooManyAtOnce { open: 3, max: 3, from, .. }) if from == "own"));
+    set(own.clone(), None);
+    assert_eq!(line(&who).from, CapFrom::Team("large".into()));
+    who.teams.clear();
+    set(own.clone(), Some(8));
+    assert_eq!(line(&who).used, 3);
+    set(own.clone(), None);
+    assert!(matches!(upload(&who), Err(Refusal::TooManyAtOnce { open: 3, max: 2, from, .. }) if from == "default"));
+    set(own, Some(16));
+    for _ in 3..16 { upload(&who).unwrap(); }
+    assert!(matches!(upload(&who), Err(Refusal::TooManyAtOnce { open: 16, max: 16, from, .. }) if from == "own"));
+    who.exempt = true;
+    upload(&who).unwrap();
+    let exempt = line(&who);
+    assert_eq!((exempt.used, exempt.cap, exempt.from), (17, Cap::Unlimited, CapFrom::Exempt));
+}
+
+#[test]
+fn upload_limit_migrates_once_and_leaves_the_previous_releases_setting_intact() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("quota.db");
+    let before = Connection::open(&path).unwrap();
+    before.execute_batch(TABLES).unwrap();
+    before.execute_batch("INSERT INTO settings VALUES ('plan', 'old-plan'), ('concurrent', '{ \"media.bytes\" : 2 }');").unwrap();
+    drop(before);
+    let changed_plan = Plan::parse(r#"{"name":"replacement","concurrent":{"media.bytes":11}}"#).unwrap();
+    let who = Who::plain("key:a");
+    for expected in [2, 3] {
+        let l = Ledger::open(&path, &changed_plan).unwrap();
+        let line = l.usage(&who, T0).unwrap().into_iter().find(|l| l.source.name == sources::MEDIA_UPLOADS).unwrap();
+        assert_eq!((line.cap, line.from), (Cap::At(expected), CapFrom::Default));
+        let conn = Connection::open(&path).unwrap();
+        let original: String = conn.query_row("SELECT value FROM settings WHERE key='concurrent'", [], |r| r.get(0)).unwrap();
+        assert_eq!(original, r#"{ "media.bytes" : 2 }"#);
+        let setter: String = conn.query_row("SELECT set_by FROM allowances WHERE source='media.uploads'", [], |r| r.get(0)).unwrap();
+        assert_eq!(setter, if expected == 2 { "plan:old-plan" } else { "key:admin" });
+        for _ in 0..expected {
+            l.reserve(&who, "media.bytes", 1, T0, None).unwrap();
+        }
+        assert!(matches!(l.reserve(&who, "media.bytes", 1, T0, None), Err(Refusal::TooManyAtOnce { max, .. }) if u64::from(max) == expected));
+        l.sweep(T0 + 3600).unwrap();
+        l.set(&Holder::Default, sources::MEDIA_UPLOADS, Some(Cap::At(3)), "key:admin").unwrap();
+    }
+}
+
+#[test]
+fn the_open_count_expires_before_the_sweep_and_cannot_be_written_or_recounted() {
+    let (_d, l) = open();
+    let who = Who::plain("key:a");
+    let src = sources::MEDIA_UPLOADS;
+    let first = l.reserve(&who, "media.bytes", 7, T0, None).unwrap();
+    l.reserve(&who, "media.bytes", 3, T0 + 120, None).unwrap();
+    assert!(matches!(l.reserve(&who, "media.bytes", 1, T0 + 121, None),
+        Err(Refusal::TooManyAtOnce { expires: Some(t), .. }) if t == first.expires));
+    let usage = l.usage(&who, first.expires).unwrap();
+    assert_eq!(usage.iter().find(|l| l.source.name == src).unwrap().used, 1);
+    assert_eq!(usage.iter().find(|l| l.source.name == "media.bytes").unwrap().held, 3);
+    assert_eq!(l.open_holds(), 2, "the sweep has not run");
+    assert!(l.reserve(&who, src, 1, T0, None).is_err());
+    assert!(l.credit(&who.principal, src, 1, T0).is_err());
+    assert!(l.replace_total_at(&who.principal, src, 4, T0).is_err());
+    assert!(l.backfill(&who.principal, src, &[(0, 4)], T0).is_err());
+    assert!(l.history(&history::Whose::Everyone, Some(src), 2, T0).unwrap().is_empty());
+    l.set(&Holder::Default, src, Some(Cap::At(0)), "admin").unwrap();
+    assert!(matches!(l.reserve(&who, "media.bytes", 1, T0 + 7200, None), Err(Refusal::TooManyAtOnce { max: 0, open: 0, expires: None, .. })));
+    l.set(&Holder::Default, src, None, "admin").unwrap();
+    assert_eq!(l.usage(&who, T0).unwrap().into_iter().find(|l| l.source.name == src).unwrap().cap, Cap::At(2));
+}
+
+#[test]
+fn a_fresh_upload_default_comes_from_the_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("quota.db");
+    let plan = Plan::parse(r#"{"name":"four","concurrent":{"media.bytes":4}}"#).unwrap();
+    let l = Ledger::open(&path, &plan).unwrap();
+    let who = Who::plain("key:a");
+    for _ in 0..4 {
+        l.reserve(&who, "media.bytes", 1, T0, None).unwrap();
+    }
+    assert!(matches!(l.reserve(&who, "media.bytes", 1, T0, None),
+        Err(Refusal::TooManyAtOnce { max: 4, from, .. }) if from == "default"));
+    let too_high = Plan::parse(r#"{"name":"high","concurrent":{"media.bytes":17}}"#).unwrap();
+    assert!(matches!(Ledger::open(&dir.path().join("fresh.db"), &too_high), Err(LedgerError::InvalidUploadCap)));
+    assert!(Plan::parse(r#"{"name":"conflict","default":{"media.uploads":"unlimited"}}"#).is_err());
+
+    let omitted = Plan::parse(r#"{"name":"custom"}"#).unwrap();
+    let l = Ledger::open(&dir.path().join("omitted.db"), &omitted).unwrap();
+    assert_eq!(l.settings().concurrent["media.bytes"], 2);
+    l.set(&Holder::Default, sources::MEDIA_UPLOADS, Some(Cap::At(4)), "admin").unwrap();
+    l.set(&Holder::Default, sources::MEDIA_UPLOADS, None, "admin").unwrap();
+    let line = l.usage(&who, T0).unwrap().into_iter().find(|l| l.source.name == sources::MEDIA_UPLOADS).unwrap();
+    assert_eq!(line.cap, Cap::At(2));
+}
+
+#[test]
+fn a_custom_ledger_keeps_its_original_upload_limit() {
+    for (setting, expected) in [("{}", Cap::Unlimited), (r#"{"media.bytes":24}"#, Cap::At(24))] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.db");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(TABLES).unwrap();
+        db.execute("INSERT INTO settings VALUES ('plan','custom'), ('concurrent',?1)", [setting]).unwrap();
+        let l = Ledger::open(&path, &Plan::built_in()).unwrap();
+        let line = l.usage(&Who::plain("key:a"), T0).unwrap().into_iter().find(|l| l.source.name == sources::MEDIA_UPLOADS).unwrap();
+        assert_eq!((line.cap, line.from), (expected, CapFrom::Default));
+        let original: String = db.query_row("SELECT value FROM settings WHERE key='concurrent'", [], |r| r.get(0)).unwrap();
+        assert_eq!(original, setting);
+    }
 }

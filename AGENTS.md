@@ -157,7 +157,7 @@ VERSION --ui DIR` — publish, tag, and menger's bump, one step.
 (children `commits`, `filters`, `inputs`, `nav`, `revisions`, `subtasks`, `work`),
 `members` (child `teams`), `orgs`, `session`, `auth`, `ui`
 (child `slots`), `media` (V2-24: `media/`, `menger-media` — images by
-sha256 in `media.db`, `--media-db-path`), `notes` (V2-29, NOTES-3: `notes/`,
+sha256 in `media.db`, `--media-db-path`; V2-77: `media.open_uploads` lists the signed-in caller’s unfinished uploads. An editor cancels their own with `media.cancel`. An admin of `*` may list everyone’s and cancel another person’s upload by naming its owner. The `canceled` event names the upload owner in `principal`. The server logs the actor, owner, upload ID, file name and size), `notes` (V2-29, NOTES-3: `notes/`,
 `menger-notes` — notes as Yjs CRDTs in `notes.db`, `--notes-db-path`;
 who may is the gate's word on the note's organization, asked through
 its seam; the editor writes it at `#/note/:id`, and `#/doc/:id` opens the
@@ -171,7 +171,7 @@ component of a kept version under its passage (`component`, `version`,
 `props`, asked of the ui service through the seam a slot's fill uses), its
 props patched by `notes mark_props` — README "`notes`"), and `quota` (V2-31: `quota/`, `menger-quota` —
 every principal's allowance per source in `quota.db`, `--quota-db-path`;
-every storing write reserved through its seam; V2-70: a point a day per
+every storing write reserved through its seam; V2-76: `media.uploads` counts live `media.bytes` reservations and resolves its cap by principal, team or default. An admin of `*` sets it to 0–16 with `quota.set`; V2-70: a point a day per
 principal and source kept as history, `quota.history`, backfilled by the
 recount and charted on `#/usage` — README "`quota`"), and `code` (CODE-2:
 `code/`, `menger-code` — a public GitHub repository's branch or tag resolved

@@ -200,6 +200,11 @@ pub(crate) fn table(act: QuotaActivation, org: Option<String>, sort: Option<Stri
 
 /// `quota.set`: a holder on `*`'s, which the gate decided (KEEL-48: `everywhere`).
 pub(crate) async fn set(act: QuotaActivation, user: Caller, who: (Option<String>, Option<String>, bool), source: String, cap: CapText) -> QuotaEvent {
+    // The tickets service's ADMINISTER grant names no method and cannot
+    // be delegated to a custom role along with quota.set.
+    if source == crate::sources::MEDIA_UPLOADS && !act.seam.holds_everywhere(user.context(), "menger.administer") {
+        return QuotaEvent::Error { message: "setting media.uploads requires an admin of *".into() };
+    }
     let holder = match who {
         (Some(p), None, false) => Holder::Principal(p),
         (None, Some(t), false) => Holder::Team(t),
@@ -211,6 +216,11 @@ pub(crate) async fn set(act: QuotaActivation, user: Caller, who: (Option<String>
         Holder::Team(t) => format!("team:{t}"),
         Holder::Default => "default".into(),
     };
+    // The general cap parser accepts units and rounds fractions. A count
+    // must be written as a whole number, even when "1 B" would parse as 1.
+    if source == crate::sources::MEDIA_UPLOADS && cap.as_str() != "clear" && !cap.as_str().bytes().all(|c| c.is_ascii_digit()) {
+        return QuotaEvent::Error { message: LedgerError::InvalidUploadCap.to_string() };
+    }
     let (c, by, s) = (cap.cap(), user.principal().to_string(), source.clone());
     match blocking(&act.ledger, move |l| l.set(&holder, &s, c, &by)).await {
         Ok(Ok(())) => {

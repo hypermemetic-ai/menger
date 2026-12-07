@@ -41,11 +41,14 @@ pub struct Reservation {
     pub principal: String,
     pub source: String,
     pub amount: u64,
+    /// When this hold ends (unix seconds), if the allowance holds anything.
+    pub expires: Option<i64>,
 }
 
 /// Why an allowance refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Denied {
+    pub reason: String,
     /// What is left on the source, when the allowance says.
     pub remaining: Option<u64>,
     pub message: String,
@@ -61,7 +64,23 @@ pub trait Allowance: Send + Sync + std::fmt::Debug {
     /// (base64's), a fetch the most one may read; the kept size is what counts.
     async fn commit(&self, id: &str, amount: Option<u64>);
     /// The reservation `id` is not used: it is given back.
-    async fn release(&self, id: &str);
+    async fn release(&self, id: &str) {
+        if let Err(e) = self.release_amount(id).await {
+            tracing::warn!("media: could not release reservation: {e}");
+        }
+    }
+    /// The bytes given back. Zero for an expired or unmetered reservation.
+    async fn release_amount(&self, id: &str) -> Result<u64, String>;
+}
+
+/// V2-69: commits `id` — the kept file's bytes — when the put made the file
+/// the putter's (`charged`: new to them, though another may keep it too),
+/// else releases it.
+pub(crate) async fn settle(allowance: &dyn Allowance, id: &str, put: Option<&crate::store::Put>) {
+    match put {
+        Some(p) if p.charged => allowance.commit(id, Some(p.info.bytes)).await,
+        _ => allowance.release(id).await,
+    }
 }
 
 /// Allows everything, keeps nothing — until the quota service (V2-31).
@@ -71,14 +90,14 @@ pub struct Unlimited;
 #[async_trait]
 impl Allowance for Unlimited {
     async fn reserve(&self, principal: &str, source: &str, amount: u64) -> Result<Reservation, Denied> {
-        Ok(Reservation { id: uuid::Uuid::new_v4().simple().to_string(), principal: principal.into(), source: source.into(), amount })
+        Ok(Reservation { id: uuid::Uuid::new_v4().simple().to_string(), principal: principal.into(), source: source.into(), amount, expires: None })
     }
     async fn commit(&self, _id: &str, _amount: Option<u64>) {}
-    async fn release(&self, _id: &str) {}
+    async fn release_amount(&self, _id: &str) -> Result<u64, String> { Ok(0) }
 }
 
 impl From<Denied> for crate::MediaEvent {
     fn from(d: Denied) -> Self {
-        crate::MediaEvent::Refused { reason: "over_allowance".into(), message: format!("{} (nothing was kept)", d.message), bytes: None, max: d.remaining }
+        crate::MediaEvent::Refused { reason: d.reason, message: format!("{} (nothing was kept)", d.message), bytes: None, max: d.remaining }
     }
 }
