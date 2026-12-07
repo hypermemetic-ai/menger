@@ -3,9 +3,15 @@
      (frontend/src/menu, AGS-16, AGS-20, ACT-4) in behaviour, as one component placed once by app-top's
      bound mark, so every page with the top bar has it.
 
-     One listener for the page, on the window in the capture phase: several mounted at once (a section
-     filled by app-top draws a second top) listen once — the first holds it, the next takes it when it
-     goes (image-zoom's way). It stops every right click before the engine's listener on the document
+     The application's one right-click handler (owner, 2026-12-06: "a single right click handler across
+     the entire application. everywhere. including inside any canvas"): one listener, on the window in
+     the capture phase, for the top page and every same-origin frame in it at any depth — live-canvas's
+     pages are the app itself, framed, and their right clicks open this menu once, over the whole page,
+     at the pointer; "Open" opens in the frame it came from. A right click on a canvas page's cover is
+     on the page beneath it. Several mounted at once (a section filled by app-top draws a second top,
+     a framed page its own) listen once — the topmost window holds it, its first menu hears it, the next
+     takes it when it goes. Anything else that wants a right click (editor-body's fold) claims it with
+     `claimRightClick` and is asked first; nothing else in menger listens for `contextmenu`. It stops every right click before the engine's listener on the document
      hears it, so a plain right click never opens the engine's section menu; with Alt held it touches
      nothing and the engine's menu opens as before. It leaves the browser its own menu — the event
      stopped, never prevented — in a text field, a contenteditable or the editor (`.cm-editor`), on a
@@ -44,8 +50,8 @@
      `[data-section-component]`, `[data-section-default]`; `[data-refused]`, `[data-menu-said]`.
      `sheet` draws it open with a sample ticket, as the sheet shows it, and listens to nothing.
 
-     Not here (SHELL.176-1): Parent and the actions' undo; a ticket drawn in a framed body (its own
-     document, out of the listener's reach). -->
+     Not here (SHELL.176-1): Parent and the actions' undo; a ticket drawn in an opaque frame (m-mockup's
+     sandbox, m-live's other origin: no page script reaches into it). -->
 <script module>
   export const uses = ["tickets.get", "tickets.may", "auth.requires", "auth.whoami",
     "tickets.set_status", "tickets.set_kind", "tickets.label", "tickets.archive", "tickets.restore",
@@ -67,7 +73,8 @@
   export function browsers(el) {
     if (!el?.closest) return false;
     if (el.closest(EDITABLE) || el.isContentEditable) return true;
-    const sel = typeof getSelection === "function" ? getSelection() : null;
+    const win = el.ownerDocument?.defaultView; // the frame's own, when the click is in one
+    const sel = typeof win?.getSelection === "function" ? win.getSelection() : null;
     return !!sel && !sel.isCollapsed && sel.toString().trim() !== "" && sel.containsNode(el, true);
   }
 
@@ -79,7 +86,7 @@
     const a = el?.closest?.("a[href]");
     if (!a) return null;
     let hash = "";
-    try { hash = new URL(a.getAttribute("href"), location.href).hash; } catch { return null; }
+    try { hash = new URL(a.getAttribute("href"), a.baseURI ?? location.href).hash; } catch { return null; }
     const n = named(hash);
     return n ? { ref: n.uid ?? n.name, el: a } : null;
   }
@@ -96,23 +103,162 @@
     return { x: Math.max(pad, Math.min(x, W - w - pad)), y: Math.max(pad, Math.min(y, H - h - pad)) };
   }
 
-  // The page's one listener: the mounted menus' openers, in the order they came; the first holds it.
-  const mounted = [];
-  let off = null;
-  function listen(heard) {
-    window.addEventListener("contextmenu", heard, true);
-    return () => window.removeEventListener("contextmenu", heard, true);
+  // ── The application's one right-click handler ──────────────────────────────────────────────
+  // (owner, 2026-12-06: "a single right click handler across the entire application. everywhere.
+  // including inside any canvas".) Every right click in the app — the top page and every same-origin
+  // frame in it, at any depth (live-canvas's pages, which are the app itself) — reaches one listener:
+  // the topmost window whose menu is mounted holds it and listens, in the capture phase, on its own
+  // window and on each frame's window (adopted as it loads). A frame's own menu does not listen. What
+  // else wants a right click does not add a listener: it claims through `claimRightClick`, and is asked
+  // first; returning true takes the click (it prevents the browser's menu itself). An opaque frame
+  // (m-mockup's sandbox, m-live's other origin) is out of any page script's reach: its right click
+  // stays its own.
+  // The state is kept on each window (`Symbol.for` is the same in every realm), so several bundles of
+  // this module, and the app in a frame, find each other.
+  const KEY = Symbol.for("menger.right-click");
+  /** A window's share: its claimants, its mounted menus' openers (the first is the one heard), the
+   *  listener it runs when it holds (`off`), the window that adopted it (`root`), the frames it adopted. */
+  function shareOf(w) {
+    try { return w ? (w[KEY] ??= { claimants: [], heard: [], off: null, root: null, frames: new Map(), adopt: null, reclaim: null }) : null; }
+    catch { return null; } // another origin
   }
-  function hold(heard) {
-    mounted.push(heard);
-    if (mounted.length === 1) off = listen(heard);
-    return () => {
-      const i = mounted.indexOf(heard);
-      mounted.splice(i, 1);
-      if (i !== 0) return;
-      off?.();
-      off = mounted.length ? listen(mounted[0]) : null;
+  const isEl = (x) => x?.nodeType === 1;
+
+  /** Something other than the menu that wants a right click in this window (the editor's fold, …):
+   *  `fn(event)` is asked before the menu, in the order claimed; true takes the click. Returns the off. */
+  export function claimRightClick(fn) {
+    const h = shareOf(window);
+    h.claimants.push(fn);
+    join(h);
+    return () => { const i = h.claimants.indexOf(fn); if (i >= 0) h.claimants.splice(i, 1); leave(h); };
+  }
+
+  /** Whether a claimant in the window the right click came from took it. */
+  function claimed(e) {
+    const el = e.composedPath?.()[0] ?? e.target;
+    if (e.altKey || (e.shiftKey && e.button === 2)) return false;
+    const share = shareOf(el?.ownerDocument?.defaultView ?? window);
+    for (const claim of [...(share?.claimants ?? [])]) if (claim(e) === true) return true;
+    return false;
+  }
+
+  /** The window that holds the right click above `w`: the nearest same-origin ancestor that holds it, or
+   *  that one's own holder. Null when none does. */
+  function holderAbove(w) {
+    for (let p = w; ;) {
+      let up;
+      try { up = p.parent; } catch { return null; }
+      if (!up || up === p) return null;
+      const h = shareOf(up);
+      if (!h) return null;
+      if (h.root) return h.root;
+      if (h.off) return up;
+      p = up;
+    }
+  }
+
+  /** Listen on `w` for this window (the holder): its right clicks, and its frames as they load. */
+  function watch(w) {
+    // This window's menu hears it; with none mounted here, the menu of the window it came from, else
+    // only the claimants.
+    const fire = (e) => {
+      const from = (e.composedPath?.()[0] ?? e.target)?.ownerDocument?.defaultView;
+      const menu = shareOf(window).heard[0] ?? (from && from !== window ? shareOf(from)?.heard[0] : null);
+      if (menu) menu(e);
+      else if (!e.altKey && claimed(e)) e.stopPropagation();
     };
+    const loaded = (e) => { if (e.target?.localName === "iframe") adoptFrame(e.target); };
+    const gone = () => { shareOf(window).frames.get(w)?.(); shareOf(window).frames.delete(w); };
+    w.addEventListener("contextmenu", fire, true);
+    w.document.addEventListener("load", loaded, true);
+    if (w !== window) w.addEventListener("pagehide", gone);
+    for (const f of w.document.querySelectorAll("iframe")) adoptFrame(f);
+    return () => {
+      w.removeEventListener("contextmenu", fire, true);
+      w.document.removeEventListener("load", loaded, true);
+      if (w !== window) w.removeEventListener("pagehide", gone);
+    };
+  }
+  function adoptFrame(f) {
+    let w = null;
+    try { w = f.contentDocument ? f.contentWindow : null; } catch { w = null; }
+    if (w) adopt(w);
+  }
+  /** Take `w`'s right clicks into this window's handler: it stops listening for itself, as do its frames. */
+  function adopt(w) {
+    const mine = shareOf(window), h = shareOf(w);
+    if (!h || w === window) return;
+    if (mine.frames.has(w) && h.root === window) return;
+    mine.frames.get(w)?.();
+    h.off?.();
+    h.off = null;
+    for (const off of h.frames.values()) off();
+    h.frames.clear();
+    h.adopt = null;
+    h.root = window;
+    mine.frames.set(w, watch(w));
+  }
+  /** This window holds the right click itself. */
+  function take(h) {
+    h.root = null;
+    h.adopt = adopt;
+    h.off = watch(window);
+  }
+
+  /** This window takes part: it listens, or the window above that listens takes it in. */
+  function join(h) {
+    h.reclaim = () => { if ((h.heard.length || h.claimants.length) && !h.off && !h.root) take(h); };
+    if (h.off || h.root) return;
+    const above = holderAbove(window);
+    if (above) shareOf(above).adopt?.(window);
+    else take(h);
+  }
+  /** Nothing here wants a right click any more: the windows it held go back to their own. */
+  function leave(h) {
+    if (h.heard.length || h.claimants.length || !h.off) return;
+    h.off();
+    h.off = null;
+    h.adopt = null;
+    const frames = [...h.frames];
+    h.frames.clear();
+    for (const [w, off] of frames) { off(); const c = shareOf(w); if (c) { c.root = null; c.reclaim?.(); } }
+  }
+
+  // The mounted menus' openers, in the order they came; the first is heard.
+  function hold(heard) {
+    const h = shareOf(window);
+    h.heard.push(heard);
+    join(h);
+    return () => { h.heard.splice(h.heard.indexOf(heard), 1); leave(h); };
+  }
+
+  /** A point in `win`'s viewport, in this window's: through each frame between, its place and its scale
+   *  (live-canvas draws its pages scaled). */
+  function inTop(win, x, y) {
+    for (let w = win; w && w !== window; ) {
+      const f = w.frameElement;
+      if (!f) break;
+      const r = f.getBoundingClientRect();
+      const s = f.offsetWidth ? r.width / f.offsetWidth : 1;
+      x = r.left + (f.clientLeft + x) * s;
+      y = r.top + (f.clientTop + y) * s;
+      w = f.ownerDocument.defaultView;
+    }
+    return { x, y };
+  }
+
+  /** A right click on a canvas page's cover (live-canvas's "click to use") is on the page beneath it:
+   *  the element there, in the frame's own document, with its window. */
+  function through(el, x, y) {
+    const f = el?.closest?.("[data-frame-cover]")?.parentElement?.querySelector(":scope > iframe");
+    if (!f) return null;
+    let doc = null;
+    try { doc = f.contentDocument; } catch { doc = null; }
+    if (!doc) return null;
+    const r = f.getBoundingClientRect();
+    const s = f.offsetWidth ? r.width / f.offsetWidth : 1;
+    const hit = doc.elementFromPoint((x - r.left) / s - f.clientLeft, (y - r.top) / s - f.clientTop);
+    return hit ? { el: hit, win: doc.defaultView } : null;
   }
 
   // What each write needs, asked once a page.
@@ -249,28 +395,52 @@
     opener = null;
   }
 
-  // The right click.
+  // The right click — the application's one handler: this window's, and every same-origin frame's in
+  // it, through `watch`. A target in a frame is in another realm: it is told by `nodeType`, never by
+  // `instanceof`.
   function heard(e) {
     if (e.altKey) return; // the engine's menu
     e.stopPropagation(); // never the engine's on a plain right click
-    const el = e.composedPath?.()[0] ?? e.target;
-    if (box && el instanceof Node && box.contains(el)) { e.preventDefault(); return; }
+    let el = e.composedPath?.()[0] ?? e.target;
+    if (box && el?.nodeType && box.contains(el)) { e.preventDefault(); return; }
     if (e.shiftKey && e.button === 2) return; // the browser's, asked for
-    if (browsers(el instanceof Element ? el : el?.parentElement)) return;
-    const from = el instanceof Element ? el : el?.parentElement;
+    let win = el?.ownerDocument?.defaultView ?? window;
+    // Asked first: what claimed the right click in the window it came from (the editor's fold, …).
+    if (claimed(e)) return;
+    let from = isEl(el) ? el : el?.parentElement;
+    if (browsers(from)) return;
+    // On a canvas page's cover: what lies beneath it, in the page.
+    const keyboard = e.button !== 2; // the menu key and Shift+F10 come as a right click on the focused element, its button not 2
+    const under = keyboard ? null : through(from, e.clientX, e.clientY);
+    let cx = e.clientX, cy = e.clientY;
+    if (under) {
+      const f = under.win.frameElement, r = f.getBoundingClientRect(), s = f.offsetWidth ? r.width / f.offsetWidth : 1;
+      cx = (cx - r.left) / s - f.clientLeft;
+      cy = (cy - r.top) / s - f.clientTop;
+      from = under.el;
+      win = under.win;
+      if (browsers(from)) return;
+    }
     const tk = ticketOf(from, named);
     const section = maySections ? sectionOf(from) : null;
     if (!tk && !section) return; // nothing to offer: the browser's
     e.preventDefault();
-    // The menu key and Shift+F10 come as a right click on the focused element, its button not 2.
-    const keyboard = e.button !== 2;
-    let x = e.clientX, y = e.clientY;
     if (keyboard) {
       const r = (tk?.el ?? from).getBoundingClientRect();
-      x = r.left + 8;
-      y = r.bottom;
+      cx = r.left + 8;
+      cy = r.bottom;
     }
-    show({ x, y, keyboard, ref: tk?.ref ?? null, section: section ? { layout: section.layout, slot: section.slot, el: section.el } : null });
+    const { x, y } = inTop(win, cx, cy);
+    show({ x, y, keyboard, win: win === window ? null : win, ref: tk?.ref ?? null, section: section ? { layout: section.layout, slot: section.slot, el: section.el } : null });
+  }
+
+  /** Open, in the window the right click came from: a canvas page opens it in itself, not over the canvas. */
+  function openIn(e) {
+    const w = at?.win, h = href;
+    close(false);
+    if (!w || !h || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    try { w.location.href = new URL(h, w.location.href).href; } catch { location.href = h; }
   }
 
   $effect(() => {
@@ -289,6 +459,15 @@
     addEventListener("pointerdown", away, true);
     addEventListener("wheel", scrolled, { capture: true, passive: true });
     addEventListener("touchmove", scrolled, { capture: true, passive: true });
+    // A press, a wheel or a route change in a frame this window holds closes it too.
+    const frames = [...(shareOf(window)?.frames.keys() ?? [])];
+    for (const w of frames) {
+      try {
+        w.addEventListener("pointerdown", moved, true);
+        w.addEventListener("wheel", moved, { capture: true, passive: true });
+        w.addEventListener("hashchange", moved);
+      } catch {}
+    }
     addEventListener("hashchange", moved);
     addEventListener("blur", moved);
     addEventListener("resize", moved);
@@ -299,6 +478,13 @@
       removeEventListener("hashchange", moved);
       removeEventListener("blur", moved);
       removeEventListener("resize", moved);
+      for (const w of frames) {
+        try {
+          w.removeEventListener("pointerdown", moved, true);
+          w.removeEventListener("wheel", moved, { capture: true });
+          w.removeEventListener("hashchange", moved);
+        } catch {}
+      }
     };
   });
 
@@ -431,7 +617,7 @@
       <div class="tm-head" data-menu-head>
         <b class="tm-id">{id ?? "…"}</b>{#if t?.title}<span class="tm-title">{t.title}</span>{/if}
       </div>
-      <a class="tm-item" role="menuitem" data-menu-item="open" href={href ?? undefined} aria-disabled={href ? undefined : "true"} onclick={() => close(false)}>Open</a>
+      <a class="tm-item" role="menuitem" data-menu-item="open" href={href ?? undefined} aria-disabled={href ? undefined : "true"} onclick={openIn}>Open</a>
       <a class="tm-item" role="menuitem" data-menu-item="open-tab" href={href ?? undefined} target="_blank" rel="noopener" aria-disabled={href ? undefined : "true"} onclick={() => close(true)}>Open in new tab</a>
       <button type="button" class="tm-item" role="menuitem" data-menu-item="copy-id" disabled={!id} onclick={() => copy(id, "id")}>Copy id</button>
       <button type="button" class="tm-item" role="menuitem" data-menu-item="copy-link" disabled={!link} onclick={() => copy(link, "link")}>Copy link</button>

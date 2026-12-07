@@ -1774,8 +1774,10 @@ export default async function(ctx) {
       const f=frame(p),row=f.locator('[data-id="'+ticket+'"]');
       await row.waitFor();
       await take(p);
+      // The right click is the application's one handler's: its menu opens over the whole page, not in the frame.
       await row.click({button:"right"});
-      await f.locator("[data-ticket-menu]").waitFor();
+      await p.locator("[data-ticket-menu]").waitFor();
+      assert(await f.locator("[data-ticket-menu]").count()===0,"no menu of the frame's own");
       await p.keyboard.press("Escape");
       await row.locator("a").focus();
       await p.keyboard.press("Control+k");await f.locator("[data-palette-input]").waitFor();await p.keyboard.press("Escape");
@@ -1789,6 +1791,40 @@ export default async function(ctx) {
       await f.locator("dialog [data-action=close]").evaluate(b=>b.click());
       await row.locator("a").focus();await p.keyboard.press("Control+e");
       await eventually("studio opened inside its own frame",()=>p.locator("[data-frame-id] iframe").evaluate(e=>e.contentWindow.location.hash.startsWith("#/studio/page/")));
+    });
+  });
+
+  // Owner, 2026-12-06: "a single right click handler across the entire application. everywhere. including
+  // inside any canvas". A right click on a ticket in a canvas page — in use, or under its cover — opens one
+  // menu, the top page's, at the pointer; the frame's own never opens, and its Open opens in the frame.
+  await test("a_right_click_in_a_canvas_page_is_the_application_s_one_menu",async()=>{
+    const id=make([cell()],0.5);
+    await visit(id,async p=>{
+      const f=frame(p),row=f.locator('[data-id="'+ticket+'"]');
+      await row.waitFor();
+      const menu=p.locator("[data-ticket-menu]");
+      const hash=()=>p.locator('[data-frame-id="phone"] iframe').evaluate(e=>e.contentWindow.location.hash);
+      // Under the cover: the page beneath it.
+      const r=await row.boundingBox();
+      await p.mouse.click(r.x+r.width/2,r.y+r.height/2,{button:"right"});
+      await menu.waitFor();
+      assert(await menu.getAttribute("data-for")===ticket,"the menu is the ticket's under the cover: "+await menu.getAttribute("data-for"));
+      assert(await f.locator("[data-ticket-menu]").count()===0,"no menu of the frame's own");
+      const m=await menu.boundingBox();
+      near(m.x,r.x+r.width/2,"the menu is at the pointer (x), through the canvas's scale",2);
+      near(m.y,r.y+r.height/2,"the menu is at the pointer (y), through the canvas's scale",2);
+      await p.keyboard.press("Escape");
+      await eventually("Escape closes it",async()=>await menu.count()===0);
+      // In use: the same one menu; Open opens in the page, and the note stays.
+      await take(p);
+      const top=await p.evaluate(()=>location.hash);
+      await row.click({button:"right"});
+      await menu.waitFor();
+      assert(await f.locator("[data-ticket-menu]").count()===0,"no menu of the frame's own, in use");
+      await menu.locator('[data-menu-item="open"]').click();
+      await eventually("Open opens in the canvas page",async()=>(await hash()).includes(ticket) || /#\/t\//.test(await hash()));
+      assert(await p.evaluate(()=>location.hash)===top,"the note's page stays where it was");
+      assert(await menu.count()===0,"Open closes the menu");
     });
   });
 

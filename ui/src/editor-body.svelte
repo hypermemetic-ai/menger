@@ -186,6 +186,7 @@
   import SearchSelect from "./search-select.svelte";
   import { editorPlace } from "./editor-place.svelte";
   import NoteFoldMenu from "./note-fold-menu.svelte";
+  import { claimRightClick } from "./ticket-menu.svelte";
   import { getAllContexts, mount, setContext, tick, unmount, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import { ticketHref } from "./ticket-links.svelte";
@@ -1251,12 +1252,9 @@
 
   let yUndoMgr = null; // a note's CRDT undo (NOTES-16: a click's line is a step of its own)
   let foldMenu;
-  // ticket-menu handles plain context menus at window capture. Listen at that same level so
-  // a selected note passage can offer its own command, even after propagation stops.
-  $effect(() => {
-    window.addEventListener("contextmenu", foldSelection, true);
-    return () => window.removeEventListener("contextmenu", foldSelection, true);
-  });
+  // The application has one right-click handler (ticket-menu's); a selected passage's own command is
+  // claimed through it, asked before its menu, never a listener of its own. True takes the click.
+  $effect(() => claimRightClick(foldSelection));
   function foldSelection(ev) {
     if (!view || ev.altKey || (ev.shiftKey && ev.button === 2) || !view.contentDOM.contains(ev.target)) return;
     const selected = view.state.selection.main;
@@ -1335,6 +1333,7 @@
       request: onSelection ? prompt => request(prompt, "agent") : null,
       comment: isNote ? body => request(body, "") : null,
     });
+    return true;
   }
   function init(tk) {
     acked = isNote ? null : tk.body;
