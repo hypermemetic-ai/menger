@@ -1171,7 +1171,26 @@ export default async function(ctx) {
       const head=await chat.locator("[data-chat-head]").boundingBox();
       await drag(p,head.x+120,head.y+head.height/2,60,60);
       await whole(p,844,390,"after a drag of its head");
-      await chat.getByRole("button",{name:"Close comment"}).click();
+      await p.emulateMedia({reducedMotion:"no-preference"});
+      const closing = await chat.evaluate(async el => {
+        const before = el.getBoundingClientRect();
+        el.querySelector('button[aria-label="Close comment"]').click();
+        const deadline = performance.now() + 2000;
+        let animation;
+        do {
+          await new Promise(requestAnimationFrame);
+          animation = el.getAnimations().find(a => a.effect.getKeyframes().some(f => "scale" in f));
+        } while (!animation && el.isConnected && performance.now() < deadline);
+        if (!animation) throw Error("the mounted chat has no close animation");
+        animation.pause();
+        animation.currentTime = animation.effect.getTiming().duration / 2;
+        await new Promise(requestAnimationFrame);
+        const during = el.getBoundingClientRect();
+        animation.finish();
+        return {x: during.x-before.x, y: during.y-before.y, width: during.width-before.width, height: during.height/before.height};
+      });
+      assert(Math.abs(closing.x)<1 && Math.abs(closing.y)<1 && Math.abs(closing.width)<1 && closing.height>0.1 && closing.height<0.9,
+        "the same dialog shrinks toward its own top edge: "+JSON.stringify(closing));
       await eventually("its close closes it",async()=>await chat.count()===0);
     });
     // Upright, enter the real desk from the text.
