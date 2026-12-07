@@ -17,7 +17,7 @@ repository = "https://github.com/hypermemetic-ai/menger"
 [dependencies]
 # The organizations a caller is in (`OrgsClient::list`, over the seam) and
 # the role a `may` asks (`Role`).
-menger-tickets-api = { path = "../tickets-api", version = "0.12.0" }
+menger-tickets-client = { path = "../tickets-client", version = "0.12.0" }
 # The 0.11 line (KEEL-48), by published version (PLEXUS-16), as the server takes it,
 # through the umbrella (PLEXUS-44): plexus-core, plexus-macros, plexus-client,
 # plexus-auth-core and every crate the activation macro's expansion names.

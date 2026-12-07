@@ -1241,20 +1241,6 @@ impl Ids {
     }
 }
 
-/// A shortcode's id as a column holds it — its text, as before ORG-3.
-impl rusqlite::ToSql for ShortcodeId {
-    fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
-        Ok(rusqlite::types::ToSqlOutput::Borrowed(rusqlite::types::ValueRef::Text(self.as_str().as_bytes())))
-    }
-}
-
-/// …and read back.
-impl rusqlite::types::FromSql for ShortcodeId {
-    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
-        value.as_str().map(ShortcodeId::new)
-    }
-}
-
 impl Cache {
     /// ORG-13: the epic a new root shortcode of `org` is born in — the one
     /// `asked` names (refused when `org` has none of that name), else the

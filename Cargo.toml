@@ -27,7 +27,7 @@
 # repository's commits fetched once and kept, its file of its own (`code.db`).
 # LOGS-2: `logs/` is the logs service — menger-logs, a typed table per log made
 # from a JSON Schema, tied to a ticket, its file of its own (`logs.db`).
-members = [".", "tickets-api", "media", "notes", "quota", "code", "logs", "shares", "study"]
+members = [".", "tickets-api", "tickets-client", "media", "notes", "quota", "code", "logs", "shares", "study"]
 # TETHER-7: `tether/` is a workspace of its own — substrate's sqlx and this
 # workspace's rusqlite link two libsqlite3-sys, which one resolve refuses.
 exclude = ["tether"]
@@ -104,7 +104,9 @@ required-features = ["scale"]
 # deploy/pipeline's releases (RELEASE says `features: login`), the suite (the
 # dev-dependency below), the throwaways. `cargo install menger`, scripts/package
 # and the binstall archive are the default build.
-default = []
+default = ["jemalloc"]
+# Use --no-default-features for a dev build with the system allocator.
+jemalloc = ["dep:tikv-jemallocator"]
 login = []
 # DIST-26: the tests' binary of the default build (`menger-open`, above).
 open-bin = []
@@ -232,7 +234,7 @@ tar = { version = "0.4", default-features = false }
 
 # The server's allocator (src/main.rs): space menger is done with goes back to the system.
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
-tikv-jemallocator = { version = "0.6.1", features = ["background_threads"] }
+tikv-jemallocator = { version = "0.6.1", optional = true, features = ["background_threads"] }
 
 [dev-dependencies]
 # DIST-26: the tests run against the build with login — every test server
@@ -368,6 +370,8 @@ incremental = true
 # profile alone, so `cargo build`'s dev builds stay as they were; debug assertions and overflow
 # checks stay on.
 [profile.test.package.menger-tickets-api]
+opt-level = 1
+[profile.test.package.menger-tickets-client]
 opt-level = 1
 
 # KEEL-48: line tables alone in dev and test builds — a panic's backtrace still names its file

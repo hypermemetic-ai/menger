@@ -22,7 +22,7 @@ use crate::store::MediaStore;
 use crate::vocab::{FileName, MediaData, MediaHash, MediaKind, MediaType, UploadId, WebUrl};
 use futures::Stream;
 use menger_notes::NoteId;
-use menger_tickets_api::vocab::TicketRef;
+use menger_tickets_client::vocab::TicketRef;
 use std::sync::Arc;
 
 /// The activation: the store over `media.db`, the seam to the tickets
@@ -257,7 +257,7 @@ impl MediaActivation {
         &self,
         #[from_auth(self.callers.verify)] user: Caller,
         /// Whose (optional: yours; anyone else's is an admin of *'s).
-        principal: Option<menger_tickets_api::vocab::Principal>,
+        principal: Option<menger_tickets_client::vocab::Principal>,
         /// true: every keeper, then what no one is charged for (an admin of *'s).
         everyone: Option<bool>,
         /// V2-70, with everyone: by the day each file was first kept — usage_day { principal, day, files, bytes } (what quota history is backfilled from).

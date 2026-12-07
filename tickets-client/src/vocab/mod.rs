@@ -58,14 +58,15 @@ macro_rules! text_type {
             /// A value the store kept, read back — checked by its rule when
             /// it was kept, as [`crate::Code::stored`] is; never text from a
             /// caller (that is `parse`).
-            #[allow(dead_code)]
-            pub(crate) fn stored(text: impl Into<String>) -> Self {
+            #[cfg(feature = "storage")]
+            #[doc(hidden)]
+            pub fn stored(text: impl Into<String>) -> Self {
                 Self(text.into())
             }
         }
 
         /// Kept as its text.
-        #[cfg(feature = "server")]
+        #[cfg(feature = "storage")]
         impl rusqlite::ToSql for $name {
             fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
                 self.0.to_sql()
@@ -152,7 +153,7 @@ macro_rules! text_type {
         /// test that means a bad value asks the rule, never this. Never in
         /// a build that serves: there, text becomes one only through its
         /// rule.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         impl From<&str> for $name {
             fn from(text: &str) -> Self {
                 text.parse().unwrap_or_else(|e| panic!("a test's literal: {e}"))
@@ -178,7 +179,7 @@ macro_rules! lenient {
             }
 
             /// Test-only: a literal as one (`"Ready".into()`), checked.
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             impl From<&str> for $name {
                 fn from(text: &str) -> Self {
                     text.parse().unwrap_or_else(|e| panic!("a test's literal: {e}"))

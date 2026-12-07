@@ -18,7 +18,7 @@ repository = "https://github.com/hypermemetic-ai/menger"
 # The tickets service's client and vocabulary: `TicketsClient::get` names a
 # ticket's uid, `TicketsClient::may` is the permit question, `TicketRef` and
 # `Role` the words of both.
-menger-tickets-api = { path = "../tickets-api", version = "0.12.0" }
+menger-tickets-client = { path = "../tickets-client", version = "0.12.0" }
 # The 0.11 line (KEEL-48), by published version (PLEXUS-16), through the umbrella
 # (PLEXUS-44), as media takes it. No transport: menger's binary serves it.
 plexus-rpc = { version = "0.11.0", default-features = false, features = ["child-ws"] }

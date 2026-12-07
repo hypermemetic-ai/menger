@@ -19,7 +19,7 @@ use crate::events::{columns, Column, LogsEvent};
 use crate::schema::{self, Field};
 use crate::seam::{Answer, Reach};
 use crate::store::{writable, Before, EntryRow, LogRow, LogsStore, Query, StoreError};
-use menger_tickets_api::members::Role;
+use menger_tickets_client::members::Role;
 use serde_json::Value;
 use std::sync::Arc;
 

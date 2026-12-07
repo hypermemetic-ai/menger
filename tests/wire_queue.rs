@@ -1,8 +1,13 @@
 //! V2-20: the queue and its filter words over the real wire, login on (the
-//! harness of wire_ask.rs): `queue`, `queued`, `snooze`, `unqueue`,
+//! same fixture serves input questions and subtasks): `queue`, `queued`, `snooze`, `unqueue`,
 //! `request_changes`, `await_reply`, `tickets.watch`'s events, the words
 //! `queued`, `asking` and `asked`, and an input answered through
 //! `tickets.inputs` in each of its kinds. The keys are fixtures.
+
+#[path = "wire_queue/ask.rs"]
+mod ask;
+#[path = "wire_queue/subtasks.rs"]
+mod subtasks;
 
 #[path = "support/ports.rs"]
 mod ports;
@@ -15,7 +20,7 @@ use menger::login::{self, Provider};
 use menger::sessions::{Gate, Sessions};
 use menger_tickets_api::access::Access;
 use plexus_rpc::auth_core::adapters::{key_principal, sign_key_proof};
-use plexus_rpc::core::plexus::DynamicHub;
+use plexus_rpc::core::plexus::DynamicHub as DynamicService;
 use plexus_rpc::transport::TransportServer;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -62,7 +67,7 @@ async fn start() -> u16 {
     let service = build_rpc_offering(&dir.path().join("t.db"), None, Default::default(), Vec::new(), access.clone()).await.unwrap();
     let carriers = login::boundary_at(&providers, &login::socket_urls(port, None)).unwrap();
     let gate = Arc::new(Gate::new(sessions, carriers).noticing(menger::MengerAccess(access)));
-    let conv = |arc: Arc<DynamicHub>| DynamicHub::arc_into_rpc_module(arc).map_err(|e| anyhow::anyhow!("{e}"));
+    let conv = |arc: Arc<DynamicService>| DynamicService::arc_into_rpc_module(arc).map_err(|e| anyhow::anyhow!("{e}"));
     tokio::spawn(async move {
         let _keep = dir;
         TransportServer::builder(service, conv)

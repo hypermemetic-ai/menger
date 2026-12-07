@@ -226,7 +226,7 @@ impl From<Uid> for String {
 }
 
 /// Kept as its text; none as `NULL`.
-#[cfg(feature = "server")]
+#[cfg(feature = "storage")]
 impl rusqlite::ToSql for Uid {
     fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
         match self.is_none() {
@@ -238,7 +238,7 @@ impl rusqlite::ToSql for Uid {
 
 /// Read back as the store kept it: `NULL` (a row from before uids) and
 /// anything that is not one are none.
-#[cfg(feature = "server")]
+#[cfg(feature = "storage")]
 impl rusqlite::types::FromSql for Uid {
     fn column_result(v: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
         match v {
@@ -249,7 +249,7 @@ impl rusqlite::types::FromSql for Uid {
 }
 
 /// Test-only: a literal as one (`"7k3mq2xa".into()`), checked.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl From<&str> for Uid {
     fn from(text: &str) -> Self {
         text.parse().unwrap_or_else(|e| panic!("a test's literal: {e}"))

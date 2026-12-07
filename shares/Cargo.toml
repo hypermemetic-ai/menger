@@ -10,7 +10,7 @@ description = "menger's shares service — one note or one ticket made public an
 repository = "https://github.com/hypermemetic-ai/menger"
 
 [dependencies]
-menger-tickets-api = { path = "../tickets-api", version = "0.12.0" }
+menger-tickets-client = { path = "../tickets-client", version = "0.12.0" }
 menger-notes = { path = "../notes", version = "0.12.0" }
 plexus-rpc = { version = "0.11.0", default-features = false, features = ["child-ws"] }
 futures = "0.3"

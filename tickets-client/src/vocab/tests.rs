@@ -169,7 +169,7 @@ fn a_principal_is_the_identity_layer_s_grammar() {
     ];
     holds::<Principal>(&ok.iter().map(String::as_str).collect::<Vec<_>>(), &bad.iter().map(String::as_str).collect::<Vec<_>>());
     // The server's identity layer answers the same, every case.
-    #[cfg(feature = "server")]
+    #[cfg(feature = "storage")]
     for t in ok.iter().chain(&bad) {
         let ours = t.trim().parse::<Principal>().is_ok();
         let theirs = t.trim().parse::<plexus_rpc::auth_core::identity::Principal>().is_ok();

@@ -16,7 +16,7 @@ use crate::events::LogsEvent;
 use crate::service::{entries_of, LogsService, ReadArgs};
 use crate::vocab::{Cursor, EntriesText, EntryText, FieldName, LogName, Message, Principal, SchemaText, Tag, When, WhereText};
 use futures::{Stream, StreamExt};
-use menger_tickets_api::vocab::TicketRef;
+use menger_tickets_client::vocab::TicketRef;
 use std::sync::Arc;
 
 /// The activation: the service, and the resolver every caller is verified by.

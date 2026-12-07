@@ -32,6 +32,7 @@ default = ["server"]
 # the activation's real bodies. The menger binary is the only consumer that
 # enables it; the browser app turns it off.
 server = [
+    "menger-tickets-client/storage",
     "dep:plexus-rpc",
     "dep:async-trait",
     "dep:tokio",
@@ -45,6 +46,7 @@ server = [
     "dep:roaring",
     "dep:jiff",
     "dep:base64",
+    "dep:sha2",
     "dep:menger-quota",
 ]
 # ACCESS-9: the capabilities' test constructors (`VerifiedUser::for_tests`,
@@ -61,6 +63,7 @@ wave3-no-replace = []
 scale = ["server"]
 
 [dependencies]
+menger-tickets-client = { path = "../tickets-client", version = "0.12.0" }
 serde = { version = "1", features = ["derive"] }
 schemars = { version = "1.1", features = ["derive"] }
 futures = "0.3"
@@ -71,15 +74,6 @@ futures = "0.3"
 # backend itself, the server's tests `ws-native`.
 plexus-macros = "0.11.2"
 plexus-client = { version = "0.11.0", default-features = false }
-# COMP-3: the component registry reads a body as the app renders it — the
-# app's own markdown parser (frontend/src/md.rs, MFE-7), so a fence, a code
-# span and raw HTML are what the renderer will say they are. Already in the
-# lock; no renderer, no default features.
-# ART-5: not server-only — `fields` (a body's fields, read the same way) is
-# wasm-safe, like `component_docs`, and pulldown-cmark builds for wasm32 (the
-# app renders with it).
-pulldown-cmark = { version = "0.13", default-features = false }
-
 # Server-only. None of these builds for wasm32-unknown-unknown.
 # PLEXUS-44: plexus-core and plexus-auth-core (IDENTITY-21: a grant names a
 # Plexus principal, checked as the identity layer parses one) through the
@@ -102,11 +96,8 @@ roaring = { version = "0.10", optional = true }
 # system's tzdb, or a fixed offset. Server-only: the app sends its zone's
 # name and never evaluates a window.
 jiff = { version = "0.2", optional = true }
-# COMMENT-5: an image is named by its SHA-256 and travels as base64 (media.put,
-# media.get). Both already in the lock (the server takes them). TETHER-11:
-# sha2 is not server-only — a machine's pairing code (`pairing`) is its key's
-# SHA-256, computed alike by tether and by the app's #/pair. Pure Rust.
-sha2 = "0.10"
+# The store hashes revisions and member identifiers.
+sha2 = { version = "0.10", optional = true }
 base64 = { version = "0.22", optional = true }
 # V2-31: the quota service's meter — a create or an amend reserves its bytes
 # and its count against the author's allowance, through the seam, before it
@@ -114,6 +105,7 @@ base64 = { version = "0.22", optional = true }
 menger-quota = { path = "../quota", version = "0.12.0", optional = true }
 
 [dev-dependencies]
+menger-tickets-client = { path = "../tickets-client", features = ["test-support"] }
 # ACCESS-24: the integration tests (tests/sdk_manifest.rs) build the
 # activations behind `Access::for_tests` — there is no open mode to build
 # them without one.

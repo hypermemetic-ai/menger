@@ -109,6 +109,7 @@ impl Read<'_> {
 
     /// Whether any blank line was marked (the body parses as written when
     /// none was).
+    #[cfg(test)]
     pub fn marked(&self) -> bool {
         !self.marks.is_empty()
     }

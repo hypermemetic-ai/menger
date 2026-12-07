@@ -2,7 +2,7 @@ use crate::caller::{Caller, StudyRequest};
 use crate::store::New;
 use crate::{Kind, StudyActivation, StudyBody, StudyEvent, StudyId, StudyTitle};
 use futures::Stream;
-use menger_tickets_api::address::OrgId;
+use menger_tickets_client::address::OrgId;
 use plexus_rpc::macros as plexus_macros;
 
 /// Ordered courses, units, lessons and concepts in an organization.
