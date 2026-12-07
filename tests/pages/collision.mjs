@@ -28,7 +28,7 @@ import path from "node:path";
 import { browserSession, devPrincipal } from "../../scripts/throwaway-login.mjs";
 
 export default async (ctx) => {
-  const { test, assert, eventually, openPage, sy, server, session } = ctx;
+  const { test, assert, eventually, sleep, openPage, sy, server, session } = ctx;
   const hash = (page) => page.evaluate(() => location.hash);
   const text = async (loc) => String((await loc.first().textContent({ timeout: 1000 })) ?? "").replace(/\s+/g, " ").trim();
   const one = (events, what) => {
@@ -136,12 +136,13 @@ export default async (ctx) => {
       await rows(page).nth(1).locator("[data-field=title]").click();
       await eventually(`a click opens the other at its uid: ${NAMESAKE}`, async () => (await hash(page)) === NAMESAKE, 10_000);
       await eventually("and its page draws (a click)", async () => (await title(page)) === "the schema answers 3.24 MB", 10_000).catch(async (e) => { throw new Error(`${e.message} | drawn: ${(await page.evaluate(() => document.body.innerText)).slice(0, 400)}`); });
-      // Esc on the collision page: the board.
+      // Esc on the collision page goes nowhere (owner, 2026-12-06: "need to remove the esc taking us back to the tickets page").
       await page.evaluate(() => (location.hash = "#/ticket/CLX-2"));
       await eventually("the collision page again", async () => (await rows(page).count()) === 2, 10_000);
       await coll(page).locator("[data-heading]").click();
       await page.keyboard.press("Escape");
-      await eventually("Esc goes to the board", async () => (await hash(page)) === "#/board", 5_000);
+      await sleep(500);
+      assert((await hash(page)) === "#/ticket/CLX-2", `Esc stays: ${await hash(page)}`);
     } finally {
       await context.close();
     }

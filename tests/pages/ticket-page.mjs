@@ -625,11 +625,13 @@ export default async (ctx) => {
       assert(ticketAt(await page.evaluate(() => location.hash), kids[1]), "e moved nothing");
       await page.keyboard.press("x");
       await page.keyboard.press("Escape");
-      await eventually("escape goes to the board", async () => !/\/(?:ticket|t)\//.test(await page.evaluate(() => location.hash)), 5_000);
+      // Escape goes nowhere (owner, 2026-12-06: "need to remove the esc taking us back to the tickets page").
+      await sleep(300);
+      assert(ticketAt(await page.evaluate(() => location.hash), kids[1]), "escape stays on the ticket");
       const seen = await page.evaluate(() => window.__keys);
       assert(seen.includes("x"), `an unbound key reaches the page: ${JSON.stringify(seen)}`);
-      for (const k of ["]", "[", "e", "Escape"]) assert(!seen.includes(k), `${k} never reached the page: ${JSON.stringify(seen)}`);
-      // g b, a sequence, goes to the board too.
+      for (const k of ["]", "[", "e"]) assert(!seen.includes(k), `${k} never reached the page: ${JSON.stringify(seen)}`);
+      // g b, a sequence, goes to the board.
       await page.evaluate((r) => (location.hash = r), `${ROUTE}${kids[0]}`);
       await eventually(`${kids[0]} is drawn`, async () => (await text(page.locator("[data-surface=ticket-head] [data-field=id]"))) === kids[0], 5_000);
       await page.keyboard.press("g");

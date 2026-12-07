@@ -70,7 +70,6 @@
 
   b.keys({
     "e": { to: () => { b.emit("ticket.edit", { id }); knocked += 1; }, label: "edit the ticket" },
-    "escape": { to: () => b.navigate("#/board"), label: "back to the board" },
     "g b": { to: () => b.navigate("#/board"), label: "go to the board" },
   });
 

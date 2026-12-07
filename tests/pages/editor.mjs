@@ -544,7 +544,7 @@ graph TD
     }
   });
 
-  await test("escape_twice_goes_to_the_board", async () => {
+  await test("escape_twice_stays_on_the_page", async () => {
     const id = make("one key from the board", "# Esc\n");
     const { context, page } = await openPage(`#/edit/${id}`);
     try {
@@ -552,7 +552,10 @@ graph TD
       await caretAt(page, 2);
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
-      await eventually("the board", async () => (await hash(page)) === "#/board" && (await page.locator("[data-layout=board-frame]").count()) > 0, 5_000);
+      // Owner, 2026-12-06: "need to remove the esc taking us back to the tickets page".
+      await sleep(500);
+      const stayed = await hash(page); // the route is spelled by the ticket's uid once it is read: #/t/<uid>/<ID>-<slug>/edit
+      assert(stayed !== "#/board" && /\/edit(?:\/|$)/.test(stayed) && stayed.includes(id), `Esc twice stays on the editor: ${stayed}`);
     } finally {
       await context.close();
     }
