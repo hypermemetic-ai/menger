@@ -30,6 +30,7 @@
   import { tick } from "svelte";
   import { expandableCard } from "./editor-place.svelte";
   import { childrenOf } from "./tag-source.svelte";
+  import { ticketHref } from "./ticket-links.svelte";
   export const uses = ["ui.components", "ui.watch", "ui.history", "ui.author"];
 
   // ── definitions ────────────────────────────────────────────────────────
@@ -231,7 +232,7 @@
         status.textContent = message;
         if (ticket) {
           const link = child(status, "a", "Open ticket in its own tab ↗");
-          link.href = "#/ticket/" + encodeURIComponent(ticket);
+          link.href = ticketHref({ id: encodeURIComponent(ticket) }, "#/");
           link.target = "_blank";
           link.rel = "noopener";
         }

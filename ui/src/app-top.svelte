@@ -368,7 +368,7 @@
   .top-pages-menu { animation: menu-in var(--m-small) var(--e-enter); transform-origin: 0 30%; position: fixed; left: calc(var(--side) + 8px); top: 72px; z-index: 40; display: flex; flex-direction: column; gap: 4px; width: 320px; padding: 10px; background: var(--card); border: var(--border) solid var(--line); box-shadow: 0 10px 30px var(--shadow); }
   .side-tools :global(.tp-panel) { animation: menu-in var(--m-small) var(--e-enter); transform-origin: 0 100%; }
   @keyframes menu-in { from { opacity: 0; transform: scale(.97) translateX(-8px); } }
-  .tree { position: fixed; z-index: 30; left: var(--side); top: 0; bottom: var(--foot); width: min(380px, calc(100vw - var(--side))); box-sizing: border-box; overflow: auto; padding: 18px 12px 28px; white-space: normal; background: var(--bg); border-right: var(--border) solid var(--line); animation: tree-in var(--m-panel) var(--e-enter); }
+  .tree { position: fixed; z-index: 30; left: var(--side); top: 0; bottom: var(--foot); width: min(380px, calc(100vw - var(--side))); box-sizing: border-box; overflow: auto; scrollbar-width: none; padding: 18px 12px 28px; white-space: normal; background: var(--bg); border-right: var(--border) solid var(--line); animation: tree-in var(--m-panel) var(--e-enter); }
   .tree-scrim { position: fixed; z-index: 29; inset: 0 0 var(--foot) var(--side); padding: 0; background: var(--shadow); border: 0; animation: scrim-in var(--m-panel) linear; }
   .tree-head { display: flex; gap: 4px; margin: 0 0 8px; }
   .tree-head a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; font-size: 15px; color: var(--ink); }
