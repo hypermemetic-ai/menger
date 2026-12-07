@@ -26,50 +26,49 @@
 //! # }
 //! ```
 
-pub mod types;
+pub use menger_tickets_client::types;
 /// TICKETS-7: line and word diffs, and a body's visible text. Wasm-safe.
-pub mod diff;
+pub use menger_tickets_client::diff;
 /// TICKETS-7: a ticket's revisions — the vocabulary. Wasm-safe.
-pub mod revisions;
+pub use menger_tickets_client::revisions;
 pub use revisions::{FieldChange, Revision, RevisionDiff, RevisionSource};
 /// ACCESS-8: the vocabulary — every domain value a method takes, as a type
 /// validated once at the wire ([`vocab::TicketRef`], [`vocab::Principal`],
 /// [`vocab::FilterText`], …). Wasm-safe.
-#[macro_use]
-pub mod vocab;
+pub use menger_tickets_client::vocab;
 /// V2-20: a body's marked elements, read as the app renders it: v1's reader,
 /// bounded. Wasm-safe, like [`inputs`].
-pub mod marks;
+pub use menger_tickets_client::marks;
 /// INPUT-3: a body's inputs — `<m-decision id>` and `<m-input id kind>` with
 /// their options, question and recommendation — and an answer's value
 /// checked against them. Wasm-safe.
-pub mod inputs;
+pub use menger_tickets_client::inputs;
 /// ORG-3: what names a shortcode and a ticket — [`OrgId`], [`Code`],
 /// [`ShortcodeId`], [`Namespace`], [`Shortcode`], [`TicketId`] — and
 /// [`Address::parse`], the one parser from text to an address. Wasm-safe.
-pub mod address;
+pub use menger_tickets_client::address;
 pub use address::{Address, At, Code, EpicName, Namespace, OrgId, Shortcode, ShortcodeId, TicketId, TicketName};
 /// FILTER-10: the filter language — manifest's view syntax with menger's
 /// fields: parse, format, the lens's `and`, contradiction, and the
 /// reference evaluator. Wasm-safe, with no feature gate: the server
 /// compiles it against its cells, the app parses what a reader types.
-pub mod filter;
+pub use menger_tickets_client::filter;
 /// TETHER-11: a machine key's pairing code — what `tether pair` prints and
 /// `#/pair` shows, so a person checks one against the other. Wasm-safe.
-pub mod pairing;
+pub use menger_tickets_client::pairing;
 /// FILTER-36: where a saved filter lives (FILTER-6) and how a name is
 /// matched — the slug the app paths its docs by and the server resolves
 /// `saved "Name"` by. Wasm-safe: one rule for both.
-pub mod saved_filters;
+pub use menger_tickets_client::saved_filters;
 /// ACCESS-29: the sizes a request is held to — a title, a filter's text,
 /// `list`'s and `comments.list`'s pages. Wasm-safe.
-pub mod limits;
+pub use menger_tickets_client::limits;
 /// MENGER-12: a ticket's labels — what a label is, and how `label` moves a
 /// ticket's set. Wasm-safe: the app checks what a reader types with it.
-pub mod labels;
+pub use menger_tickets_client::labels;
 /// MENGER-39: the queue — a ticket put in front of the owner with an
 /// urgency. Wasm-safe: the store keeps it, the queue view draws it.
-pub mod queue;
+pub use menger_tickets_client::queue;
 pub use queue::{Ending, QueueAction, QueueEntry, QueueRecord, Reply, Urgency};
 pub use types::{
     Answer, AnswerSource, Input, InputAction, InputHistoryEntry, InputKind, InputOption, InputState, InputValue,
@@ -108,7 +107,7 @@ pub use activation::{NavActivation, TicketsActivation};
 
 /// IDENTITY-21: the members vocabulary — [`Role`], [`Grant`],
 /// [`MembersEvent`]. Wasm-safe, like [`comments`].
-pub mod members;
+pub use menger_tickets_client::members;
 pub use members::{Grant, MembersEvent, Role};
 /// IDENTITY-21: the `members` activation, declared once: the server's
 /// [`Members`] and the browser's [`MembersClient`].
@@ -120,7 +119,7 @@ pub use members_activation::MembersActivation;
 /// IDENTITY-14: who a connection is — [`SessionEvent`], wasm-safe like
 /// [`comments`].
 // ORG-4: organizations, and the activation that makes them.
-pub mod orgs;
+pub use menger_tickets_client::orgs;
 pub use orgs::{Org, OrgsEvent};
 pub mod orgs_activation;
 pub use orgs_activation::OrgsClient;
@@ -131,10 +130,10 @@ pub use orgs_activation::OrgsActivation;
 // store's vocabulary (the eras a file holds, `org:epic:CODE` addresses).
 // V2-25: the `epics` activation that listed, switched and made them went;
 // nothing on the wire says these.
-pub mod epics;
+pub use menger_tickets_client::epics;
 pub use epics::{Epic, EpicArchived, EpicChange, EpicMove, EpicsEvent};
 
-pub mod session;
+pub use menger_tickets_client::session;
 pub use session::{ProviderKind, ProviderOffer, SessionEvent};
 /// IDENTITY-14: the `session` activation, declared once: the server's
 /// [`Session`] and the browser's [`SessionClient`].
@@ -143,3 +142,6 @@ pub use session_activation::SessionClient;
 #[cfg(feature = "server")]
 pub use session_activation::SessionActivation;
 
+
+#[cfg(all(test, feature = "server"))]
+mod filter_store_tests;

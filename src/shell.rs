@@ -246,7 +246,39 @@ const FAVICON_ICO: &[u8] = include_bytes!("icons/favicon.ico");
 /// The test environment's own (`--env test`): the mark, its top left melted into iridescent drips.
 const FAVICON_TEST_SVG: &str = include_str!("icons/favicon-test.svg");
 const FAVICON_TEST_ICO: &[u8] = include_bytes!("icons/favicon-test.ico");
-const ICON_KEPT: &str = "public, max-age=86400";
+/// The built-in marks serve first start and bundles published before CI-12.
+fn icon_routes(store: Option<Arc<plexus_ui_service::UiStore>>, env: Option<&str>) -> Router {
+    let (svg, ico) = favicons(env);
+    let (svg_path, ico_path) = if env == Some("test") {
+        ("icons/favicon-test.svg", "icons/favicon-test.ico")
+    } else {
+        ("icons/favicon.svg", "icons/favicon.ico")
+    };
+    let mut routes = Router::new();
+    for (url, file, mime, fallback) in [
+        ("/favicon.svg", svg_path, "image/svg+xml", svg.as_bytes()),
+        ("/favicon.ico", ico_path, "image/x-icon", ico),
+    ] {
+        let store = store.clone();
+        routes = routes.route(url, get(move || async move {
+            let live = tokio::task::spawn_blocking(move || -> Result<_, plexus_ui_service::UiError> {
+                let Some(store) = store else { return Ok(None) };
+                let Some(pointer) = store.pointer()? else { return Ok(None) };
+                let files = store.files_of(&pointer.hash)?;
+                let Some((_, hash)) = files.iter().find(|(path, _)| path == file) else { return Ok(None) };
+                Ok(store.content(hash)?.map(|(_, bytes)| bytes))
+            }).await;
+            let bytes = match live {
+                Ok(Ok(Some(bytes))) => axum::body::Bytes::from(bytes),
+                Ok(Ok(None)) => axum::body::Bytes::from_static(fallback),
+                _ => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            };
+            ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "public, no-cache"),
+              (header::CONTENT_SECURITY_POLICY, "sandbox; default-src 'none'; style-src 'unsafe-inline'")], bytes).into_response()
+        }));
+    }
+    routes
+}
 
 /// APP-92: where the app's service worker is served ([`ROOT_FILES`]).
 pub const SERVICE_WORKER: &str = "/sw.js";
@@ -499,12 +531,7 @@ async fn router(cfg: ShellConfig, at: std::net::SocketAddr, hosts: &plexus_webap
     if let Some(public) = cfg.public {
         app = app.merge(public);
     }
-    let (svg, ico) = favicons(cfg.env.as_deref());
-    app = app.merge(
-        Router::new()
-            .route("/favicon.svg", get(move || async move { ([(header::CONTENT_TYPE, "image/svg+xml"), (header::CACHE_CONTROL, ICON_KEPT)], svg) }))
-            .route("/favicon.ico", get(move || async move { ([(header::CONTENT_TYPE, "image/x-icon"), (header::CACHE_CONTROL, ICON_KEPT)], ico) })),
-    );
+    app = app.merge(icon_routes(cfg.ui.clone(), cfg.env.as_deref()));
     // DESIGN-40: a framed body's document has an opaque origin, so the
     // house faces it loads from `/app/fonts/` are cross-origin fetches —
     // answered with CORS (`*`: public files, no data).

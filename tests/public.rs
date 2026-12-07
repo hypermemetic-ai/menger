@@ -177,4 +177,30 @@ async fn the_tab_icon_is_answered_signed_out() {
     }
     let svg = m.get("/favicon.svg", None).await.text().await.unwrap();
     assert!(svg.contains("fill:#000") && svg.contains("fill:#fff") && !svg.contains("1a5fb4"));
+
+    // A signed UI push changes the public icon on this same running process.
+    let admin = connect(m.ws).await;
+    let mut bundle = tar::Builder::new(Vec::new());
+    for (name, body) in [("index.html", "<title>icons</title>"), ("icons/favicon.svg", "<svg/>"), ("icons/favicon.ico", "ico"),
+                         ("icons/favicon-test.svg", "<svg>test</svg>"), ("icons/favicon-test.ico", "test ico")] {
+        let mut entry = tar::Header::new_gnu();
+        entry.set_size(body.len() as u64);
+        entry.set_mode(0o644);
+        entry.set_cksum();
+        bundle.append_data(&mut entry, name, body.as_bytes()).unwrap();
+    }
+    let bundle = bundle.into_inner().unwrap();
+    let params = support::signed_params(&bundle, &support::json_manifest("c1", "a1"), 1);
+    let pushed = one(&admin, "ui.push", params).await;
+    assert_eq!(pushed["type"], "pushed", "{pushed}");
+    assert_eq!(pushed["live"], true, "{pushed}");
+    for (path, expected) in [("/favicon.svg", "<svg>test</svg>"), ("/favicon.ico", "test ico")] {
+        let r = m.get(path, None).await;
+        assert_eq!(header(&r, "cache-control"), "public, no-cache");
+        assert!(header(&r, "content-security-policy").contains("sandbox"));
+        assert!(r.bytes().await.unwrap().as_ref() == expected.as_bytes(), "{path} should serve the pushed icon");
+    }
+    let old_bundle = support::push_params(2, &support::UI_SIGNER);
+    assert_eq!(one(&admin, "ui.push", old_bundle).await["type"], "pushed");
+    assert_eq!(m.get("/favicon.svg", None).await.text().await.unwrap(), svg);
 }

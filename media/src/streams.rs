@@ -16,10 +16,13 @@ use crate::store::{MediaStore, Owner, StoreError, UPLOAD_TTL};
 use menger_notes::seam::Answer as NoteAnswer;
 use menger_notes::NoteId;
 use crate::vocab::{FileName, MediaData, MediaHash, UploadId, WebUrl};
-use menger_tickets_api::access::ADMINISTER;
-use menger_tickets_api::members::Role;
-use menger_tickets_api::vocab::TicketRef;
+use menger_tickets_client::members::Role;
+use menger_tickets_client::vocab::TicketRef;
 use std::sync::{Arc, RwLock, Weak};
+
+/// The permission that is held everywhere by an administrator (the tickets
+/// service's `access::ADMINISTER`; media takes only its client, as quota does).
+const ADMINISTER: &str = "menger.administer";
 
 /// Once a write has started, finish its blob, database and quota work
 /// even if the client stops reading the reply.

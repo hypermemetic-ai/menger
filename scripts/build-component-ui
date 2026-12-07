@@ -47,7 +47,8 @@ def build(tool, args):
     if modules.parse_known_args(forward)[0].node_modules is None:
         forward += ["--node-modules", str(nm)]
     suites = json.loads(subprocess.check_output(["node", HERE / "component-suites.cjs", nm, ui / "src"]))
-    if not suites and not our.suite:
+    icon_dir = ui / "icons"
+    if not suites and not our.suite and not icon_dir.is_dir():
         os.execv(tool, [tool, "build", *forward, "-o", str(our.out)])
     our.out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=our.out.parent.resolve()) as tmp:
@@ -99,6 +100,12 @@ def build(tool, args):
                     member.size = len(body)
                     data = io.BytesIO(body)
                 dst.addfile(member, data)
+            if icon_dir.is_dir():
+                for name in ("favicon.svg", "favicon.ico", "favicon-test.svg", "favicon-test.ico"):
+                    body = (icon_dir / name).read_bytes()
+                    info = tarfile.TarInfo("icons/" + name)
+                    info.size = len(body)
+                    dst.addfile(info, io.BytesIO(body))
         os.replace(result, our.out)
     print(our.out)
 

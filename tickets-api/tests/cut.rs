@@ -154,6 +154,7 @@ fn the_tree_holds_none_of_the_other_services() {
 
     let mut files = Vec::new();
     sources(&root.join("tickets-api/src"), &mut files);
+    sources(&root.join("tickets-client/src"), &mut files);
     sources(&root.join("src"), &mut files);
     let mut named = Vec::new();
     for file in &files {

@@ -2455,7 +2455,7 @@ dependencies = [
  "async-stream",
  "async-trait",
  "futures",
- "menger-tickets-api",
+ "menger-tickets-client",
  "plexus-rpc",
  "rusqlite",
  "schemars",
@@ -2475,7 +2475,7 @@ dependencies = [
  "base64 0.22.1",
  "futures",
  "menger-notes",
- "menger-tickets-api",
+ "menger-tickets-client",
  "plexus-rpc",
  "reqwest 0.12.28",
  "rusqlite",
@@ -2498,7 +2498,7 @@ dependencies = [
  "async-stream",
  "base64 0.22.1",
  "futures",
- "menger-tickets-api",
+ "menger-tickets-client",
  "plexus-rpc",
  "rusqlite",
  "schemars",
@@ -2538,7 +2538,7 @@ version = "0.13.0"
 dependencies = [
  "futures",
  "menger-notes",
- "menger-tickets-api",
+ "menger-tickets-client",
  "plexus-rpc",
  "rusqlite",
  "schemars",
@@ -2554,7 +2554,7 @@ version = "0.13.0"
 dependencies = [
  "futures",
  "menger-notes",
- "menger-tickets-api",
+ "menger-tickets-client",
  "plexus-rpc",
  "rusqlite",
  "schemars",
@@ -2578,10 +2578,10 @@ dependencies = [
  "libc",
  "menger-quota",
  "menger-tickets-api",
+ "menger-tickets-client",
  "plexus-client",
  "plexus-macros",
  "plexus-rpc",
- "pulldown-cmark",
  "roaring",
  "rusqlite",
  "schemars",
@@ -2591,6 +2591,23 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "menger-tickets-client"
+version = "0.13.0"
+dependencies = [
+ "futures",
+ "plexus-client",
+ "plexus-macros",
+ "plexus-rpc",
+ "pulldown-cmark",
+ "rusqlite",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
  "uuid",
 ]
 
@@ -2906,9 +2923,9 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "plexus-auth-core"
-version = "0.3.4"
+version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8df96724adf6508e4ecf93b5d3254c9fc8e5e34f0ff6dc27d58e7f2424895884"
+checksum = "072973731e7b91dcca1f5f5ebbae0d5d233b90b41e85ea2a6c79b5a0f2965ed7"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2949,9 +2966,9 @@ dependencies = [
 
 [[package]]
 name = "plexus-core"
-version = "0.11.3"
+version = "0.11.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "66c58c7ca4efe5028821122a0ecc493e7f98be4490e72c8e828cb9c63a8473c0"
+checksum = "566a8fcf18b37924714b4f9eca044b9b7e96e95de45d63fe202c7fb554fa7496"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -2981,7 +2998,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "shell-words",
- "thiserror 1.0.69",
+ "thiserror 2.0.20",
  "tokio",
  "tokio-stream",
  "tokio-tungstenite",

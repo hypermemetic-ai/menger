@@ -405,7 +405,7 @@ pub enum NotesEvent {
     /// (unix seconds).
     Text { id: String, revision: u32, body: String, by: String, at: i64 },
     /// `may`'s answer: whether the caller holds `role` on the note `id`.
-    May { id: String, role: menger_tickets_api::members::Role, held: bool },
+    May { id: String, role: menger_tickets_client::members::Role, held: bool },
     /// A watch is open: what it hears follows (`id` when it watches one note).
     Watching {
         #[serde(default, skip_serializing_if = "Option::is_none")]

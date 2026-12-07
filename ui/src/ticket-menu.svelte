@@ -45,9 +45,7 @@
      The keyboard: the menu key or Shift+F10 (the browser's own context-menu keys, which reach the page
      as a `contextmenu` event on the focused element) open it at that element; focus goes to its
      first item, ↑ ↓ move (Home, End), → opens a group and ← closes it, Enter chooses, Escape closes
-     it and focus goes back where it was. Escape, a press outside, the person's own scroll (a wheel or a touch's move
-     outside the menu; the page scrolling by itself is not theirs), a route change, the
-     window losing focus or a choice close it. The menu is drawn on the top layer (a manual popover),
+     it and focus goes back where it was. An outside click, Escape, a route change or a choice closes it. Wheel and touch scrolling leave it open. The menu is drawn on the top layer (a manual popover),
      placed at the pointer and moved left and up as needed to stay inside the window.
 
      Marks: `[data-ticket-menu]` (`data-for` the ticket's id, `data-keyboard`), each item
@@ -62,7 +60,7 @@
 <script module>
   export const uses = ["tickets.get", "tickets.may", "auth.requires", "auth.whoami",
     "tickets.set_status", "tickets.set_kind", "tickets.label", "tickets.archive", "tickets.restore",
-    "ui.slots.list", "ui.slots.clear", "ui.history"];
+    "ui.slots.list", "ui.slots.clear", "ui.history", "notes.ask", "notes.create"];
 
   /** The statuses a ticket is set to (set_status's values; a doc's `Doc` is never set). No shared list
    *  is exported in ui/src: ticket-actions, ticket-head and bulk-bar keep their own. */
@@ -247,8 +245,8 @@
 
   /** A point in `win`'s viewport, in this window's: through each frame between, its place and its scale
    *  (live-canvas draws its pages scaled). */
-  function inTop(win, x, y) {
-    for (let w = win; w && w !== window; ) {
+  function inTop(win, x, y, top = window) {
+    for (let w = win; w && w !== top; ) {
       const f = w.frameElement;
       if (!f) break;
       const r = f.getBoundingClientRect();
@@ -258,6 +256,25 @@
       w = f.ownerDocument.defaultView;
     }
     return { x, y };
+  }
+
+  /** Resolve the point while the menu opens, before the canvas or a framed page can scroll. */
+  function canvasComment(el, win, x, y) {
+    let frame = null;
+    for (let target = el; target; ) {
+      const canvas = target.closest("[data-canvas-view]");
+      if (canvas) {
+        const owner = canvas.ownerDocument.defaultView;
+        const point = inTop(win, x, y, owner);
+        const detail = { clientX: point.x, clientY: point.y, frame };
+        canvas.dispatchEvent(new owner.CustomEvent("menger:comment-at", { detail, cancelable: true }));
+        return detail.open;
+      }
+      const owner = target.ownerDocument.defaultView;
+      if (owner === window) break;
+      frame = owner.frameElement;
+      target = frame;
+    }
   }
 
   /** A right click on a canvas page's cover (live-canvas's "click to use") is on the page beneath it:
@@ -282,10 +299,13 @@
   import { appControls } from "./app-frame.svelte";
   import { tick } from "svelte";
   import { bus, live } from "plexus-ui/host";
-  import { ticketHref, permalink, copyText, named } from "./ticket-links.svelte";
+  import { ticketHref, permalink, copyText, named, activeOrg } from "./ticket-links.svelte";
 
   let { sheet = null } = $props();
   const b = bus();
+  const organization = activeOrg(b);
+  let draft = $state("");
+  let commentField;
   const onApp = appControls();
 
   // Who may put a section back: ui.slots.set's roles, held on `*` — known before a right click, so a
@@ -323,6 +343,7 @@
     const n = ++seq;
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     at = spot;
+    draft = "";
     t = null;
     missing = false;
     may = {};
@@ -446,8 +467,14 @@
       cy = r.bottom;
     }
     const { x, y } = inTop(win, cx, cy);
+    const hasPassage = offered.some(g => g.items.some(it => it.id === "comment"));
+    const canvas = hasPassage ? null : canvasComment(from, win, cx, cy);
+    const noteLink = from.closest("a[href]")?.hash || "";
+    const noteId = (noteLink.match(/^#\/note\/([a-z0-9]{8})(?:[/?]|$)/) ??
+                    win.location.hash.match(/^#\/note\/([a-z0-9]{8})(?:[/?]|$)/))?.[1];
+    const comment = { canvas, hasPassage, noteId, hash: win.location.hash || "#/" };
     show({ x, y, keyboard, win: win === window ? null : win, ref: tk?.ref ?? null, section: section ? { layout: section.layout, slot: section.slot, el: section.el } : null,
-           page: { field: !!spot.field, text: !!spot.text, link: tk ? null : spot.link, image: spot.image, extra: offered } });
+           page: { field: !!spot.field, text: !!spot.text, link: tk ? null : spot.link, image: spot.image, extra: offered, comment } });
   }
 
   // ── What any spot offers ────────────────────────────────────────────────────────────────────
@@ -530,45 +557,59 @@
     return hold(heard);
   });
 
-  // Closing: a press outside, the person's own scroll (a wheel or a touch's move outside the menu: the page
-  // scrolling by itself, focus brought into view or the nav moving to the open ticket, is not theirs and is
-  // told from theirs by its event, never by a clock), a route change, the window losing focus.
+  // A completed click dismisses the menu. Touch scrolling can start with a pointerdown.
   $effect(() => {
     if (!at || sheet != null) return;
     const away = (e) => { if (!e.composedPath().includes(box)) close(false); };
-    const scrolled = (e) => { if (!(e.target instanceof Node && box?.contains(e.target))) close(false); };
     const moved = () => close(false);
-    addEventListener("pointerdown", away, true);
-    addEventListener("wheel", scrolled, { capture: true, passive: true });
-    addEventListener("touchmove", scrolled, { capture: true, passive: true });
-    // A press, a wheel or a route change in a frame this window holds closes it too.
     const frames = [...(shareOf(window)?.frames.keys() ?? [])];
+    addEventListener("click", away, true);
+    addEventListener("hashchange", moved);
+    addEventListener("resize", place);
     for (const w of frames) {
       try {
-        w.addEventListener("pointerdown", moved, true);
-        w.addEventListener("wheel", moved, { capture: true, passive: true });
+        w.addEventListener("click", away, true);
         w.addEventListener("hashchange", moved);
       } catch {}
     }
-    addEventListener("hashchange", moved);
-    addEventListener("blur", moved);
-    addEventListener("resize", moved);
     return () => {
-      removeEventListener("pointerdown", away, true);
-      removeEventListener("wheel", scrolled, { capture: true });
-      removeEventListener("touchmove", scrolled, { capture: true });
+      removeEventListener("click", away, true);
       removeEventListener("hashchange", moved);
-      removeEventListener("blur", moved);
-      removeEventListener("resize", moved);
+      removeEventListener("resize", place);
       for (const w of frames) {
         try {
-          w.removeEventListener("pointerdown", moved, true);
-          w.removeEventListener("wheel", moved, { capture: true });
+          w.removeEventListener("click", away, true);
           w.removeEventListener("hashchange", moved);
         } catch {}
       }
     };
   });
+
+  async function startComment() {
+    const canvas = at.page.comment?.canvas;
+    if (canvas) { close(false); canvas(); return; }
+    group = "comment";
+    await tick();
+    place();
+    commentField?.focus({ preventScroll: true });
+  }
+
+  async function postComment(e) {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text || said?.asking) return;
+    const { noteId, hash } = at.page.comment ?? { hash: "#/" };
+    let result;
+    if (noteId && !at.ref) {
+      result = await write(b.call("notes.ask", { id: noteId, from: 0, to: 0, text }));
+    } else {
+      const target = at.ref ? ticketHref(t ?? { id: at.ref }) : hash;
+      const url = new URL(target, location.origin + "/app/");
+      const title = Array.from("Comment on " + (t?.id || at.ref || hash)).slice(0, 200).join("");
+      result = await write(b.call("notes.create", { title, body: text + "\n\n" + url.href, org: organization.name || null }));
+    }
+    if (result) close(true);
+  }
 
   // The keys, the menu's alone while it is open.
   const items = () => [...(box?.querySelectorAll("[role^=menuitem]:not([disabled]), input[data-label-add]") ?? [])];
@@ -587,6 +628,7 @@
   }
   $effect(() => {
     if (!at || sheet != null) return;
+    if (group === "comment") return b.keys({ "escape": { to: () => close(true), in_inputs: true, only: true, label: "close the comment" } });
     return b.keys({
       "escape": { to: () => close(true), in_inputs: true, only: true, label: "close the menu" },
       "arrowdown": { to: () => step(1), in_inputs: true, only: true, label: "the next item" },
@@ -772,6 +814,19 @@
       {#if differs}
         <button type="button" class="tm-item" role="menuitem" data-menu-item="section-default" disabled={!!said?.asking} onclick={backToDefault}>Back to default <code>{sec.default}</code></button>
       {/if}
+    {/if}
+    {#if at.page && !at.page.comment?.hasPassage}
+      <div class="tm-grp" role="group" aria-label="Comments" data-menu-part="comments">
+        <button type="button" class="tm-item" role="menuitem" data-menu-item="comment" onclick={startComment}>Add comment…</button>
+        {#if group === "comment"}
+          <form onsubmit={postComment}>
+            <label>{at.page.comment?.noteId && !at.ref ? "Comment on this note" : "Save a comment as a linked note"}
+              <textarea class="tm-in" bind:this={commentField} bind:value={draft} required></textarea>
+            </label>
+            <button type="submit" class="tm-item" disabled={!!said?.asking || !draft.trim() || ((at.ref || !at.page.comment?.noteId) && organization.name === undefined)}>Post comment</button>
+          </form>
+        {/if}
+      </div>
     {/if}
     {#if at.page?.field}
       <div class="tm-grp" role="group" aria-label="the field" data-menu-part="field">

@@ -2220,11 +2220,24 @@ name = "menger-tickets-api"
 version = "0.13.0"
 dependencies = [
  "futures",
+ "menger-tickets-client",
+ "plexus-client 0.11.0",
+ "plexus-macros 0.11.2",
+ "schemars",
+ "serde",
+]
+
+[[package]]
+name = "menger-tickets-client"
+version = "0.12.0"
+dependencies = [
+ "futures",
  "plexus-client 0.11.0",
  "plexus-macros 0.11.2",
  "pulldown-cmark",
  "schemars",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
 ]
 

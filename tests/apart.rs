@@ -348,11 +348,11 @@ fn breaks(pkgs: &[(String, String, Option<String>)], wanted: &[&str], together: 
 /// at no less.
 const PLEXUS_LINE: &[(&str, &str, u64)] = &[
     ("plexus-rpc", "0.11", 0),
-    ("plexus-core", "0.11", 3),
+    ("plexus-core", "0.11", 4),
     ("plexus-macros", "0.11", 2),
     ("plexus-client", "0.11", 0),
     ("plexus-transport", "0.10", 1),
-    ("plexus-auth-core", "0.3", 4),
+    ("plexus-auth-core", "0.3", 5),
     ("plexus-login", "0.5", 0),
     ("plexus-webapp", "0.4", 0),
     ("plexus-ui-service", "0.4", 1),
@@ -563,7 +563,7 @@ fn nothing_reads_the_moved_paths() {
 /// V2-24: the media service is menger's own crate, as the tickets service is.
 /// V2-29: and the notes service (NOTES-3: the docs service renamed). V2-31: and the quota service. CODE-2: and
 /// the code service. LOGS-2: and the logs service.
-const OWN: &[&str] = &["menger", "menger-code", "menger-logs", "menger-media", "menger-notes", "menger-quota", "menger-shares", "menger-study", "menger-tickets-api"];
+const OWN: &[&str] = &["menger", "menger-code", "menger-logs", "menger-media", "menger-notes", "menger-quota", "menger-shares", "menger-study", "menger-tickets-api", "menger-tickets-client"];
 
 /// What the graph `pkgs` (with `members`, the workspace's member names)
 /// breaks of FRAME-7's first row: the members are exactly [`OWN`], no
@@ -607,6 +607,18 @@ fn menger_links_the_framework_and_nothing_of_its_own() {
     // from the framework's checkout (`the_framework_is_published` holds the tool).
     let mut broken = breaks(&sources(&metadata), PUBLISHED, ONE_RELEASE, &old_packages());
     broken.extend(tenant_breaks(&pkgs, &member_names(&metadata), &root));
+    // Only the binary assembles the ticket server. A service consuming tickets
+    // through the client must stay cached when the SQLite implementation changes.
+    for pkg in metadata["packages"].as_array().unwrap() {
+        let name = pkg["name"].as_str().unwrap();
+        if OWN.contains(&name) && !matches!(name, "menger" | "menger-tickets-api") {
+            for dep in pkg["dependencies"].as_array().unwrap() {
+                if dep["name"] == "menger-tickets-api" && dep["kind"] != "dev" {
+                    broken.push(format!("{name} depends on the ticket server; use menger-tickets-client"));
+                }
+            }
+        }
+    }
     assert!(broken.is_empty(), "FRAME-7: menger links the framework and holds nothing of it:\n  {}", broken.join("\n  "));
 }
 
@@ -850,14 +862,14 @@ fn the_checks_read_what_they_are_given() {
     // FRAME-7: the tenant's graph — members exactly menger's own (V2-24: three; V2-29: four; V2-31: five; CODE-2: six; LOGS-2: seven; NOTES-22: eight), nothing
     // else under its root, no ui crate under menger's name anywhere.
     let m = Path::new("/w/menger");
-    let own = |n: &str| (n.to_string(), PathBuf::from(format!("/w/menger/{}", match n { "menger" => "", "menger-media" => "media", "menger-notes" => "notes", "menger-quota" => "quota", "menger-code" => "code", "menger-logs" => "logs", "menger-shares" => "shares", "menger-study" => "study", _ => "tickets-api" })));
-    let members = [String::from("menger-tickets-api"), String::from("menger"), String::from("menger-media"), String::from("menger-notes"), String::from("menger-quota"), String::from("menger-code"), String::from("menger-logs"), String::from("menger-shares"), String::from("menger-study")];
-    assert!(tenant_breaks(&[own("menger"), own("menger-tickets-api"), own("menger-media"), own("menger-notes"), own("menger-quota"), own("menger-code"), own("menger-logs"), own("menger-shares"), own("menger-study"), pkgs[2].clone()], &members, m).is_empty());
+    let own = |n: &str| (n.to_string(), PathBuf::from(format!("/w/menger/{}", match n { "menger" => "", "menger-media" => "media", "menger-notes" => "notes", "menger-quota" => "quota", "menger-code" => "code", "menger-logs" => "logs", "menger-shares" => "shares", "menger-study" => "study", "menger-tickets-client" => "tickets-client", _ => "tickets-api" })));
+    let members = [String::from("menger-tickets-api"), String::from("menger"), String::from("menger-media"), String::from("menger-notes"), String::from("menger-quota"), String::from("menger-code"), String::from("menger-logs"), String::from("menger-shares"), String::from("menger-study"), String::from("menger-tickets-client")];
+    assert!(tenant_breaks(&[own("menger"), own("menger-tickets-api"), own("menger-media"), own("menger-notes"), own("menger-quota"), own("menger-code"), own("menger-logs"), own("menger-shares"), own("menger-study"), own("menger-tickets-client"), pkgs[2].clone()], &members, m).is_empty());
     let extra = [own("menger"), ("menger-ui-kit".to_string(), PathBuf::from("/w/elsewhere/kit")), ("plexus-ui-service".to_string(), PathBuf::from("/w/menger/vendor/s"))];
     assert_eq!(
         tenant_breaks(&extra, &members[..1], m),
         [
-            "the workspace's members are [\"menger-tickets-api\"], not [\"menger\", \"menger-code\", \"menger-logs\", \"menger-media\", \"menger-notes\", \"menger-quota\", \"menger-shares\", \"menger-study\", \"menger-tickets-api\"]".to_string(),
+            "the workspace's members are [\"menger-tickets-api\"], not [\"menger\", \"menger-code\", \"menger-logs\", \"menger-media\", \"menger-notes\", \"menger-quota\", \"menger-shares\", \"menger-study\", \"menger-tickets-api\", \"menger-tickets-client\"]".to_string(),
             "menger-ui-kit: a ui crate under menger's name (/w/elsewhere/kit)".to_string(),
             "plexus-ui-service: a package of menger's own (/w/menger/vendor/s)".to_string(),
         ]

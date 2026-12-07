@@ -246,19 +246,11 @@ export default async (ctx) => {
     } finally { await context.close(); }
   });
 
-  await test("menu_closes_on_escape_outside_scroll_and_route", async () => {
-    const id = make("the closing kiln");
-    const { page, context } = await ticketPage(id);
+  await test("menu_stays_open_on_scroll_and_closes_on_click_escape_or_route", async () => {
+    const { page, context } = await open("#/board");
     try {
-      const row = navRow(page, id).locator("a.link");
-      const tickets = page.locator('[data-surface=app-top] a.side-link[href="#/board"]');
+      const row = page.locator(".board-head").first();
       const reopen = async (why) => {
-        // APP-120: what closes the menu (Escape, a press outside, a route) closes the tree too: opened again first.
-        if ((await navRow(page, id).count()) === 0) {
-          await eventually("Tickets offers the tree", async () => (await tickets.getAttribute("aria-expanded")) === "false", 5_000);
-          await tickets.click();
-          await eventually(`${id}'s nav row again`, async () => (await navRow(page, id).count()) === 1, 10_000);
-        }
         await row.click({ button: "right" });
         await eventually(`open (${why})`, async () => (await menu(page).count()) === 1, 5_000);
       };
@@ -270,15 +262,39 @@ export default async (ctx) => {
       await eventually("a press outside closes it", async () => (await menu(page).count()) === 0, 3_000);
       await reopen("scroll");
       // The page scrolling by itself (the nav moving to the open ticket) is not the person's: it stays open.
-      await page.evaluate(() => document.querySelector("[data-surface=app-top] [data-surface=tree]").dispatchEvent(new Event("scroll")));
+      await page.evaluate(() => document.querySelector("[data-surface=app-top] [data-surface=tree]")?.dispatchEvent(new Event("scroll")));
       await sleep(150);
       assert((await menu(page).count()) === 1, "a scroll that is not the person's leaves it open");
-      // Their wheel outside the menu closes it, at once (no clock).
-      await page.evaluate(() => document.querySelector("[data-surface=app-top] [data-surface=tree]").dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 120 })));
-      await eventually("the person's scroll closes it", async () => (await menu(page).count()) === 0, 3_000);
-      await reopen("route");
+      const position = () => menu(page).evaluate(el => [el.offsetLeft, el.offsetTop]);
+      await menu(page).evaluate(el => Promise.all(el.getAnimations().map(a => a.finished.catch(() => {}))));
+      const before = await position();
+      await page.mouse.move(700, 20);
+      await page.mouse.wheel(0, 180);
+      await page.evaluate(() => document.body.dispatchEvent(new Event("touchmove", { bubbles: true })));
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const after = await position();
+      assert(after.every((v, i) => v === before[i]), `wheel and touch scrolling keep the menu at its point: ${before} -> ${after}`);
+      assert(await menu(page).getByRole("menuitem", { name: "Add comment…" }).count() === 1, "the menu offers one comment action");
       await page.evaluate(() => { location.hash = "#/search/kiln"; });
       await eventually("a route change closes it", async () => (await menu(page).count()) === 0, 3_000);
+    } finally { await context.close(); }
+  });
+
+  await test("the_page_menu_saves_a_comment_with_the_clicked_page", async () => {
+    const { page, context } = await open("#/board");
+    try {
+      await page.locator(".board-head").first().click({ button: "right" });
+      const hash = await page.evaluate(() => location.hash);
+      await menu(page).getByRole("menuitem", { name: "Add comment…" }).click();
+      const text = "Kiln board comment " + Date.now();
+      await menu(page).getByRole("textbox").fill(text);
+      const from = (await sentCalls(page)).length;
+      await menu(page).getByRole("button", { name: "Post comment" }).click();
+      await eventually("the comment was posted", async () => (await menu(page).count()) === 0, 5_000);
+      const writes = await setCalls(page, from, "notes.create");
+      assert(writes.length === 1 && writes[0].params.body.includes(text) && writes[0].params.body.endsWith(hash), "the comment links back to the clicked page");
+      const kept = sy("notes", "search", "--query", text);
+      assert(kept.some(e => e.type === "search_hit"), "the note service can find the saved comment");
     } finally { await context.close(); }
   });
 

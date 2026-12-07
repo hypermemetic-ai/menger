@@ -27,7 +27,7 @@
 # repository's commits fetched once and kept, its file of its own (`code.db`).
 # LOGS-2: `logs/` is the logs service — menger-logs, a typed table per log made
 # from a JSON Schema, tied to a ticket, its file of its own (`logs.db`).
-members = [".", "tickets-api", "media", "notes", "quota", "code", "logs", "shares", "study"]
+members = [".", "tickets-api", "tickets-client", "media", "notes", "quota", "code", "logs", "shares", "study"]
 # TETHER-7: `tether/` is a workspace of its own — substrate's sqlx and this
 # workspace's rusqlite link two libsqlite3-sys, which one resolve refuses.
 exclude = ["tether"]
@@ -104,7 +104,9 @@ required-features = ["scale"]
 # deploy/pipeline's releases (RELEASE says `features: login`), the suite (the
 # dev-dependency below), the throwaways. `cargo install menger`, scripts/package
 # and the binstall archive are the default build.
-default = []
+default = ["jemalloc"]
+# Use --no-default-features for a dev build with the system allocator.
+jemalloc = ["dep:tikv-jemallocator"]
 login = []
 # DIST-26: the tests' binary of the default build (`menger-open`, above).
 open-bin = []
@@ -152,10 +154,10 @@ plexus-ui-service = "0.4.7"
 plexus-webapp = "0.4.0"
 
 # KEEL-48: the plexus 0.11 line, the fixed one (0.8 before it, V2-58) —
-# plexus-core 0.11.3 (KEEL-54; ONE-7: the gate passes the call's address; KEEL-51: a
+# plexus-core 0.11.4 (KEEL-54; ONE-7: the gate passes the call's address; KEEL-51: a
 # ceiling kept through a peer), plexus-macros 0.11.2 (the `client` /
 # `server_cfg` activation flags, MACRO-4; `everywhere`, KEEL-31),
-# plexus-client 0.11.0, plexus-auth-core 0.3.4 (ONE-6: a role held on an
+# plexus-client 0.11.0, plexus-auth-core 0.3.5 (ONE-6: a role held on an
 # address — a door, never data) and plexus-transport 0.10.1. PLEXUS-16: every one by its published version from crates.io,
 # never by path outside this repository, so the graph resolves exactly one
 # of each — plexus-login and plexus-ui's crates too (V2-47), so a clone of
@@ -176,9 +178,9 @@ plexus-rpc = { version = "0.11.0", features = ["clap", "http-gateway", "mcp", "a
 # security releases of 2026-11-10 (KEEL-19, KEEL-29, KEEL-31, KEEL-32,
 # KEEL-33; and 2026-11-11's: ONE-7, KEEL-51); named here, no graph of
 # menger's holds less.
-plexus-core = { version = "0.11.3", default-features = false }
+plexus-core = { version = "0.11.4", default-features = false }
 plexus-transport = { version = "0.10.1", default-features = false }
-plexus-auth-core = "0.3.4"
+plexus-auth-core = "0.3.5"
 plexus-macros = "0.11.2"
 # SCAFFOLD-3/SCAFFOLD-9: the login — providers, the page, sessions, the
 # gate, the auth backend, the wiring — its own crate and repository
@@ -232,7 +234,7 @@ tar = { version = "0.4", default-features = false }
 
 # The server's allocator (src/main.rs): space menger is done with goes back to the system.
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
-tikv-jemallocator = { version = "0.6.1", features = ["background_threads"] }
+tikv-jemallocator = { version = "0.6.1", optional = true, features = ["background_threads"] }
 
 [dev-dependencies]
 # DIST-26: the tests run against the build with login — every test server
@@ -368,6 +370,8 @@ incremental = true
 # profile alone, so `cargo build`'s dev builds stay as they were; debug assertions and overflow
 # checks stay on.
 [profile.test.package.menger-tickets-api]
+opt-level = 1
+[profile.test.package.menger-tickets-client]
 opt-level = 1
 
 # KEEL-48: line tables alone in dev and test builds — a panic's backtrace still names its file

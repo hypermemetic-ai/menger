@@ -65,14 +65,14 @@ text_type!(
     principal
 );
 
-#[cfg(feature = "server")]
+#[cfg(feature = "storage")]
 impl From<&plexus_rpc::auth_core::identity::Principal> for Principal {
     fn from(p: &plexus_rpc::auth_core::identity::Principal) -> Self {
         Self(p.to_string())
     }
 }
 
-#[cfg(feature = "server")]
+#[cfg(feature = "storage")]
 impl TryFrom<&Principal> for plexus_rpc::auth_core::identity::Principal {
     type Error = String;
     fn try_from(p: &Principal) -> Result<Self, String> {

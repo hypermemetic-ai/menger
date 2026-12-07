@@ -22,8 +22,8 @@
 
 use crate::{NotesClient, NotesEvent};
 use futures::TryStreamExt;
-use menger_tickets_api::members::Role;
-use menger_tickets_api::{OrgsClient, OrgsEvent};
+use menger_tickets_client::members::Role;
+use menger_tickets_client::{OrgsClient, OrgsEvent};
 use plexus_rpc::auth_core::grants::Grant;
 use plexus_rpc::core::plexus::{AuthContext, DynamicHub, HubTransport};
 use std::sync::{Arc, OnceLock, Weak};

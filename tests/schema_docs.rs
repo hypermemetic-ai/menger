@@ -37,7 +37,7 @@ mod support;
 use jsonrpsee::core::client::{Subscription, SubscriptionClientT};
 use jsonrpsee::core::params::ObjectParams;
 use jsonrpsee::ws_client::WsClient;
-use plexus_rpc::core::plexus::DynamicHub;
+use plexus_rpc::core::plexus::{DynamicHub, PluginSchema, schema::untyped_sites};
 use plexus_rpc::transport::TransportServer;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -352,15 +352,47 @@ fn description(m: &Value, name: &str) -> String {
     d.to_string()
 }
 
+/// Read the live schema once. All four checks inspect the same immutable snapshot.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn live_schemas_have_typed_sites_and_accurate_documentation() {
+    let (port, roles) = start_server().await;
+    let client = support::connect(port).await;
+    let all = schemas(&client).await;
+    no_service_has_an_untyped_site(&all);
+    every_description_says_what_v2_does(&all);
+    the_ui_docs_say_who_may(&all, &roles);
+    the_tickets_docs_name_what_remains(&all);
+}
+
+/// SYNAPSE-CC-9: every wire position has a type, including method returns.
+fn no_service_has_an_untyped_site(all: &BTreeMap<String, Value>) {
+    let paths: Vec<&str> = all.keys().map(String::as_str).collect();
+    for p in ["tickets", "tickets.commits", "tickets.nav", "tickets.inputs", "ui", "ui.slots", "media", "notes", "quota", "code", "logs", "shares", "orgs", "members", "members.teams", "members.access", "session"] {
+        assert!(paths.contains(&p), "{p} not walked: {paths:?}");
+    }
+    let mut found = Vec::new();
+    for (path, value) in all {
+        let schema: PluginSchema = serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{path}.schema is no PluginSchema: {e}"));
+        for site in untyped_sites(&schema) {
+            found.push(format!("{path}: {site}"));
+        }
+    }
+    assert_eq!(found, Vec::<String>::new(), "give each a type (SYNAPSE-CC-6)");
+
+    // The check reads what the wire answers: a v2 schema with one method's
+    // `returns` made a bare `object` is found, by its site.
+    let mut bent = all["quota"].clone();
+    let m = bent["methods"].as_array_mut().and_then(|ms| ms.iter_mut().find(|m| m["name"] == "usage")).expect("quota.usage");
+    m["returns"] = json!({ "type": "object" });
+    let bent: PluginSchema = serde_json::from_value(bent).expect("still a PluginSchema");
+    assert!(untyped_sites(&bent).iter().any(|s| s.starts_with("quota.usage returns")), "a bare object went unseen: {:?}", untyped_sites(&bent));
+}
+
 /// V2-11, acceptance 1: the schema, grepped for the gone words, matches
 /// nothing — every description of every service (`tickets` and its
 /// children, `members` and `teams`, `orgs`, `session`, `auth`,
 /// `ui` and `slots`), what its methods take and what they yield.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn every_description_says_what_v2_does() {
-    let (port, _) = start_server().await;
-    let c = support::connect(port).await;
-    let all = schemas(&c).await;
+fn every_description_says_what_v2_does(all: &BTreeMap<String, Value>) {
     let have: BTreeSet<&str> = all.keys().map(String::as_str).collect();
     assert_eq!(have, PATHS.iter().copied().collect::<BTreeSet<_>>(), "the walk reached every service and child, and nothing else");
     let services: Vec<(&str, Value)> = all.iter().map(|(p, s)| (p.as_str(), s.clone())).collect();
@@ -429,11 +461,7 @@ const UI_ROLES: &[(&str, &str, &str)] = &[
 /// V2-11, acceptance (the table's second row): `ui push --help` says the
 /// deployer's, `rollback`, `preview`, `slots set` / `clear` the admin's,
 /// `versions`, `watch`, `slots list` no role (a viewer's).
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_ui_docs_say_who_may() {
-    let (port, roles) = start_server().await;
-    let c = support::connect(port).await;
-    let all = schemas(&c).await;
+fn the_ui_docs_say_who_may(all: &BTreeMap<String, Value>, roles: &BTreeMap<String, Vec<String>>) {
     // MACRO-20: a child's grant is declared under its path (`ui.slots.list`),
     // its schema says it without the parent (`slots.list`).
     let holds = |role: &str, path: &str, grant: &str| {
@@ -441,7 +469,7 @@ async fn the_ui_docs_say_who_may() {
     };
     let mut wrong = Vec::new();
     for (path, name, role) in UI_ROLES {
-        let m = method(&all, path, name);
+        let m = method(all, path, name);
         let grant = m["grant"].as_str().unwrap_or_else(|| panic!("{path}.{name}: no grant in {m}"));
         let declared = if holds("viewer", path, grant) {
             "viewer"
@@ -467,15 +495,11 @@ async fn the_ui_docs_say_who_may() {
 /// `history` take with them, or yield, is what remains — `delete` is
 /// refused by children and blockers, `archive` takes a subtree, `history`
 /// is transitions — and not a component, a theme, an input or the queue.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_tickets_docs_name_what_remains() {
-    let (port, _) = start_server().await;
-    let c = support::connect(port).await;
-    let all = schemas(&c).await;
+fn the_tickets_docs_name_what_remains(all: &BTreeMap<String, Value>) {
     let gone = ["component", "components", "theme", "themes", "input", "inputs", "queue", "queued"];
     let mut wrong = Vec::new();
     for (name, remains) in [("delete", &["children", "blockers"][..]), ("archive", &["subtree"][..]), ("history", &["transition", "transitions"][..])] {
-        let text = description(&method(&all, "tickets", name), &format!("tickets.{name}"));
+        let text = description(&method(all, "tickets", name), &format!("tickets.{name}"));
         let named: Vec<&str> = gone.into_iter().filter(|w| says(&text, w)).collect();
         if !named.is_empty() {
             wrong.push(format!("tickets.{name} names {named:?}: {}", text.replace('\n', " ")));

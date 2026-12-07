@@ -135,6 +135,44 @@ export default async function(ctx) {
       await eventually("M reaches the marker after the release",async()=>await p.locator(layer).getAttribute("data-active")==="true");
     });
   });
+  await test("right_click_keeps_the_canvas_comment_at_its_original_spot_after_scrolling", async () => {
+    const id = make([cell()]);
+    await visit(id, async p => {
+      const action = p.locator("[data-ticket-menu] [data-menu-item=comment]");
+      const article = p.locator('[data-frame-id="phone"]');
+      await frame(p).locator('[data-id="'+ticket+'"]').waitFor();
+      // Through the active iframe, the point belongs to the page in its own pixels.
+      await take(p);
+      const glass = await article.locator("iframe").boundingBox();
+      await p.mouse.click(glass.x + 100, glass.y + 200, {button:"right"});
+      await action.click();
+      const pageDraft = article.locator("[data-comment-draft] textarea");
+      await pageDraft.fill("Frame review");
+      await pageDraft.press("Enter");
+      await eventually("the frame comment kept the page it was on", () =>
+        Object.values(props(id)).some(c => c?.text === "Frame review" && c.frame === "phone"
+          && Math.abs(c.x-100) <= 1 && Math.abs(c.y-200) <= 1 && c.el?.route === "#/queue"));
+
+      const desk = await bounds(p,viewport);
+      const x = Math.min(640, desk.width-140), y = 420;
+      await p.mouse.click(desk.x+x, desk.y+y, {button:"right"});
+      await action.waitFor();
+      const world = p.locator("[data-canvas-world]");
+      const before = await world.boundingBox();
+      await p.mouse.move(desk.x+8, desk.y+desk.height-8);
+      await p.mouse.wheel(0, 80);
+      await eventually("the wheel panned the desk behind the menu", async () => (await world.boundingBox()).y < before.y-50);
+      await action.click();
+      const deskDraft = world.locator(":scope > [data-comment-draft] textarea");
+      await deskDraft.fill("Desk review");
+      await deskDraft.press("Enter");
+      await eventually("the desk comment kept its location before the pan", () =>
+        Object.values(props(id)).some(c => c?.text === "Desk review" && c.frame === null &&
+          Math.abs(c.x-(desk.x+x-before.x)) <= 1 && Math.abs(c.y-(desk.y+y-before.y)) <= 1));
+      assert(await p.locator(viewport+"[data-commenting]").count() === 0, "a menu comment is a single pin");
+    });
+  });
+
   await test("a_comment_is_pinned_to_its_place_on_a_page_or_the_desk_and_reaches_another_reader",async()=>{
     const id=make([cell()]);
     const kept=()=>Object.entries(props(id)).filter(([k,v])=>k.startsWith("menger.comment.")&&v&&typeof v.text==="string").map(([,v])=>v);

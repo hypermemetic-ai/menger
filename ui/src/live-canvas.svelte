@@ -527,7 +527,7 @@
     draft = null;
     if (!words) setCommenting(false);
   }
-  $effect(() => { if (commenting) return b.keys({ escape: { to: leave, in_inputs: true, only: true, label: "Leave Comment" } }); });
+  $effect(() => { if (commenting || draft) return b.keys({ escape: { to: leave, in_inputs: true, only: true, label: "Leave Comment" } }); });
   // What a press on a page is on: the newest marking whose box holds the press picks the biggest
   // element inside it; with no marking there, the element under the press.
   function target(frame, x, y) {
@@ -551,6 +551,35 @@
     }
     const p = local(e);
     return {frame:null, x:Math.round((p.x-view.x)/view.zoom), y:Math.round((p.y-view.y)/view.zoom)};
+  }
+  // The shared menu captures the spot on right click. The page or desk can scroll before Comment is chosen.
+  function offerComment(event) {
+    const { frame } = event.detail;
+    const frameId = frame?.closest("article[data-frame-id]")?.dataset.frameId;
+    const anchor = spot(event.detail, frameId);
+    const canvas = viewport, id = note;
+    event.detail.open = async () => {
+      const allowed = await b.call("notes.may", {id, role:"editor"});
+      if (!canvas.isConnected || note !== id) return;
+      if (!allowed.events?.some(e => e.type === "may" && e.held)) {
+        error = allowed.message || "Editing access is required to add a comment to this canvas.";
+        return;
+      }
+      if (draft?.text.trim()) {
+        error = "Finish the open comment or press Escape to discard it.";
+        canvas.querySelector("[data-comment-draft] textarea")?.focus({preventScroll:true});
+        return;
+      }
+      chat = null;
+      use(null);
+      b.emit("canvas.tool", {note, tool:"comment"});
+      error = "";
+      draft = {...anchor, text:""};
+    };
+    event.preventDefault();
+  }
+  function editDraft(event) {
+    if (draft) draft.text = event.currentTarget.value;
   }
   async function saveComment() {
     const held = draft, text = held?.text.trim();
@@ -904,7 +933,8 @@
     node.addEventListener("wheel",wheel,{passive:false});
     node.addEventListener("markerwheel",markerWheel);
     node.addEventListener("markerpinch",markerPinch);
-    return {destroy() { node.removeEventListener("wheel",wheel); node.removeEventListener("markerwheel",markerWheel); node.removeEventListener("markerpinch",markerPinch); }};
+    node.addEventListener("menger:comment-at", offerComment);
+    return {destroy() { node.removeEventListener("wheel",wheel); node.removeEventListener("markerwheel",markerWheel); node.removeEventListener("markerpinch",markerPinch); node.removeEventListener("menger:comment-at",offerComment); }};
   }
 </script>
 <style>
@@ -1011,7 +1041,7 @@
   {#if ring}<div class="target" data-comment-target="draft" style:left={ring[0]+'px'} style:top={ring[1]+'px'} style:width={ring[2]+'px'} style:height={ring[3]+'px'} style:z-index={layers.top}></div>{/if}
   {@const left = flipped((frames.find(f=>f.id===draft.frame)?.x ?? 0)+draft.x)}
   <div class="pin" data-comment-draft data-flipped={left ? "" : undefined} style:left={draft.x+'px'} style:top={draft.y+'px'} style:z-index={layers.top} style:transform={'scale('+1/view.zoom+')'+(left ? ' translateX(-100%)' : '')}>
-    <span class="words"><textarea rows="2" aria-label="Comment" placeholder="Comment, then enter" bind:value={draft.text} onkeydown={draftKey} use:focusNow></textarea>{#if draft.el}<small data-comment-on>on {on(draft.el)}</small>{/if}</span>
+    <span class="words"><textarea rows="2" aria-label="Comment" placeholder="Comment, then enter" value={draft?.text ?? ""} oninput={editDraft} onkeydown={draftKey} use:focusNow></textarea>{#if draft.el}<small data-comment-on>on {on(draft.el)}</small>{/if}</span>
   </div>
 {/snippet}
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1060,7 +1090,7 @@
   </div>
   {#if phone && draft}
     <div class="phone-draft" data-comment-draft>
-      <textarea rows="1" aria-label="Comment" placeholder="Write a comment" bind:value={draft.text} onkeydown={draftKey} use:focusNow></textarea>
+      <textarea rows="1" aria-label="Comment" placeholder="Write a comment" value={draft?.text ?? ""} oninput={editDraft} onkeydown={draftKey} use:focusNow></textarea>
       <button type="button" disabled={!draft.text.trim()} onclick={saveComment}>Pin</button>
       <button type="button" aria-label="Cancel comment" onclick={()=>draft=null}>×</button>
     </div>
