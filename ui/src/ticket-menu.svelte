@@ -60,7 +60,7 @@
 <script module>
   export const uses = ["tickets.get", "tickets.may", "auth.requires", "auth.whoami",
     "tickets.set_status", "tickets.set_kind", "tickets.label", "tickets.archive", "tickets.restore",
-    "ui.slots.list", "ui.slots.clear", "ui.history", "notes.ask", "notes.create", "notes.props", "media.put", "media.attach"];
+    "ui.slots.list", "ui.slots.clear", "ui.history", "threads.create", "media.put", "media.attach"];
 
   /** The statuses a ticket is set to (set_status's values; a doc's `Doc` is never set). No shared list
    *  is exported in ui/src: ticket-actions, ticket-head and bulk-bar keep their own. */
@@ -621,26 +621,18 @@
     e.preventDefault();
     const text = draft.trim();
     if (!text || said?.asking || uploads.sending.has(at?.page?.comment)) return;
-    const entry=at.page.comment, {noteId,hash}=entry;
-    if (!entry.saved) {
-      if (noteId && !at.ref) {
-        const result=await write(b.call("notes.ask",{id:noteId,from:0,to:0,text}));
-        if (!result) return;
-        entry.saved={note:noteId,thread:first(result,"asked")?.thread?.thread};
-      } else {
-        const target=at.ref ? ticketHref(t ?? {id:at.ref}) : hash;
-        const url=new URL(target,location.origin+"/app/");
-        const title=Array.from("Comment on "+(t?.id || at.ref || hash)).slice(0,200).join("");
-        const result=await write(b.call("notes.create",{title,body:text+"\n\n"+url.href,org:organization.name || null}));
-        if (!result) return;
-        entry.saved={note:first(result,"created").note.id};
-      }
+    const entry=at.page.comment;
+    if(!entry.saved){
+      const args={anchor:entry.anchor,text,org:organization.name || null};
+      if(at.ref) args.ticket=t?.id || at.ref;
+      else if(entry.noteId) args.note=entry.noteId;
+      const result=await write(b.call("threads.create",args));
+      if(!result)return;
+      entry.saved=first(result,"thread")?.thread;
+      if(!entry.saved){said={refused:"The service did not return the new thread."};return;}
     }
-    const {note,thread}=entry.saved;
-    for(const hash of entry.files) if ((!noteId || at.ref) && !await write(b.call("media.attach",{note,hash}))) return;
-    const mark={...entry.anchor, note, thread, text, at:Date.now()};
-    if (!await write(b.call("notes.props",{id:note,patch:{["menger.page-comment."+(thread || note)]:mark}}))) return;
-    window.dispatchEvent(new CustomEvent("menger:page-comment",{detail:mark}));
+    for(const hash of entry.files) if(!await write(b.call("media.attach",{thread:entry.saved.id,hash})))return;
+    window.dispatchEvent(new CustomEvent("menger:page-comment",{detail:entry.saved}));
     close(true);
   }
 
@@ -854,7 +846,7 @@
         <button type="button" class="tm-item" role="menuitem" data-menu-item="comment" onclick={startComment}>Add comment…</button>
         {#if group === "comment"}
           <form class="tm-comment" use:fileEvents={addFiles} onsubmit={postComment}>
-            <label>{at.page.comment?.noteId && !at.ref ? "Comment on this note" : "Save a comment as a linked note"}
+            <label>{at.page.comment?.noteId && !at.ref ? "Comment on this note" : "Comment on this page"}
               <textarea class="tm-in" bind:this={commentField} bind:value={draft} required></textarea>
             </label>
             <Files choose={addFiles}/>

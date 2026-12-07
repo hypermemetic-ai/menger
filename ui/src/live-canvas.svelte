@@ -51,7 +51,7 @@
      of writing does not compile and nothing half-written is drawn. -->
 <script module>
   import {pathOf} from "./page-comment-marks.svelte";
-  export const uses = ["notes.props", "notes.slot", "notes.watch", "notes.may", "media.put"];
+  export const uses = ["threads.canvas", "notes.props", "notes.slot", "notes.watch", "notes.may", "media.put"];
   const sizes = [[390,844], [768,1024], [1280,800]];
   const validRoute = route => typeof route === "string" && /^#\/[^\s#]*$/.test(route);
   const clamp = (z, floor = .125) => Math.min(4, Math.max(floor, z));
@@ -421,7 +421,7 @@
       if (comment) for (const r of repliesOf(comment)) if (!Object.hasOwn(patch,r.key)) more[r.key] = null;
     }
     const back = before(more);
-    try { error = refusal(await b.call("notes.props",{id:note,patch:{...patch,...more}})); }
+    try { error = refusal(await writeCanvas({...patch,...more})); }
     catch (e) { error = e.message || "Could not save."; }
     if (error) return;
     if (redo) entry.undo = {...entry.undo,...back}; else entry.redo = {...entry.redo,...back};
@@ -582,19 +582,24 @@
     const id = crypto.randomUUID().slice(0,13);
     const patch = {[commentPrefix+id]:{text,x:held.x,y:held.y,frame:held.frame,at:Date.now(),...signed,
       ...(held.el ? {el:held.el,box:held.box} : {}), ...(held.mark ? {mark:held.mark} : {})}};
-    const r = await b.call("notes.props",{id:note,patch});
+    const r = await writeCanvas(patch);
     error = refusal(r);
     if (error) { if (!draft) draft = held; }
     else act({[commentPrefix+id]:null},patch);
   }
   // A write of the reader's own that can be taken back: what it overwrites is read first.
+  function writeCanvas(patch) {
+    const keys=Object.keys(patch);
+    const conversation=keys.some(key=>[commentPrefix,replyPrefix,answerPrefix,resolvedPrefix].some(prefix=>key.startsWith(prefix)));
+    return conversation ? b.call("threads.canvas",{id:note,patch}) : b.call("notes.props",{id:note,patch});
+  }
   function undoable(patch) {
     const undo = before(patch);
     // A watch can show the deletion before its call returns. Queue an immediate Undo behind it.
     pendingEdits++;
     return steps = steps.then(async () => {
       try {
-        const result = await b.call("notes.props",{id:note,patch});
+        const result = await writeCanvas(patch);
         error = refusal(result);
         if (result.events.some(e => e.reason === "forbidden")) access = "read";
         if (!error) act(undo,patch);

@@ -6,11 +6,11 @@
      SV-4: real Svelte (svelte/1), page-queue.rhx's port (ui/retired-rhx/). -->
 <script module>
   export const suite = "questions";
-  export const uses = ["members.mine", "notes.watch", "notes.list", "notes.slot", "notes.threads", "notes.get"];
+  export const uses = ["members.mine", "notes.watch", "notes.list", "notes.slot", "notes.threads", "notes.get", "threads.list", "threads.watch"];
 </script>
 
 <script>
-  import {resultRows} from "./page-comment-marks.svelte";
+  import {discussionLink,resultRows} from "./page-comment-marks.svelte";
   import { bus, live } from "plexus-ui/host";
   import QueuePage from "plexus-ui:queue-page";
 
@@ -57,9 +57,9 @@
   $effect(()=>{
     if (!reader || notes.status!=="live") return;
     const titles=names, pending=new Set(titles.keys()), found=new Map();
-    let active=true,running=0,paint;
+    let active=true,running=0,scheduled=false;
     indexed=new Map();commentIssue="";
-    function publish(){if(active && !paint) paint=requestAnimationFrame(()=>{paint=0;indexed=new Map(found);});}
+    function publish(){if(active && !scheduled){scheduled=true;queueMicrotask(()=>{scheduled=false;if(active) indexed=new Map(found);});}}
     async function read(id){
       const base="#/note/"+id,place=titles.get(id);
       const [threadEvents,slotEvents]=await Promise.all([b.call("notes.threads",{id}).then(resultRows),b.call("notes.slot",{id}).then(resultRows)]);
@@ -72,11 +72,9 @@
         if(key.startsWith("menger.comment.")){
           const pin=key.slice("menger.comment.".length);
           if(!props["menger.resolved."+pin]) out.push({key:id+":"+key,note:id,place,question:c.text,kind:"canvas comment",time:c.at,href:base+"?comment="+encodeURIComponent(pin)});
-        } else if(key.startsWith("menger.page-comment.") && !c.thread){
-          out.push({key:id+":"+key,note:id,place,question:c.text,kind:"page comment",time:c.at,href:base});
         }
       }
-      if(place?.startsWith("Comment on ") && !out.some(q=>q.kind==="page comment")){
+      if(place?.startsWith("Comment on ") && !Object.keys(props).some(k=>k.startsWith("menger.page-comment."))){
         const row=resultRows(await b.call("notes.get",{id})).find(e=>e.note)?.note;
         if(row?.body) out.push({key:id+":body",note:id,place,question:row.body.replace(/\n\nhttps?:\/\/\S+\s*$/,""),kind:"page comment",time:row.created_at*1000,href:base});
       }
@@ -96,13 +94,33 @@
       if(titles.has(id) && ["asked","resolved","props_changed","slot_changed","saved","updated"].includes(e.type)){pending.add(id);pump();}
     });
     pump();
-    return ()=>{active=false;cancelAnimationFrame(paint);sub.stop();};
+    return ()=>{active=false;sub.stop();};
   });
-  const threads=$derived([...indexed.values()].flat());
+  let pageThreads=$state.raw([]), legacy=$state.raw(new Set()), threadIssue=$state("");
+  $effect(()=>{
+    if(!reader)return;
+    let active=true,seq=0;
+    async function refresh(){
+      const n=++seq,found=[],replaced=new Set();let after;
+      do{
+        const rows=resultRows(await b.call("threads.list",{after}));
+        for(const {thread:t} of rows)if(t){
+          if(t.legacy_doc)replaced.add(t.legacy_doc);
+          found.push({key:"thread:"+t.id,group:"page:"+t.anchor.route,route:t.anchor.route,place:t.anchor.route,question:t.text,kind:"page comment",time:t.at,href:discussionLink(t)});
+        }
+        after=rows.find(e=>e.type==="page")?.next;
+      }while(active && seq===n && after);
+      if(active && seq===n){pageThreads=found;legacy=replaced;threadIssue="";}
+    }
+    const reload=()=>refresh().catch(e=>{if(active)threadIssue=e.message;});
+    const sub=b.stream("threads.watch",{},({content:e})=>{if(e?.type==="ready" || e?.type==="changed")reload();});
+    reload();return ()=>{active=false;sub.stop();};
+  });
+  const threads=$derived([...indexed.values()].flat().filter(t=>!(t.kind==="page comment" && legacy.has(t.note))).concat(pageThreads));
 </script>
 
 <section class="page page-queue">
-  <QueuePage threads={JSON.stringify(threads)} noteissue={issue || commentIssue || notes.message || ""}/>
+  <QueuePage threads={JSON.stringify(threads)} noteissue={issue || threadIssue || commentIssue || notes.message || ""}/>
   <div data-slot="palette"></div>
 </section>
 

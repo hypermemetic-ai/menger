@@ -27,7 +27,7 @@
             const stored = result.events?.find(e => e.type === "stored");
             if (!stored) throw Error(result.events?.find(e => e.message)?.message || result.message || "upload refused");
             const label=name.replace(/\.[a-z0-9]+$/i,"").replace(/[\[\]\n]/g," ") || "file";
-            append((stored.kind === "image" || file.type.startsWith("image/") ? "!" : "")+"["+label+"](media:"+stored.hash+")", stored.hash);
+            await append((stored.kind === "image" || file.type.startsWith("image/") ? "!" : "")+"["+label+"](media:"+stored.hash+")", stored.hash);
           } catch(e) { errors.set(key, name+" was not sent: "+e.message); }
         }
       } finally { queues.delete(key); sending.delete(key); }

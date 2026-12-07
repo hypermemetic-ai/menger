@@ -209,6 +209,7 @@ pub struct NotesStore {
     conn: Mutex<Connection>,
     path: PathBuf,
     changes: broadcast::Sender<Change>,
+    pub(crate) thread_changes: broadcast::Sender<String>,
     /// Each loaded note's CRDT — loaded on its first write or sync, kept.
     pub(crate) loaded: Mutex<HashMap<String, Arc<Mutex<yrs::Doc>>>>,
     /// Who is on which note ([`crate::presence`]).
@@ -298,10 +299,12 @@ impl NotesStore {
         conn.execute_batch(crate::threads::TABLES)?;
         conn.execute_batch(crate::slot::TABLES)?;
         conn.execute_batch(crate::marks::TABLES)?;
+        crate::page_threads::migrate(&mut conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
             path: path.to_path_buf(),
             changes: broadcast::channel(CHANNEL).0,
+            thread_changes: broadcast::channel(CHANNEL).0,
             loaded: Mutex::new(HashMap::new()),
             presence: crate::presence::Presence::default(),
             quota: std::sync::RwLock::new(Arc::new(crate::quota::AllowAll)),

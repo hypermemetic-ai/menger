@@ -872,6 +872,7 @@ where
     notes.store.set_quota(Arc::new(crate::quota_allowance::NotesMetered(access.meter().clone())));
     let notes = NotesActivation::new(notes.store);
     let notes_seam = notes.seam().clone();
+    let threads = menger_notes::ThreadsActivation::new(notes.store().clone(), notes_seam.clone());
     notes_seam.attach_components(notes_components);
     // V2-31: `quota` beside them — every principal's usage per source, over
     // its own file; what it knows of teams and stores it asks through its
@@ -895,6 +896,7 @@ where
         .register(tickets)
         .register(ui)
         .register(media)
+        .register(threads)
         .register(notes)
         .register(StudyActivation::new(study, notes_seam.clone()))
         .register(quota)

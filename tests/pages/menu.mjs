@@ -273,7 +273,7 @@ export default async (ctx) => {
     } finally { await context.close(); }
   });
 
-  await test("the_page_menu_saves_a_comment_with_the_clicked_page", async () => {
+  await test("the_page_menu_restores_a_thread_at_the_clicked_element", async () => {
     const { page, context } = await open("#/board");
     try {
       await page.locator(".board-head").first().click({ button: "right" });
@@ -284,8 +284,9 @@ export default async (ctx) => {
       const from = (await sentCalls(page)).length;
       await menu(page).getByRole("button", { name: "Post comment" }).click();
       await eventually("the comment was posted", async () => (await menu(page).count()) === 0, 5_000);
-      const writes = await setCalls(page, from, "notes.create");
-      assert(writes.length === 1 && writes[0].params.body.includes(text) && writes[0].params.body.endsWith(hash), "the comment links back to the clicked page");
+      const writes=await setCalls(page,from,"threads.create");
+      assert(writes.length===1 && writes[0].params.text===text && writes[0].params.anchor.route===hash,"the first message belongs to its source route");
+      assert(!(await setCalls(page,from,"notes.create")).length,"commenting creates no note");
       const pin=page.getByRole("link",{name:"Open comment: "+text,exact:true});
       await pin.waitFor();
       const href=await pin.getAttribute("href");
@@ -301,11 +302,18 @@ export default async (ctx) => {
       await toggle();
       await pin.waitFor();
       await page.evaluate(()=>location.hash="#/queue");
-      const row=page.locator('[data-group="n:'+href.split("/").pop()+'"]');
+      const row=page.locator('[data-group="page:'+hash+'"]');
       await row.locator("[data-field=title]").click();
       await row.locator("[data-panel] [data-field=question]").filter({hasText:text}).waitFor();
-      const kept = sy("notes", "search", "--query", text);
-      assert(kept.some(e => e.type === "search_hit"), "the note service can find the saved comment");
+      await page.goBack();
+      await pin.waitFor();
+      await pin.click();
+      const dialog=page.getByRole("dialog",{name:"Comment thread"});await dialog.getByText(text,{exact:true}).waitFor();
+      await dialog.getByRole("textbox",{name:"Reply"}).fill("Returned to this thread");
+      await dialog.getByRole("button",{name:"Reply",exact:true}).click();
+      await dialog.getByText("Returned to this thread",{exact:true}).waitFor();
+      const threadId=href.split("discussion=")[1];
+      assert(sy("threads","get","--id",threadId).some(e=>e.message?.text==="Returned to this thread"),"a reply persists under the same server thread");
     } finally { await context.close(); }
   });
 

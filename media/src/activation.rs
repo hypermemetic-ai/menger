@@ -165,8 +165,10 @@ impl MediaActivation {
         ticket: Option<TicketRef>,
         /// The note it is for (this or a ticket).
         note: Option<NoteId>,
+        /// Attach the file to a discussion instead of a ticket or note.
+        thread: Option<menger_notes::vocab::ThreadId>,
     ) -> impl Stream<Item = MediaEvent> + Send + 'static {
-        futures::stream::once(crate::streams::attach(self.clone(), user, hash, ticket, note))
+        futures::stream::once(crate::streams::attach(self.clone(), user, hash, ticket, note, thread))
     }
 
     /// A file's bytes by its hash, up to 7 MiB; yields media { hash, mime, kind, name, bytes, width, height, data } (data base64), or not_found.

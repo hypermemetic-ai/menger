@@ -187,8 +187,8 @@
     }
     const notes = new Map();
     for (const t of JSON.parse(threads)) {
-      const key = "n:" + (t.note ?? t.href);
-      if (!notes.has(key)) notes.set(key, { key, id: null, title: t.place, href: t.href.split("?")[0], time: t.time, items: [] });
+      const key = t.group || "n:" + (t.note ?? t.href);
+      if (!notes.has(key)) notes.set(key, { key, id: null, title: t.place, href: t.route ?? t.href.split("?")[0], time: t.time, items: [] });
       notes.get(key).items.push(t);
     }
     for (const g of notes.values()) { g.items.sort(oldest); g.time = g.items[0].time; all.push(g); }

@@ -79,18 +79,23 @@ async fn settle(allowance: &dyn Allowance, id: &str, put: Option<&crate::store::
 /// note's too, which the caller may edit. Seen first: a file out of reach is
 /// `not_found`, whatever it was to be attached to. Its bytes are charged to the
 /// caller when the file is new to them, as a put of the same bytes is.
-pub(crate) async fn attach(me: MediaActivation, user: Caller, hash: MediaHash, ticket: Option<TicketRef>, note: Option<NoteId>) -> MediaEvent {
-    if ticket.is_none() && note.is_none() {
+pub(crate) async fn attach(me: MediaActivation, user: Caller, hash: MediaHash, ticket: Option<TicketRef>, note: Option<NoteId>, thread: Option<menger_notes::vocab::ThreadId>) -> MediaEvent {
+    if thread.is_none() && ticket.is_none() && note.is_none() {
         return MediaEvent::Error { message: "say the ticket or the note to attach it to (nothing changed)".into() };
     }
     let info = match visible(&me.store, &me.seam, &user, &hash).await {
         Ok(i) => i,
         Err(ev) => return ev,
     };
-    let on = match owner(&me.seam, &user, ticket.as_ref(), note.as_ref()).await {
+    let on = if let Some(id)=thread {
+        if ticket.is_some() || note.is_some() {return MediaEvent::Error{message:"choose one attachment owner".into()}}
+        match me.seam.thread_may(user.context(),id.as_str(),true).await {
+          Ok(true)=>Owner::Thread(id.into_string()),Ok(false)=>return MediaEvent::Error{message:"thread not found".into()},Err(message)=>return MediaEvent::Error{message}
+        }
+    } else {match owner(&me.seam, &user, ticket.as_ref(), note.as_ref()).await {
         Ok(on) => on,
         Err(ev) => return ev,
-    };
+    }};
     let allowance = me.allowance();
     let held = match allowance.reserve(user.principal(), source::BYTES, info.bytes).await {
         Ok(r) => r,
@@ -138,6 +143,7 @@ pub(crate) async fn put(me: MediaActivation, user: Caller, ticket: Option<Ticket
 async fn sees(seam: &Seam, user: &Caller, owners: &[Owner]) -> Result<bool, String> {
     for owner in owners {
         let seen = match owner {
+            Owner::Thread(id) => seam.thread_may(user.context(),id,false).await?,
             Owner::Anyone => true,
             Owner::App(p) => p.as_deref() == Some(user.principal()) || seam.held_everywhere(user.context(), "media.get") == Some(true),
             Owner::Ticket(id) => matches!(seam.may(user.context(), id, Role::Viewer).await?, Answer::Held(_)),

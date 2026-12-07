@@ -60,3 +60,6 @@ mod watch;
 /// The service's file when `--notes-db-path` names none: `notes.db` beside
 /// the tickets file, never the same file.
 pub const NOTES_DB_FILE: &str = "notes.db";
+
+pub mod page_threads;
+pub use page_threads::{ThreadsActivation, ThreadsClient};

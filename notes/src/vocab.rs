@@ -218,6 +218,15 @@ text_type!(
     id
 );
 
+fn thread_route(s:&str)->Result<String,String>{
+    if s.starts_with("#/") && s.len()<=4096 {Ok(s.into())} else {Err("expected an application route".into())}
+}
+text_type!(
+    /// The application route on which a thread was left.
+    ThreadRoute,
+    thread_route
+);
+
 /// The most a question or an answer may be, in bytes: 256 KiB.
 pub const THREAD_TEXT_MAX: usize = 256 * 1024;
 
