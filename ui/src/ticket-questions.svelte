@@ -20,6 +20,7 @@
   import QuestionCard from "./question-card.svelte";
   import SearchSelect from "./search-select.svelte";
   import { bus, live } from "plexus-ui/host";
+  import { tick as settled } from "svelte";
 
   let { id, sheet = null, sample = null } = $props();
   const b = bus();
@@ -103,7 +104,7 @@
   });
   function reveal(node, id) {
     const requested = new URLSearchParams(location.hash.split("?")[1]).get("input");
-    if (requested === id) requestAnimationFrame(() => { if (node.isConnected) node.focus(); });
+    if (requested === id) settled().then(() => { if (node.isConnected) node.focus(); });
   }
 </script>
 

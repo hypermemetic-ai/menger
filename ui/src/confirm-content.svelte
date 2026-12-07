@@ -10,9 +10,11 @@
 
 <script>
   import { bus } from "plexus-ui/host";
-  let { at, words, accept, cancel } = $props();
+  // SURFACE-10: `sheet`, drawn on the sheet — the choice in the flow where it is placed, not over the page.
+  let { at, words, accept = () => {}, cancel = () => {}, sheet = null } = $props();
   const b = bus();
   function show(node) {
+    if (sheet) return;
     node.showPopover();
     const rect = node.getBoundingClientRect();
     node.style.left = Math.max(4, Math.min(at.x, innerWidth-rect.width-4))+"px";
@@ -29,13 +31,14 @@
     }};
   }
 </script>
-<div popover="manual" role="alertdialog" aria-label={words} data-confirm-content use:show>
+<div popover="manual" class:sheet={sheet} role="alertdialog" aria-label={words} data-confirm-content use:show>
   <p>{words}</p>
   <button type="button" onclick={() => { cancel(); at.anchor?.focus({preventScroll:true}); }}>Keep</button>
   <button type="button" data-confirm onclick={accept}>Confirm</button>
 </div>
 <style>
   [popover] { pointer-events:auto; position:fixed; inset:auto; margin:0; box-sizing:border-box; width:max-content; max-width:min(20rem,calc(100vw - 8px)); padding:10px; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:var(--radius); box-shadow:0 4px 14px var(--shadow); font:14px/1.4 var(--font-text); }
+  .sheet[popover] { display:block; position:static; }
   p { margin:0 0 6px; }
   button { min-width:44px; min-height:46px; padding:0 12px; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); cursor:pointer; }
   [data-confirm] { color:var(--warn); }

@@ -179,6 +179,23 @@
   import WorkReady from "plexus-ui:work-ready";
   import WorkReadyRow from "plexus-ui:work-ready-row";
   import WorkWaves from "plexus-ui:work-waves";
+  // APP-120…142: the frame the app's pages are drawn in, the watchers app-top carries, a body's one renderer and
+  // its parts, a note's canvas and marker, and a chat's thread; ACCESS-75: the mockup studio.
+  import AppFrame from "plexus-ui:app-frame";
+  import ErrorCopy from "plexus-ui:error-copy";
+  import FaultWatch from "plexus-ui:fault-watch";
+  import MotionWatch from "plexus-ui:motion-watch";
+  import BodyRenderer from "plexus-ui:body-renderer";
+  import BodyContent from "plexus-ui:body-content";
+  import BodyBlocks from "plexus-ui:body-blocks";
+  import QuestionCard from "plexus-ui:question-card";
+  import MessageArtifact from "plexus-ui:message-artifact";
+  import ImageViewer from "plexus-ui:image-viewer";
+  import ConfirmContent from "plexus-ui:confirm-content";
+  import CommentThread from "plexus-ui:comment-thread";
+  import LiveCanvas from "plexus-ui:live-canvas";
+  import NoteMarker from "plexus-ui:note-marker";
+  import MockupStudio from "plexus-ui:mockup-studio";
 
   let { id = null } = $props();
 
@@ -266,6 +283,11 @@
   const ASKED = [R(41, "Ada Example", "agent_user", "to attach my laptop", AT), R(38, "Ben Example", "agent_user", null, AT - 86400, { holds: "editor" })];
   const ASKED_MINE = [R(41, null, "agent_user", "to attach my laptop", AT), R(29, null, "editor", "to fix the release notes", AT - 86400, { state: "declined", decided_at: AT - 3600, decided_by_name: "Cleo Example", decision_note: "Ask on DOCS instead." }),
     R(17, null, "viewer", null, AT - 864000, { state: "granted", decided_at: AT - 860000, granted_scope: "hypermemetic:DOCS" }), R(12, null, "deployer", null, AT - 900000, { state: "withdrawn", decided_at: AT - 899000 })];
+  // APP-131: a pin's thread as live-canvas hands it — its comment, and one response.
+  const THREAD = { id: "sheet-c1", replyCount: 1, answers: {}, text: "The title should stand larger.", by: "Ada Example", at: AT * 1000, number: 1, about: "on the desk", missing: "" };
+  const THREAD_REPLIES = [{ id: "sheet-r1", text: "Done: **28px**, as the other titles.", by: "an agent", at: AT * 1000 + 60_000, answers: {} }];
+  // ACCESS-75: a studio of two options.
+  const STUDIO = "<mockup-studio widths=\"390\">\n<!-- option: A · Requests first -->\n<p>Requests first</p>\n<!-- option: B · Members first -->\n<p>Members first</p>\n</mockup-studio>";
   const SHEET = [
     ["the board", [
       ["board-rows-sv", BoardRowsSv, F, ["hover", "focus", "selected", "checked"], fil],
@@ -472,6 +494,31 @@
       ["page-actions", PageActions, ID, [], {}, true],
       ["page-facets", PageFacets, (t) => ({ filter: "status Ready" }), [], fil, true],
       ["page-counts", PageCounts, (t) => ({ filter: "status Ready" }), [], fil, true],
+    ]],
+    // APP-120…142, the margin redesign: each drawn alone, with the sheet's own props — no note, chat or failure of the store's.
+    ["the margin", [
+      // The frame drawn at a route of its own (at #/sheet the address's page would be this sheet).
+      ["app-frame", AppFrame, () => ({ route: "#/filters" }), [], {}, true],
+      // The watchers app-top carries, each as it shows on a page; on the sheet nothing is watched.
+      ["error-copy", ErrorCopy, () => ({ sheet: "sample" }), [], {}],
+      ["fault-watch", FaultWatch, () => ({ sheet: "sample" }), [], {}],
+      ["motion-watch", MotionWatch, () => ({ sheet: "sample" }), [], {}],
+      // APP-137: a body's one renderer, its pieces, and a task's row as the pieces draw it.
+      ["body-renderer", BodyRenderer, () => ({ body: "## A message\n\nIts **words**, drawn as a ticket's body is:\n\n- a list\n- of two\n" }), [], {}],
+      ["body-content", BodyContent, (t) => ({ body: `Words around ${t}, and a task:\n\n- [ ] 1. Wire the kiln\n- [x] 2. Fire it\n` }), [], {}],
+      ["body-blocks", BodyBlocks, () => ({ row: { i: 0, label: "Wire the **kiln**", done: false, indent: 0, num: "1" } }), [], {}],
+      // APP-131: a question in a message, open; a picture's box and its viewer, open; a choice beside its press.
+      ["question-card", QuestionCard, (t) => ({ i: Q("c-open", "choice", "open", { ticket: t, options: OPTIONS }) }), [], {}],
+      ["message-artifact", MessageArtifact, () => ({ kind: "code" }), [], {}],
+      ["image-viewer", ImageViewer, () => ({ sheet: "open" }), [], {}],
+      ["confirm-content", ConfirmContent, () => ({ sheet: "inline", at: { x: 0, y: 0 }, words: "Delete this comment and its 2 responses?" }), [], {}],
+      // APP-127, APP-131: a pin's thread, its comment and a response.
+      ["comment-thread", CommentThread, () => ({ channel: "sheet.thread", entry: JSON.stringify(THREAD), replies: JSON.stringify(THREAD_REPLIES) }), [], {}, true],
+      // APP-122: a note's canvas and its marker, for a note that is not there.
+      ["live-canvas", LiveCanvas, () => ({ note: "zzqqxxjj", config: "{}" }), [], {}, true],
+      ["note-marker", NoteMarker, () => ({ note: "zzqqxxjj", props: "{}" }), [], {}],
+      // ACCESS-75: two options at one width, each in its frame.
+      ["mockup-studio", MockupStudio, () => ({ source: STUDIO }), [], {}, true],
     ]],
     ["the layouts", [
       ["board-frame", BoardFrame, F, [], {}, true],

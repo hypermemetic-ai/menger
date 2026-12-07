@@ -107,6 +107,10 @@
 "--chart-2" = ['#eb6834', '#d95926', "a chart's second series (tickets; served)"]
 "--chart-3" = ['#1baf7a', '#199e70', "a chart's third series (notes)"]
 
+[colour.studio]   # ACCESS-75: mockup-studio's lifts, the black of the literals it was written with (.18, .12), as tokens
+"--studio-shadow"     = ['#0000002e', '#0000002e', "the lift under a mockup-studio frame"]
+"--studio-bar-shadow" = ['#0000001f', '#0000001f', "the lift under mockup-studio's bar"]
+
 [colour.tile]   # UI-20: the loading tile's lens (menger-tile), the mockup's own glass and lines
 "--tile-glass"  = ['#ffffff', '#0b0b0a', "the loading tile's lens: its glass"]
 "--tile-light"  = ['#141412', '#ffffff', "the loading tile's lines of light (WebGL)"]
@@ -117,15 +121,20 @@
 "--tile-veil"   = ['#ffffff8c', '#0b0b0a99', "the flat lens's light falling off toward its rim"]
 
 [type]
-"--font-text"     = ['"Geist", system-ui, sans-serif', '"Geist", system-ui, sans-serif', 'the app']
-"--font-display"  = ['"Geist", system-ui, sans-serif', '"Geist", system-ui, sans-serif', "a ticket's title"]
-"--sans"          = ['"Geist", system-ui, sans-serif', '"Geist", system-ui, sans-serif', 'a body']
+"--font-text"     = ['"Archivo", system-ui, sans-serif', '"Archivo", system-ui, sans-serif', 'the app (Archivo, its faces in ui/index.html)']
+"--font-display"  = ['"Archivo", system-ui, sans-serif', '"Archivo", system-ui, sans-serif', "a ticket's title"]
+"--sans"          = ['"Archivo", system-ui, sans-serif', '"Archivo", system-ui, sans-serif', 'a body']
 "--text-size"     = ['15px', '15px', 'the body size']
 "--weight-medium" = ['500', '500', 'a code, a head']
 "--weight-strong" = ['600', '600', 'a title']
 "--weight-bold"   = ['700', '700', 'a count']
-"--mono"          = ['"Geist Mono", ui-monospace, monospace', '"Geist Mono", ui-monospace, monospace', "COMPS-5: v1's name for --font-text, which v1's components (element/1) set code in"]
+"--mono"          = ['"JetBrains Mono", ui-monospace, monospace', '"JetBrains Mono", ui-monospace, monospace', "COMPS-5: v1's name for --font-text, which v1's components (element/1) set code in"]
 "--text-scale"    = ['1', '1', "COMPS-5: v1's text scale, which v1's components (element/1) size their type by (calc(13px * var(--text-scale)))"]
+# APP-126…142 (the margin redesign): one family does three jobs by its width — wide for titles, normal for reading, narrow for ids and counts.
+"--title-stretch" = ['112%', '112%', "a title's width"]
+"--title-weight"  = ['620', '620', "a title's weight"]
+"--title-track"   = ['-.035em', '-.035em', "a title's tracking"]
+"--data-stretch"  = ['84%', '84%', 'ids and counts: the narrow width']
 
 [space]
 "--pitch"  = ['44px', '44px', 'a row']
@@ -146,3 +155,14 @@
 "--motion-flash" = ['1.8s', '1.8s', 'a new row flashing --sel']
 "--motion-pulse" = ['1.2s', '1.2s', 'a skeleton breathing, the spinner']
 "--ease"         = ['cubic-bezier(.3,.4,.2,1)', 'cubic-bezier(.3,.4,.2,1)', 'all of them']
+
+[motion.margin]   # APP-126…142 (the margin redesign): what a thing does decides its time. It is unhurried and never in the way:
+                  # a press is answered at once, and what follows settles. Nothing over .7s; nothing loops but a wait. Not [motion]:
+                  # reduced motion is ui/index.html's (every animation and transition 1ms), so these are never zeroed.
+"--m-touch" = ['160ms', '160ms', 'a press answered']
+"--m-small" = ['320ms', '320ms', 'a small change: a hover, a colour']
+"--m-panel" = ['480ms', '480ms', 'a panel or a page arriving']
+"--m-page"  = ['680ms', '680ms', 'a move between pages']
+"--e-enter" = ['cubic-bezier(.22,.7,.2,1)', 'cubic-bezier(.22,.7,.2,1)', 'what arrives']
+"--e-move"  = ['cubic-bezier(.4,0,.15,1)', 'cubic-bezier(.4,0,.15,1)', 'what moves']
+"--e-leave" = ['cubic-bezier(.4,0,.7,.6)', 'cubic-bezier(.4,0,.7,.6)', 'what leaves']

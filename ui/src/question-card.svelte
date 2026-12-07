@@ -133,7 +133,7 @@
   .tq-item .btn[data-idle=true] { opacity: .5; }
   .message :is(button, textarea, .tq-tick) { min-width:44px; min-height:44px; box-sizing:border-box; }
   .message .tq-tools { align-items:center; }
-  .message :disabled { cursor:default; opacity:.65; }
+  .message :disabled, .message :global([data-sheet~=disabled]) { cursor:default; opacity:.65; }
   .message time { color:var(--muted); }
   .tq-item.body-question { border: 0; }
   .body-question .tq-opt { background: transparent; border: 0; text-decoration: underline; text-underline-offset: 3px; }

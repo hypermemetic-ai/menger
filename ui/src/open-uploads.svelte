@@ -87,6 +87,6 @@
   span { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
   .times { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; }
   button { font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-sm); padding: 4px 10px; cursor: pointer; }
-  button:focus-visible { outline: 2px solid var(--focus); }
+  button:focus-visible, button:global([data-sheet~=focus]) { outline: 2px solid var(--focus); }
   [role="alert"] { color: var(--warn); }
 </style>

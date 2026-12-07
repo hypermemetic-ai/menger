@@ -511,7 +511,7 @@
   .jump-palette .palette-kinds { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px; overflow-x: auto; scrollbar-width: none; border-bottom: var(--border) solid var(--line); }
   .jump-palette .palette-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; font: inherit; font-size: 13px; color: var(--muted); background: none; border: var(--border) solid var(--line); border-radius: var(--radius-pill); cursor: pointer; white-space: nowrap; transition: color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
   .jump-palette .palette-chip:hover { color: var(--ink); background: var(--hover); }
-  .jump-palette .palette-chip[aria-pressed=true] { color: var(--bg); background: var(--ink); border-color: var(--ink); }
+  .jump-palette .palette-chip[aria-pressed=true], .jump-palette .palette-chip:global([data-sheet~=checked]) { color: var(--bg); background: var(--ink); border-color: var(--ink); }
   .jump-palette .palette-chip b { font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; opacity: .75; }
   .jump-palette .palette-hits { list-style: none; margin: 0; padding: 4px; overflow: auto; }
   .jump-palette .palette-hit, .jump-palette .palette-cmd { cursor: pointer; display: flex; gap: 10px; align-items: center; height: var(--pitch); padding: 0 10px; overflow: hidden; white-space: nowrap; color: var(--ink); text-decoration: none; border-radius: var(--radius); transition: background-color var(--motion-fast) var(--ease); }

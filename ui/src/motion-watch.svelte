@@ -10,7 +10,10 @@
 </script>
 
 <script>
+  // SURFACE-10: `sheet`, drawn on the sheet — what it does said in a line; nothing is watched there.
+  let { sheet = null } = $props();
   $effect(() => {
+    if (sheet) return;
     const still = matchMedia("(prefers-reduced-motion: reduce)"), at = new WeakMap();
     const css = getComputedStyle(document.documentElement), ms = (n, d) => parseFloat(css.getPropertyValue(n)) || d;
     let acted = -1e9;
@@ -59,3 +62,9 @@
     return () => { o.disconnect(); removeEventListener("pointerdown", act, true); removeEventListener("keydown", act, true); };
   });
 </script>
+
+{#if sheet}<p class="motion-sample" data-still="the sheet's line">What a press brings in rises into place; what it takes away fades where it stood.</p>{/if}
+
+<style>
+  .motion-sample { margin: 0; padding: 8px 10px; color: var(--muted); font-size: 13px; }
+</style>
