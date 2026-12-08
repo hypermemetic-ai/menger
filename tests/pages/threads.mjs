@@ -2,6 +2,41 @@
 export default async ({ test, assert, eventually, sy, openPage }) => {
   const make = (text) => sy("threads","create","--anchor.route","#/board?directory=check","--anchor.path","body",
     "--anchor.fx","0.2","--anchor.fy","0.2","--text",text).find(e=>e.thread).thread;
+  await test("page_pin_moves_independently_and_opens_in_place",async()=>{
+    const thread=make("Move this comment pin");
+    const {context,page}=await openPage(thread.anchor.route,{signedIn:true});
+    try {
+      const pin=page.locator('[data-mark-id="'+thread.id+'"]'), dialog=page.locator("[data-page-thread]");
+      const box=()=>pin.boundingBox(), center=r=>({x:r.x+r.width/2,y:r.y+r.height/2});
+      await pin.waitFor();
+      const first=center(await box()), route=page.url();
+      await page.evaluate(()=>{window.originalBoard=document.querySelector(".board-head");window.pinScroll=[scrollX,scrollY];});
+      await pin.hover();
+      await eventually("hover enlarges only the icon",async()=>pin.evaluate(el=>new DOMMatrix(getComputedStyle(el,"::after").transform).a>1.1));
+      assert(Math.abs(center(await box()).x-first.x)<1,"hover preserves the anchor");
+      await page.mouse.move(first.x,first.y);await page.mouse.down();
+      await page.mouse.move(first.x+76,first.y+32,{steps:6});await page.mouse.up();
+      const moved=()=>sy("threads","get","--id",thread.id).find(r=>r.thread).thread.anchor;
+      await eventually("the new page anchor was saved",async()=>JSON.stringify(moved())!==JSON.stringify(thread.anchor));
+      assert(await dialog.count()===0,"releasing a moved pin leaves the thread closed");
+      await eventually("the pin follows the new anchor",async()=>Math.abs(center(await box()).x-first.x-76)<2);
+      const saved=center(await box());
+      await pin.click();await dialog.getByText(thread.text,{exact:true}).waitFor();
+      const same=await page.evaluate(()=>window.originalBoard===document.querySelector(".board-head") && scrollX===window.pinScroll[0] && scrollY===window.pinScroll[1]);
+      assert(same && page.url()===route,"opening preserves the route, board instance and scroll");
+      await eventually("opening settles",async()=>dialog.evaluate(el=>!el.getAnimations().length));
+      const head=await dialog.locator("header").boundingBox(), before=await dialog.boundingBox();
+      await page.mouse.move(head.x+20,head.y+8);await page.mouse.down();
+      await page.mouse.move(head.x+90,head.y+40,{steps:5});await page.mouse.up();
+      assert((await dialog.boundingBox()).x>before.x+40,"the discussion moves by its header");
+      assert(Math.abs(center(await box()).x-saved.x)<1,"moving the discussion leaves its icon in place");
+      await dialog.getByRole("button",{name:"Close thread"}).click();await dialog.waitFor({state:"detached"});
+      await page.reload();await pin.waitFor();
+      assert(Math.abs(center(await box()).x-saved.x)<2,"the saved anchor survives reload");
+      await pin.focus();await page.keyboard.press("Enter");await dialog.getByText(thread.text,{exact:true}).waitFor();
+      await page.keyboard.press("Escape");await dialog.waitFor({state:"detached"});
+    } finally {sy("threads","resolve","--id",thread.id);await context.close();}
+  });
   await test("threads_directory_updates_and_opens_the_source", async()=>{
     const first=make("Threads directory browser fixture");
     const {context,page}=await openPage("#/threads",{signedIn:true});

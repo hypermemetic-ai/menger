@@ -50,7 +50,7 @@
      Written through `ui.author`: the styles stand before the markup so that a save in the middle
      of writing does not compile and nothing half-written is drawn. -->
 <script module>
-  import {pathOf} from "./page-comment-marks.svelte";
+  import {pathOf} from "./comment-pin.svelte";
   export const uses = ["threads.canvas", "notes.props", "notes.slot", "notes.watch", "notes.may", "media.put"];
   const sizes = [[390,844], [768,1024], [1280,800]];
   const validRoute = route => typeof route === "string" && /^#\/[^\s#]*$/.test(route);
@@ -235,7 +235,7 @@
   }
 </script>
 <script>
-  import {watchMarkPreference} from "./page-comment-marks.svelte";
+  import {dragPin,watchMarkPreference} from "./comment-pin.svelte";
   import { tick, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import ConfirmContent, { positionOf } from "./confirm-content.svelte";
@@ -298,13 +298,14 @@
   const replies = $derived(readReplies(kept));
   const repliesOf = id => replies.get(id) ?? [];
   let chat = $state(null), opened = $state(false), area = $state.raw(null);
-  // The canvas owns the records and checks the note's editing grant when a thread opens.
+  // A reader can open a stored pin. Moving it requires the note's editing grant.
+  const hasComments=$derived(comments.length>0);
   let access = $state("checking");
   $effect(() => {
     const id = note;
     let current = true;
     access = "checking";
-    if (chat) b.call("notes.may", {id, role:"editor"}).then(r => {
+    if(hasComments) b.call("notes.may", {id, role:"editor"}).then(r => {
       if (current) access = r.events?.some(e => e.type === "may" && e.held) ? "write" : "read";
     }).catch(() => { if (current) access = "read"; });
     return () => { current = false; };
@@ -620,6 +621,28 @@
         !(on && comments.some(o => o.id !== c.id && o.mark === c.mark && !resolved.has(o.id)))) patch[resolvedPrefix+c.mark] = value;
     await undoable(patch);
   }
+  let pinOffset=$state.raw(null);
+  function pinOrigin(node){
+    const r=node.getBoundingClientRect();
+    return {x:node.hasAttribute("data-flipped") ? r.right : r.left,y:r.top};
+  }
+  function movePin(node,c){
+    let from;
+    function drop(p){
+      const desk=viewport.getBoundingClientRect();
+      const clientX=Math.max(desk.left,Math.min(desk.right-1,p.x)), clientY=Math.max(desk.top,Math.min(desk.bottom-1,p.y));
+      const glass=document.elementsFromPoint(clientX,clientY).filter(el=>!el.closest("[data-comment]"))
+        .map(el=>el.closest(".glass")).find(el=>el?.closest("[data-canvas-view]")===viewport);
+      const anchor=spot({clientX,clientY},glass?.closest("article")?.dataset.frameId);
+      const key=commentPrefix+c.id, record=kept?.[key];
+      if(!record || access!=="write")return;
+      const {box,el,mark,...rest}=record;
+      undoable({[key]:{...rest,...anchor}});
+    }
+    const {destroy}=dragPin(node,{origin:()=>access==="write" ? (from=pinOrigin(node)) : null,
+      preview:p=>pinOffset=p ? {id:c.id,x:(p.x-from.x)/view.zoom,y:(p.y-from.y)/view.zoom} : null,drop});
+    return {destroy};
+  }
   function openChat(id) {
     opened = true;
     chat = chat === id ? null : id;
@@ -684,7 +707,7 @@
       const pin = [...node.querySelectorAll("[data-comment]")].find(el => el.dataset.comment === id);
       if (!pin) return;
       const corner = pin.getBoundingClientRect(), desk = node.getBoundingClientRect();
-      area = {id, x:corner.left-desk.left, y:corner.top-desk.top, width:size.width, height:size.height};
+      area = {id, origin:pinOrigin(pin), x:corner.left-desk.left, y:corner.top-desk.top, width:size.width, height:size.height};
     });
     return () => { current = false; };
   });
@@ -775,11 +798,10 @@
   const center = ([a,b]) => ({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
   const span = ([a,b]) => Math.hypot(a.x-b.x,a.y-b.y);
   function start(e, f) {
-    const pin = e.target.closest("[data-comment]")?.dataset.comment;
-    if ((pin && e.pointerType !== "touch") || touches.size >= 2 || e.button !== 0 ||
+    if (e.target.closest("[data-comment]") || touches.size >= 2 || e.button !== 0 ||
         e.target.closest("button, a, select, input, textarea, form, [data-comment-draft], [data-comment-chat]")) return;
     const cover = f ? null : e.target.closest("[data-frame-cover]")?.closest("article")?.dataset.frameId ?? null;
-    if (!f && !cover && !pin && e.target.closest("article") && !phone) return;
+    if (!f && !cover && e.target.closest("article") && !phone) return;
     e.preventDefault(); e.stopPropagation();
     // The press is kept from the page, so the caret would stay where it was: a press on the desk takes
     // the focus, as a press on any other part of the page does, and the keys after it are the desk's.
@@ -790,7 +812,7 @@
       moving = null;
       gesture = {pair:[...touches.values()],view:{...view}};
     }
-    else gesture = {p:local(e), view:{...view}, f, cover, pin, still:true};
+    else gesture = {p:local(e), view:{...view}, f, cover, still:true};
   }
   function move(e) {
     if (!gesture || !touches.has(e.pointerId)) return;
@@ -814,7 +836,6 @@
     else {
       const g = gesture, click = !!g?.still && e.type === "pointerup";
       if (g?.f && moving) write(moving.id,{...saved.find(f=>f.id===moving.id),...moving});
-      else if (click && g.pin) openChat(g.pin);
       else if (click && chat != null && !g.f && !g.cover) chat = null;
       else if (click && commenting && !g.f && !uploads.sending.has(draft)) { if (draft?.text.trim()) saveComment(); draft = {...spot(e,g.cover),text:""}; }
       else if (click && g.cover) enterPage(g.cover);
@@ -986,6 +1007,12 @@
     .pin.closed { overflow:visible; }
     .pin.closed::after { content:""; position:absolute; inset:-9px 0; }
   }
+  .pin.closed {touch-action:none;padding:0;overflow:visible;border:0;background:transparent;}
+  .pin.closed .chip {display:flex;align-items:center;gap:6px;width:100%;height:100%;box-sizing:border-box;padding:0 6px;background:var(--card);border:1px solid var(--ink);border-radius:inherit;transform-origin:0 0;transition:transform 140ms ease-out;}
+  .pin.closed[data-flipped] .chip {transform-origin:100% 0;}
+  .pin.closed[data-resolved] .chip {border-style:dashed;border-color:var(--muted);}
+  @media (hover:hover) {.pin.closed:hover .chip {transform:scale(1.04);}}
+  @media (prefers-reduced-motion:reduce) {.pin.closed .chip {transition:none;}}
   .pin.closed[data-open] { outline:2px solid var(--accent); outline-offset:1px; }
   .pin.closed:focus-visible, .pin.closed:global([data-sheet~=focus]) { outline:2px solid var(--accent); outline-offset:1px; }
   form kbd { margin-left:3px; font:11px var(--mono); color:var(--muted); }
@@ -1024,11 +1051,12 @@
   {@const said = repliesOf(c.id)}
   {#if marksVisible && at.box}<div class="target" data-comment-target={c.id} data-resolved={r ? "" : undefined} style:left={at.box[0]+'px'} style:top={at.box[1]+'px'} style:width={at.box[2]+'px'} style:height={at.box[3]+'px'} style:z-index={layers.z.get(c.id)}></div>{/if}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <div class="pin closed" role="button" tabindex="0" aria-expanded={chat===c.id} aria-label={"Pinned comment "+(comments.indexOf(c)+1)+": "+c.text.slice(0,80)} title={c.text.slice(0,300)}
+  <div class="pin closed" role="button" tabindex="0" aria-expanded={chat===c.id} aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown" aria-label={"Pinned comment "+(comments.indexOf(c)+1)+": "+c.text.slice(0,80)} title={c.text.slice(0,300)}
     hidden={!marksVisible && chat!==c.id} data-comment={c.id} data-open={chat===c.id ? "" : undefined} data-resolved={r ? "" : undefined} data-lost={lost ? "" : undefined} data-gone={at.gone ? "" : undefined} data-flipped={at.flip ? "" : undefined}
     style:left={at.x+'px'} style:top={at.y+'px'} style:z-index={layers.z.get(c.id)} style:transform={'scale('+1/view.zoom+')'+(at.flip ? ' translateX(-100%)' : '')}
-    onclick={e=>{ if (e.pointerType !== "touch" && !e.sourceCapabilities?.firesTouchEvents) openChat(c.id); }} onkeydown={e=>{ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openChat(c.id); } }}>
-    <b>{comments.indexOf(c)+1}</b><span class="said" data-comment-words>{c.text}</span>{#if said.length}<span class="count" data-reply-count title={said.length+(said.length === 1 ? " response" : " responses")}>{said.length}</span>{/if}
+    use:movePin={c} style:translate={pinOffset?.id===c.id ? pinOffset.x+"px "+pinOffset.y+"px" : undefined}
+    onclick={()=>openChat(c.id)} onkeydown={e=>{ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openChat(c.id); } }}>
+    <span class="chip"><b>{comments.indexOf(c)+1}</b><span class="said" data-comment-words>{c.text}</span>{#if said.length}<span class="count" data-reply-count title={said.length+(said.length === 1 ? " response" : " responses")}>{said.length}</span>{/if}</span>
   </div>
 {/snippet}
 {#snippet frameControls(f)}

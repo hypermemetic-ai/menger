@@ -459,7 +459,7 @@ export default async function(ctx) {
       // Opened on a desk: a phone's width, at the pin, inside the canvas; everything is there; nothing on the canvas moved.
       const pageWas=await bounds(p,art), propsWas=JSON.stringify(props(id));
       await pin(A).click();
-      await chat(A).waitFor();
+      await chat(A).waitFor();await still(chat(A));
       assert(await chat(A).evaluate(el => !!el.closest('[data-component="comment-thread"]')), "the pin opens the shared thread through its bound mark");
       const inside=async()=>{const c=await any.boundingBox(); return c.x>=d.x-.5&&c.y>=d.y-.5&&c.x+c.width<=d.x+d.width+.5&&c.y+c.height<=d.y+d.height+.5 ? c : null;};
       let c;

@@ -23,6 +23,7 @@
 </script>
 
 <script>
+  import {pinMotion,frameMotion} from "./comment-pin.svelte";
   import Files, { commentUploads, appendFile, fileEvents } from "./comment-files.svelte";
   import { tick } from "svelte";
   import ConfirmContent, { positionOf } from "./confirm-content.svelte";
@@ -96,15 +97,6 @@
   function attach(c, files) {
     if (c) uploads.add(c.id, files, note ? {note} : {ticket}, link => drafts.set(c.id, appendFile(drafts.get(c.id),link)));
   }
-  // Scale the mounted surface around its own top edge, including inside a zoomed canvas.
-  function frameMotion() {
-    return {
-      duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 260,
-      easing: t => t * t * (3 - 2 * t),
-      css: t => `transform-origin:50% 0;scale:1 ${t};opacity:${Math.min(1, t * 2)};`
-    };
-  }
-
   // A phone dialog can be opened from a clipped or hidden slot. Move the
   // component element with it: the engine observes this element for bound marks.
   // Its parent's mark stays in place to deliver replies and close the thread.
@@ -293,10 +285,10 @@
   </div>
 {/snippet}
 
-{#if c}
-{#key phone}
+{#if c && (!note || bounds?.id===chat)}
+{#key phone+":"+chat}
   {@const r = c.resolved}
-  <section transition:frameMotion|global data-frame-motion class="chat" bind:clientHeight={chatHeight} use:windowed={phone} role="dialog" aria-label={"Comment "+c.number} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-resolved={r ? "" : undefined} use:fileEvents={files=>attach(c,files)}
+  <section in:pinMotion|global={bounds?.origin} out:frameMotion|global data-frame-motion class="chat" bind:clientHeight={chatHeight} use:windowed={phone} role="dialog" aria-label={"Comment "+c.number} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-resolved={r ? "" : undefined} use:fileEvents={files=>attach(c,files)}
     style:--artifact-limit={0.4*(phone ? tall?.h ?? window.innerHeight : chatAt?.h ?? CHAT_H)+"px"} style:left={phone ? undefined : (chatAt?.x ?? 8)+'px'} style:top={phone ? (tall?.top ?? 0)+'px' : (chatAt?.y ?? 8)+'px'}
     style:width={phone ? undefined : (chatAt?.w ?? CHAT_W)+'px'} style:height={phone ? (tall ? tall.h+'px' : undefined) : (chatAt?.h ?? CHAT_H)+'px'} style:visibility={phone || chatAt ? undefined : 'hidden'}>
     <!-- svelte-ignore a11y_no_static_element_interactions -->

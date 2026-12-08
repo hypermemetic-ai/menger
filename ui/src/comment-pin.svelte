@@ -1,0 +1,125 @@
+<script module>
+  export const uses = [];
+
+  const pref="menger.showCommentMarks";
+  export function readMarkPreference() {
+    try { return localStorage.getItem(pref)!=="false"; } catch { return true; }
+  }
+  export function setMarkPreference(value) {
+    try { localStorage.setItem(pref,String(value)); } catch {}
+    window.dispatchEvent(new CustomEvent("menger:comment-visibility",{detail:value}));
+  }
+  export function watchMarkPreference(set) {
+    set(readMarkPreference());
+    const changed=e=>set(e.detail), sync=e=>{if(e.key===pref || e.key===null)set(readMarkPreference());};
+    window.addEventListener("menger:comment-visibility",changed);
+    window.addEventListener("storage",sync);
+    return ()=>{window.removeEventListener("menger:comment-visibility",changed);window.removeEventListener("storage",sync);};
+  }
+  // A path that finds the element again: from the nearest component that is alone on its page,
+  // else from the body, by tag and place among its kind. No class is in it: a class comes and goes.
+  export function pathOf(el, doc) {
+    const steps = [];
+    let n = el;
+    for (; n && n.nodeType === 1 && n !== doc.body && n !== doc.documentElement; n = n.parentElement) {
+      const tag = n.localName;
+      const key=["id","data-menu-ticket","data-id","data-thread","data-frame-id","href"].find(k=>n.getAttribute(k));
+      if(key){
+        const selector=tag+"["+key+"="+CSS.escape(n.getAttribute(key))+"]";
+        if(doc.querySelectorAll(selector).length===1){steps.unshift(selector);break;}
+      }
+      if (tag.includes("-") && doc.getElementsByTagName(tag).length === 1) { steps.unshift(tag); break; }
+      let i = 1, twins = false;
+      for (let s = n.previousElementSibling; s; s = s.previousElementSibling) if (s.localName === tag) { i++; twins = true; }
+      for (let s = n.nextElementSibling; s && !twins; s = s.nextElementSibling) if (s.localName === tag) twins = true;
+      steps.unshift(tag+(twins ? ":nth-of-type("+i+")" : ""));
+    }
+    if (n === doc.body) steps.unshift("body");
+    while (steps.length > 1 && steps.join(" > ").length > 600) steps.shift();
+    return steps.join(" > ");
+  }
+  export function pageAnchor(el,win,x,y) {
+    const r=el.getBoundingClientRect();
+    return {route:sourceRoute(win.location.hash),path:pathOf(el,el.ownerDocument),
+      fx:r.width?Math.max(0,Math.min(1,(x-r.left)/r.width)):0,fy:r.height?Math.max(0,Math.min(1,(y-r.top)/r.height)):0};
+  }
+  export function sourceRoute(hash){
+    if(!hash) return "#/";
+    const i=hash.indexOf("?");
+    if(i<0) return hash;
+    const params=new URLSearchParams(hash.slice(i+1));
+    if(!params.has("discussion"))return hash;
+    params.delete("discussion");
+    return hash.slice(0,i)+(params.size?"?"+params.toString():"");
+  }
+
+  // Capture only the handle. A tap still produces its normal accessible click;
+  // a release after the drag threshold must never activate that click.
+  export function dragPin(node, options) {
+    let press, dragged = false;
+    const controller = new AbortController(), signal = controller.signal;
+    function down(e) {
+      const control=e.target.closest("button,input,textarea,select");
+      if (!e.isPrimary || e.button !== 0 || (control && control !== node)) return;
+      const point = options.origin();
+      if (!point) return;
+      press = {id:e.pointerId,x:e.clientX,y:e.clientY,point};
+      dragged = false;
+      node.setPointerCapture(e.pointerId);
+      e.stopPropagation();
+    }
+    function destination(e) {
+      return {x:press.point.x+e.clientX-press.x, y:press.point.y+e.clientY-press.y};
+    }
+    function move(e) {
+      if (!press || e.pointerId !== press.id) return;
+      if (!dragged && Math.hypot(e.clientX-press.x,e.clientY-press.y) < 5) return;
+      dragged = true;
+      e.stopPropagation();
+      options.preview?.(destination(e));
+    }
+    function end(e) {
+      if (!press || e.pointerId !== press.id) return;
+      const point = destination(e);
+      press = null;
+      e.stopPropagation();
+      options.preview?.(null);
+      if (dragged && e.type === "pointerup") options.drop(point);
+    }
+    function click(e) {
+      if (dragged && e.detail) {e.preventDefault();e.stopImmediatePropagation();}
+      dragged = false;
+    }
+    function key(e) {
+      const delta = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+      if (!delta || !e.altKey || e.target !== node) return;
+      const point = options.origin();
+      if (!point) return;
+      e.preventDefault(); e.stopPropagation();
+      options.drop({x:point.x+delta[0]*8,y:point.y+delta[1]*8});
+    }
+    for (const [name,handler] of Object.entries({pointerdown:down,pointermove:move,pointerup:end,pointercancel:end,lostpointercapture:end,keydown:key})) {
+      node.addEventListener(name,handler,{signal});
+    }
+    node.addEventListener("click",click,{capture:true,signal});
+    node.addEventListener("dragstart",e=>e.preventDefault(),{signal});
+    return {update(next){options=next;},destroy(){controller.abort();}};
+  }
+
+  export function pinMotion(node, origin) {
+    const box = node.getBoundingClientRect();
+    const x = (origin?.x ?? box.left)-box.left, y = (origin?.y ?? box.top)-box.top;
+    return {
+      duration:matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 220,
+      easing:t=>1-(1-t)**3,
+      css:(t,u)=>`transform-origin:0 0;transform:translate(${x*u}px,${y*u}px) scale(${t});opacity:${Math.min(1,t*2)}`
+    };
+  }
+  export function frameMotion() {
+    return {
+      duration:matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 260,
+      easing:t=>t*t*(3-2*t),
+      css:t=>`transform-origin:50% 0;scale:1 ${t};opacity:${Math.min(1,t*2)}`
+    };
+  }
+</script>

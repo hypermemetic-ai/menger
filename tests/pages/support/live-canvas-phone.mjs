@@ -124,16 +124,19 @@ export async function phoneCanvas(ctx, {make, patch, props, cell, shot}) {
       await p.reload(); await openDesk(p); const restored=await matrix(p);
       for(const k of ["x","y","z"]) near(restored[k],c[k],"restore "+id+" "+k,.01);
     }));
-    await test("phone_canvas_pin_and_chat_"+height,()=>visit(height,async({p,contacts})=>{
+    await test("phone_canvas_pin_and_chat_"+height,()=>visit(height,async({p,id,contacts})=>{
       await openDesk(p);
       const pin=p.locator("[data-comment=review]"); await pin.waitFor();
-      const first=await pin.boundingBox();
+      const first=await pin.boundingBox(), before=await matrix(p), original=props(id)["menger.comment.review"];
       await gesture(contacts,[[first.x+20,first.y+20]],[[first.x+42,first.y+32]]);
       assert(await p.locator("[data-comment-chat]").count()===0,"dragging from a pin never opens its chat");
-      const before=await matrix(p);
+      await eventually("the touch drag saves the existing pin",async()=>{const saved=props(id)["menger.comment.review"];return saved.x!==original.x || saved.y!==original.y || saved.frame!==original.frame;});
+      assert(JSON.stringify(before)===JSON.stringify(await matrix(p)),"dragging the pin preserves the canvas view");
+      await p.reload();await openDesk(p);await pin.waitFor();
       const hit=await pin.boundingBox();assert(hit.width>=44 && hit.height>=43.99,"pin target "+JSON.stringify(hit));
       await pin.tap();
       const chat=p.getByRole("dialog",{name:"Comment 1"});await chat.waitFor();
+      await chat.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
       const r=await chat.boundingBox();
       for(const [k,n] of Object.entries({x:0,y:0,width:390,height})) near(r[k],n,k);
       for(const words of ["Does the queue leave enough room for a thumb?","The last row clears the bottom menu."]) {
