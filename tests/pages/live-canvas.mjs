@@ -545,8 +545,8 @@ export default async function(ctx) {
       await chat(A).waitFor({state:'detached'});
       await still(chat(B));
       assert(await any.count()===1&&await pin(A).getAttribute("data-open")===null&&await pin(B).getAttribute("data-open")==="","the chat shows the second comment");
-      await chat(B).locator("[data-chat-words] strong").filter({hasText:"Three"}).waitFor();
-      assert((await chat(B).locator("[data-chat-words]").textContent()).trim()==="Three words here","opened, its words are drawn");
+      const secondWords=chat(B).locator("[data-chat-words]");
+      await eventually("the rendered body replaces the plain preview",async()=>await secondWords.locator("strong").count()===1 && (await secondWords.textContent()).trim()==="Three words here");
       // Its close closes it (the chat lies over its own pin until it is moved).
       await chat(B).getByRole("button",{name:"Close comment"}).click();
       await eventually("its close closes it",async()=>await any.count()===0);
