@@ -62,12 +62,18 @@
   let open = $state(null);
   let tab = $state("all");
 
+  const calendar = new Intl.DateTimeFormat(undefined, { year:"numeric", month:"short", day:"numeric", timeZone:"UTC" });
+  function joinedDate(raw) {
+    const instant = Date.parse(raw);
+    return Number.isFinite(instant) ? calendar.format(instant) : "";
+  }
+
   const byName = (a, b) => memberLabel(a).localeCompare(memberLabel(b), undefined, { sensitivity: "base" });
 
   const members = $derived.by(() => {
     const seen = new Map();
     for (const e of entries) {
-      if (!seen.has(e.member)) seen.set(e.member, { member: e.member, names: e.names ?? [], has_key: !!e.has_key, identity: e.identity ?? null, grants: [] });
+      if (!seen.has(e.member)) seen.set(e.member, { member: e.member, names: e.names ?? [], has_key: !!e.has_key, identity: e.identity ?? null, joinedAt:e.joined_at, grants: [] });
       const m = seen.get(e.member);
       if (!m.identity && e.identity) m.identity = e.identity;
       if(e.type!=="registered")m.grants.push({ scope: e.scope, role: e.role, operator: !!e.operator });
@@ -427,6 +433,7 @@
               <tr transition:listFlow class="u-row" data-member={m.member} data-kind={m.kind} data-marked={open === m.member ? "" : null} aria-busy={!!rowBusy[m.member]} onclick={() => show(m.member)}>
                 <td class="u-who"><div class="u-cell">
                   <button class="u-name" data-field="name" aria-haspopup="dialog" onclick={(e) => { e.stopPropagation(); show(m.member); }}>{memberLabel(m)}</button>
+                  {#if m.joinedAt && joinedDate(m.joinedAt)}<div class="u-sub" data-field="joined">Joined <time datetime={m.joinedAt} title={m.joinedAt}>{joinedDate(m.joinedAt)}</time></div>{/if}
                   {#if sub(m).length}
                     <div class="u-sub">{#if m.identity?.username}<span data-field="username">{m.identity.username}</span>{/if}{#if m.identity?.email}<span data-field="email">{m.identity.email}</span>{/if}</div>
                   {/if}

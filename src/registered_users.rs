@@ -1,6 +1,10 @@
 //! Project the configured WorkOS environment's registered users into the admin directory.
 //! Replace the snapshot only after every page has arrived. Registration grants no role.
-use menger_tickets_api::{members::MemberIdentity, store::Store, vocab::Principal};
+use menger_tickets_api::{
+    members::MemberIdentity,
+    store::{RegisteredAccount, Store},
+    vocab::Principal,
+};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, HashSet},
@@ -23,12 +27,13 @@ struct User {
     email: String,
     first_name: Option<String>,
     last_name: Option<String>,
+    created_at: Option<String>,
 }
 
 async fn read(
     client: &reqwest::Client,
     key: &str,
-) -> anyhow::Result<BTreeMap<Principal, MemberIdentity>> {
+) -> anyhow::Result<BTreeMap<Principal, RegisteredAccount>> {
     let mut accounts = BTreeMap::new();
     let mut cursors = HashSet::new();
     let mut after = None;
@@ -52,11 +57,14 @@ async fn read(
                 .join(" ");
             accounts.insert(
                 principal,
-                MemberIdentity {
-                    username: (!name.trim().is_empty()).then(|| name.trim().to_owned()),
-                    email: Some(user.email),
-                    provider: Some("workos".into()),
-                    method: None,
+                RegisteredAccount {
+                    joined_at: user.created_at,
+                    identity: MemberIdentity {
+                        username: (!name.trim().is_empty()).then(|| name.trim().to_owned()),
+                        email: Some(user.email),
+                        provider: Some("workos".into()),
+                        method: None,
+                    },
                 },
             );
         }
