@@ -1,6 +1,7 @@
 <script module>
   export const uses=[];
   export function contentOf(value){
+    if(value?.kind==="browser")return {kind:"browser"};
     if(value?.kind==="html" && typeof value.html==="string" && value.html.length<=48000)return {kind:"html",html:value.html};
     if(value?.kind==="component" && /^[a-z][a-z0-9-]{0,95}$/.test(value.name) && /^[a-f0-9]{64}$/.test(value.version))
       return {kind:"component",name:value.name,version:value.version};
@@ -8,6 +9,7 @@
   }
 </script>
 <script>
+  import BrowserSession from "./browser-session.svelte";
   import {bus} from "plexus-ui/host";
   let {content,note=""}=$props();
   const b=bus();
@@ -21,7 +23,7 @@
   }
 </script>
 {#key JSON.stringify([content,note])}
-  <div class="content" data-canvas-content={content.kind} use:render></div>
+  {#if content.kind==="browser"}<BrowserSession/>{:else}<div class="content" data-canvas-content={content.kind} use:render></div>{/if}
 {/key}
 {#if problem}<p role="alert">{problem}</p>{/if}
 <style>
