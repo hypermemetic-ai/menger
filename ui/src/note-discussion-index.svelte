@@ -27,7 +27,7 @@
       revision;
       const reader=waitingFor();
       if(reader===false)return;
-      let active=true, indexReady=false, running=0, watch;
+      let active=true, indexReady=false, running=0, watch, retryTimer;
       const notes=new Map(), pending=new Set(), busy=new Set(), found=new Map(), dirty=new Map(), failures=new Map();
       const publish=()=>{
         rows=[...found.values()].flat();
@@ -116,9 +116,10 @@
       watch.done.then(end=>{
         if(!active)return;active=false;rows=[];loading=false;
         issue=end.message || "Note discussion updates stopped.";
+        if(end.type==="dropped")retryTimer=setTimeout(()=>revision++,750);
       });
-      list().catch(e=>{if(active){active=false;watch.stop();rows=[];loading=false;issue=e.message;}});
-      return ()=>{active=false;watch.stop();};
+      list().catch(e=>{if(active){rows=[];loading=false;issue=e.message;}});
+      return ()=>{active=false;clearTimeout(retryTimer);watch.stop();};
     });
     return {get rows(){return rows;},get loading(){return loading;},get issue(){return issue;},retry(){revision++;}};
   }

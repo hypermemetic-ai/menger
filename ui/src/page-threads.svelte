@@ -31,7 +31,7 @@
   }));
   $effect(()=>{
     revision;
-    let active=true, requested=0, running=false;
+    let active=true, requested=0, running=false, retryTimer;
     async function refresh() {
       if(running)return;
       running=true;
@@ -75,9 +75,10 @@
       if(!active)return;
       active=false;
       rows=[];loading=false;issue=end.message || "Live updates stopped. Try again to refresh the thread list.";
+      if(end.type==="dropped")retryTimer=setTimeout(()=>revision++,750);
     });
     reload();
-    return ()=>{active=false;sub.stop();};
+    return ()=>{active=false;clearTimeout(retryTimer);sub.stop();};
   });
 </script>
 
