@@ -476,22 +476,22 @@
     tick().then(() => b.emit("canvas.view", { note }));
   });
   let itemKind=$state("page");
-  const frameLabel=f=>f.content?.name || (f.content ? "HTML element" : f.route);
+  const frameLabel=f=>f.content?.kind==="browser" ? "Browser" : f.content?.name || (f.content ? "HTML element" : f.route);
   async function add(e) {
     e.preventDefault();
     const raw = route.trim(), hash = raw.startsWith("#") ? raw : "#" + (raw.startsWith("/") ? raw : "/" + raw);
-    let content=null;
+    let content=itemKind==="browser" ? {kind:"browser"} : null;
     if(itemKind==="html")content=contentOf({kind:"html",html:raw});
     if(itemKind==="component"){
       const [name,pinned]=raw.split("@");
       const version=pinned || document.querySelector('meta[name="menger-ui-version"]')?.content;
       content=contentOf({kind:"component",name,version});
     }
-    if(itemKind!=="page" && (!raw || !content)){error=itemKind==="component" ? "Enter a component name and its bundle version (name@version)." : "Enter HTML up to 48,000 characters.";return;}
+    if(itemKind!=="page" && itemKind!=="browser" && (!raw || !content)){error=itemKind==="component" ? "Enter a component name and its bundle version (name@version)." : "Enter HTML up to 48,000 characters.";return;}
     if (itemKind==="page" && (!raw || !validRoute(hash))) { error = "Enter an app route, such as #/queue."; return; }
     if (frames.length>=24) { error="Live pages hold up to 24 frames."; return; }
     const offset = 24 + frames.length % 5 * 24, id=crypto.randomUUID();
-    await write(id,{id, ...(content ? {content} : {route:hash}),x:(offset-view.x)/view.zoom,y:(58+offset-view.y)/view.zoom,w:390,h:844});
+    await write(id,{id, ...(content ? {content} : {route:hash}),x:(offset-view.x)/view.zoom,y:(58+offset-view.y)/view.zoom,w:itemKind==="browser"?900:390,h:itemKind==="browser"?620:844});
     if(!error){route = ""; adding = false;}
   }
   function preset(f, value) {
@@ -1160,10 +1160,10 @@
     {/if}
     {#if phone}<button type="button" aria-expanded={adding} onclick={()=>adding=!adding}>{adding ? "Cancel" : "Add page"}</button>{/if}
     {#if !phone || adding}<select aria-label="Canvas item type" bind:value={itemKind} onchange={()=>{route="";error="";}}>
-      <option value="page">App page</option><option value="component">Component</option><option value="html">HTML element</option>
+      <option value="page">App page</option><option value="browser">Browser</option><option value="component">Component</option><option value="html">HTML element</option>
     </select>
     {#if itemKind==="html"}<textarea aria-label="Element HTML" bind:value={route} rows="2"></textarea>
-    {:else}<label><span>{itemKind==="page" ? "Live pages" : "Component"}</span><input aria-label={itemKind==="page" ? "App route" : "Component name or name@version"} bind:value={route} placeholder={itemKind==="page" ? "#/queue" : "m-details"} /></label>{/if}
+    {:else if itemKind!=="browser"}<label><span>{itemKind==="page" ? "Live pages" : "Component"}</span><input aria-label={itemKind==="page" ? "App route" : "Component name or name@version"} bind:value={route} placeholder={itemKind==="page" ? "#/queue" : "m-details"} /></label>{/if}
     <button type="submit">{phone ? "Add" : itemKind==="page" ? "Add page" : "Add element"}</button>{/if}
     <button type="button" aria-pressed={commenting} title="Comment (C): click a place on a page or on the desk, type, enter. Escape leaves." onclick={()=>setCommenting(!commenting)}>Comment <kbd>C</kbd></button>
     {#if resolvedCount}<button type="button" data-resolved-count aria-pressed={showResolved} title="Show the resolved marks and comments, or hide them" onclick={()=>showResolved=!showResolved}>{resolvedCount} resolved</button>{/if}

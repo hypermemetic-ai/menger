@@ -57,6 +57,8 @@ pub mod wiring {
 }
 
 pub mod shell;
+#[cfg(unix)]
+mod browser;
 // V2-64: MCP discovery from a domain — the AI Catalog, the Server Card, llms.txt.
 pub mod discovery;
 // EDITOR-10: `GET /media/<hash>` — by kind, by range, or redirected to a signed address.

@@ -1,0 +1,6 @@
+FROM docker.io/library/debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates firefox-esr fonts-dejavu-core socat tigervnc-standalone-server xauth \
+    && rm -rf /var/lib/apt/lists/*
+COPY start /usr/local/bin/start-menger-browser
+RUN chmod 0755 /usr/local/bin/start-menger-browser

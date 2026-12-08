@@ -213,7 +213,7 @@ futures = "0.3"
 # the /app serving; ACCESS-33 removed its /rest reverse proxy, and with it
 # the proxy's HTTP client (hyper, hyper-util, http-body-util — the tests'
 # own now, below).
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 
 clap = { version = "4", features = ["derive", "env"] }
 anyhow = "1"

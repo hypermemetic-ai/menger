@@ -1,0 +1,13 @@
+{
+  "name": "menger-browser-viewer",
+  "private": true,
+  "scripts": {
+    "build": "esbuild viewer.js --bundle --format=esm --minify --outfile=dist/viewer.js"
+  },
+  "dependencies": {
+    "@novnc/novnc": "1.7.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
