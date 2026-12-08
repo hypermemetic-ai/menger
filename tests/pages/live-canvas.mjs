@@ -542,6 +542,8 @@ export default async function(ctx) {
       // Another pin: the chat shows that one, at that pin; its words are drawn as a body's.
       await pin(B).click();
       await chat(B).waitFor();
+      await chat(A).waitFor({state:'detached'});
+      await still(chat(B));
       assert(await any.count()===1&&await pin(A).getAttribute("data-open")===null&&await pin(B).getAttribute("data-open")==="","the chat shows the second comment");
       assert(await chat(B).locator("[data-chat-words] strong").count()===1&&(await chat(B).locator("[data-chat-words]").textContent()).trim()==="Three words here","opened, its words are drawn");
       // Its close closes it (the chat lies over its own pin until it is moved).
