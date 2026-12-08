@@ -609,6 +609,8 @@ pub struct MemberIdentity {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DirectoryEvent {
+    /// Provider registration without a Menger grant; visible only to a global admin.
+    Registered { member: crate::vocab::MemberId, identity: MemberIdentity },
     Entry {
         member: crate::vocab::MemberId,
         names: Vec<String>,

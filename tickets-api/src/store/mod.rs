@@ -2901,6 +2901,7 @@ impl Readers {
 }
 
 pub struct Store {
+    pub(crate) registrations: RwLock<BTreeMap<crate::vocab::Principal, crate::members::MemberIdentity>>,
     /// The cache. Every read in the process starts here; the lock is
     /// synchronous and never held across an await. SCALE-14: it holds
     /// rows, and a read that answers whole tickets takes their bodies from
@@ -2957,6 +2958,11 @@ impl Default for Store {
 }
 
 impl Store {
+    /// Install a complete provider snapshot. These accounts carry no authorization.
+    pub fn set_registered_accounts(&self, accounts: BTreeMap<crate::vocab::Principal, crate::members::MemberIdentity>) {
+        *self.registrations.write().expect("registration lock") = accounts;
+    }
+
     /// An in-memory store (SQLite `:memory:`): the same write-through path
     /// with no file behind it. For unit tests; the server always opens a
     /// real location via [`Store::open`].
@@ -3062,6 +3068,7 @@ impl Store {
         };
         let tx = Broadcast::new();
         Ok(Self {
+            registrations: RwLock::default(),
             tickets: Arc::new(RwLock::new(cache)),
             tx,
             db,

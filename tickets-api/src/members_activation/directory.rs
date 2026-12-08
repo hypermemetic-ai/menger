@@ -44,7 +44,11 @@ fn identity(store: &Store, subject: &Grantee) -> Option<crate::members::MemberId
 }
 
 pub(super) fn entries(store: &Store, access: &Access, user: &VerifiedUser) -> Vec<DirectoryEvent> {
-    visible(store, access, user)
+    let grants = visible(store, access, user);
+    let registered = store.registrations.read().expect("registration lock");
+    let held: std::collections::HashSet<_> =
+        grants.iter().map(|g| g.principal.to_string()).collect();
+    let mut rows: Vec<_> = grants
         .into_iter()
         .map(|g| {
             let names = match &g.principal {
@@ -54,7 +58,10 @@ pub(super) fn entries(store: &Store, access: &Access, user: &VerifiedUser) -> Ve
             };
             DirectoryEvent::Entry {
                 member: id(&g.principal),
-                identity: identity(store, &g.principal),
+                identity: identity(store, &g.principal).or_else(|| match &g.principal {
+                    Grantee::Principal(p) => registered.get(p).cloned(),
+                    _ => None,
+                }),
                 names,
                 has_key: is_key(&g.principal),
                 scope: g.scope,
@@ -62,7 +69,25 @@ pub(super) fn entries(store: &Store, access: &Access, user: &VerifiedUser) -> Ve
                 operator: g.granted_by == GrantedBy::Operator,
             }
         })
-        .collect()
+        .collect();
+    if global_admin(store, user) {
+        rows.extend(
+            registered
+                .iter()
+                .filter(|(p, _)| !held.contains(p.as_str()))
+                .map(|(p, identity)| DirectoryEvent::Registered {
+                    member: id(&Grantee::Principal(p.clone())),
+                    identity: identity.clone(),
+                }),
+        );
+    }
+    rows
+}
+
+fn global_admin(store: &Store, user: &VerifiedUser) -> bool {
+    user.admin_of(&crate::members::Scope::Everywhere, store)
+        .is_ok()
+        && user.gate_reach().is_none_or(|reach| reach.allows("*"))
 }
 
 fn find(store: &Store, access: &Access, user: &VerifiedUser, member: &MemberId) -> Option<Grantee> {
@@ -70,6 +95,18 @@ fn find(store: &Store, access: &Access, user: &VerifiedUser, member: &MemberId) 
         .into_iter()
         .find(|g| id(&g.principal) == *member)
         .map(|g| g.principal)
+        .or_else(|| {
+            if !global_admin(store, user) {
+                return None;
+            }
+            store
+                .registrations
+                .read()
+                .expect("registration lock")
+                .keys()
+                .map(|p| Grantee::Principal(p.clone()))
+                .find(|subject| id(subject) == *member)
+        })
 }
 
 fn unavailable() -> DirectoryEvent {
@@ -128,5 +165,49 @@ pub(super) async fn change(
         _ => DirectoryEvent::Error {
             message: "Grant change refused. Check the scope, member and role.".into(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::access::Held;
+
+    #[test]
+    fn registration_without_grants_is_visible_only_to_the_global_admin() {
+        let store = Store::new();
+        let access = Access::for_tests();
+        let principal: Principal = "oidc:workos/user_test".parse().unwrap();
+        let subject = Grantee::Principal(principal.clone());
+        let identity = crate::members::MemberIdentity {
+            username: None,
+            email: Some("reader@example.org".into()),
+            provider: Some("workos".into()),
+            method: None,
+        };
+        store.set_registered_accounts([(principal, identity)].into_iter().collect());
+        let admin = |scope| {
+            VerifiedUser::for_tests(
+                &access,
+                "apikey:operator".parse().unwrap(),
+                vec![(scope, Role::Admin)],
+            )
+        };
+        let global = admin(Held::Everywhere);
+        let scoped = admin(Held::Org("example".parse().unwrap()));
+        assert!(entries(&store, &access, &global).iter().any(
+            |row| matches!(row,DirectoryEvent::Registered {member,..} if *member==id(&subject))
+        ));
+        assert_eq!(
+            find(&store, &access, &global, &id(&subject)),
+            Some(subject.clone())
+        );
+        assert!(!entries(&store, &access, &scoped)
+            .iter()
+            .any(|row| matches!(row, DirectoryEvent::Registered { .. })));
+        assert!(find(&store, &access, &scoped, &id(&subject)).is_none());
+        assert!(access.stored().is_empty());
+        store.set_registered_accounts(Default::default());
+        assert!(find(&store, &access, &global, &id(&subject)).is_none());
     }
 }

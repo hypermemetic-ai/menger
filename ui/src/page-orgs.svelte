@@ -32,8 +32,8 @@
   const members = $derived.by(() => {
     const groups = new Map();
     for (const row of rows) {
-      if (!groups.has(row.member)) groups.set(row.member, { ...row, grants: [] });
-      groups.get(row.member).grants.push(row);
+      if (!groups.has(row.member)) groups.set(row.member, { ...row, names:row.names ?? [], grants: [] });
+      if(row.type!=="registered")groups.get(row.member).grants.push(row);
     }
     return [...groups.values()];
   });
@@ -74,7 +74,7 @@
     }
     const events = checked(result);
     admin = true;
-    rows = events.filter(e => e.type === "entry");
+    rows = events.filter(e => e.type === "entry" || e.type === "registered");
     loaded = true;
   }
 

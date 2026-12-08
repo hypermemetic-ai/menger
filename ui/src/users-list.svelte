@@ -70,7 +70,7 @@
       if (!seen.has(e.member)) seen.set(e.member, { member: e.member, names: e.names ?? [], has_key: !!e.has_key, identity: e.identity ?? null, grants: [] });
       const m = seen.get(e.member);
       if (!m.identity && e.identity) m.identity = e.identity;
-      m.grants.push({ scope: e.scope, role: e.role, operator: !!e.operator });
+      if(e.type!=="registered")m.grants.push({ scope: e.scope, role: e.role, operator: !!e.operator });
     }
     const out = [...seen.values()].map((m) => ({ ...m, kind: memberKind(m), who: signIn(m) }));
     // Teams before everyone signed in, within their group.
@@ -175,7 +175,7 @@
       const dir = await b.call("members.directory", {});
       const no = refusal(dir);
       if (no) { refused = no; entries = []; return; }
-      entries = dir.events.filter((e) => e.type === "entry");
+      entries = dir.events.filter((e) => e.type === "entry" || e.type === "registered");
       // Only an admin of `*` is answered who is waiting; to anyone else the list is not there.
       const req = await b.call("members.requests", {});
       waiting = refusal(req) ? null : req.events.filter((e) => e.type === "waiting");
@@ -434,6 +434,7 @@
                 <td class="u-how" data-field="sign-in"><div class="u-cell">{howOf(m)}</div></td>
                 <td><div class="u-cell">
                   <ul class="u-holds" data-field="holds" aria-label={"What " + memberLabel(m) + " holds"}>
+                    {#if !m.grants.length}<li>No direct grants</li>{/if}
                     {#each m.grants as g (g.scope + (g.operator ? " operator" : ""))}
                       <li class="u-g" data-scope={g.scope} data-role={g.role} data-operator={g.operator ? "" : null}><span class="u-grant" data-operator={g.operator ? "" : null}><b>{g.role}</b>{g.scope}{#if g.operator}<small>operator</small>{/if}</span></li>
                     {/each}
