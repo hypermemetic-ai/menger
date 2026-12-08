@@ -13,7 +13,9 @@
     const overridden=e.defaultPrevented;
     e.preventDefault();
     e.stopImmediatePropagation();
-    post(types.open,{x,y,keyboard,overridden});
+    const comment=e.composedPath().find(node=>node?.matches?.("[data-comment-chat],[data-comment]"));
+    const pin=comment?.dataset.commentChat || comment?.dataset.comment;
+    post(types.open,{x,y,keyboard,overridden,pin});
   }
   function message(e) {
     if (!e.data || typeof e.data !== "object") return;

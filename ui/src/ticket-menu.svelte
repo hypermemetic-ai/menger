@@ -193,6 +193,7 @@
     const r=f.getBoundingClientRect(), x=r.left+(f.clientLeft+msg.x)*r.width/f.offsetWidth, y=r.top+(f.clientTop+msg.y)*r.height/f.offsetHeight;
     if (w.document.elementFromPoint(x,y)!==f) return;
     shareOf(window).heard[0]?.({target:f,clientX:x,clientY:y,button:2,frameKeyboard:msg.keyboard===true,
+      framePin:typeof msg.pin==="string" && /^[a-zA-Z0-9_-]{1,128}$/.test(msg.pin) ? msg.pin : null,
       frameName:f.title || "Frame",defaultPrevented:msg.overridden===true,preventDefault(){},stopPropagation(){}});
   }
 
@@ -330,6 +331,7 @@
 </script>
 
 <script>
+  import {threadPage,canvasKey} from "./comment-pin.svelte";
   import PageMarks,{pageAnchor,watchMarkPreference,setMarkPreference} from "./page-comment-marks.svelte";
   import {commentUploads, appendFile} from "./comment-files.svelte";
   import CommentComposer from "./comment-composer.svelte";
@@ -520,6 +522,8 @@
     const frameName=e.frameName || (win!==window ? win.frameElement?.title || "Frame" : "");
     const handler=e.mengerClaim || (alreadyHandled ? "previous handler" : "Menger");
     record(handler);
+    const sourceNote=e.framePin && from.closest('[data-fill-component="live-canvas"]')?.closest("[data-note]")?.dataset.note;
+    const threadHref=sourceNote ? threadPage(canvasKey(sourceNote,e.framePin)) : null;
     let hasPassage=false;
     for(const group of offered) group.items=group.items.filter(it=>{
       if(it.id!=="comment" && !/^(add |leave )?comment(?:…|\.\.\.)?$/i.test(it.label)) return true;
@@ -531,7 +535,7 @@
     const noteId = win.location.hash.match(/^#\/note\/([a-z0-9]{8})(?:[/?]|$)/)?.[1];
     const comment = { canvas, hasPassage, noteId, hash: win.location.hash || "#/", files:[],
       anchor: pageAnchor(from,win,cx,cy), saved:null };
-    show({ x, y, keyboard:keyboard || !!e.frameKeyboard, handler, frameName, win: win === window ? null : win, ref: tk?.ref ?? null, section: section ? { layout: section.layout, slot: section.slot, el: section.el } : null,
+    show({ x, y, keyboard:keyboard || !!e.frameKeyboard, handler, frameName, threadHref, win: win === window ? null : win, ref: tk?.ref ?? null, section: section ? { layout: section.layout, slot: section.slot, el: section.el } : null,
            page: { field: !!spot.field, text: !!spot.text, link: tk ? null : spot.link, image: spot.image, extra: offered, comment } });
   }
 
@@ -816,6 +820,7 @@
   <div class="ticket-menu" data-surface="ticket-menu" data-ticket-menu data-menu-handler={at.handler} data-menu-frame={at.frameName || undefined} data-for={id ?? undefined} data-keyboard={at.keyboard ? "" : undefined}
        data-sheet-open={sheet != null ? "" : undefined} role="menu" aria-label={id ? `${id}'s menu` : at.section ? "the section's menu" : "the page's menu"}
        popover={sheet == null ? "manual" : undefined} bind:this={box}>
+    {#if at.threadHref}<a class="tm-item" role="menuitem" href={at.threadHref} onclick={()=>close(false)}>Open in Threads</a>{/if}
     {#if at.handler && at.handler!=="Menger"}<small class="tm-origin">Handled by {at.handler}</small>{/if}
     {#each at.page?.extra ?? [] as g, gi (gi)}
       <div class="tm-grp" role="group" aria-label={g.label} data-menu-part="passage">
