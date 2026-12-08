@@ -14,7 +14,7 @@ use crate::caller::{Caller, Callers, QuotaRequest};
 use crate::disk::DiskUsage;
 use crate::ledger::Ledger;
 use crate::seam::Seam;
-use crate::vocab::{CapText, HistoryDays, HoldTicket, OrgRef, PrincipalName, QuotaEvent, SortKey, SourceName, TeamRef};
+use crate::vocab::{CapText, HistoryDays, HoldTicket, MemberRef, OrgRef, PrincipalName, QuotaEvent, SortKey, SourceName, TeamRef};
 use futures::Stream;
 use std::sync::Arc;
 
@@ -128,14 +128,20 @@ impl QuotaActivation {
     /// unlimited) and `from` — own, team:<name>, default, or exempt.
     /// `bytes` is what the principal stores: its byte sources counted for
     /// good. media.uploads counts live media.bytes reservations. Anyone signed in, for themselves.
+    /// ACCESS-77: an admin of `*` may name a `member` (the users page's
+    /// opaque member id) in place of a principal: the principal is asked
+    /// of `members.principal_of` as the caller, and the answer names the
+    /// member (`member`), never the principal.
     #[plexus_rpc::macros::method(group = "read", example(note = "mine", params = r#"{}"#))]
     pub async fn usage(
         &self,
         #[from_auth(self.callers.verify)] user: Caller,
         /// Whose (optional: yours; anyone else's is an admin of *'s).
         principal: Option<PrincipalName>,
+        /// Whose, by member id, as the users page knows them (an admin of *'s; not with principal).
+        member: Option<MemberRef>,
     ) -> impl Stream<Item = QuotaEvent> + Send + 'static {
-        futures::stream::once(crate::streams::usage(self.clone(), user, principal.map(PrincipalName::into_string)))
+        futures::stream::once(crate::streams::usage(self.clone(), user, principal.map(PrincipalName::into_string), member.map(MemberRef::into_string)))
     }
 
     /// Your consumption over time: a point per historical source per UTC day, oldest first, then end; an admin of * names anyone, or everyone (the system's sum per day).
@@ -149,13 +155,16 @@ impl QuotaActivation {
     /// by when each was kept, notes' changes, tickets' revisions: what
     /// they keep now, laid back along when it was written). Then `end {
     /// principal, everyone, from, to, days }`. Anyone signed in, for
-    /// themselves.
+    /// themselves. ACCESS-77: an admin of `*` may name a `member` instead,
+    /// as `usage` does; `end` then names the member, not the principal.
     #[plexus_rpc::macros::method(group = "read", example(note = "mine, the last 30 days", params = r#"{"days": 30}"#), example(note = "the system's stored bytes, a year (admin of *)", params = r#"{"everyone": true, "source": "media.bytes", "days": 365}"#))]
     pub async fn history(
         &self,
         #[from_auth(self.callers.verify)] user: Caller,
         /// Whose (optional: yours; anyone else's is an admin of *'s).
         principal: Option<PrincipalName>,
+        /// Whose, by member id, as the users page knows them (an admin of *'s; not with principal or everyone).
+        member: Option<MemberRef>,
         /// One source, e.g. media.bytes (optional: every source).
         source: Option<SourceName>,
         /// How many days to today, 1 to 730 (optional: 90).
@@ -163,7 +172,7 @@ impl QuotaActivation {
         /// true: the system's — every principal's, summed per day (an admin of *'s).
         everyone: Option<bool>,
     ) -> impl Stream<Item = QuotaEvent> + Send + 'static {
-        let whose = (principal.map(PrincipalName::into_string), everyone.unwrap_or(false));
+        let whose = (principal.map(PrincipalName::into_string), member.map(MemberRef::into_string), everyone.unwrap_or(false));
         crate::streams::history(self.clone(), user, whose, source.map(SourceName::into_string), days.map_or(90, HistoryDays::get))
     }
 

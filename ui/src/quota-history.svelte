@@ -5,7 +5,9 @@
      day fetched and served, each its own scale. One row above both: the range (30 d · 90 d · 1 y)
      and the table view of the same points. A crosshair finds the day; its tooltip lists every
      series (keyboard: focus a chart, ← →). Colours: --chart-1..3, in a fixed order (theme.toml).
-     Marks: `[data-surface=quota-history]` (`data-whose` mine | <principal> | everyone),
+     ACCESS-77: `member` (a member id, the users page's) in place of `principal`, for an admin of `*`:
+     asked as `quota.history { member }`, so no principal enters the page.
+     Marks: `[data-surface=quota-history]` (`data-whose` mine | <principal> | member | everyone),
      `[data-range=30|90|365]` (`aria-pressed`), `[data-view=chart|table]` (`aria-pressed`), a chart
      `[data-chart=stored|day]` holding a line per series `[data-series=<source>]` (`data-points`,
      `data-last`), its legend `[data-legend=<source>]`, the tooltip `[data-tip]` (`data-day`); the
@@ -17,7 +19,7 @@
 
 <script>
   import { bus } from "plexus-ui/host";
-  let { principal = null, system = false, sheet = null } = $props();
+  let { principal = null, member = null, system = false, sheet = null } = $props();
   const b = bus();
 
   const RANGES = [[30, "30 d"], [90, "90 d"], [365, "1 y"]];
@@ -40,6 +42,7 @@
     loading = true;
     const params = { days: d };
     if (principal) params.principal = principal;
+    else if (member) params.member = member;
     if (system) params.everyone = true;
     const r = await b.call("quota.history", params);
     loading = false;
@@ -113,14 +116,14 @@
     else if (ev.key === "ArrowRight") { hover = { chart, i: Math.min(n - 1, i + 1) }; ev.preventDefault(); }
     else if (ev.key === "Escape") hover = null;
   }
-  const whose = $derived(system ? "everyone" : principal ?? "mine");
+  const whose = $derived(system ? "everyone" : principal ?? (member ? "member" : "mine"));
   const shown = $derived(sheet === "loading" ? "pending" : status);
 </script>
 
 <section class="quota-history" class:inset={system} data-surface="quota-history" data-whose={whose}>
   <div class="page-head">
     <h2>{system ? "the whole system over time" : "over time"}</h2>
-    <span class="sub">{system ? "everyone's, summed per day" : "what you keep and send, per UTC day"}</span>
+    <span class="sub">{system ? "everyone's, summed per day" : member ? "what they keep and send, per UTC day" : "what you keep and send, per UTC day"}</span>
     {#if shown !== "live"}<span class="state" data-loading={shown}>{shown}</span>{/if}
   </div>
   <div class="controls" role="toolbar" aria-label="range and view">

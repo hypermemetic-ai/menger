@@ -34,6 +34,18 @@
 //! **Backfilled** ([`Store::ensure_personal_orgs`]): at every start, each
 //! person holding a grant and no organization of their own is given one —
 //! the first start of this build makes everyone's; a later one finds none.
+//!
+//! **At registration and at sign-in** (ACCESS-77; owner, 2026-12-08, asked
+//! whether to label people with none or make it at sign-up: "Org on
+//! sign-up"). A person the identity provider lists as registered
+//! ([`Store::keep_registered_accounts`]) and a person who signs in
+//! ([`Store::ensure_own_org`], from `Access::notice`) is given theirs at
+//! once, named by the email the registration or the sign-in carries. That
+//! grant is **not acceptance**: the access layer leaves the
+//! [`GrantedBy::Personal`] grant out of what decides waiting, so a person
+//! holding only it is still waiting for an admin (`members.requests`,
+//! `auth.waiting`), and the users page shows it as their own organization,
+//! not as access given (`members.directory`'s `personal`).
 
 use super::shortcodes::{Era, Registry};
 use super::*;
@@ -150,16 +162,23 @@ pub(super) type Made = Vec<(i64, i64)>;
 /// none, once, in rows from `first_row` on, named apart from every
 /// organization there is and from `taken`.
 pub(super) fn plan(cache: &Cache, principals: impl IntoIterator<Item = String>, first_row: i64, taken: &[OrgId]) -> Vec<Making> {
+    plan_named(cache, principals.into_iter().map(|p| (p, None)), first_row, taken)
+}
+
+/// ACCESS-77: [`plan`], each person with the email their registration or
+/// sign-in said — what names theirs when the service has kept none of them.
+pub(super) fn plan_named(cache: &Cache, principals: impl IntoIterator<Item = (String, Option<String>)>, first_row: i64, taken: &[OrgId]) -> Vec<Making> {
     let r = &cache.shortcodes;
     let mut out: Vec<Making> = Vec::new();
-    for owner in principals {
+    for (owner, said) in principals {
         if !is_person(&owner) || r.owns_one(&owner) || out.iter().any(|m| m.owner == owner) {
             continue;
         }
         let Ok(principal) = owner.parse::<Principal>() else { continue };
         let free = |o: &OrgId| r.taken_name(o).is_none() && !taken.contains(o) && !out.iter().any(|m| m.org == *o);
         // ACCESS-72: by the email, when a sign-in has said it already.
-        let email = member_identity::email_of(&cache.member_identities, &owner).and_then(|e| email_name(e, free));
+        // ACCESS-77: else by the one the registration or the sign-in said.
+        let email = member_identity::email_of(&cache.member_identities, &owner).or(said.as_deref()).and_then(|e| email_name(e, free));
         let made = email.is_none();
         // ACCESS-72: at most 60 hex, so `u-` and it stay a name every
         // release opens a file by (`OrgId::is_plain`: 63 at most).
@@ -306,16 +325,75 @@ impl Store {
     /// organization of their own, given one, in one transaction (the module
     /// docs). The organizations made; none when everyone has theirs. As the
     /// store's [`System`]: the server's own upkeep, at its open.
+    ///
+    /// ACCESS-77: and each person registered with the identity provider
+    /// ([`Store::keep_registered_accounts`]), named by their registration's
+    /// email.
     pub async fn ensure_personal_orgs(&self, _sys: &System, admins: &[String]) -> Result<Vec<OrgId>, StoreError> {
+        let registered = self.registered_people();
         let serial = self.serial().await;
         let making = {
             let cache = self.tickets.read().expect("store lock poisoned");
-            let mut who: Vec<String> = admins.to_vec();
+            let mut who: Vec<(String, Option<String>)> = admins.iter().map(|a| (a.clone(), None)).collect();
             for g in cache.members.all() {
-                who.extend(reached(&cache, &g.principal));
+                who.extend(reached(&cache, &g.principal).into_iter().map(|p| (p, None)));
             }
-            plan(&cache, who, next_row(&cache), &[])
+            who.extend(registered);
+            plan_named(&cache, who, next_row(&cache), &[])
         };
+        self.make_personal(serial, making).await
+    }
+
+    /// ACCESS-77: whether `principal` has an organization of their own. From the cache.
+    pub fn has_own_org(&self, principal: &str) -> bool {
+        self.tickets.read().expect("store lock poisoned").shortcodes.owns_one(principal)
+    }
+
+    /// ACCESS-77: `principal` given an organization of their own, at their
+    /// sign-in, when they are a person and have none — named by the email
+    /// kept of them, else by `email` (what this sign-in said), else as the
+    /// service makes a name. As the store's own upkeep, at a verified
+    /// sign-in (never a caller's write), as [`Store::name_own_org`] is. The
+    /// organization made, or `None` (a key, or theirs is there already).
+    pub async fn ensure_own_org(&self, principal: &str, email: Option<String>) -> Result<Option<OrgId>, StoreError> {
+        if !is_person(principal) || self.has_own_org(principal) {
+            return Ok(None);
+        }
+        let serial = self.serial().await;
+        let making = {
+            let cache = self.tickets.read().expect("store lock poisoned");
+            plan_named(&cache, [(principal.to_string(), email)], next_row(&cache), &[])
+        };
+        Ok(self.make_personal(serial, making).await?.into_iter().next())
+    }
+
+    /// ACCESS-77: the identity provider's whole list of registered people
+    /// put in place of the one before ([`Store::set_registered_accounts`]),
+    /// then each of them given an organization of their own when they have
+    /// none, named by the email they registered with. Registration grants
+    /// nothing else. The organizations made.
+    pub async fn keep_registered_accounts(&self, accounts: std::collections::BTreeMap<crate::vocab::Principal, crate::members::MemberIdentity>) -> Result<Vec<OrgId>, StoreError> {
+        self.set_registered_accounts(accounts);
+        let registered = self.registered_people();
+        if registered.iter().all(|(p, _)| !is_person(p) || self.has_own_org(p)) {
+            return Ok(Vec::new());
+        }
+        let serial = self.serial().await;
+        let making = {
+            let cache = self.tickets.read().expect("store lock poisoned");
+            plan_named(&cache, registered, next_row(&cache), &[])
+        };
+        self.make_personal(serial, making).await
+    }
+
+    /// Each registered person, with the email they registered with — read
+    /// before the cache, never under its lock.
+    fn registered_people(&self) -> Vec<(String, Option<String>)> {
+        self.registrations.read().expect("registration lock").iter().map(|(p, i)| (p.as_str().to_string(), i.email.clone())).collect()
+    }
+
+    /// Keeps `making`, planned under `serial`: in one transaction, then the cache.
+    async fn make_personal(&self, serial: tokio::sync::OwnedMutexGuard<()>, making: Vec<Making>) -> Result<Vec<OrgId>, StoreError> {
         if making.is_empty() {
             return Ok(Vec::new());
         }

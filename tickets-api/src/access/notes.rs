@@ -18,7 +18,7 @@ impl Access {
     /// with `members.access`) and for a blank note.
     pub async fn leave_note(&self, user: &VerifiedUser, note: Option<String>) -> Result<WaitingNote, String> {
         let principal = user.principal().as_str();
-        if !self.book.own_grants_of(principal).is_empty() {
+        if self.book.accepted(principal) {
             return Err("you hold a role already: a note is for someone waiting for their first; ask an organization for another role with members access request".into());
         }
         let Some(note) = note else { return Err("the note is blank: say what you are asking for".into()) };
@@ -49,7 +49,7 @@ impl Access {
             (w, n)
         }).collect();
         for (principal, n) in notes {
-            if self.book.own_grants_of(&principal).is_empty() {
+            if !self.book.accepted(&principal) {
                 let w = Waiting { principal, name: n.name.clone(), provider: n.provider.clone(), since: n.since };
                 out.push((w, Some(n)));
             }

@@ -7,6 +7,8 @@
 //! members (`members.teams.show`), an organization's principals
 //! (`members.list`), and each store's own count of what a principal keeps
 //! (`tickets.revisions.usage`, `media.usage`, `notes.usage`) for `recount`.
+//! ACCESS-77: and, as the caller, the principal a member id stands for
+//! (`members.principal_of`), for `usage` and `history` by `member`.
 //! Whether a principal is exempt — an admin of `*`, the operator — is the
 //! gate's word, asked of the running service. It never opens another file.
 //!
@@ -196,6 +198,26 @@ impl Seam {
 }
 
 impl Seam {
+    /// ACCESS-77: the principal `member` (a member id of the users page)
+    /// stands for — `members.principal_of`, asked **as the caller** (`ctx`),
+    /// so the members service and its gate decide: an admin of `*`'s alone.
+    pub async fn principal_of(&self, ctx: &AuthContext, member: &str) -> Result<String, String> {
+        let (service, _) = self.service().ok_or("the quota service is not attached to a running service")?;
+        let items = call(&service, ctx, "members.principal_of", json!({ "member": member })).await?;
+        for v in &items {
+            match v["type"].as_str() {
+                Some("principal") => {
+                    if let Some(p) = v["principal"].as_str() {
+                        return Ok(p.to_string());
+                    }
+                }
+                Some("error") => return Err(v["message"].as_str().unwrap_or("refused").to_string()),
+                _ => {}
+            }
+        }
+        Err("members.principal_of answered no principal".into())
+    }
+
     /// V2-70: `method` asked by day (`params` with `daily: true`): each
     /// `usage_day { principal, day, count? | files?, bytes? }` it yields, as
     /// (principal, day, count, bytes).

@@ -6,7 +6,9 @@
      Marks: `[data-surface=quota-usage]`, a row per source `[data-id=<source>]`
      with `[data-field=used|cap|from]` and its bar `[data-bar]` (`data-fill`,
      0–100; `data-state=ok|near|over`), `[data-field=stored]`, `[data-exempt]`,
-     a refusal `[data-refused]`. `principal`, for an admin's look at another. -->
+     a refusal `[data-refused]`. `principal`, for an admin's look at another. ACCESS-77: or `member`
+     (a member id, the users page's), asked as `quota.usage { member }`, so no principal enters the
+     page; `[data-member]` on the surface then. -->
 <script module>
   import { bus, live } from "plexus-ui/host";
   export const uses = ["quota.usage", "quota.schema", "media.schema", "members.mine"];
@@ -48,7 +50,8 @@
 </script>
 
 <script>
-  let { principal = null, sheet = null } = $props();
+  let { principal = null, member = null, sheet = null } = $props();
+  const other = $derived(!!(principal || member));
   const b = bus();
   let revision = $state(0);
   let me = $state(null);
@@ -58,7 +61,7 @@
   $effect(() => {
     revision;
     let active = true;
-    b.call("quota.usage", principal ? { principal } : {}).then((r) => {
+    b.call("quota.usage", principal ? { principal } : member ? { member } : {}).then((r) => {
       if (!active) return;
       me = r.events?.find((e) => e.type === "usage");
       message = r.message || r.events?.find((e) => e.type === "error")?.message || "";
@@ -75,16 +78,16 @@
   };
   const fill = (s, n = s.used + s.held) => (s.cap == null ? 0 : s.cap === 0 ? 100 : Math.min(100, Math.round((n / s.cap) * 100)));
   const barState = (s) => (s.cap == null ? "ok" : s.used + s.held >= s.cap ? "over" : fill(s) >= 80 ? "near" : "ok");
-  const from = (s) => (s.from === "own" ? (principal ? "personal cap" : "yours") : s.from === "default" ? "the default" : s.from === "exempt" ? "admin: no cap" : s.from.replace(/^team:/, "team "));
+  const from = (s) => (s.from === "own" ? (other ? "personal cap" : "yours") : s.from === "default" ? "the default" : s.from === "exempt" ? "admin: no cap" : s.from.replace(/^team:/, "team "));
 </script>
 
-<section class="quota-usage" data-surface="quota-usage">
+<section class="quota-usage" data-surface="quota-usage" data-member={member ? "" : null}>
   <div class="page-head">
-    <span class="sub">{principal ? principal : "what you keep and send, against your allowance"}</span>
+    <span class="sub">{principal ? principal : member ? "what they keep and send, against their allowance" : "what you keep and send, against your allowance"}</span>
     {#if status !== "live"}<span class="state" data-loading={status}>{status}</span>{/if}
   </div>
   {#if me}
-    <p class="stored">{principal ? "Stored" : "You store"} <b data-field="stored">{amount("bytes", me.bytes)}</b>{#if me.exempt}<span class="exempt" data-exempt="">admin of everything: counted, never capped</span>{/if}</p>
+    <p class="stored">{other ? "Stored" : "You store"} <b data-field="stored">{amount("bytes", me.bytes)}</b>{#if me.exempt}<span class="exempt" data-exempt="">admin of everything: counted, never capped</span>{/if}</p>
     <div class="panel">
       {#each me.sources as s (s.source)}
         <div class="tr" data-id={s.source} data-window={s.window}>

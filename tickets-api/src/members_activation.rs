@@ -119,6 +119,12 @@ impl MembersActivation {
         futures::stream::iter([directory::reveal(&self.store, &self.access, &user, &member)])
     }
 
+    /// The principal one member id stands for (admin of *): what the quota service asks to read a member's usage.
+    #[plexus_macros::method(group = "admin", everywhere)]
+    pub async fn principal_of(&self, #[from_auth(self.access.verify)] user: VerifiedUser, member: MemberId) -> impl Stream<Item = DirectoryEvent> + Send + 'static {
+        futures::stream::iter([directory::principal_of(&self.store, &self.access, &user, &member)])
+    }
+
     /// Set a member’s grant, or remove it when role is omitted.
     #[plexus_macros::method(group = "admin", target = "scope")]
     pub async fn set_access(&self, #[from_auth(self.access.verify)] user: VerifiedUser,

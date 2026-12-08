@@ -1,5 +1,7 @@
 //! Project the configured WorkOS environment's registered users into the admin directory.
-//! Replace the snapshot only after every page has arrived. Registration grants no role.
+//! Replace the snapshot only after every page has arrived. Registration grants no role
+//! but one: ACCESS-77, each registered person's own organization, editor in it, made when
+//! they are first listed ([`Store::keep_registered_accounts`]) — which is not access given.
 use menger_tickets_api::{members::MemberIdentity, store::Store, vocab::Principal};
 use serde::Deserialize;
 use std::{
@@ -80,7 +82,17 @@ pub fn start(store: Arc<Store>, key: String) {
             .expect("WorkOS HTTP client");
         loop {
             match read(&client, key.trim()).await {
-                Ok(accounts) => store.set_registered_accounts(accounts),
+                Ok(accounts) => match store.keep_registered_accounts(accounts).await {
+                    Ok(made) if made.is_empty() => {}
+                    // The count alone: a name is an email (ACCESS-72).
+                    Ok(made) => tracing::info!(
+                        "ACCESS-77: {} own organization(s) made for people registered",
+                        made.len()
+                    ),
+                    Err(error) => tracing::warn!(
+                        "ACCESS-77: the registered people's own organizations could not be made: {error}"
+                    ),
+                },
                 Err(error) => {
                     tracing::warn!("Could not refresh the WorkOS registration directory: {error}")
                 }
