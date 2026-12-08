@@ -150,7 +150,7 @@
   });
 </script>
 
-<section class="threads-page" class:workspace={!!selected} style:--keyboard-inset={keyboardInset+"px"} class:railHidden data-surface="threads-page" aria-label="Threads">
+<section class="threads-page" class:workspace={!!selected} style:height={selected && keyboardInset ? `calc(var(--page-height, 100dvh - var(--foot, 0px)) - ${keyboardInset}px)` : undefined} class:railHidden data-surface="threads-page" aria-label="Threads">
   <div class="threads-inner" bind:this={listPane} inert={!!selected && railHidden}>
     <header>
       <div>
@@ -239,7 +239,7 @@
   @media(prefers-reduced-motion:reduce) { .thread { transition:none; } }
 
   .threads-inner{height:100%;overflow:auto}
-  .workspace{height:calc(var(--page-height, 100dvh - var(--foot,0px)) - var(--keyboard-inset,0px));position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 0;overflow:hidden}
+  .workspace{height:var(--page-height, calc(100dvh - var(--foot,0px)));position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 0;overflow:hidden}
   .workspace .threads-inner{position:absolute;inset:0 auto 0 0;z-index:2;box-sizing:border-box;width:min(280px,82%);margin:0;transition:transform var(--m-panel) var(--e-enter),visibility 0s;padding:12px 8px;min-width:0;border-right:1px solid var(--line);background:var(--panel)}
   .workspace .threads-inner>header{padding:4px 8px 12px;align-items:center}.workspace h1{font-size:18px}
   .workspace .toolbar{padding:4px 8px;border:0}.workspace .search{width:100%}.workspace .search input{width:100%}
