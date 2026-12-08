@@ -260,17 +260,14 @@
   .chat[data-phone] footer textarea { min-height:44px; padding:10px; }
   .chat footer .send { flex:none; height:32px; padding:0 10px; font:13px var(--font-text); color:var(--bg); background:var(--ink); border:1px solid var(--ink); border-radius:var(--radius-sm); cursor:pointer; }
   .chat footer .send:disabled, .chat footer .send:global([data-sheet~=disabled]) { opacity:.4; cursor:default; }
-  .chat footer .pick { flex:none; position:relative; display:grid; place-items:center; width:32px; height:32px; font:18px/1 var(--font-text); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius-sm); cursor:pointer; overflow:hidden; }
-  .chat footer .pick input { position:absolute; inset:0; opacity:0; cursor:pointer; font-size:0; }
-  .chat footer .pick:focus-within, .chat footer .pick:global([data-sheet~=focus]) { box-shadow:0 0 0 2px var(--sel); }
-  .chat[data-phone] footer .pick { width:44px; height:44px; }
+  .chat[data-phone] footer :global(.file) { width:44px; height:44px; }
   .chat .media { flex:none; margin:0; padding:6px 12px; font:12px/1.4 var(--font-text); color:var(--muted); border-top:1px solid var(--line); overflow-wrap:anywhere; }
   .chat .media[data-chat-unsent] { color:var(--ink); }
   .chat .media .bar { display:block; height:2px; margin-top:4px; background:var(--ink); animation:chat-sending var(--m-page) var(--e-move) infinite alternate; transform-origin:left; }
   @keyframes chat-sending { from { transform:scaleX(.08); } to { transform:scaleX(1); } }
   .chat[data-phone] footer .send { height:44px; padding:0 16px; font-size:15px; }
   @media (any-pointer: coarse) {
-    .chat header button, .chat footer .send, .chat footer .pick,
+    .chat header button, .chat footer .send, .chat footer :global(.file),
     .chat footer textarea { min-width:44px; min-height:44px; }
   }
 </style>
