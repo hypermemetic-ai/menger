@@ -166,6 +166,21 @@ pub async fn refuse_foreign(State(own): State<Arc<Vec<String>>>, req: Request, n
     }
 }
 
+// The framework owns the sandbox and handshake. Add Menger's optional gesture
+// relay to its successful frame response, retaining its CSP and other headers.
+async fn frame_menu_bootstrap(req: Request, next: axum::middleware::Next) -> Response {
+    let frame = req.method() == axum::http::Method::GET && req.uri().path() == FRAME_ROUTE;
+    let mut response = next.run(req).await;
+    if frame && response.status().is_success() {
+        static DOC: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+            plexus_ui_service::frame::FRAME_DOC.replacen("<body>", "<body><script src=\"/menger-frame-menu.js\"></script>", 1)
+        });
+        response.headers_mut().remove(header::CONTENT_LENGTH);
+        *response.body_mut() = axum::body::Body::from(DOC.as_str());
+    }
+    response
+}
+
 /// V2-24: what `GET /media/<hash>` is served under — the bytes never change
 /// under their hash (the framework's [`IMMUTABLE`]); a miss is never kept.
 pub const MEDIA_ROUTE: &str = "/media/{hash}";
@@ -492,7 +507,12 @@ async fn router(cfg: ShellConfig, at: std::net::SocketAddr, hosts: &plexus_webap
             }
             None => routes,
         };
-        app = routes.mount(app);
+        app = routes.mount(app)
+            .route("/menger-frame-menu.js", get(|| async {
+                ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+                  (header::CACHE_CONTROL, "no-cache")], include_str!("frame-menu.js"))
+            }))
+            .layer(axum::middleware::from_fn(frame_menu_bootstrap));
     }
     // APP-122: keep older frame checks in agreement with the app's self-only CSP.
     // The outer hardening layer preserves this header, and handles explicit additional ancestors.
@@ -715,7 +735,7 @@ async fn ticket_or_not_found(login: Option<Arc<crate::web_login::Login>>, req: R
 fn is_public_asset(path: &str) -> bool {
     let root_file = |p: &str| ROOT_FILES.contains(&p);
     path.starts_with("/app/vendor/")
-        || path == FRAME_ROUTE
+        || path == FRAME_ROUTE || path == "/menger-frame-menu.js"
         || is_font(path)
         || path.strip_prefix("/app/").or(path.strip_prefix('/')).is_some_and(root_file)
         || is_app_code(path)

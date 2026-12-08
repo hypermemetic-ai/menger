@@ -17,7 +17,7 @@
   import {bus,markdown} from "plexus-ui/host";
   import {mediaLinks} from "./body-blocks.svelte";
   import Files,{commentUploads,fileEvents,appendFile} from "./comment-files.svelte";
-  import {dragPin,headerOrigin,pinMotion,frameMotion} from "./comment-pin.svelte";
+  import {threadPage,passageKey,dragPin,headerOrigin,pinMotion,frameMotion} from "./comment-pin.svelte";
   let {enabled=true}=$props();
   const b=bus();
   let marks=$state.raw([]), route=$state(location.hash || "#/"), points=$state.raw([]);
@@ -172,7 +172,7 @@
   {#key discussion}
   <section class="discussion" data-floating={panelAt ? "" : undefined} in:pinMotion|global={origin} out:frameMotion|global
     style:--x={(panelAt?.x ?? origin?.x ?? innerWidth-372)+"px"} style:--y={(panelAt?.y ?? origin?.y ?? 12)+"px"} role="dialog" aria-label="Comment thread" data-page-thread>
-    <header use:panelDrag tabindex="0" role="group" aria-label="Move comment thread with Alt and arrow keys"><strong>Comment thread</strong><button type="button" onclick={close} aria-label="Close thread">×</button></header>
+    <header use:panelDrag tabindex="0" role="group" aria-label="Move comment thread with Alt and arrow keys"><strong>Comment thread</strong><a class="thread-link" href={threadPage(selection?.note ? passageKey(selection.note,selection.thread) : discussion)}>Open in Threads</a><button type="button" onclick={close} aria-label="Close thread">×</button></header>
     {#if current}
       <article><small>{current.by}</small><div>{@html markdown(mediaLinks(current.text))}</div></article>
       {#each messages as m}<article><small>{m.by}</small><div>{@html markdown(mediaLinks(m.text))}</div></article>{/each}
@@ -193,12 +193,13 @@
   header,form {display:flex;align-items:center;gap:6px;} header {justify-content:space-between;cursor:grab;touch-action:none;user-select:none;} form {flex-wrap:wrap;}
   textarea {box-sizing:border-box;width:100%;} article {padding:8px 0;} article :global(img){max-width:100%;height:auto;}
 
-  a { position:fixed;z-index:45;width:26px;height:26px;touch-action:none;user-select:none;transform:translate(-50%,-50%);display:grid;place-items:center;border-radius:50%; }
-  a::after { content:"";width:11px;height:9px;border-radius:5px 5px 5px 1px;background:var(--accent);border:2px solid var(--card);box-shadow:0 0 0 1px var(--ink); }
+  .thread-link {font-size:var(--text-small,13px);color:var(--accent);margin-left:auto;}
+  [data-page-comment-mark] { position:fixed;z-index:45;width:26px;height:26px;touch-action:none;user-select:none;transform:translate(-50%,-50%);display:grid;place-items:center;border-radius:50%; }
+  [data-page-comment-mark]::after { content:"";width:11px;height:9px;border-radius:5px 5px 5px 1px;background:var(--accent);border:2px solid var(--card);box-shadow:0 0 0 1px var(--ink); }
   a:focus-visible, a:global([data-sheet~=focus]) { outline:2px solid var(--focus); }
-  a::after {transition:transform 140ms ease-out;}
-  @media (hover:hover) {a:hover::after, a:global([data-sheet~=hover])::after {transform:scale(1.17);}}
-  @media (prefers-reduced-motion:reduce) {a::after {transition:none;}}
+  [data-page-comment-mark]::after {transition:transform 140ms ease-out;}
+  @media (hover:hover) {[data-page-comment-mark]:hover::after, [data-page-comment-mark]:global([data-sheet~=hover])::after {transform:scale(1.17);}}
+  @media (prefers-reduced-motion:reduce) {[data-page-comment-mark]::after {transition:none;}}
   @media (max-width:760px), (max-height:520px) {
     .discussion:not([data-floating]) {inset:0;width:100%;height:100dvh;}
     .discussion[data-floating] {--w:min(390px,84vw);--h:min(640px,75dvh);}

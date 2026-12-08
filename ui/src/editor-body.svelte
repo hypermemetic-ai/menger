@@ -1256,7 +1256,7 @@
   // two right click menus into one"). A passage's actions are not a menu of their own: the claim answers
   // them as a group, drawn first in that menu; one that needs typing (a summary, a comment) then opens its
   // field alone, where the right click was (note-fold-menu).
-  $effect(() => claimRightClick(foldSelection));
+  $effect(() => claimRightClick(foldSelection,"note editor"));
   function foldSelection(ev) {
     if (!view || ev.altKey || (ev.shiftKey && ev.button === 2) || !view.contentDOM.contains(ev.target)) return;
     const selected = view.state.selection.main;
