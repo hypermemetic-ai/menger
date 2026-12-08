@@ -280,6 +280,28 @@ export default async (ctx) => {
     } finally { await context.close(); }
   });
 
+  await test("a_click_in_the_note_or_its_component_dismisses_the_menu", async () => {
+    const note = sy("notes", "create", "--title", "Menu dismissal", "--body", "Click in this note.").find(e => e.note).note;
+    const {page, context} = await open("#/note/" + note.id);
+    try {
+      const opener = page.locator("[data-surface=app-top] .brand").first();
+      await opener.click({button:"right"});
+      await menu(page).waitFor();
+      await page.locator(".cm-content").first().click();
+      await menu(page).waitFor({state:"detached"});
+
+      const version = sy("ui", "history", "--limit", "1").find(e => e.version).version;
+      assert(sy("notes", "fill", "--id", note.id, "--component", "m-details", "--version", version).some(e => e.type === "filled"));
+      const disclosure = page.frameLocator("[data-fill-component=m-details] iframe").locator("button[aria-expanded]").first();
+      await disclosure.waitFor();
+      await opener.click({button:"right"});
+      await menu(page).waitFor();
+      await disclosure.click();
+      await menu(page).waitFor({state:"detached"});
+      assert(await disclosure.getAttribute("aria-expanded") === "true", "the first click activated the note component");
+    } finally { await context.close(); }
+  });
+
   for (const width of [1440,390]) await test("page_comment_composer_posts_once_"+width, async()=>{
     const {page,context}=await open("#/board");
     try {

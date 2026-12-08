@@ -26,6 +26,8 @@
 <script>
   import { live } from "plexus-ui/host";
   import { ticketHref } from "./ticket-links.svelte";
+  import ComponentInventory from "plexus-ui:component-inventory";
+  import AppNavigation from "plexus-ui:app-navigation";
   import AppTop from "plexus-ui:app-top";
   import BoardFrame from "plexus-ui:board-frame";
   import BoardLayoutSv from "plexus-ui:board-layout-sv";
@@ -299,6 +301,8 @@
   const SHEET = [
     ["the board", [
       ["board-rows-sv", BoardRowsSv, F, ["hover", "focus", "selected", "checked"], fil],
+      ["component-inventory", ComponentInventory, () => ({}), [], {}],
+      ["app-navigation", AppNavigation, () => ({ embedded:true, route:"#/threads", pages:[{name:"Threads",href:"#/threads"}] }), ["hover","focus"], {}],
       ["app-top", AppTop, (t) => ({ here: "board" }), ["hover", "focus"], {}],
       ["board-layout-sv", BoardLayoutSv, F, ["hover", "focus"], { refused: { filter: REFUSED } }],
       ["filter-line-sv", FilterLineSv, (t) => ({ filter: "status Ready" }), ["hover", "focus"], { refused: { filter: REFUSED } }],
