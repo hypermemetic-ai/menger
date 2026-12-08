@@ -166,6 +166,8 @@
     try { localStorage.setItem(preference, name); } catch { /* usable for this page */ }
   }
   // Keep the page menu in step with the address.
+  let threadsExpanded = $state(undefined);
+  b.on("threads.sidebar.state", ({expanded}) => threadsExpanded = expanded ?? undefined, {last:true});
   let hash = $state(location.hash || "#/");
   const hashMoved = () => (hash = location.hash || "#/");
   $effect(() => {
@@ -183,6 +185,7 @@
 {#if framed}<div class="frame-stage" aria-hidden="true"></div>{/if}
 <Navigation route={hash} {here} {filter} {pages} {typing} {thin} {tree}
   onfold={fold} ontickets={()=>tree=!tree} onnotes={()=>b.emit("notes.list", {})}
+  {threadsExpanded} onthreads={()=>b.emit("threads.sidebar.toggle", {})}
   onnavigate={href=>b.navigate(href)} keys={bindings=>b.keys(bindings)}>
   {#snippet organization()}
     <SearchSelect label="Active organization" value={chosen} disabled={!orgReady} onpick={chooseOrg}
