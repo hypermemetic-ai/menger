@@ -3,10 +3,16 @@
 <script module>
   export const uses = ["threads.list", "threads.watch"];
   export function discussionHref(thread) {
-    const [route, query = ""] = thread.anchor.route.split(/\?(.*)/s);
-    const params = new URLSearchParams(query);
-    params.set("discussion", thread.id);
-    return route + "?" + params;
+    let route = thread.anchor.route;
+    const i = route.indexOf("?");
+    if (i >= 0) {
+      const params = new URLSearchParams(route.slice(i + 1));
+      if (params.has("discussion")) {
+        params.delete("discussion");
+        route = route.slice(0, i) + (params.size ? "?" + params : "");
+      }
+    }
+    return route + (route.includes("?") ? "&" : "?") + "discussion=" + encodeURIComponent(thread.id);
   }
   function place(thread) {
     const route = thread.anchor.route.split("?")[0];
