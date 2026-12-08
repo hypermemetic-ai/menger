@@ -16,7 +16,7 @@
      EDITOR-14 (the owner: "also you know that v1 could just host raw html
      inside a frame right?"; v1's `is_framed`). -->
 <script module>
-  import { pageSpec, holdsRaw } from "./m-mockup.svelte";
+  import { pageSpec, holdsRaw, withMenuRelay } from "./m-mockup.svelte";
 
   export const uses = [];
 
@@ -41,7 +41,7 @@ m-step::before{content:attr(date) " · " attr(status) " · " attr(by) "  ";font-
     if (p?.kind !== "page") return `<p class="m-note">${p?.kind === "ref" ? `The page is ${esc(p.attrs.ref)}'s body.` : "A live view draws outside a framed body."}</p>`;
     const label = p.attrs.label || p.attrs.title || "";
     const h = Math.min(2000, Number(p.attrs.height) || 600);
-    return `<figure class="m-page">${label ? `<figcaption>${esc(label)}</figcaption>` : ""}<iframe sandbox="allow-scripts allow-forms" title="${esc(label || "a page")}" style="height:${h}px" srcdoc="${esc('<script src="/menger-frame-menu.js"><\/script>'+p.html)}"></iframe></figure>`;
+    return `<figure class="m-page">${label ? `<figcaption>${esc(label)}</figcaption>` : ""}<iframe sandbox="allow-scripts allow-forms" title="${esc(label || "a page")}" style="height:${h}px" srcdoc="${esc(withMenuRelay(p.html))}"></iframe></figure>`;
   }
 
   /** The frame's document of a raw body: `pieces` `[{ text, page, md }]`, each drawn as above by `render`

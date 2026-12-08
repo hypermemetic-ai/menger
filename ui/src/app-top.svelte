@@ -61,13 +61,6 @@
 
   let { here = "board", filter = null } = $props();
   const b = bus();
-  $effect(() => {
-    if (window.parent===window || window[Symbol.for("menger.frame-menu")]) return;
-    const script=document.createElement("script");
-    script.src="/menger-frame-menu.js";
-    document.head.append(script);
-    return ()=>script.remove();
-  });
   // APP-126: alone in a frame the bar has no page above it: an empty stage gives it one to stand under.
   const framed = /^\/frame(\/|$)/.test(location.pathname);
   // APP-126: the bar's height on a phone, safe area apart; every page reads it as `--foot`.

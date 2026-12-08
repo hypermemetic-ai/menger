@@ -193,7 +193,7 @@
   header,form {display:flex;align-items:center;gap:6px;} header {justify-content:space-between;cursor:grab;touch-action:none;user-select:none;} form {flex-wrap:wrap;}
   textarea {box-sizing:border-box;width:100%;} article {padding:8px 0;} article :global(img){max-width:100%;height:auto;}
 
-  .thread-link {font-size:var(--text-small,13px);color:var(--accent);margin-left:auto;}
+  .thread-link {font-size:13px;color:var(--accent);margin-left:auto;}
   [data-page-comment-mark] { position:fixed;z-index:45;width:26px;height:26px;touch-action:none;user-select:none;transform:translate(-50%,-50%);display:grid;place-items:center;border-radius:50%; }
   [data-page-comment-mark]::after { content:"";width:11px;height:9px;border-radius:5px 5px 5px 1px;background:var(--accent);border:2px solid var(--card);box-shadow:0 0 0 1px var(--ink); }
   a:focus-visible, a:global([data-sheet~=focus]) { outline:2px solid var(--focus); }

@@ -230,11 +230,14 @@
   /** COMPS-28: the line a handed document carries so that Escape pressed inside it is heard outside it: a key
    *  pressed in a sandboxed frame is the frame's alone. It says nothing when the page took the key itself. */
   const MENU_HOOK = '<script src="/menger-frame-menu.js"><\/script>';
+  export function withMenuRelay(html) {
+    return html.replace(/^(\s*<!doctype[^>]*>)?/i, "$&" + MENU_HOOK);
+  }
   export const KEY_HOOK = '<script>addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.defaultPrevented)parent.postMessage({type:"menger:mockup-key",key:"Escape"},"*");});<\/script>';
   export function pagesDoc(pages, start) {
     const hook = KEY_HOOK + '<script>document.addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=a.getAttribute("href")||"";if(h.indexOf("page:")===0){e.preventDefault();parent.postMessage({plexusPage:decodeURIComponent(h.slice(5))},"*");}});<\/script>';
     const map = {};
-    for (const pg of pages) map[pg.name] = MENU_HOOK + pg.html;
+    for (const pg of pages) map[pg.name] = withMenuRelay(pg.html);
     const json = JSON.stringify(map).replace(/</g, "\\u003c");
     return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">'
       + '<style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}</style></head><body><iframe id="p" title="page"></iframe>'
@@ -588,7 +591,7 @@
       const n = ++asked;
       const hand = (given) => {
         if (n !== asked) return;
-        const page = given.replace(/^(\s*<!doctype[^>]*>)?/i, "$&" + MENU_HOOK) + KEY_HOOK;
+        const page = withMenuRelay(given) + KEY_HOOK;
         if (!f) {
           f = bus.frame(stage, { html: page, width, height, max: LIMIT, start, title, popups: body, theme: body, uses: READS,
             onsize: (h) => (said = h), onstate: (s) => { if (s !== "loading") phase = s; } });

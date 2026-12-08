@@ -222,7 +222,7 @@
 </script>
 
 <style>
-  .thread-link { color:var(--accent);font-size:var(--text-small,13px);line-height:1.2; }
+  .thread-link { color:var(--accent);font-size:13px;line-height:1.2; }
   /* The open chat: a phone's screen on the desk, the window on a phone. */
   .chat { position:absolute; z-index:6; box-sizing:border-box; display:flex; flex-direction:column; max-width:calc(100% - 16px); max-height:calc(100% - 16px); font:14px/1.45 var(--font-text); color:var(--ink); background:var(--card); border:1px solid var(--ink); border-radius:var(--radius); box-shadow:0 6px 18px var(--shadow); cursor:default; touch-action:auto; }
   .chat[data-phone] { position:fixed; margin:0; padding:0; bottom:auto; z-index:1000; left:0; right:0; top:0; width:auto; height:100dvh; max-width:none; max-height:none; border:0; border-radius:0; box-shadow:none; font-size:16px; }
