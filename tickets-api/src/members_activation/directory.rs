@@ -56,12 +56,14 @@ pub(super) fn entries(store: &Store, access: &Access, user: &VerifiedUser) -> Ve
                 Grantee::Team(t) => vec![format!("Team {t}")],
                 Grantee::Everyone => vec!["Everyone signed in".into()],
             };
+            let account = match &g.principal {
+                Grantee::Principal(p) => registered.get(p),
+                _ => None,
+            };
             DirectoryEvent::Entry {
                 member: id(&g.principal),
-                identity: identity(store, &g.principal).or_else(|| match &g.principal {
-                    Grantee::Principal(p) => registered.get(p).cloned(),
-                    _ => None,
-                }),
+                identity: identity(store, &g.principal).or_else(|| account.map(|a| a.identity.clone())),
+                joined_at: account.and_then(|a| a.joined_at.clone()),
                 names,
                 has_key: is_key(&g.principal),
                 scope: g.scope,
@@ -75,9 +77,10 @@ pub(super) fn entries(store: &Store, access: &Access, user: &VerifiedUser) -> Ve
             registered
                 .iter()
                 .filter(|(p, _)| !held.contains(p.as_str()))
-                .map(|(p, identity)| DirectoryEvent::Registered {
+                .map(|(p, account)| DirectoryEvent::Registered {
                     member: id(&Grantee::Principal(p.clone())),
-                    identity: identity.clone(),
+                    identity: account.identity.clone(),
+                    joined_at: account.joined_at.clone(),
                 }),
         );
     }
@@ -185,7 +188,8 @@ mod tests {
             provider: Some("workos".into()),
             method: None,
         };
-        store.set_registered_accounts([(principal, identity)].into_iter().collect());
+        let account = crate::store::RegisteredAccount { identity, joined_at: Some("2026-12-04T12:00:00Z".into()) };
+        store.set_registered_accounts([(principal, account)].into_iter().collect());
         let admin = |scope| {
             VerifiedUser::for_tests(
                 &access,
@@ -196,7 +200,7 @@ mod tests {
         let global = admin(Held::Everywhere);
         let scoped = admin(Held::Org("example".parse().unwrap()));
         assert!(entries(&store, &access, &global).iter().any(
-            |row| matches!(row,DirectoryEvent::Registered {member,..} if *member==id(&subject))
+            |row| matches!(row,DirectoryEvent::Registered {member,joined_at:Some(at),..} if *member==id(&subject) && at=="2026-12-04T12:00:00Z")
         ));
         assert_eq!(
             find(&store, &access, &global, &id(&subject)),

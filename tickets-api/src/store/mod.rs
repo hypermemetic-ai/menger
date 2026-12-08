@@ -2900,8 +2900,14 @@ impl Readers {
     }
 }
 
+#[derive(Clone)]
+pub struct RegisteredAccount {
+    pub identity: crate::members::MemberIdentity,
+    pub joined_at: Option<String>,
+}
+
 pub struct Store {
-    pub(crate) registrations: RwLock<BTreeMap<crate::vocab::Principal, crate::members::MemberIdentity>>,
+    pub(crate) registrations: RwLock<BTreeMap<crate::vocab::Principal, RegisteredAccount>>,
     /// The cache. Every read in the process starts here; the lock is
     /// synchronous and never held across an await. SCALE-14: it holds
     /// rows, and a read that answers whole tickets takes their bodies from
@@ -2959,7 +2965,7 @@ impl Default for Store {
 
 impl Store {
     /// Install a complete provider snapshot. These accounts carry no authorization.
-    pub fn set_registered_accounts(&self, accounts: BTreeMap<crate::vocab::Principal, crate::members::MemberIdentity>) {
+    pub fn set_registered_accounts(&self, accounts: BTreeMap<crate::vocab::Principal, RegisteredAccount>) {
         *self.registrations.write().expect("registration lock") = accounts;
     }
 

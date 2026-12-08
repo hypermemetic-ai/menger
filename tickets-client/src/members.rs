@@ -610,7 +610,12 @@ pub struct MemberIdentity {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DirectoryEvent {
     /// Provider registration without a Menger grant; visible only to a global admin.
-    Registered { member: crate::vocab::MemberId, identity: MemberIdentity },
+    Registered {
+        member: crate::vocab::MemberId,
+        identity: MemberIdentity,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        joined_at: Option<String>,
+    },
     Entry {
         member: crate::vocab::MemberId,
         names: Vec<String>,
@@ -618,6 +623,9 @@ pub enum DirectoryEvent {
         role: Role,
         operator: bool,
         has_key: bool,
+        /// Account creation time reported by the identity provider (RFC 3339).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        joined_at: Option<String>,
         /// ACCESS-69: how this member signs in; absent when the service has kept nothing of it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         identity: Option<MemberIdentity>,
