@@ -64,7 +64,7 @@ export default async (ctx) => {
   // The ticket's part: every item but the field's, the link's, the image's and the page's own, which any spot has.
   const items = (page) => menu(page).locator("[role^=menuitem]").evaluateAll((els) => els.filter((e) => !e.closest("[data-menu-part]")).map((e) => e.getAttribute("data-menu-item")));
   const part = (page, name) => menu(page).locator(`[data-menu-part=${name}] [role^=menuitem]`).evaluateAll((els) => els.map((e) => e.getAttribute("data-menu-item")));
-  const PAGE = ["back", "forward", "reload", "copy-page-link"];
+  const PAGE = ["show-comment-marks", "back", "forward", "reload", "copy-page-link"];
 
   await test("menu_sets_a_status_from_a_nav_row", async () => {
     const id = make("the glaze kiln");

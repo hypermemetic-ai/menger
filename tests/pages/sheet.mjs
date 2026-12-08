@@ -216,7 +216,7 @@ export default async (ctx) => {
     }
     // In the page, every token the theme and the frame give (a sheet's own, and one set at run time, are its element's).
     const themed = new Set(defined);
-    for (const t of ["--page-height", "--artifact-limit", "--swatch"]) defined.add(t);
+    for (const t of ["--flow-content", "--flow-space", "--flow-overflow", "--page-height", "--artifact-limit", "--swatch"]) defined.add(t);
     const missing = [];
     const used = new Set();
     for (const [f, css] of sheets()) {
