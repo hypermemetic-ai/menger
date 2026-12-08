@@ -148,8 +148,18 @@ export async function phoneCanvas(ctx, {make, patch, props, cell, shot}) {
         await p.waitForTimeout(500);
         await shot(p,"phone-chat");
       }
+      const head=await chat.locator("[data-chat-head]").boundingBox();
+      await gesture(contacts,[[head.x+24,head.y+18]],[[head.x+68,head.y+66]]);
+      const floating=await chat.boundingBox();
+      assert(floating.x>0 && floating.y>0 && floating.width<390 && floating.height<height &&
+        floating.x+floating.width<=390 && floating.y+floating.height<=height,"touching and dragging the header detaches a viewport-fitting panel");
+      const saved=props(id)["menger.comment.review"];
+      assert(JSON.stringify(await matrix(p))===JSON.stringify(before),"moving the panel preserves the canvas view");
       await chat.getByRole("button",{name:"Close comment"}).tap();
       await chat.waitFor({state:"detached"});
+      assert(JSON.stringify(saved)===JSON.stringify(props(id)["menger.comment.review"]),"moving the panel preserves its saved pin");
+      await pin.tap();await chat.waitFor();await chat.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+      near((await chat.boundingBox()).width,390,"reopening restores the full phone width");
       assert(JSON.stringify(before)===JSON.stringify(await matrix(p)),"closing returns to the same view");
     }));
     await test("phone_canvas_comment_and_marker_"+height,()=>visit(height,async({p,id,contacts})=>{

@@ -61,7 +61,7 @@
     function down(e) {
       const control=e.target.closest("button,input,textarea,select");
       if (!e.isPrimary || e.button !== 0 || (control && control !== node)) return;
-      const point = options.origin();
+      const point = options.origin(e);
       if (!point) return;
       press = {id:e.pointerId,x:e.clientX,y:e.clientY,point};
       dragged = false;
@@ -93,7 +93,7 @@
     function key(e) {
       const delta = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
       if (!delta || !e.altKey || e.target !== node) return;
-      const point = options.origin();
+      const point = options.origin(e);
       if (!point) return;
       e.preventDefault(); e.stopPropagation();
       options.drop({x:point.x+delta[0]*8,y:point.y+delta[1]*8});
@@ -106,6 +106,17 @@
     return {update(next){options=next;},destroy(){controller.abort();}};
   }
 
+  export function floatingFrame(w,h) {
+    return {w:Math.min(390,w*.84),h:Math.min(640,h*.75)};
+  }
+  // When a full-screen header becomes a handle, keep the grip at the same
+  // fraction of its new width. Its controls and conversation scroll separately.
+  export function headerOrigin(panel,event,detach) {
+    const r=panel.getBoundingClientRect();
+    if(!detach)return {x:r.x,y:r.y};
+    const grip=Number.isFinite(event.clientX) ? Math.max(0,Math.min(1,(event.clientX-r.x)/r.width)) : .5;
+    return {x:r.x+(r.width-floatingFrame(r.width,r.height).w)*grip,y:r.y};
+  }
   export function pinMotion(node, origin) {
     const box = node.getBoundingClientRect();
     const x = (origin?.x ?? box.left)-box.left, y = (origin?.y ?? box.top)-box.top;

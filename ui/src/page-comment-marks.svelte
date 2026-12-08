@@ -17,7 +17,7 @@
   import {bus,markdown} from "plexus-ui/host";
   import {mediaLinks} from "./body-blocks.svelte";
   import Files,{commentUploads,fileEvents,appendFile} from "./comment-files.svelte";
-  import {dragPin,pinMotion,frameMotion} from "./comment-pin.svelte";
+  import {dragPin,headerOrigin,pinMotion,frameMotion} from "./comment-pin.svelte";
   let {enabled=true}=$props();
   const b=bus();
   let marks=$state.raw([]), route=$state(location.hash || "#/"), points=$state.raw([]);
@@ -122,8 +122,9 @@
   }
   function panelDrag(node){
     function position(p){if(p)panelAt=p;}
-    return dragPin(node,{origin:()=>{if(matchMedia("(max-width: 760px), (max-height: 520px)").matches)return null;
-        const r=node.parentElement.getBoundingClientRect();return {x:r.x,y:r.y};},preview:position,drop:position});
+    return dragPin(node,{
+      origin:e=>headerOrigin(node.parentElement,e,!panelAt && matchMedia("(max-width: 760px), (max-height: 520px)").matches),
+      preview:position,drop:position});
   }
   async function send(resolve=false){
     if(busy || uploads.sending.has(discussion) || !current)return;
@@ -169,7 +170,7 @@
 </div>
 {#if discussion}
   {#key discussion}
-  <section class="discussion" in:pinMotion|global={origin} out:frameMotion|global
+  <section class="discussion" data-floating={panelAt ? "" : undefined} in:pinMotion|global={origin} out:frameMotion|global
     style:--x={(panelAt?.x ?? origin?.x ?? innerWidth-372)+"px"} style:--y={(panelAt?.y ?? origin?.y ?? 12)+"px"} role="dialog" aria-label="Comment thread" data-page-thread>
     <header use:panelDrag tabindex="0" role="group" aria-label="Move comment thread with Alt and arrow keys"><strong>Comment thread</strong><button type="button" onclick={close} aria-label="Close thread">×</button></header>
     {#if current}
@@ -198,6 +199,9 @@
   a::after {transition:transform 140ms ease-out;}
   @media (hover:hover) {a:hover::after {transform:scale(1.17);}}
   @media (prefers-reduced-motion:reduce) {a::after {transition:none;}}
-  @media (max-width:760px), (max-height:520px) {.discussion {inset:0;width:100%;height:100dvh;} header {cursor:default;}}
+  @media (max-width:760px), (max-height:520px) {
+    .discussion:not([data-floating]) {inset:0;width:100%;height:100dvh;}
+    .discussion[data-floating] {--w:min(390px,84vw);--h:min(640px,75dvh);}
+  }
   .pin-error {position:fixed;z-index:56;bottom:8px;left:8px;background:var(--card);color:var(--ink);padding:6px;}
 </style>

@@ -545,7 +545,8 @@ export default async function(ctx) {
       await chat(A).waitFor({state:'detached'});
       await still(chat(B));
       assert(await any.count()===1&&await pin(A).getAttribute("data-open")===null&&await pin(B).getAttribute("data-open")==="","the chat shows the second comment");
-      assert(await chat(B).locator("[data-chat-words] strong").count()===1&&(await chat(B).locator("[data-chat-words]").textContent()).trim()==="Three words here","opened, its words are drawn");
+      await chat(B).locator("[data-chat-words] strong").filter({hasText:"Three"}).waitFor();
+      assert((await chat(B).locator("[data-chat-words]").textContent()).trim()==="Three words here","opened, its words are drawn");
       // Its close closes it (the chat lies over its own pin until it is moved).
       await chat(B).getByRole("button",{name:"Close comment"}).click();
       await eventually("its close closes it",async()=>await any.count()===0);
@@ -1183,10 +1184,11 @@ export default async function(ctx) {
       await pin.evaluate(el=>el.click());
       const chat=await whole(p,844,390,"on its side");
       await shot(p,"phone-landscape");
-      // It is not moved there.
+      // A deliberate drag detaches the full-screen panel.
       const head=await chat.locator("[data-chat-head]").boundingBox();
       await drag(p,head.x+120,head.y+head.height/2,60,60);
-      await whole(p,844,390,"after a drag of its head");
+      const floating=await chat.boundingBox();
+      assert(floating.x>=8 && floating.y>=8 && floating.x+floating.width<=844 && floating.y+floating.height<=390 && floating.height<390,"the floating panel fits the phone");
       await p.emulateMedia({reducedMotion:"no-preference"});
       const closing = await chat.evaluate(async el => {
         const before = el.getBoundingClientRect();

@@ -23,7 +23,7 @@
 </script>
 
 <script>
-  import {pinMotion,frameMotion} from "./comment-pin.svelte";
+  import {dragPin,headerOrigin,floatingFrame,pinMotion,frameMotion} from "./comment-pin.svelte";
   import Files, { commentUploads, appendFile, fileEvents } from "./comment-files.svelte";
   import { tick } from "svelte";
   import ConfirmContent, { positionOf } from "./confirm-content.svelte";
@@ -145,18 +145,22 @@
   }
   // Dragged by its head, anywhere inside the canvas. The press is the head's alone: the desk does not pan,
   // no stroke or comment starts, and no text is selected.
-  function chatGrab(e) {
-    if (phone || e.button !== 0 || !chatAt || e.target.closest("button")) return;
-    e.preventDefault(); e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    chatDrag = {id:e.pointerId, x:e.clientX-chatAt.x, y:e.clientY-chatAt.y};
+  function dragHeader(node) {
+    function position(p){if(p)chatMoved=p;}
+    return dragPin(node,{origin:e=>phone ? headerOrigin(node.parentElement,e,!chatMoved) : chatAt,
+      preview:position,drop:position});
   }
+  const floating=$derived.by(()=>{
+    if(!phone || !chatMoved || !tall)return null;
+    const {w,h}=floatingFrame(tall.w,tall.h);
+    return {w,h,x:clamp(chatMoved.x,tall.left+8,tall.left+tall.w-w-8),
+      y:clamp(chatMoved.y,tall.top+8,tall.top+tall.h-h-8)};
+  });
   function chatDragged(e) {
     if (!chatDrag || chatDrag.id !== e.pointerId) return;
     e.stopPropagation();
     const {edge, at, x, y} = chatDrag;
     const dx = e.clientX-x, dy = e.clientY-y;
-    if (!edge) { chatMoved = {x:dx, y:dy}; return; }
     const right = at.x+at.w, bottom = at.y+at.h;
     const minW = Math.min(CHAT_W, bounds.width-16), minH = Math.min(CHAT_H, bounds.height-16);
     const left = edge.includes("w") ? clamp(at.x+dx, 8, right-minW) : at.x;
@@ -176,7 +180,7 @@
     if (chat == null || !phone) { tall = null; return; }
     const vv = window.visualViewport;
     const fit = () => {
-      tall = vv ? {top:Math.round(vv.offsetTop), h:Math.round(vv.height)} : {top:0, h:window.innerHeight};
+      tall = vv ? {top:vv.offsetTop,left:vv.offsetLeft,w:vv.width,h:vv.height} : {top:0,left:0,w:innerWidth,h:innerHeight};
     };
     fit();
     vv?.addEventListener("resize", fit); vv?.addEventListener("scroll", fit); window.addEventListener("resize", fit);
@@ -222,7 +226,7 @@
   .chat { position:absolute; z-index:6; box-sizing:border-box; display:flex; flex-direction:column; max-width:calc(100% - 16px); max-height:calc(100% - 16px); font:14px/1.45 var(--font-text); color:var(--ink); background:var(--card); border:1px solid var(--ink); border-radius:var(--radius); box-shadow:0 6px 18px var(--shadow); cursor:default; touch-action:auto; }
   .chat[data-phone] { position:fixed; margin:0; padding:0; bottom:auto; z-index:1000; left:0; right:0; top:0; width:auto; height:100dvh; max-width:none; max-height:none; border:0; border-radius:0; box-shadow:none; font-size:16px; }
   .chat header { display:flex; align-items:center; flex:none; gap:6px; padding:8px 10px; border-bottom:1px solid var(--line); cursor:grab; background:none; font:inherit; user-select:none; touch-action:none; }
-  .chat[data-phone] header { cursor:default; touch-action:auto; }
+  .chat[data-floating] {right:auto;border:1px solid var(--ink);border-radius:var(--radius);box-shadow:0 6px 18px var(--shadow);}
   .chat header b { flex:none; min-width:1.5em; padding:0 3px; text-align:center; font:12px/1.5 var(--mono); color:var(--bg); background:var(--ink); border-radius:var(--radius-sm); }
   .chat .about { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font:11px/1.4 var(--mono); color:var(--muted); }
   .chat header button { flex:none; min-width:28px; height:28px; padding:0 6px; font:15px/1 var(--font-text); color:var(--muted); background:none; border:1px solid transparent; border-radius:var(--radius-sm); cursor:pointer; }
@@ -288,11 +292,11 @@
 {#if c && (!note || bounds?.id===chat)}
 {#key phone+":"+chat}
   {@const r = c.resolved}
-  <section in:pinMotion|global={bounds?.origin} out:frameMotion|global data-frame-motion class="chat" bind:clientHeight={chatHeight} use:windowed={phone} role="dialog" aria-label={"Comment "+c.number} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-resolved={r ? "" : undefined} use:fileEvents={files=>attach(c,files)}
-    style:--artifact-limit={0.4*(phone ? tall?.h ?? window.innerHeight : chatAt?.h ?? CHAT_H)+"px"} style:left={phone ? undefined : (chatAt?.x ?? 8)+'px'} style:top={phone ? (tall?.top ?? 0)+'px' : (chatAt?.y ?? 8)+'px'}
-    style:width={phone ? undefined : (chatAt?.w ?? CHAT_W)+'px'} style:height={phone ? (tall ? tall.h+'px' : undefined) : (chatAt?.h ?? CHAT_H)+'px'} style:visibility={phone || chatAt ? undefined : 'hidden'}>
+  <section in:pinMotion|global={bounds?.origin} out:frameMotion|global data-frame-motion class="chat" bind:clientHeight={chatHeight} use:windowed={phone} role="dialog" aria-label={"Comment "+c.number} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-floating={floating ? "" : undefined} data-resolved={r ? "" : undefined} use:fileEvents={files=>attach(c,files)}
+    style:--artifact-limit={0.4*(phone ? floating?.h ?? tall?.h ?? window.innerHeight : chatAt?.h ?? CHAT_H)+"px"} style:left={phone ? (floating ? floating.x+"px" : undefined) : (chatAt?.x ?? 8)+'px'} style:top={phone ? (floating?.y ?? tall?.top ?? 0)+'px' : (chatAt?.y ?? 8)+'px'}
+    style:width={phone ? (floating ? floating.w+"px" : undefined) : (chatAt?.w ?? CHAT_W)+'px'} style:height={phone ? (tall ? (floating?.h ?? tall.h)+'px' : undefined) : (chatAt?.h ?? CHAT_H)+'px'} style:visibility={phone || chatAt ? undefined : 'hidden'}>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <header data-chat-head onpointerdown={chatGrab} onpointermove={chatDragged} onpointerup={chatDropped} onpointercancel={chatDropped}>
+    <header data-chat-head use:dragHeader tabindex="0" role="group" aria-label="Move comment with Alt and arrow keys">
       <b>{c.number}</b>
       <span class="about">{#if c.about}<span data-comment-on>{c.about}</span>{/if}{#if c.missing}<span data-comment-lost> {c.missing}</span>{/if}{#if r}<span data-comment-resolved>resolved{r.by ? " by "+r.by : ""}{r.say ? ": "+r.say : ""}</span>{/if}</span>
       {#if earlier}<button type="button" class="word" aria-label="Read earlier messages" title="Read from the opening comment" onclick={() => { talk.scrollTop = 0; }}>↑ Earlier</button>{/if}

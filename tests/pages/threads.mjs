@@ -37,6 +37,32 @@ export default async ({ test, assert, eventually, sy, openPage }) => {
       await page.keyboard.press("Escape");await dialog.waitFor({state:"detached"});
     } finally {sy("threads","resolve","--id",thread.id);await context.close();}
   });
+  await test("page_discussion_detaches_from_its_pin_with_a_touch_drag",async()=>{
+    const thread=make("Move only this phone discussion");
+    const {page,context}=await openPage(thread.anchor.route,{signedIn:true});
+    try{
+      await page.setViewportSize({width:390,height:844});
+      const cdp=await context.newCDPSession(page);
+      await cdp.send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
+      const touch=(type,x,y)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd" ? [] : [{x,y,id:1}]});
+      const pin=page.locator('[data-mark-id="'+thread.id+'"]'), dialog=page.locator("[data-page-thread]");
+      await pin.waitFor();const anchor=await pin.boundingBox(), route=page.url();
+      const tap=async()=>{await touch("touchStart",anchor.x+anchor.width/2,anchor.y+anchor.height/2);await touch("touchEnd");};
+      await tap();await dialog.getByText(thread.text,{exact:true}).waitFor();
+      await dialog.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+      assert((await dialog.boundingBox()).width===390,"opens full screen on the phone");
+      const header=await dialog.locator("header").boundingBox();
+      await touch("touchStart",header.x+32,header.y+9);
+      for(let i=1;i<=5;i++)await touch("touchMove",header.x+32+10*i,header.y+9+12*i);
+      await touch("touchEnd");
+      const frame=await dialog.boundingBox();
+      assert(frame.x>0 && frame.y>0 && frame.width<390 && frame.height<844 && frame.x+frame.width<=390 && frame.y+frame.height<=844,"dragged frame fits");
+      assert(page.url()===route && (await pin.boundingBox()).x===anchor.x,"dragging the discussion keeps its page and mark");
+      await dialog.getByRole("button",{name:"Close thread"}).click();await dialog.waitFor({state:"detached"});
+      await tap();await dialog.waitFor();await dialog.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+      assert((await dialog.boundingBox()).width===390,"the next tap reopens the same conversation full screen");
+    }finally{sy("threads","resolve","--id",thread.id);await context.close();}
+  });
   await test("threads_directory_updates_and_opens_the_source", async()=>{
     const first=make("Threads directory browser fixture");
     const {context,page}=await openPage("#/threads",{signedIn:true});
