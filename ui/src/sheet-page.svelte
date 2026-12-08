@@ -170,6 +170,10 @@
   import TicketFamily from "plexus-ui:ticket-family";
   import QueuePage from "plexus-ui:queue-page";
   import PageQueue from "plexus-ui:page-queue";
+  import PageThreads from "plexus-ui:page-threads";
+  import NoteDiscussionIndex from "plexus-ui:note-discussion-index";
+  import CommentPin from "plexus-ui:comment-pin";
+  import CommentComposer from "plexus-ui:comment-composer";
   import TicketSubtasks from "plexus-ui:ticket-subtasks";
   import UiVersions from "plexus-ui:ui-versions";
   import UiVariants from "plexus-ui:ui-variants";
@@ -465,6 +469,7 @@
       ["page-t-key", PageTKey, (t) => ({ key: t }), [], {}, true],
       ["page-named", PageNamed, ID, [], {}, true],
       ["page-queue", PageQueue, F, [], {}, true],
+      ["page-threads", PageThreads, F, ["hover", "focus"], {}, true],
       ["page-new", PageNew, (t) => ({ parent: t }), [], {}, true],
       ["page-search", PageSearch, (t) => ({ q: t }), [], { empty: { q: "zzqqxxjj" } }, true],
       ["page-ready", PageReady, F, [], fil, true],
@@ -511,6 +516,9 @@
       ["image-viewer", ImageViewer, () => ({ sheet: "open" }), [], {}],
       ["confirm-content", ConfirmContent, () => ({ sheet: "inline", at: { x: 0, y: 0 }, words: "Delete this comment and its 2 responses?" }), [], {}],
       // APP-127, APP-131: a pin's thread, its comment and a response.
+      ["note-discussion-index", NoteDiscussionIndex, F, [], {}],
+      ["comment-pin", CommentPin, F, [], {}],
+      ["comment-composer", CommentComposer, () => ({ value: "Comment on the page", edit: () => {}, choose: () => {}, send: () => {} }), ["hover", "focus", "disabled"], {}, true],
       ["comment-files", CommentFiles, () => ({ choose: () => {} }), [], {}, true],
       ["page-comment-marks", PageCommentMarks, () => ({ enabled: false }), [], {}, true],
       ["comment-thread", CommentThread, () => ({ channel: "sheet.thread", entry: JSON.stringify(THREAD), replies: JSON.stringify(THREAD_REPLIES) }), [], {}, true],

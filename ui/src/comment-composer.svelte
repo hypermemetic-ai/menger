@@ -48,10 +48,10 @@
   .actions { display:flex; align-items:center; gap:5px; min-width:0; }
   button { box-sizing:border-box; min-width:0; min-height:32px; padding:3px 8px; font:inherit; color:var(--ink); background:var(--card); border:var(--border) solid var(--line); border-radius:var(--radius-sm); cursor:pointer; }
   .post { margin-left:auto; color:var(--accent); border-color:var(--accent); font-weight:var(--weight-strong); white-space:nowrap; }
-  button:not(:disabled):hover { background:var(--hover); }
-  .post:not(:disabled):hover { background:var(--sel); }
-  button:disabled { color:var(--disabled); border-color:var(--line); cursor:default; }
-  textarea:focus-visible, button:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
+  button:not(:disabled):hover, button:not(:disabled):global([data-sheet~=hover]) { background:var(--hover); }
+  .post:not(:disabled):hover, .post:not(:disabled):global([data-sheet~=hover]) { background:var(--sel); }
+  button:disabled, button:global([data-sheet~=disabled]) { color:var(--disabled); border-color:var(--line); cursor:default; }
+  textarea:focus-visible, button:focus-visible, textarea:global([data-sheet~=focus]), button:global([data-sheet~=focus]) { outline:2px solid var(--focus); outline-offset:1px; }
   small { color:var(--muted); overflow-wrap:anywhere; }
   small[role=alert] { color:var(--warn); }
   @media (pointer:coarse),(max-width:760px) { textarea { font-size:16px; } button { min-height:44px; padding-inline:7px; } }

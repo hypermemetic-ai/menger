@@ -189,7 +189,7 @@
 {:else if issue}<p class="pin-error" role="alert">{issue}</p>
 {/if}
 <style>
-  .discussion { position:fixed;z-index:55;left:clamp(8px,var(--x),calc(100vw - var(--w) - 8px));top:clamp(8px,var(--y),calc(100dvh - var(--h) - 8px));--w:min(360px,calc(100vw - 16px));--h:min(420px,75dvh);width:var(--w);height:var(--h);box-sizing:border-box;overflow:auto;overflow-wrap:anywhere;padding:12px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 4px 18px var(--shadow); }
+  .discussion { --x:8px;--y:8px;position:fixed;z-index:55;left:clamp(8px,var(--x),calc(100vw - var(--w) - 8px));top:clamp(8px,var(--y),calc(100dvh - var(--h) - 8px));--w:min(360px,calc(100vw - 16px));--h:min(420px,75dvh);width:var(--w);height:var(--h);box-sizing:border-box;overflow:auto;overflow-wrap:anywhere;padding:12px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 4px 18px var(--shadow); }
   header,form {display:flex;align-items:center;gap:6px;} header {justify-content:space-between;cursor:grab;touch-action:none;user-select:none;} form {flex-wrap:wrap;}
   textarea {box-sizing:border-box;width:100%;} article {padding:8px 0;} article :global(img){max-width:100%;height:auto;}
 
@@ -197,7 +197,7 @@
   a::after { content:"";width:11px;height:9px;border-radius:5px 5px 5px 1px;background:var(--accent);border:2px solid var(--card);box-shadow:0 0 0 1px var(--ink); }
   a:focus-visible, a:global([data-sheet~=focus]) { outline:2px solid var(--focus); }
   a::after {transition:transform 140ms ease-out;}
-  @media (hover:hover) {a:hover::after {transform:scale(1.17);}}
+  @media (hover:hover) {a:hover::after, a:global([data-sheet~=hover])::after {transform:scale(1.17);}}
   @media (prefers-reduced-motion:reduce) {a::after {transition:none;}}
   @media (max-width:760px), (max-height:520px) {
     .discussion:not([data-floating]) {inset:0;width:100%;height:100dvh;}
