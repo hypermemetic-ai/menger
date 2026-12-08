@@ -176,6 +176,8 @@
   import PageThreads from "plexus-ui:page-threads";
   import NoteDiscussionIndex from "plexus-ui:note-discussion-index";
   import CommentPin from "plexus-ui:comment-pin";
+  import CanvasContent from "plexus-ui:canvas-content";
+  import CommentSource from "plexus-ui:comment-source";
   import CommentComposer from "plexus-ui:comment-composer";
   import TicketSubtasks from "plexus-ui:ticket-subtasks";
   import UiVersions from "plexus-ui:ui-versions";
@@ -524,6 +526,8 @@
       // APP-127, APP-131: a pin's thread, its comment and a response.
       ["note-discussion-index", NoteDiscussionIndex, F, [], {}],
       ["comment-pin", CommentPin, F, [], {}],
+      ["canvas-content", CanvasContent, () => ({ content: { kind: "html", html: "<p>A canvas element</p>" } }), [], {}, true],
+      ["comment-source", CommentSource, () => ({ quote: "A selection from the page" }), [], {}, true],
       ["comment-composer", CommentComposer, () => ({ value: "Comment on the page", edit: () => {}, choose: () => {}, send: () => {} }), ["hover", "focus", "disabled"], {}, true],
       ["comment-files", CommentFiles, () => ({ choose: () => {} }), [], {}, true],
       ["page-comment-marks", PageCommentMarks, () => ({ enabled: false }), [], {}, true],
