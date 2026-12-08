@@ -886,3 +886,33 @@ async fn a_component_is_placed_under_a_passage_and_its_props_patched() {
     let gone = now.iter().map(|e| &e["mark"]).find(|x| x["mark"] == mark.as_str()).unwrap();
     assert_eq!((gone["detached"].as_bool(), gone["component"].as_str()), (Some(true), Some("node-legend")), "{gone}");
 }
+
+#[tokio::test]
+async fn a_pin_moves_on_its_page_and_keeps_its_conversation() {
+    let (_dir, _port, _admin, editor, viewer, stranger, org) = people().await;
+    let original = json!({"route":"#/board","path":"#first","fx":0.5,"fy":0.25});
+    let made = one(&editor, "threads.create", json!({"org":org,"anchor":original,"text":"Look here"})).await;
+    let id = made["thread"]["id"].as_str().expect("a saved thread");
+    let reply = one(&editor, "threads.reply", json!({"id":id,"text":"Seen"})).await;
+    assert_eq!(reply["type"], "message", "{reply}");
+    let mut watch = call(&viewer, "threads.watch", json!({})).await;
+    next_of(&mut watch, "ready").await;
+
+    let target = json!({"route":"#/board","path":"#second","fx":0.1,"fy":0.8});
+    let movement = json!({"id":id,"anchor":target});
+    assert!(gate_refused(&one(&viewer, "threads.move", movement.clone()).await, "threads.move"));
+    assert_eq!(one(&stranger, "threads.move", movement.clone()).await["type"], "not_found");
+    for (field, value) in [("route", json!("#/queue")), ("fx", json!(1.4))] {
+        let mut invalid = movement.clone();
+        invalid["anchor"][field] = value;
+        assert_eq!(one(&editor, "threads.move", invalid).await["type"], "refused");
+    }
+    let moved = one(&editor, "threads.move", movement.clone()).await;
+    assert_eq!(moved["thread"]["anchor"], target);
+    assert_eq!(next_of(&mut watch, "changed").await["id"], id);
+    assert_eq!(one(&editor, "threads.move", movement).await["thread"], moved["thread"]);
+    let history = all(&viewer, "threads.get", json!({"id":id})).await;
+    assert_eq!(history[0]["thread"]["anchor"], target);
+    assert_eq!(history[0]["thread"]["text"], "Look here");
+    assert_eq!(history[1]["message"]["text"], "Seen");
+}
