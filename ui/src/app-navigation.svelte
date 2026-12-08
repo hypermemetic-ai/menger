@@ -40,10 +40,12 @@
   $effect(() => {
     void hash; void folded;
     const place = () => {
-      const a = sideNav?.querySelector("[aria-current=page]"), n = sideNav?.getBoundingClientRect();
+      const currentLink = sideNav?.querySelector(".side-link[aria-current=page]"), n = sideNav?.getBoundingClientRect();
+      const row = sideNav && getComputedStyle(sideNav).flexDirection === "row";
+      const a = row && !currentLink?.offsetWidth ? sideNav.querySelector(".top-pages-toggle") : currentLink;
       markOn = !!a;
       if (!a) return;
-      const r = a.getBoundingClientRect(), row = getComputedStyle(sideNav).flexDirection === "row";
+      const r = a.getBoundingClientRect();
       // In a row the mark is centred on its place, whatever its own width.
       mark = row ? `translateX(${r.left - n.left + (r.width - (sideNav.querySelector(".side-mark")?.offsetWidth ?? 0)) / 2}px)` : `translateY(${r.top - n.top + (r.height - 46) / 2}px)`;
     };
@@ -253,14 +255,17 @@
     .app-top :global(.top-kbd) { display: none; }
   }
   @container menger-navigation (max-width: 720px) {
-    .app-top { inset: auto 10px calc(6px + env(safe-area-inset-bottom, 0px)) 10px; width: auto; height: 48px; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-lg); box-shadow: 0 6px 20px var(--shadow); }
+    .app-top { inset: auto 10px calc(6px + env(safe-area-inset-bottom, 0px)) 10px; width: auto; height: 48px; background: var(--bg); border: 0; }
     .app-top[data-typing] { height: 0; border-width: 0; box-shadow: none; }
     .side-main { flex-direction: row; overflow: hidden; }
     .side-link, .top-pages { flex: 1 1 0; min-width: 0; }
     .side-link, .top-pages-toggle { height: 46px; justify-content: center; gap: 0; padding: 0; }
     .side-link span, .top-pages-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .side-link[href="#/threads"], .side-link[href="#/search"], .side-link[href="#/studio"] { display: none; }
-    .side-mark { left: 0; top: auto; bottom: 0; width: 28px; height: 3px; margin: 0; }
+    .side-main { align-items:center; }
+    .side-mark { pointer-events:none; left:0; top:2px; width:min(18%,68px); height:44px; margin:0; border-radius:24px; background:var(--hover); }
+    .side-link,.top-pages-toggle { border-radius:24px; }
+    .top-pages-toggle { width:100%; }
     .top-pages-menu { left: 0; right: 0; width: auto; top: 64px; bottom: calc(var(--foot) + 168px); }
     .top-pages-list { max-height: none; }
     .top-pages-list a { min-height: 44px; align-items: center; }

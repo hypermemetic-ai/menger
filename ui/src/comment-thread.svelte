@@ -24,7 +24,8 @@
 
 <script>
   import {threadPage,canvasKey,dragPin,headerOrigin,floatingFrame,pinMotion,frameMotion} from "./comment-pin.svelte";
-  import Files, { commentUploads, appendFile, fileEvents } from "./comment-files.svelte";
+  import Composer from "./comment-composer.svelte";
+  import { commentUploads, appendFile, fileEvents } from "./comment-files.svelte";
   import { tick } from "svelte";
   import ConfirmContent, { positionOf } from "./confirm-content.svelte";
   import BodyRenderer from "./body-renderer.svelte";
@@ -84,9 +85,6 @@
     else if (drafts.get(id) === sent.draft) drafts.delete(id);
     pending.delete(id);
   }));
-  function replyKey(e, c) {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveReply(c); }
-  }
   // APP-131 (owner, 2026-12-04: "make sure this chat can accept media"): a picture or file pasted, dropped or
   // picked into the chat's field is kept by the media service for this note (`media.put { note }`, as the note's
   // margin does) and its link is put into the words being written: `![name](media:<hash>)` for an image,
@@ -257,20 +255,11 @@
   .grip.se::after { content:""; position:absolute; right:5px; bottom:5px; width:6px; height:6px; border-right:2px solid var(--muted); border-bottom:2px solid var(--muted); }
   .chat footer { flex:none; display:flex; align-items:flex-end; gap:6px; padding:8px 10px; border-top:1px solid var(--line); }
   .chat[data-phone] footer { padding-bottom:max(8px, env(safe-area-inset-bottom)); }
-  .chat footer textarea { flex:1; min-width:0; box-sizing:border-box; max-height:9em; padding:6px 8px; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); resize:none; }
-  .chat[data-phone] footer textarea { min-height:44px; padding:10px; }
-  .chat footer .send { flex:none; height:32px; padding:0 10px; font:13px var(--font-text); color:var(--bg); background:var(--ink); border:1px solid var(--ink); border-radius:var(--radius-sm); cursor:pointer; }
-  .chat footer .send:disabled, .chat footer .send:global([data-sheet~=disabled]) { opacity:.4; cursor:default; }
-  .chat[data-phone] footer :global(.file) { width:44px; height:44px; }
   .chat .media { flex:none; margin:0; padding:6px 12px; font:12px/1.4 var(--font-text); color:var(--muted); border-top:1px solid var(--line); overflow-wrap:anywhere; }
   .chat .media[data-chat-unsent] { color:var(--ink); }
   .chat .media .bar { display:block; height:2px; margin-top:4px; background:var(--ink); animation:chat-sending var(--m-page) var(--e-move) infinite alternate; transform-origin:left; }
   @keyframes chat-sending { from { transform:scaleX(.08); } to { transform:scaleX(1); } }
-  .chat[data-phone] footer .send { height:44px; padding:0 16px; font-size:15px; }
-  @media (any-pointer: coarse) {
-    .chat header button, .chat footer .send, .chat footer :global(.file),
-    .chat footer textarea { min-width:44px; min-height:44px; }
-  }
+  @media (any-pointer: coarse) { .chat header button { min-width:44px; min-height:44px; } }
 </style>
 
 {#snippet turn(message, first)}
@@ -319,9 +308,9 @@
         cancel={()=>deleting=null} accept={()=>{ act("delete"); deleting=null; }}/>
     {/if}
     <footer>
-      <Files choose={files=>attach(c,files)}/>
-      <textarea rows={phone ? 1 : 2} aria-label="Respond" placeholder={phone ? "Respond" : "Respond, then enter"} value={drafts.get(c.id) ?? ""} oninput={e=>drafts.set(c.id,e.currentTarget.value)} onkeydown={e=>replyKey(e,c)}></textarea>
-      <button type="button" class="send" aria-label="Send response" disabled={!(drafts.get(c.id) ?? "").trim() || !!sending.get(c.id) || !!pending.get(c.id)} onclick={()=>saveReply(c)}>Send</button>
+      <Composer autofocus={false} fieldLabel="Respond" submitLabel="Send response" placeholder={phone ? "Respond" : "Respond, then enter"}
+        value={drafts.get(c.id) ?? ""} edit={text=>drafts.set(c.id,text)} choose={files=>attach(c,files)}
+        send={()=>saveReply(c)} disabled={!!sending.get(c.id) || !!pending.get(c.id)}/>
     </footer>
     {#if !phone}
       {#each ["n","s","e","w","ne","nw","se","sw"] as edge}
