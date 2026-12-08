@@ -34,6 +34,7 @@
      `note.mark.clicked { note, mark }` on the bus (`markPressed`), for a
      component in the note's slot that listens, the caret placed as before. -->
 <script module>
+  import {placementHref} from "./component-inventory.svelte";
   import { StateEffect, StateField } from "@codemirror/state";
   import { Decoration, EditorView } from "@codemirror/view";
   import { expandableCard } from "./editor-place.svelte";
@@ -211,15 +212,19 @@
       name.dataset.field = "component";
       const meta = document.createElement("span");
       meta.dataset.field = "placed-by";
-      cap.append(name, meta);
+      const source = document.createElement("a");
+      source.textContent = "Component sources";
+      source.dataset.field = "component-sources";
+      cap.append(name, meta, source);
       const fill = document.createElement("div");
       fill.className = "nm-fill";
       fill.dataset.slot = `mark-${m.mark}`;
       card.labelComponent = expandableCard(card, cap, fill, bus);
       cards.set(m.mark, card);
     }
-    const [name, meta] = card.firstChild.children, fill = card.lastElementChild.lastElementChild;
+    const [name, meta, source] = card.firstChild.children, fill = card.lastElementChild.lastElementChild;
     if (name.textContent !== m.component) { name.textContent = m.component; card.labelComponent(m.component); }
+    setIf(source, "href", placementHref(m.component, m.version));
     const said = `${String(m.version).slice(0, 7)} · placed under this passage by ${m.by}`;
     if (meta.textContent !== said) meta.textContent = said;
     setIf(fill, "data-component", m.component);

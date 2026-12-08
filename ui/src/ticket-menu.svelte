@@ -300,7 +300,7 @@
   import PageMarks,{pageAnchor,watchMarkPreference,setMarkPreference} from "./page-comment-marks.svelte";
   import {commentUploads, appendFile} from "./comment-files.svelte";
   import CommentComposer from "./comment-composer.svelte";
-  import { appControls } from "./app-frame.svelte";
+  import { appControls, onFrameFocus } from "./app-frame.svelte";
   import { tick } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import { ticketHref, permalink, copyText, named, activeOrg } from "./ticket-links.svelte";
@@ -586,8 +586,15 @@
     if (!at || sheet != null) return;
     const away = (e) => { if (!e.composedPath().includes(box)) close(false); };
     const moved = () => close(false);
+    const stopFrameFocus = onFrameFocus(moved);
+    // The editor replaces a rendered block on mouse-down to place the caret.
+    // Its original click target can disappear before a click is dispatched.
+    const editNote = e => {
+      if (e.button === 0 && e.pointerType === "mouse" && e.target?.closest?.("[data-surface=editor-body]") && !e.composedPath().includes(box)) moved();
+    };
     const frames = [...(shareOf(window)?.frames.keys() ?? [])];
     addEventListener("click", away, true);
+    addEventListener("pointerdown", editNote, true);
     addEventListener("hashchange", moved);
     addEventListener("resize", place);
     for (const w of frames) {
@@ -597,6 +604,8 @@
       } catch {}
     }
     return () => {
+      stopFrameFocus();
+      removeEventListener("pointerdown", editNote, true);
       removeEventListener("click", away, true);
       removeEventListener("hashchange", moved);
       removeEventListener("resize", place);

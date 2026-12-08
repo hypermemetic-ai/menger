@@ -1,17 +1,22 @@
 <script module>
   export const uses = ["ui.components", "ui.versions", "ui.history", "ui.watch"];
 
-  function sourcePath(name, profile) {
-    if (profile === "svelte/1") return "src/" + name + ".svelte";
-    if (profile === "rhx/1") return "src/" + name + ".rhx";
-    return "components/" + name + ".js";
-  }
 </script>
 
 <script>
+  import ComponentInventory, {sourcePath} from "./component-inventory.svelte";
   import { bus, live } from "plexus-ui/host";
   let { sheet = null } = $props();
   const b = bus();
+  const selection = () => new URLSearchParams(location.hash.split("?")[1] || "");
+  let selected = $state(selection());
+  $effect(() => {
+    const read = () => selected = selection();
+    addEventListener("hashchange", read);
+    return () => removeEventListener("hashchange", read);
+  });
+  const component = $derived(selected.get("component"));
+  const version = $derived(selected.get("version"));
   let query = $state("");
   let rows = $state([]);
   let pending = $state(true);
@@ -80,6 +85,9 @@
 <section class="components-page">
   <main>
     <h1>Components</h1>
+    {#if component && /^[a-f0-9]{64}$/.test(version || "")}
+      {#key version + component}<ComponentInventory {component} {version} expanded/>{/key}
+    {/if}
     <label for="component-search">Search by name or definition location</label>
     <input id="component-search" type="search" bind:value={query} placeholder="Component, file, bundle or author" />
     {#if error}

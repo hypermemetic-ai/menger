@@ -11,6 +11,20 @@
     } catch { return false; }
   }
 
+  /** A press inside a note slot focuses its iframe. Its click belongs to the
+   * child document. Wait for focus to settle before notifying the opener. */
+  export function onFrameFocus(callback) {
+    let pending;
+    function blur() {
+      cancelAnimationFrame(pending);
+      pending = requestAnimationFrame(() => {
+        if (document.hasFocus() && document.activeElement instanceof HTMLIFrameElement) callback();
+      });
+    }
+    window.addEventListener("blur", blur);
+    return () => { window.removeEventListener("blur", blur); cancelAnimationFrame(pending); };
+  }
+
   export const framePages = {
     "#/": "page-editor",
     "#/board": "board-frame",
