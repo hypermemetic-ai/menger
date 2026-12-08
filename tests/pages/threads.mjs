@@ -1,6 +1,7 @@
 // The directory reads the same thread opened on its source page.
 export default async ({ test, assert, eventually, sy, openPage }) => {
-  const make = (text) => sy("threads","create","--anchor",JSON.stringify({route:"#/board?directory=check",path:"body",fx:0.2,fy:0.2}),"--text",text).find(e=>e.thread).thread;
+  const make = (text) => sy("threads","create","--anchor.route","#/board?directory=check","--anchor.path","body",
+    "--anchor.fx","0.2","--anchor.fy","0.2","--text",text).find(e=>e.thread).thread;
   await test("threads_directory_updates_and_opens_the_source", async()=>{
     const first=make("Threads directory browser fixture");
     const {context,page}=await openPage("#/threads",{signedIn:true});
