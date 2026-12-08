@@ -10,6 +10,7 @@
   import {discussionHref,rowsOf} from "./note-discussion-index.svelte";
 
   let { threadKey="", label="", back, toggleRail, railHidden=false }=$props();
+  const detailsId=$props.id();
   const b=bus(), uploads=commentUploads(params=>b.call("media.put",params));
   const noteRef=$derived(/^note:([^:]+):(.+)$/.exec(threadKey));
   const canvasRef=$derived(/^([^:]+):menger\.comment\.(.+)$/.exec(threadKey));
@@ -123,8 +124,17 @@
     <button class="back" aria-label="Back to Threads" onclick={back}>‹ <span>Threads</span></button>
     <button class="rail" aria-label={railHidden?"Show conversations":"Hide conversations"} aria-expanded={!railHidden} onclick={toggleRail}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/></svg></button>
     <div class="title">{messages[0]?.text || label || "Conversation"}</div>
-    <button aria-label="Conversation details" aria-expanded={details} onclick={()=>details=!details}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/></svg></button>
+    <button aria-label="Conversation details" aria-controls={detailsId} aria-expanded={details} onclick={()=>details=!details}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/></svg></button>
   </header>
+  <div id={detailsId} class="details-reveal" class:expanded={details} inert={!details}>
+    <div class="details-clip">
+      <aside aria-label="Conversation details">
+        <strong>{label || "Conversation"}</strong>
+        <p>{messages.length} {messages.length===1?"message":"messages"}</p>
+        {#if source}<a href={source}>Open original location ↗</a>{/if}
+      </aside>
+    </div>
+  </div>
   <div class="body">
     <div class="column">
       <div class="scroll" bind:this={pane} onscroll={rememberScroll}>
@@ -149,7 +159,6 @@
         </form>
       {:else if resolved}<p class="closed">Resolved</p>{/if}
     </div>
-    {#if details}<aside aria-label="Conversation details"><strong>{label || "Conversation"}</strong><p>{messages.length} {messages.length===1?"message":"messages"}</p>{#if source}<a href={source}>Open original location ↗</a>{/if}</aside>{/if}
   </div>
 </section>
 
@@ -170,6 +179,11 @@
   form{width:min(calc(100% - 32px),736px);margin-bottom:max(12px,env(safe-area-inset-bottom));padding:10px 12px;flex:none;border:1px solid var(--line);border-radius:var(--radius);background:var(--card)}
   textarea{box-sizing:border-box;display:block;width:100%;resize:vertical;max-height:25dvh;border:0;background:transparent;color:var(--ink);font:inherit}.actions{margin-top:5px}.actions small{flex:1}
   .send{background:var(--ink);color:var(--bg);border-radius:50%;min-height:32px;width:32px;font-size:20px}.send:disabled,.send:global([data-sheet~=disabled]){background:var(--hover);color:var(--disabled);cursor:default}
-  aside{width:min(230px,25vw);padding:16px;border-left:1px solid var(--line);overflow-wrap:anywhere}aside p,.closed{color:var(--muted)}aside a{color:var(--accent)}
-  @media(max-width:760px){header{padding:0 8px}.rail{display:none}.transcript{padding:16px}.body{position:relative}aside{position:absolute;inset:0 0 auto auto;width:min(280px,80%);background:var(--card);border:1px solid var(--line)}button{min-height:44px}textarea{font-size:16px}}
+  .details-reveal{flex:none;display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--m-small) var(--ease)}
+  .details-reveal.expanded{grid-template-rows:1fr}
+  .details-clip{min-height:0;overflow:clip}
+  aside{box-sizing:border-box;max-height:35dvh;overflow:auto;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--card);overflow-wrap:anywhere}
+  aside p{margin:4px 0}aside p,.closed{color:var(--muted)}aside a{color:var(--accent)}
+  @media(max-width:760px){header{padding:0 8px}.rail{display:none}.transcript{padding:16px}button{min-height:44px}textarea{font-size:16px}}
+  @media(prefers-reduced-motion:reduce){.details-reveal{transition:none}}
 </style>
