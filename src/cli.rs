@@ -247,6 +247,13 @@ struct Args {
     #[arg(global = true, long = "ui-allow-rhx", env = "MENGER_UI_ALLOW_RHX", action = clap::ArgAction::SetTrue, value_parser = clap::builder::FalseyValueParser::new(), help_heading = RUN, hide_short_help = true)]
     ui_allow_rhx: bool,
 
+    /// The most a pushed or authored UI manifest may be, in bytes: without it there is no cap
+    ///
+    /// A manifest grows with the interface's components, about 330 bytes
+    /// each; plexus-ui fixes no size (it fixed 64 KiB through 0.4.7).
+    #[arg(global = true, long = "ui-manifest-max", env = "MENGER_UI_MANIFEST_MAX", value_name = "BYTES", help_heading = RUN, hide_short_help = true)]
+    ui_manifest_max: Option<usize>,
+
     // STUDIO-3: the key the ui service signs an editor's authored version with.
     /// The ui service's author key: a file holding an Ed25519 seed `ui.author` signs an editor's version with
     ///
@@ -1018,7 +1025,7 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
         }
         tracing::info!("ui packages: from {r}");
     }
-    let ui = ui.compiling(compiler).svelte_compiling(svelte).allowing_rhx(args.ui_allow_rhx).registry(registry);
+    let ui = ui.compiling(compiler).svelte_compiling(svelte).allowing_rhx(args.ui_allow_rhx).manifest_max(args.ui_manifest_max).registry(registry);
     // STUDIO-3: the author key, made at first start when its file is missing.
     let author = match &args.ui_author_key {
         Some(path) => {

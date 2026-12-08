@@ -207,6 +207,8 @@ pub struct UiSetup {
     /// SV-6: rhx taken (`--ui-allow-rhx`); false, the default: every push
     /// and `ui.author` carrying an `rhx/1` component refused `rhx_disabled`.
     pub allow_rhx: bool,
+    /// The most a pushed or authored manifest may be (`--ui-manifest-max`); none: no cap.
+    pub manifest_max: Option<usize>,
     /// PKG-7: the npm registry the service takes packages from
     /// (`--ui-registry`); none: every `ui packages add` refused
     /// `no_registry`.
@@ -231,7 +233,7 @@ impl UiSetup {
         }
         let store = UiStore::open_channel(path, channel).map_err(|e| anyhow::anyhow!("{} (--ui-channel {channel}): {e}", path.display()))?;
         tracing::info!("ui:        {} (channel {channel})", path.display());
-        Ok(Self { store: Arc::new(store), signers, compiler: None, svelte: None, author: None, allow_rhx: false, registry: None })
+        Ok(Self { store: Arc::new(store), signers, compiler: None, svelte: None, author: None, allow_rhx: false, manifest_max: None, registry: None })
     }
 
     /// UI-15: the channel the store is on.
@@ -254,6 +256,12 @@ impl UiSetup {
     /// SV-6: rhx switched back on (`--ui-allow-rhx`).
     pub fn allowing_rhx(mut self, allow: bool) -> Self {
         self.allow_rhx = allow;
+        self
+    }
+
+    /// Manifests capped at `max` bytes (`--ui-manifest-max`); none, the default: no cap.
+    pub fn manifest_max(mut self, max: Option<usize>) -> Self {
+        self.manifest_max = max;
         self
     }
 
@@ -854,7 +862,7 @@ where
         }
     }
     let notes_components = Arc::new(crate::notes_bundle::UiComponents(Arc::clone(&ui.store)));
-    let ui = UiActivation::new(ui.store, ui.signers).compiling(ui.compiler).svelte_authoring(ui.svelte).allowing_rhx(ui.allow_rhx).authoring(ui.author).registry(ui.registry.as_deref());
+    let ui = UiActivation::new(ui.store, ui.signers).compiling(ui.compiler).svelte_authoring(ui.svelte).allowing_rhx(ui.allow_rhx).manifest_max(ui.manifest_max).authoring(ui.author).registry(ui.registry.as_deref());
     // PKG-7: an address the ui service did not take (the binary refuses one
     // at start; a library's caller hears it here) leaves every add refused.
     if let Some(why) = ui.registry_refused() {
