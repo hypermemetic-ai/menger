@@ -180,7 +180,7 @@
   }
   function frameMessage(w, event) {
     const msg=event.data;
-    if (!msg || (msg.type!=="menger:menu-ready" && msg.type!=="menger:menu-open")) return;
+    if (!msg || (msg.type!=="menger:menu-ready" && msg.type!=="menger:menu-open" && msg.type!=="menger:menu-press")) return;
     const f=Array.from(w.document.querySelectorAll("iframe")).find(i=>i.contentWindow===event.source);
     if (!f || !bridgeable(f,event.origin)) return;
     if (msg.type==="menger:menu-ready") {
@@ -189,6 +189,10 @@
       return;
     }
     if (f.dataset.menuBridge!=="connected" || !f.offsetWidth || !f.offsetHeight) return;
+    if (msg.type==="menger:menu-press") {
+      document.documentElement.dataset.menuHandler="right press seen; menu event not observed";
+      return;
+    }
     if (!Number.isFinite(msg.x) || !Number.isFinite(msg.y) || msg.x<0 || msg.y<0 || msg.x>f.clientWidth || msg.y>f.clientHeight) return;
     const r=f.getBoundingClientRect(), x=r.left+(f.clientLeft+msg.x)*r.width/f.offsetWidth, y=r.top+(f.clientTop+msg.y)*r.height/f.offsetHeight;
     if (w.document.elementFromPoint(x,y)!==f) return;
@@ -209,6 +213,8 @@
     };
     const loaded = (e) => { if (e.target?.localName === "iframe") adoptFrame(e.target); };
     const gone = () => { shareOf(window).frames.get(w)?.(); shareOf(window).frames.delete(w); };
+    const press=e=>{if (e.button===2 && !e.altKey && !e.shiftKey) document.documentElement.dataset.menuHandler="right press seen; menu event not observed";};
+    w.addEventListener("pointerdown",press,true);
     const message=e=>frameMessage(w,e);
     w.addEventListener("message",message);
     w.addEventListener("contextmenu", fire, true);
@@ -216,6 +222,7 @@
     if (w !== window) w.addEventListener("pagehide", gone);
     for (const f of w.document.querySelectorAll("iframe")) adoptFrame(f);
     return () => {
+      w.removeEventListener("pointerdown",press,true);
       w.removeEventListener("message",message);
       w.removeEventListener("contextmenu", fire, true);
       w.document.removeEventListener("load", loaded, true);
