@@ -2119,9 +2119,24 @@ users page's member panel lists the member's views for an admin of `*`
 ### The record of calls (ACCESS-77)
 
 Every call is recorded (owner, 2026-12-08: "we realy want to audit trail
-across all actions"): when, who (and, in a view as a member, the admin who
-was acting), the door, the method, what it named, whether it writes, and how
-it ended. It is written at the doors menger serves — the socket's
+across all actions"), and the record is **plexus's audit stream** (the
+owner, the same day: "we already have plexus tracing... is this...
+something else?"). A Plexus service hands each `AuditRecord`
+(plexus-auth-core: who, their session and roles, the chain of callers, the
+method, the scope it needs, the decision and its layer, the client's
+address, a correlation id) to its `AuditSink`; menger's sink
+(`menger_tickets_api::audit::AuditStream`, given with
+`DynamicHub::with_audit_sink`) passes each to plexus's `TracingAuditSink`
+— the `plexus::audit` log target, as before — and keeps it in `audit.db`
+as a row. plexus-core 0.11's grant gate, the one menger runs, decides a
+call without writing a record of it (its R-5 scope gate and its duplex
+refusals write them; menger runs the one not at all), so the doors that
+dispatch a call build that record in plexus's shape, the decision asked of
+the gate before the call runs, and hand it to the sink with what they add:
+in a view as a member, the admin who was acting; the door; what it named;
+whether it writes; how it ended — one row, keyed by the record's
+correlation id (unique: one call, one row). A record plexus-core writes
+itself is kept too, as its own row (door `plexus`). It is written at the doors menger serves — the socket's
 `menger.call` (`src/calls.rs`; the app, synapse, and `menger mcp`, which
 reaches the local menger over its socket) and `/mcp` (`src/audit_calls.rs`,
 `RecordedUpstream`, around plexus-transport's in-process upstream). menger
@@ -2155,7 +2170,13 @@ shell's HTTP routes that are not calls (`/media/<hash>`, the sign-in pages,
 - **Read**: `audit mine` (yours), `audit list` (admin of `*`: by member,
   method, target — a ticket's id finds every call that named it — and time,
   paged). Callers are said by the users page's member id and their name,
-  never a principal. The admin's page is `#/audit` (`audit-log`).
+  never a principal; each call carries its gate record (`gate`: the
+  correlation id, the kind, the decision and its layer, the session by a
+  16-hex digest and never its id, the chain of callers by member id, the
+  roles, the scope required, the decision's time, the client's address).
+  The admin's page is `#/audit` (`audit-log`).
+- **A view signed out** by `auth.logout` (plexus-core's own method) is
+  marked exited, as `session.logout` marks it.
 
 ### Members and roles (IDENTITY-21)
 

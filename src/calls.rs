@@ -191,7 +191,7 @@ pub fn rpc_module_as(service: Arc<DynamicHub>, limits: CallLimits, unproved: Opt
                 // (and a view's every call) written first or the call refused;
                 // a read's queued (crate::audit_calls).
                 let judged = judge.get_or_init(|| crate::audit_calls::Judge::of(&service));
-                let begun = match crate::audit_calls::begin(&service, judged, "socket", auth, p.method.strip_prefix(&format!("{ns}.")).unwrap_or(&p.method), p.params.as_ref().unwrap_or(&Value::Null)).await {
+                let begun = match crate::audit_calls::begin(&service, judged, "socket", auth, ext.get::<Arc<Connection>>().map(|c| c.peer().ip()), p.method.strip_prefix(&format!("{ns}.")).unwrap_or(&p.method), p.params.as_ref().unwrap_or(&Value::Null)).await {
                     Ok(b) => b,
                     Err(message) => {
                         let sink = pending.accept().await?;

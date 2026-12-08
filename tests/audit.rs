@@ -1,7 +1,10 @@
 //! ACCESS-77: every call is recorded — at the socket's `menger.call` and at
 //! `/mcp`'s upstream — with who, the method, what it named and how it ended;
 //! a person reads their own, an admin of `*` anyone's by member, method and
-//! target; anyone else is refused, and no method deletes a record.
+//! target; anyone else is refused, and no method deletes a record. The
+//! record is plexus's audit stream: each call's gate record (its
+//! correlation id on the row) goes to the service's `AuditSink`, which
+//! still traces it on `plexus::audit` and keeps it as one row.
 
 mod support;
 
@@ -12,7 +15,29 @@ use plexus_rpc::transport::plexus_transport_mcp::{Credential, Upstream};
 use plexus_rpc::transport::TransportServer;
 use serde_json::{json, Value};
 use sha2::Digest;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+/// The correlation ids of the events on `plexus::audit`, as a log subscriber sees them.
+#[derive(Clone, Default)]
+struct Traced(Arc<Mutex<Vec<String>>>);
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Traced {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        struct Field<'a>(&'a mut Option<String>);
+        impl tracing::field::Visit for Field<'_> {
+            fn record_debug(&mut self, f: &tracing::field::Field, v: &dyn std::fmt::Debug) {
+                if f.name() == "correlation_id" {
+                    *self.0 = Some(format!("{v:?}"));
+                }
+            }
+        }
+        if event.metadata().target() == "plexus::audit" {
+            let mut id = None;
+            event.record(&mut Field(&mut id));
+            self.0.lock().unwrap().extend(id);
+        }
+    }
+}
 
 /// An editor of DOCS.
 const EDITOR: [u8; 32] = [0x31; 32];
@@ -48,6 +73,9 @@ async fn calls(c: &jsonrpsee::ws_client::WsClient, method: &str, params: Value) 
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_call_is_recorded_and_read_by_whom_it_may_be() {
+    use tracing_subscriber::layer::SubscriberExt;
+    let traced = Traced::default();
+    tracing::subscriber::set_global_default(tracing_subscriber::registry().with(traced.clone())).expect("the one subscriber");
     let (port, service, validator) = start_server().await;
     let admin = support::connect(port).await;
     let made = support::call(&admin, "tickets.create", json!({ "epic": "DOCS", "title": "the docs", "kind": "scope" })).await;
@@ -91,6 +119,28 @@ async fn every_call_is_recorded_and_read_by_whom_it_may_be() {
     assert_eq!(docs1[0]["named"], json!([{ "name": "id", "value": "DOCS-1" }, { "name": "status", "value": "Pending" }]));
     assert_eq!(docs1[1]["error_kind"], "forbidden", "{:?}", docs1[1]);
     assert!(!format!("{docs1:?}").contains(&editor) && !format!("{docs1:?}").contains(&viewer), "no principal on the wire");
+
+    // plexus's gate record of each call is on its row: a correlation id, the
+    // decision and its layer, the session (by a digest), what it needed — one
+    // row a call, every one also traced on `plexus::audit`.
+    let ids: Vec<String> = docs1.iter().map(|c| c["gate"]["correlation_id"].as_str().unwrap().to_string()).collect();
+    assert!(ids.iter().all(|id| uuid::Uuid::parse_str(id).is_ok()), "{ids:?}");
+    let traced_ids = traced.0.lock().unwrap().clone();
+    assert!(ids.iter().all(|id| traced_ids.iter().filter(|t| *t == id).count() == 1), "each on plexus::audit once: {ids:?} in {} events", traced_ids.len());
+    assert_eq!((docs1[0]["gate"]["decision"].as_str(), docs1[0]["gate"]["kind"].as_str()), (Some("allow"), Some("scope_check")));
+    assert_eq!((docs1[1]["gate"]["decision"].as_str(), docs1[1]["gate"]["deny_reason"].as_str()), (Some("deny"), Some("missing_scope")), "{:?}", docs1[1]);
+    assert_eq!(docs1[0]["gate"]["scope_required"], json!(["tickets.set_status"]));
+    assert!(docs1[0]["gate"]["session"].as_str().is_some_and(|s| s.len() == 16), "{:?}", docs1[0]["gate"]);
+    assert_eq!(docs1[0]["gate"]["client_ip"], "127.0.0.1");
+    let edits = calls(&admin, "audit.list", json!({ "member": e, "method": "tickets.set_status" })).await;
+    assert_eq!(edits.len(), 1, "one call, one row — the gate's record and the door's, joined: {edits:?}");
+    let everything = calls(&admin, "audit.list", json!({ "limit": 1000 })).await;
+    let mut all: Vec<&str> = everything.iter().map(|c| c["gate"]["correlation_id"].as_str().unwrap()).collect();
+    let rows = all.len();
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), rows, "no correlation id twice");
+    assert!(everything.iter().all(|c| c["door"] != "plexus"), "plexus-core wrote no record of its own for a call here (its grant gate writes none)");
 
     // By member and method.
     let by_viewer = calls(&admin, "audit.list", json!({ "member": v, "method": "tickets.get" })).await;

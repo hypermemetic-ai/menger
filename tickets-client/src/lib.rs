@@ -66,7 +66,7 @@ pub mod session;
 pub use session::{ProviderKind, ProviderOffer, SessionEvent};
 // ACCESS-77: the record of each view as a member.
 pub mod views;
-pub use views::{AuditEvent, CallRecord, Named, ViewRecord, ViewsEvent};
+pub use views::{AuditEvent, CallRecord, GateRecord, Named, ViewRecord, ViewsEvent};
 
 mod declarations;
 pub mod clients;

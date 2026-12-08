@@ -1,8 +1,28 @@
-//! ACCESS-77: the record of every call — when, who (and, in a view as a
-//! member, who was really acting), by which door, the method, what it named,
-//! and how it ended. Written at the doors that dispatch a call (menger's
-//! `menger.call` and `/mcp`), read by `audit` and `views`; nothing deletes
-//! or edits a record but the retention below.
+//! ACCESS-77: the record of every call — plexus's audit stream, kept.
+//!
+//! **One stream, plexus's** (owner, 2026-12-08: "we already have plexus
+//! tracing... is this... something else?"). A Plexus service hands every
+//! `AuditRecord` (plexus-auth-core: who, session, the chain of callers,
+//! method, scope required, decision, client address, correlation id) to its
+//! `AuditSink`; [`AuditStream`] is menger's sink (`DynamicHub::with_audit_sink`)
+//! and keeps each record here as one row, after passing it to plexus's own
+//! `TracingAuditSink` (the `plexus::audit` target), so the log says what it
+//! said before. A row is a gate record, and what menger's doors add to it,
+//! joined by the record's correlation id ([`AuditStream::call`]): in a view
+//! as a member, who was really acting; by which door; what the call named;
+//! whether it writes; and how it ended. Read by `audit` and `views`; nothing
+//! deletes or edits a record but the retention below.
+//!
+//! **Who writes the gate record.** plexus-core 0.11's grant gate (AUTH-2,
+//! the gate menger runs) decides a call and writes no `AuditRecord`; only
+//! its R-5 scope gate (`with_scope_registry` / `with_default_deny`, which
+//! menger does not run) and the duplex gate's refusals (BIDIR-8) do. So the
+//! doors that dispatch a call (`menger.call`, `/mcp`) build the record of
+//! each call's decision in plexus's own shape, with its own correlation id,
+//! and hand it to this sink with what they add; a record plexus-core writes
+//! itself arrives through [`AuditSink::write`] and is kept as its own row
+//! (door `plexus`). The correlation id is unique in the file: one record,
+//! one row.
 //!
 //! **Its own file**, `audit.db` beside the tickets file (`<stem>.audit.db`
 //! beside a scratch one), not the tickets store's: the store commits each
@@ -29,6 +49,7 @@
 //! (`--audit-retention-days`, [`RETENTION_DAYS_DEFAULT`]) is dropped by the
 //! writer thread; a write's, and every call of a view, are kept.
 
+use plexus_rpc::auth_core::{AuditDecision, AuditRecord, AuditSink, TracingAuditSink};
 use serde_json::Value;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -97,6 +118,72 @@ pub mod outcome {
     pub const ANSWERED: &str = "answered";
     pub const REFUSED: &str = "refused";
     pub const FAILED: &str = "failed";
+    /// A record plexus-core wrote alone: the gate let the call through.
+    pub const ADMITTED: &str = "admitted";
+}
+
+/// What a row keeps of plexus's `AuditRecord`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Gate {
+    /// The record's correlation id (a UUID): the row's key with the trace.
+    pub correlation_id: String,
+    /// `scope_check`, `duplex_refused`, `forward_policy_applied`.
+    pub kind: String,
+    /// `allow` or `deny`.
+    pub decision: String,
+    /// A denial's layer (`missing_scope`, `unauthenticated`, …).
+    pub deny_reason: Option<String>,
+    /// A digest of the session id ([`session_digest`]), never the id.
+    pub session: Option<String>,
+    /// The callers between the originator and the call (principals).
+    pub chain: Vec<String>,
+    pub roles: Vec<String>,
+    pub scope_required: Vec<String>,
+    pub latency_us: u64,
+    pub client_ip: Option<String>,
+}
+
+/// A session's id as a row keeps it: 16 hex of its sha256 — enough to tell
+/// a session's calls apart, and never an id an identity provider would take.
+pub fn session_digest(id: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(format!("menger/session/{id}")))[..16].to_string()
+}
+
+/// A serde value as its word (`"scope_check"`, or a tagged variant's tag).
+fn word(v: serde_json::Result<Value>) -> String {
+    match v {
+        Ok(Value::String(s)) => s,
+        Ok(Value::Object(o)) => o.keys().next().cloned().unwrap_or_default(),
+        Ok(other) => other.to_string(),
+        Err(_) => String::new(),
+    }
+}
+
+impl Gate {
+    /// What a row keeps of `record`.
+    pub fn of(record: &AuditRecord) -> Self {
+        let texts = |v: serde_json::Result<Value>| match v {
+            Ok(Value::Array(a)) => a.into_iter().map(|x| x.as_str().map(str::to_string).unwrap_or_else(|| x.to_string())).collect(),
+            _ => Vec::new(),
+        };
+        let (decision, deny_reason) = match &record.decision {
+            AuditDecision::Allow => ("allow".to_string(), None),
+            AuditDecision::Deny { reason } => ("deny".to_string(), Some(word(serde_json::to_value(reason)))),
+        };
+        Self {
+            correlation_id: record.correlation_id.to_string(),
+            kind: word(serde_json::to_value(&record.kind)),
+            decision,
+            deny_reason,
+            session: record.session_id.as_ref().map(|s| session_digest(s.as_str())),
+            chain: texts(serde_json::to_value(&record.invocation_chain)),
+            roles: record.roles.iter().map(|r| r.as_str().to_string()).collect(),
+            scope_required: texts(serde_json::to_value(&record.scope_required)),
+            latency_us: record.latency_us,
+            client_ip: record.client_ip.map(|ip| ip.to_string()),
+        }
+    }
 }
 
 /// One record.
@@ -126,6 +213,25 @@ pub struct Entry {
     pub error_kind: Option<String>,
     /// When it ended, unix milliseconds.
     pub ended_ms: Option<i64>,
+    /// plexus's record of the call's decision.
+    pub gate: Gate,
+}
+
+impl Entry {
+    /// A record plexus-core wrote itself, with nothing a door added: its
+    /// decision as the outcome (`refused` with the layer, else `admitted`).
+    pub fn of_record(record: &AuditRecord) -> Self {
+        let gate = Gate::of(record);
+        let principal = record.originator.as_ref().map(|u| u.as_str().to_string()).unwrap_or_default();
+        let (outcome, error_kind) = match &gate.deny_reason {
+            Some(reason) => (outcome::REFUSED.to_string(), Some(reason.clone())),
+            None => (outcome::ADMITTED.to_string(), None),
+        };
+        Self {
+            at_ms: record.timestamp.timestamp_millis(), principal, door: "plexus".into(), method: record.method.as_str().to_string(),
+            outcome, error_kind, gate, ..Default::default()
+        }
+    }
 }
 
 /// What a read of the record asks for; every field narrows.
@@ -149,7 +255,7 @@ pub struct Query {
 
 enum Msg {
     Begin(Entry, Option<std::sync::mpsc::Sender<Result<(), String>>>),
-    End { id: u64, outcome: String, error_kind: Option<String>, ended_ms: i64 },
+    End { correlation: String, outcome: String, error_kind: Option<String>, ended_ms: i64 },
     Flush(std::sync::mpsc::Sender<()>),
 }
 
@@ -164,7 +270,9 @@ pub struct Audit {
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS calls (
     id INTEGER PRIMARY KEY, at INTEGER NOT NULL, principal TEXT NOT NULL, member TEXT NOT NULL, acting TEXT, view TEXT,
     door TEXT NOT NULL, method TEXT NOT NULL, named TEXT NOT NULL, write INTEGER NOT NULL,
-    outcome TEXT NOT NULL, error_kind TEXT, ended INTEGER);
+    outcome TEXT NOT NULL, error_kind TEXT, ended INTEGER,
+    correlation TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, decision TEXT NOT NULL, deny_reason TEXT, session TEXT,
+    chain TEXT NOT NULL, roles TEXT NOT NULL, scope_required TEXT NOT NULL, latency_us INTEGER NOT NULL, client_ip TEXT);
   CREATE INDEX IF NOT EXISTS calls_principal ON calls (principal, id);
   CREATE INDEX IF NOT EXISTS calls_member ON calls (member, id);
   CREATE INDEX IF NOT EXISTS calls_view ON calls (view, id) WHERE view IS NOT NULL;
@@ -199,6 +307,7 @@ impl Audit {
     /// (counted and logged) or the writer is gone.
     pub fn begin(&self, mut entry: Entry) -> Option<u64> {
         entry.id = self.next.fetch_add(1, Ordering::Relaxed);
+        keyed(&mut entry);
         entry.member = member_of(&entry.principal);
         let id = entry.id;
         match self.tx.try_send(Msg::Begin(entry, None)) {
@@ -219,6 +328,7 @@ impl Audit {
     /// when the queue is full, the writer is gone, or the commit failed.
     pub async fn begin_sure(&self, mut entry: Entry) -> Result<u64, String> {
         entry.id = self.next.fetch_add(1, Ordering::Relaxed);
+        keyed(&mut entry);
         entry.member = member_of(&entry.principal);
         let id = entry.id;
         let (ack, done) = std::sync::mpsc::channel();
@@ -232,11 +342,12 @@ impl Audit {
         Ok(id)
     }
 
-    /// Says how the call `id` ended. Never waits; a full queue loses it (logged).
-    pub fn end(&self, id: u64, outcome: &str, error_kind: Option<String>) {
+    /// Says how the call of correlation id `correlation` ended. Never
+    /// waits; a full queue loses it (logged).
+    pub fn end(&self, correlation: &str, outcome: &str, error_kind: Option<String>) {
         let ended_ms = chrono::Utc::now().timestamp_millis();
-        if self.tx.try_send(Msg::End { id, outcome: outcome.into(), error_kind, ended_ms }).is_err() {
-            tracing::error!(target: "menger::audit", id, "ACCESS-77: how a call ended was not kept: the record's queue is full");
+        if self.tx.try_send(Msg::End { correlation: correlation.into(), outcome: outcome.into(), error_kind, ended_ms }).is_err() {
+            tracing::error!(target: "menger::audit", correlation, "ACCESS-77: how a call ended was not kept: the record's queue is full");
         }
     }
 
@@ -257,7 +368,7 @@ impl Audit {
 
     fn read_now(&self, q: &Query) -> Result<Vec<Entry>, String> {
         use rusqlite::types::Value as V;
-        let mut sql = String::from("SELECT id,at,principal,member,acting,view,door,method,named,write,outcome,error_kind,ended FROM calls WHERE 1=1");
+        let mut sql = String::from("SELECT id,at,principal,member,acting,view,door,method,named,write,outcome,error_kind,ended,correlation,kind,decision,deny_reason,session,chain,roles,scope_required,latency_us,client_ip FROM calls WHERE 1=1");
         let mut args: Vec<(&str, V)> = Vec::new();
         let mut and = |clause: &str, name: &'static str, v: V| {
             sql.push_str(clause);
@@ -296,14 +407,82 @@ impl Audit {
         let rows = stmt
             .query_map(named_args.as_slice(), |r| {
                 let named: String = r.get(8)?;
+                let list = |i: usize| -> rusqlite::Result<Vec<String>> { Ok(serde_json::from_str(&r.get::<_, String>(i)?).unwrap_or_default()) };
+                let gate = Gate {
+                    correlation_id: r.get(13)?, kind: r.get(14)?, decision: r.get(15)?, deny_reason: r.get(16)?, session: r.get(17)?,
+                    chain: list(18)?, roles: list(19)?, scope_required: list(20)?, latency_us: r.get::<_, i64>(21)? as u64, client_ip: r.get(22)?,
+                };
                 Ok(Entry {
                     id: r.get::<_, i64>(0)? as u64, at_ms: r.get(1)?, principal: r.get(2)?, member: r.get(3)?, acting: r.get(4)?, view: r.get(5)?,
                     door: r.get(6)?, method: r.get(7)?, named: serde_json::from_str(&named).unwrap_or_default(), write: r.get::<_, i64>(9)? != 0,
-                    outcome: r.get(10)?, error_kind: r.get(11)?, ended_ms: r.get(12)?,
+                    outcome: r.get(10)?, error_kind: r.get(11)?, ended_ms: r.get(12)?, gate,
                 })
             })
             .map_err(|e| e.to_string())?;
         rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+}
+
+/// A row has a correlation id and a decision: plexus's record's, or (an
+/// entry made with none) a fresh one, `allow`, `scope_check`.
+fn keyed(entry: &mut Entry) {
+    if entry.gate.correlation_id.is_empty() {
+        entry.gate.correlation_id = uuid::Uuid::new_v4().to_string();
+    }
+    if entry.gate.kind.is_empty() {
+        entry.gate.kind = "scope_check".into();
+    }
+    if entry.gate.decision.is_empty() {
+        entry.gate.decision = "allow".into();
+    }
+}
+
+/// menger's `AuditSink`: each record to plexus's `TracingAuditSink` (the
+/// `plexus::audit` target) and then into the record ([`Audit`]). A record
+/// plexus-core writes is queued and never waited for — the sink is awaited
+/// before a dispatch responds, so it stays off the disk's sync.
+pub struct AuditStream {
+    audit: Arc<Audit>,
+    tracing: TracingAuditSink,
+}
+
+impl AuditStream {
+    pub fn new(audit: Arc<Audit>) -> Arc<Self> {
+        Arc::new(Self { audit, tracing: TracingAuditSink::new() })
+    }
+
+    /// The record it keeps.
+    pub fn audit(&self) -> &Arc<Audit> {
+        &self.audit
+    }
+
+    /// A door's call: the gate's `record` of its decision, traced, and kept
+    /// as one row with what the door adds (`extra`: the acting admin, the
+    /// view, the door, what it named, whether it writes, its outcome so
+    /// far) — joined by the record's correlation id, which `extra` takes.
+    /// `sure`: written before this answers, or `Err` (the call is then
+    /// refused); else queued, and a full queue drops it (counted, logged).
+    pub async fn call(&self, record: AuditRecord, mut extra: Entry, sure: bool) -> Result<Option<String>, String> {
+        extra.gate = Gate::of(&record);
+        if extra.at_ms == 0 {
+            extra.at_ms = record.timestamp.timestamp_millis();
+        }
+        let correlation = extra.gate.correlation_id.clone();
+        self.tracing.write(record).await;
+        if sure {
+            self.audit.begin_sure(extra).await.map(|_| Some(correlation))
+        } else {
+            Ok(self.audit.begin(extra).map(|_| correlation))
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl AuditSink for AuditStream {
+    async fn write(&self, record: AuditRecord) {
+        let entry = Entry::of_record(&record);
+        self.tracing.write(record).await;
+        self.audit.begin(entry);
     }
 }
 
@@ -324,17 +503,23 @@ fn writer(mut conn: rusqlite::Connection, rx: Receiver<Msg>, keep: Duration) {
         let committed = (|| -> rusqlite::Result<()> {
             let tx = conn.transaction()?;
             {
-                let mut insert = tx.prepare_cached("INSERT OR IGNORE INTO calls (id,at,principal,member,acting,view,door,method,named,write,outcome,error_kind,ended) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)")?;
-                let mut update = tx.prepare_cached("UPDATE calls SET outcome = ?2, error_kind = COALESCE(?3, error_kind), ended = ?4 WHERE id = ?1 AND outcome = 'open'")?;
+                // A correlation id already kept is the same record: never a second row.
+                let mut insert = tx.prepare_cached("INSERT OR IGNORE INTO calls (id,at,principal,member,acting,view,door,method,named,write,outcome,error_kind,ended,correlation,kind,decision,deny_reason,session,chain,roles,scope_required,latency_us,client_ip) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)")?;
+                let mut update = tx.prepare_cached("UPDATE calls SET outcome = ?2, error_kind = COALESCE(?3, error_kind), ended = ?4 WHERE correlation = ?1 AND outcome = 'open'")?;
                 for m in batch.drain(..) {
                     match m {
                         Msg::Begin(e, ack) => {
                             let named = serde_json::to_string(&e.named).unwrap_or_else(|_| "[]".into());
-                            insert.execute(rusqlite::params![e.id as i64, e.at_ms, e.principal, e.member, e.acting, e.view, e.door, e.method, named, e.write as i64, e.outcome, e.error_kind, e.ended_ms])?;
+                            let json = |l: &Vec<String>| serde_json::to_string(l).unwrap_or_else(|_| "[]".into());
+                            let g = &e.gate;
+                            insert.execute(rusqlite::params![
+                                e.id as i64, e.at_ms, e.principal, e.member, e.acting, e.view, e.door, e.method, named, e.write as i64, e.outcome, e.error_kind, e.ended_ms,
+                                g.correlation_id, g.kind, g.decision, g.deny_reason, g.session, json(&g.chain), json(&g.roles), json(&g.scope_required), g.latency_us as i64, g.client_ip
+                            ])?;
                             acks.extend(ack);
                         }
-                        Msg::End { id, outcome, error_kind, ended_ms } => {
-                            update.execute(rusqlite::params![id as i64, outcome, error_kind, ended_ms])?;
+                        Msg::End { correlation, outcome, error_kind, ended_ms } => {
+                            update.execute(rusqlite::params![correlation, outcome, error_kind, ended_ms])?;
                         }
                         Msg::Flush(ack) => flushes.push(ack),
                     }
@@ -369,8 +554,68 @@ mod tests {
     fn entry(principal: &str, method: &str, named: &[(&str, &str)], write: bool) -> Entry {
         Entry {
             at_ms: chrono::Utc::now().timestamp_millis(), principal: principal.into(), door: "socket".into(), method: method.into(),
-            named: named.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), write, outcome: outcome::OPEN.into(), ..Default::default()
+            named: named.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), write, outcome: outcome::OPEN.into(),
+            gate: Gate { correlation_id: uuid::Uuid::new_v4().to_string(), ..Default::default() }, ..Default::default()
         }
+    }
+
+    fn record(correlation: uuid::Uuid) -> AuditRecord {
+        use plexus_rpc::auth_core::{AuditRecordKind, MethodPath, SessionId, UserId};
+        AuditRecord {
+            timestamp: chrono::Utc::now(), kind: AuditRecordKind::ScopeCheck, originator: Some(UserId::new("key:aa")),
+            session_id: Some(SessionId::new("session_01SECRET")), invocation_chain: Vec::new(), roles: Vec::new(),
+            method: MethodPath::try_new("tickets.get").unwrap(), scope_required: Vec::new(), decision: AuditDecision::Allow, latency_us: 7,
+            origin: None, client_ip: Some("127.0.0.1".parse().unwrap()), correlation_id: correlation, policy_name: None, derivation: None, caller_ns: None,
+        }
+    }
+
+    /// The events on `plexus::audit`, by correlation id.
+    #[derive(Clone, Default)]
+    struct Traced(Arc<Mutex<Vec<String>>>);
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Traced {
+        fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+            struct Field<'a>(&'a mut Option<String>);
+            impl tracing::field::Visit for Field<'_> {
+                fn record_debug(&mut self, f: &tracing::field::Field, v: &dyn std::fmt::Debug) {
+                    if f.name() == "correlation_id" {
+                        *self.0 = Some(format!("{v:?}"));
+                    }
+                }
+            }
+            if event.metadata().target() == "plexus::audit" {
+                let mut id = None;
+                event.record(&mut Field(&mut id));
+                self.0.lock().unwrap().extend(id);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_stream_traces_each_record_and_keeps_it_once_under_its_correlation_id() {
+        use tracing_subscriber::layer::SubscriberExt;
+        let traced = Traced::default();
+        let _on = tracing::subscriber::set_default(tracing_subscriber::registry().with(traced.clone()));
+        let dir = tempfile::tempdir().unwrap();
+        let stream = AuditStream::new(Audit::open(&dir.path().join("audit.db"), 90).unwrap());
+        let (by_plexus, by_door) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+        // One record plexus-core writes itself, one a door writes with what it adds — that one twice.
+        stream.write(record(by_plexus)).await;
+        let extra = entry("key:aa", "tickets.get", &[("id", "DOCS-1")], false);
+        let c = stream.call(record(by_door), Entry { door: "socket".into(), ..extra.clone() }, true).await.unwrap().unwrap();
+        stream.call(record(by_door), Entry { door: "socket".into(), ..extra }, true).await.unwrap();
+        stream.audit().end(&c, outcome::ANSWERED, None);
+        let rows = stream.audit().query(Query::default()).await.unwrap();
+        assert_eq!(rows.len(), 2, "one row a record, never two for one correlation id: {rows:?}");
+        let ids: Vec<String> = rows.iter().map(|r| r.gate.correlation_id.clone()).collect();
+        assert_eq!(ids, [by_plexus.to_string(), by_door.to_string()]);
+        assert_eq!(*traced.0.lock().unwrap(), [by_plexus.to_string(), by_door.to_string(), by_door.to_string()], "every record still on plexus::audit");
+        let (plexus, door) = (&rows[0], &rows[1]);
+        assert_eq!((plexus.door.as_str(), plexus.outcome.as_str(), plexus.principal.as_str()), ("plexus", "admitted", "key:aa"));
+        assert_eq!((door.door.as_str(), door.outcome.as_str(), door.named.len()), ("socket", "answered", 1));
+        assert_eq!((door.gate.kind.as_str(), door.gate.decision.as_str(), door.gate.latency_us), ("scope_check", "allow", 7));
+        assert_eq!(door.gate.client_ip.as_deref(), Some("127.0.0.1"));
+        assert_eq!(door.gate.session.as_deref(), Some(session_digest("session_01SECRET").as_str()));
+        assert!(!format!("{rows:?}").contains("SECRET"), "the session's id is kept as a digest alone");
     }
 
     #[test]
@@ -388,11 +633,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("audit.db");
         let audit = Audit::open(&path, 90).unwrap();
-        let a = audit.begin(entry("key:aa", "tickets.get", &[("id", "DOCS-1")], false)).unwrap();
-        let b = audit.begin_sure(entry("key:aa", "tickets.update_many", &[("ids", "DOCS-1, DOCS-2")], true)).await.unwrap();
+        let (a, b) = (entry("key:aa", "tickets.get", &[("id", "DOCS-1")], false), entry("key:aa", "tickets.update_many", &[("ids", "DOCS-1, DOCS-2")], true));
+        let (ca, cb) = (a.gate.correlation_id.clone(), b.gate.correlation_id.clone());
+        audit.begin(a).unwrap();
+        audit.begin_sure(b).await.unwrap();
         audit.begin(entry("key:bb", "tickets.get", &[("id", "DOCS-10")], false)).unwrap();
-        audit.end(a, outcome::ANSWERED, None);
-        audit.end(b, outcome::REFUSED, Some("forbidden".into()));
+        audit.end(&ca, outcome::ANSWERED, None);
+        audit.end(&cb, outcome::REFUSED, Some("forbidden".into()));
         let all = audit.query(Query::default()).await.unwrap();
         assert_eq!(all.iter().map(|e| e.id).collect::<Vec<_>>(), [1, 2, 3]);
         assert_eq!((all[0].outcome.as_str(), all[1].outcome.as_str(), all[1].error_kind.as_deref()), ("answered", "refused", Some("forbidden")));

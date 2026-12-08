@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::audit::{Entry, Query};
-use crate::views::{CallRecord, Named};
+use crate::views::{CallRecord, GateRecord, Named};
 use futures::StreamExt;
 
 /// The name `principal` goes by: the name a member was given, else how
@@ -27,6 +27,11 @@ pub(crate) fn said(store: &Store, e: Entry) -> CallRecord {
         id: e.id, at_ms: e.at_ms, name: name_of(store, &e.principal), member: e.member, acting: e.acting.as_deref().map(|a| name_of(store, a)),
         view: e.view, door: e.door, method: e.method, named: e.named.into_iter().map(|(name, value)| Named { name, value }).collect(),
         write: e.write, outcome: e.outcome, error_kind: e.error_kind, ended_ms: e.ended_ms,
+        gate: GateRecord {
+            correlation_id: e.gate.correlation_id, kind: e.gate.kind, decision: e.gate.decision, deny_reason: e.gate.deny_reason, session: e.gate.session,
+            chain: e.gate.chain.iter().map(|p| crate::audit::member_of(p)).collect(), roles: e.gate.roles, scope_required: e.gate.scope_required,
+            latency_us: e.gate.latency_us, client_ip: e.gate.client_ip,
+        },
     }
 }
 

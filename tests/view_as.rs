@@ -203,6 +203,23 @@ async fn an_admin_views_as_a_member_read_only_in_one_tab() {
     let after = support::call(&own, "views.mine", json!({})).await;
     assert_eq!(after[0]["view"]["acknowledged_at"], ack["at"], "{after:?}");
 
+    // A view signed out by plexus's own `auth.logout` is exited as `session.logout` exits one.
+    let again = one(&admin, "session.view_as", json!({ "member": member_id(&member) })).await;
+    let cookie2 = format!("access_token={admin_session}; menger_view_as={}", again["token"].as_str().unwrap());
+    let tab2 = tab(port, "/ws/as/n0nce2", &cookie2).await.expect("the second view's tab opens");
+    let out = one(&tab2, "auth.logout", json!({})).await;
+    assert!(!refused(&out), "{out}");
+    let mut ended = Value::Null;
+    for _ in 0..50 {
+        let views = support::call(&own, "views.mine", json!({})).await;
+        ended = views.iter().find(|v| v["view"]["id"] != view_id).map(|v| v["view"]["ended"].clone()).unwrap_or_default();
+        if ended == "exited" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(ended, "exited", "auth.logout ends the view");
+
     // No method deletes or edits a view or a call.
     let schemas = format!("{} {}", one(&admin, "views.schema", json!({})).await, one(&admin, "audit.schema", json!({})).await);
     for word in ["\"delete\"", "\"remove\"", "\"edit\"", "\"update\"", "\"forget\"", "\"clear\""] {

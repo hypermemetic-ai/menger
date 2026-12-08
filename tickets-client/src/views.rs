@@ -47,6 +47,37 @@ pub struct CallRecord {
     pub error_kind: Option<String>,
     /// When it ended, unix milliseconds.
     pub ended_ms: Option<i64>,
+    /// What the gate's record of the call says (plexus-auth-core's
+    /// `AuditRecord`, the record a Plexus service's `AuditSink` is given).
+    pub gate: GateRecord,
+}
+
+/// plexus's record of one gate decision, as kept: the fields of
+/// plexus-auth-core's `AuditRecord` a reader can use, the people in it by
+/// member id and the session by a digest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct GateRecord {
+    /// The call's correlation id (a UUID): the same on the `plexus::audit`
+    /// trace and in this record.
+    pub correlation_id: String,
+    /// `scope_check` (a call decided), `duplex_refused`, `forward_policy_applied`.
+    pub kind: String,
+    /// `allow` or `deny`.
+    pub decision: String,
+    /// A denial's layer: `unauthenticated`, `missing_scope`, `not_accepted`, `rate_limited`, …
+    pub deny_reason: Option<String>,
+    /// The session the call came in on, by a digest of its id (never the id).
+    pub session: Option<String>,
+    /// The callers between the person and this call, by member id (empty: direct).
+    pub chain: Vec<String>,
+    /// The roles the caller's session carried.
+    pub roles: Vec<String>,
+    /// What the method needed: its grant, `@*` when held on everything.
+    pub scope_required: Vec<String>,
+    /// How long the decision took, microseconds.
+    pub latency_us: u64,
+    /// Where the call came from, when known.
+    pub client_ip: Option<String>,
 }
 
 /// One identifying parameter of a call: its name and its value as text.

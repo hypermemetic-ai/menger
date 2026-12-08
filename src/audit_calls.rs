@@ -1,10 +1,20 @@
-//! ACCESS-77: the record of every call, written at the doors that dispatch
-//! one ([`menger_tickets_api::audit`] keeps it).
+//! ACCESS-77: the record of every call — plexus's audit stream
+//! ([`menger_tickets_api::audit::AuditStream`], the service's `AuditSink`),
+//! with what the doors that dispatch a call add to each gate record.
 //!
-//! **The doors.** There is no one point every call passes that menger can
-//! hook: plexus-core routes a call (`DynamicHub::route`) for each transport
-//! itself, and its audit sink is told only of some refusals, best-effort.
-//! So each door menger serves records its own calls:
+//! **The gate record.** plexus-core 0.11's grant gate decides each call and
+//! writes no `AuditRecord` of it (only its R-5 scope gate and its duplex
+//! refusals do, and menger runs neither the one nor, today, a duplex call
+//! whose refusal it would not see here). Nor does it hand a dispatcher the
+//! correlation id of a record it writes. So each door builds the record of
+//! its call's decision in plexus's own shape — the caller, their session and
+//! roles, the method, the scope it needs, the decision and its layer, the
+//! client's address, a fresh correlation id — and hands it to the service's
+//! sink together with what it adds ([`AuditStream::call`]), as one row keyed
+//! by that correlation id. Its decision is the gate's own, asked of the gate
+//! ([`Judge::refusal`]) before the call runs. There is no one point every
+//! call passes that menger can hook: plexus-core routes a call for each
+//! transport itself. So each door menger serves records its own calls:
 //!
 //! - the socket's `menger.call` ([`crate::calls`]) — the app, synapse, and
 //!   `menger mcp` (stdio), which reaches the local menger over its socket;
@@ -33,26 +43,44 @@
 //! counted and logged at error ([`Audit::begin`]).
 
 use menger_tickets_api::access::{view_as_refuses, view_id, VIEW_AS_KEY, VIEW_AS_SIGNED_IN};
-use menger_tickets_api::audit::{self, outcome, Audit, Entry};
+use menger_tickets_api::audit::{self, outcome, AuditStream, Entry};
+use plexus_rpc::auth_core::{AuditDecision, AuditDenyReason, AuditRecord, AuditRecordKind, MethodPath, RoleName, Scope, SessionId, UserId};
 use plexus_rpc::core::plexus::{AuthContext, DynamicHub, PlexusError};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-/// Each service's record, by the service's address (set by the builder).
-fn records() -> &'static Mutex<HashMap<usize, Weak<Audit>>> {
-    static RECORDS: OnceLock<Mutex<HashMap<usize, Weak<Audit>>>> = OnceLock::new();
+/// What ends a view as a member, by its id, when its session signs out
+/// through a door rather than `session.logout` (`auth.logout`).
+pub type EndView = Arc<dyn Fn(String) + Send + Sync>;
+
+#[derive(Clone)]
+struct Kept {
+    stream: Weak<AuditStream>,
+    end_view: Option<EndView>,
+}
+
+/// Each service's audit stream, by the service's address (set by the builder).
+fn records() -> &'static Mutex<HashMap<usize, Kept>> {
+    static RECORDS: OnceLock<Mutex<HashMap<usize, Kept>>> = OnceLock::new();
     RECORDS.get_or_init(Default::default)
 }
 
-/// `service`'s calls are kept in `audit`.
-pub fn keep(service: &Arc<DynamicHub>, audit: &Arc<Audit>) {
-    records().lock().expect("records lock").insert(Arc::as_ptr(service) as usize, Arc::downgrade(audit));
+/// `service`'s calls go to `stream` (the sink it was built with); a view
+/// signed out by `auth.logout` is ended by `end_view`.
+pub fn keep(service: &Arc<DynamicHub>, stream: &Arc<AuditStream>, end_view: Option<EndView>) {
+    records().lock().expect("records lock").insert(Arc::as_ptr(service) as usize, Kept { stream: Arc::downgrade(stream), end_view });
 }
 
-/// The record `service`'s calls are kept in, if any.
-pub fn of(service: &DynamicHub) -> Option<Arc<Audit>> {
-    records().lock().expect("records lock").get(&(service as *const DynamicHub as usize)).and_then(Weak::upgrade)
+fn kept(service: &DynamicHub) -> Option<(Arc<AuditStream>, Option<EndView>)> {
+    let k = records().lock().expect("records lock").get(&(service as *const DynamicHub as usize)).cloned()?;
+    Some((k.stream.upgrade()?, k.end_view))
+}
+
+/// The audit stream `service`'s calls go to, if any.
+pub fn of(service: &DynamicHub) -> Option<Arc<AuditStream>> {
+    kept(service).map(|(s, _)| s)
 }
 
 /// What the record needs of a method: how the gate decides it, and whether it writes.
@@ -91,6 +119,16 @@ impl Judge {
             }
         }
         Self { rules, signed_in }
+    }
+
+    /// What `method` needs, as the gate record says it: its grant, `@*`
+    /// when it is held on everything; nothing for a public method.
+    pub fn scope_required(&self, method: &str) -> Vec<String> {
+        match self.rules.get(method) {
+            Some(r) if r.public => Vec::new(),
+            Some(r) if r.everywhere => vec![format!("{method}@*")],
+            _ => vec![method.to_string()],
+        }
     }
 
     /// Whether `method` writes: a method a viewer does not hold (a schema,
@@ -137,38 +175,83 @@ fn kind_of(e: &PlexusError) -> String {
     item.get("error_kind").or_else(|| item.get("code")).and_then(Value::as_str).unwrap_or("refused").to_string()
 }
 
-/// A call begun on the record: its id, and whether it is still to end.
+/// A call begun on the record: its correlation id, and whether it is still to end.
 pub struct Begun {
-    audit: Arc<Audit>,
-    id: Option<u64>,
+    stream: Arc<AuditStream>,
+    correlation: Option<String>,
     open: bool,
+    /// A view's `auth.logout`: the view it ends once answered.
+    ends_view: Option<(String, EndView)>,
 }
 
 impl Begun {
     /// Says how the call ended (once; a call refused at its start already said).
     pub fn end(self, outcome: &str, kind: Option<String>) {
-        if let (true, Some(id)) = (self.open, self.id) {
-            self.audit.end(id, outcome, kind);
+        if let (true, Some(c)) = (self.open, self.correlation.as_deref()) {
+            self.stream.audit().end(c, outcome, kind);
         }
+        if let (Some((view, end_view)), true) = (self.ends_view, outcome == outcome::ANSWERED) {
+            end_view(view);
+        }
+    }
+}
+
+/// The layer a refusal's kind is, as plexus's record names it.
+fn layer(kind: &str) -> AuditDenyReason {
+    match kind {
+        "unauthenticated" => AuditDenyReason::Unauthenticated,
+        "forbidden" => AuditDenyReason::MissingScope,
+        _ => AuditDenyReason::Other,
+    }
+}
+
+/// plexus's record of `caller`'s call of `method`, decided `refused` (with
+/// its layer) or allowed, in `latency_us`.
+fn gate_record(judge: &Judge, caller: Option<&AuthContext>, method: &str, refused: Option<AuditDenyReason>, latency_us: u64, client_ip: Option<IpAddr>) -> AuditRecord {
+    let signed_in = caller.filter(|a| a.is_authenticated());
+    AuditRecord {
+        timestamp: chrono::Utc::now(),
+        kind: AuditRecordKind::ScopeCheck,
+        originator: signed_in.map(|a| UserId::new(a.user_id.clone())),
+        session_id: signed_in.filter(|a| !a.session_id.is_empty()).map(|a| SessionId::new(a.session_id.clone())),
+        invocation_chain: Vec::new(),
+        roles: caller.map(|a| a.roles.iter().map(RoleName::new).collect()).unwrap_or_default(),
+        method: MethodPath::try_new(method).unwrap_or_else(|_| MethodPath::try_new("unknown.method").expect("a valid path")),
+        scope_required: judge.scope_required(method).into_iter().map(Scope::new).collect(),
+        decision: match refused {
+            Some(reason) => AuditDecision::Deny { reason },
+            None => AuditDecision::Allow,
+        },
+        latency_us,
+        origin: None,
+        client_ip,
+        correlation_id: uuid::Uuid::new_v4(),
+        policy_name: None,
+        derivation: None,
+        caller_ns: None,
     }
 }
 
 /// Puts a call on the record as it begins. `Ok(None)`: no record is kept
 /// here (a menger built without one), and the call goes on. `Err`: it must
 /// be kept and could not be, and the call is refused with this message.
-pub async fn begin(service: &DynamicHub, judge: &Judge, door: &str, caller: Option<&AuthContext>, method: &str, params: &Value) -> Result<Option<Begun>, String> {
+pub async fn begin(service: &DynamicHub, judge: &Judge, door: &str, caller: Option<&AuthContext>, client_ip: Option<IpAddr>, method: &str, params: &Value) -> Result<Option<Begun>, String> {
     let view = caller.and_then(view_id);
-    let Some(audit) = of(service) else {
+    let Some((stream, end_view)) = kept(service) else {
         return match view {
             Some(_) => Err(format!("{method}: a view as a member is recorded, and this menger keeps no record — nothing was done")),
             None => Ok(None),
         };
     };
     let write = judge.writes(method);
+    let started = std::time::Instant::now();
     let viewing = caller.is_some_and(|a| view_as_refuses(a, method, &crate::builder::SIGNED_IN_GRANTS));
     let refused = if viewing { Some("forbidden".to_string()) } else { judge.refusal(service, caller, method, params) };
+    // A view's refused write is the call layer's own rule, not a missing scope.
+    let deny = refused.as_deref().map(|k| if viewing { AuditDenyReason::NotAccepted } else { layer(k) });
+    let record = gate_record(judge, caller, method, deny, started.elapsed().as_micros() as u64, client_ip);
     let entry = Entry {
-        at_ms: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64),
+        at_ms: record.timestamp.timestamp_millis(),
         principal: caller.and_then(|c| c.principal()).map(|p| p.to_string()).unwrap_or_default(),
         acting: caller.filter(|_| view.is_some()).and_then(|c| c.get_metadata_string(VIEW_AS_KEY)),
         view: view.clone(),
@@ -181,14 +264,14 @@ pub async fn begin(service: &DynamicHub, judge: &Judge, door: &str, caller: Opti
         ..Default::default()
     };
     let open = refused.is_none();
-    if view.is_some() || write {
-        match audit.begin_sure(entry).await {
-            Ok(id) => Ok(Some(Begun { audit, id: Some(id), open })),
-            Err(e) => Err(format!("{method}: the call could not be recorded, so it was not run — {e}")),
-        }
-    } else {
-        let id = audit.begin(entry);
-        Ok(Some(Begun { audit, id, open }))
+    let ends_view = match (method, &view, end_view) {
+        ("auth.logout", Some(v), Some(end)) => Some((v.clone(), end)),
+        _ => None,
+    };
+    let sure = view.is_some() || write;
+    match stream.call(record, entry, sure).await {
+        Ok(correlation) => Ok(Some(Begun { stream, correlation, open, ends_view })),
+        Err(e) => Err(format!("{method}: the call could not be recorded, so it was not run — {e}")),
     }
 }
 
@@ -268,7 +351,7 @@ impl Transport for RecordedTransport {
         let name = name.strip_prefix(&format!("{}.", self.service.runtime_namespace())).map(str::to_string).unwrap_or(name);
         Box::pin(async_stream::stream! {
             let judge = self.judge.get_or_init(|| Judge::of(&self.service));
-            let begun = match begin(&self.service, judge, "mcp", self.caller.as_ref(), &name, &params).await {
+            let begun = match begin(&self.service, judge, "mcp", self.caller.as_ref(), None, &name, &params).await {
                 Ok(b) => b,
                 Err(message) => {
                     yield Err(TransportError::protocol(message));

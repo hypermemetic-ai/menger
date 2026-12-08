@@ -3,7 +3,8 @@
      admin who was acting), the door, the method, what it named (a ticket linked by ticket-links),
      and how it ended. Filtered by member (the users page's opaque id, never a principal), method,
      target (anything a call named: a ticket's id finds every call that named it) and time.
-     Anyone else is refused by the gate, and is told so here.
+     Each row is plexus's gate record of the call (its correlation id, session digest and
+     client address on the time's title). Anyone else is refused by the gate, and is told so here.
 
        member — a member's id to begin filtered by (the users page's "All their calls").
        sample — `{ calls: [call…] }` (JSON text): draws them and calls nothing (the sheet). -->
@@ -84,7 +85,7 @@
       <tbody>
         {#each calls as c (c.id)}
           <tr class:refused={c.outcome === "refused"} class:write={c.write}>
-            <td class="al-when">{at(c.at_ms)}</td>
+            <td class="al-when" title={c.gate ? `correlation ${c.gate.correlation_id}${c.gate.session ? " · session " + c.gate.session : ""}${c.gate.client_ip ? " · from " + c.gate.client_ip : ""}` : ""} data-correlation={c.gate?.correlation_id}>{at(c.at_ms)}</td>
             <td>{c.name}{#if c.acting}<span class="al-acting"> — viewed by {c.acting}</span>{/if}</td>
             <td><code>{c.method}</code>{#if c.door !== "socket"} <span class="al-door">{c.door}</span>{/if}</td>
             <td>{#each c.named as n, i}{#if i}, {/if}{#if place(n)}<a href={place(n)}>{n.value}</a>{:else}<span title={n.name}>{n.value}</span>{/if}{/each}</td>

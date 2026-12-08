@@ -4,7 +4,7 @@ use menger_tickets_api::access::Access;
 // board is the organization's whole set).
 use menger_tickets_api::{MembersActivation, OrgsActivation, ProviderOffer, SessionActivation, TicketsActivation};
 // ACCESS-77: the record of every call, and the views as a member read from it.
-use menger_tickets_api::{audit::Audit, AuditActivation, ViewsActivation};
+use menger_tickets_api::{audit::{Audit, AuditStream}, AuditActivation, ViewsActivation};
 use plexus_ui_service::{Compiler, Signers, UiActivation, UiStore, DEFAULT_CHANNEL, UI_DB_FILE};
 // V2-24: the media service — a service of v2's own, its file its own, the
 // ticket's permit asked of `tickets` through the seam.
@@ -928,7 +928,11 @@ where
     let retention = AUDIT_RETENTION_DAYS.load(std::sync::atomic::Ordering::Relaxed);
     let audit = Audit::open(&audit_path, retention).map_err(|e| anyhow::anyhow!("{}: {e}", audit_path.display()))?;
     tracing::info!("record of calls: {} (reads kept {retention} days)", audit_path.display());
+    // The service's audit sink: plexus's stream of gate records, traced on
+    // `plexus::audit` as before and kept in that file (menger_tickets_api::audit::AuditStream).
+    let audit_stream = AuditStream::new(Arc::clone(&audit));
     let mut service = DynamicHub::new("menger")
+        .with_audit_sink(audit_stream.clone())
         .register(tickets)
         .register(ui)
         .register(media)
@@ -946,7 +950,7 @@ where
         .register(ViewsActivation::new(Arc::clone(&store), access.clone(), Some(Arc::clone(&audit))))
         // IDENTITY-37: a signed-out connection is `anonymous` to whoami too.
         // ACCESS-77: over the store, whose members `session.view_as` finds.
-        .register(SessionActivation::offering(offers, access.clone()).over(store));
+        .register(SessionActivation::offering(offers, access.clone()).over(Arc::clone(&store)));
     // POLYGLOT-5: each `--child`, mounted like any activation — before the
     // gate, so its roles are in `declared_roles` and the book seeds them.
     for child in children {
@@ -970,7 +974,19 @@ where
     book.seed(service.declared_roles());
     let service = Arc::new(service);
     // ACCESS-77: the doors find the record by the service (crate::audit_calls).
-    crate::audit_calls::keep(&service, &audit);
+    // A view signed out by `auth.logout` (plexus-core's own method) ends as
+    // `session.logout` ends it.
+    let ender = Arc::clone(&store);
+    let end_view: crate::audit_calls::EndView = Arc::new(move |view: String| {
+        let store = Arc::clone(&ender);
+        tokio::spawn(async move {
+            let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+            if let Err(e) = store.end_view(&view, at).await {
+                tracing::error!(target: "menger::view_as", view, "a view signed out by auth.logout was not marked exited: {e}");
+            }
+        });
+    });
+    crate::audit_calls::keep(&service, &audit_stream, Some(end_view));
     // UI-7, FRAME-5: the ui service asks the services a manifest names
     // (`tickets`) through this service, as the server's own caller (its full
     // view, whoever pushes).
