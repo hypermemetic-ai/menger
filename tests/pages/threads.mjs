@@ -88,6 +88,21 @@ export default async ({ test, assert, eventually, sy, openPage }) => {
       const conversation=page.locator("[data-thread-conversation]");
       await conversation.getByText(first.text,{exact:true}).last().waitFor();
       assert(page.url().includes("#/threads?thread="+first.id),"opens within Threads");
+      for (const width of [1440,390]) {
+        await page.setViewportSize({width,height:844});
+        const dock=await conversation.evaluate(async el=>{
+          const form=el.querySelector("form"), pane=el.querySelector(".scroll");
+          const gap=()=>el.closest(".workspace").getBoundingClientRect().bottom-form.getBoundingClientRect().bottom;
+          const before=gap(), filler=document.createElement("div");
+          filler.style.minHeight="3000px";pane.querySelector(".transcript").append(filler);
+          pane.scrollTop=700;
+          await new Promise(requestAnimationFrame);
+          const after=gap(), scrolled=pane.scrollTop;filler.remove();
+          return {before,after,scrolled};
+        });
+        assert(dock.before>=0 && dock.before<=16 && Math.abs(dock.after-dock.before)<=1 && dock.scrolled>=699,
+          `composer stays docked for short and scrolling conversations at ${width}px: ${JSON.stringify(dock)}`);
+      }
       const more=page.locator("[data-action='pages.open']");
       const bar=page.locator("[data-surface=app-top]");
       const bounds=await directory.boundingBox(), nav=await bar.boundingBox();
