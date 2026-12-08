@@ -170,6 +170,7 @@
   import TicketFamily from "plexus-ui:ticket-family";
   import QueuePage from "plexus-ui:queue-page";
   import PageQueue from "plexus-ui:page-queue";
+  import ThreadConversation from "plexus-ui:thread-conversation";
   import PageThreads from "plexus-ui:page-threads";
   import NoteDiscussionIndex from "plexus-ui:note-discussion-index";
   import CommentPin from "plexus-ui:comment-pin";
@@ -469,6 +470,7 @@
       ["page-t-key", PageTKey, (t) => ({ key: t }), [], {}, true],
       ["page-named", PageNamed, ID, [], {}, true],
       ["page-queue", PageQueue, F, [], {}, true],
+      ["thread-conversation", ThreadConversation, F, [], {}, true],
       ["page-threads", PageThreads, F, ["hover", "focus"], {}, true],
       ["page-new", PageNew, (t) => ({ parent: t }), [], {}, true],
       ["page-search", PageSearch, (t) => ({ q: t }), [], { empty: { q: "zzqqxxjj" } }, true],
