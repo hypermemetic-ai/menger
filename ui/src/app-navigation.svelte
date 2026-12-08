@@ -122,11 +122,32 @@
     addEventListener("pointerdown", away, true);
     return () => removeEventListener("pointerdown", away, true);
   });
-  const enc = (t) => t.trim().replaceAll("%", "%25").replaceAll("/", "%2F").replaceAll("#", "%23");
-  function searched(ev) {
-    if (ev.key !== "Enter") return;
-    const t = enc(ev.currentTarget.value);
-    if (t !== "") navigate("#/search/" + t + (filter ? "/f/" + enc(filter) : ""));
+  let searchField=$state(), openingSearch=false;
+  function syncSearch() {
+    const match=/^#\/search(?:\/([^/?#]+))?/.exec(hash);
+    if(!searchField)return;
+    if(match && openingSearch){openingSearch=false;return;}
+    try { searchField.value=decodeURIComponent(match?.[1] ?? ""); } catch { searchField.value=""; }
+  }
+  $effect(syncSearch);
+  $effect(()=>{
+    if(embedded)return;
+    const change=e=>{if(searchField && document.activeElement!==searchField)searchField.value=e.detail;};
+    window.addEventListener("menger:search-page",change);
+    return ()=>window.removeEventListener("menger:search-page",change);
+  });
+  function openSearch() {
+    if(!/^#\/search(?:[/?]|$)/.test(hash)){openingSearch=true;navigate("#/search");}
+  }
+  function searchInput(e) {
+    if(!embedded)window.dispatchEvent(new CustomEvent("menger:search-nav",{detail:e.currentTarget.value}));
+  }
+  function searched(e) {
+    if(e.key!=="Enter" || e.isComposing)return;
+    e.preventDefault();
+    const value=e.currentTarget.value.trim();
+    if(embedded)navigate(value ? "#/search/"+encodeURIComponent(value) : "#/search");
+    else document.querySelector("[data-place=page] [data-palette-input]")?.focus();
   }
 
 </script>
@@ -139,7 +160,7 @@
   </div>
   {#if organization}<div class="top-org">{@render organization()}</div>{/if}
   {#if available("#/search")}<div class="top-search" data-form="search" role="search">
-    <input type="search" name="q" placeholder="search titles and bodies" aria-label="search" spellcheck="false" autocomplete="off" onkeydown={searched}/>
+    <input type="search" name="q" placeholder="search titles and bodies" aria-label="search" spellcheck="false" autocomplete="off" bind:this={searchField} onfocus={openSearch} oninput={searchInput} onkeydown={searched}/>
   </div>
   {/if}
   <nav class="side-main" aria-label="Main" bind:this={sideNav}>
@@ -262,7 +283,8 @@
     .side-link, .top-pages-toggle { height: 46px; justify-content: center; gap: 0; padding: 0; }
     .side-link span, .top-pages-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .side-link[href="#/threads"], .side-link[href="#/search"], .side-link[href="#/studio"] { display: none; }
-    .side-main { align-items:center; }
+    .side-main { align-items:center; -webkit-tap-highlight-color:transparent; }
+    .side-link:active,.top-pages-toggle:active { transform:none; }
     .side-mark { pointer-events:none; left:0; top:2px; width:min(18%,68px); height:44px; margin:0; border-radius:24px; background:var(--hover); }
     .side-link,.top-pages-toggle { border-radius:24px; }
     .top-pages-toggle { width:100%; }

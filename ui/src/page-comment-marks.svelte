@@ -14,6 +14,7 @@
   }
 </script>
 <script>
+  import Source from "./comment-source.svelte";
   import {bus,markdown} from "plexus-ui/host";
   import {mediaLinks} from "./body-blocks.svelte";
   import Files,{commentUploads,fileEvents,appendFile} from "./comment-files.svelte";
@@ -82,7 +83,7 @@
       if(!active)return;
       if(legacy) {
         const t=rows.find(e=>e.thread?.thread===legacy.thread)?.thread;
-        current=t ? {id,by:t.by,text:t.question} : null;
+        current=t ? {id,by:t.by,text:t.question,quote:t.quote} : null;
         messages=(t?.replies ?? []).map(r=>({by:r.by,text:r.body}));
       } else {
         current=rows.find(e=>e.thread)?.thread ?? null;
@@ -174,6 +175,7 @@
     style:--x={(panelAt?.x ?? origin?.x ?? innerWidth-372)+"px"} style:--y={(panelAt?.y ?? origin?.y ?? 12)+"px"} role="dialog" aria-label="Comment thread" data-page-thread>
     <header use:panelDrag tabindex="0" role="group" aria-label="Move comment thread with Alt and arrow keys"><strong>Comment thread</strong><a class="thread-link" href={threadPage(selection?.note ? passageKey(selection.note,selection.thread) : discussion)}>Open in Threads</a><button type="button" onclick={close} aria-label="Close thread">×</button></header>
     {#if current}
+      <Source anchor={current.anchor} quote={current.quote ?? ""}/>
       <article><small>{current.by}</small><div>{@html markdown(mediaLinks(current.text))}</div></article>
       {#each messages as m}<article><small>{m.by}</small><div>{@html markdown(mediaLinks(m.text))}</div></article>{/each}
       <form use:fileEvents={addFiles} onsubmit={e=>{e.preventDefault();send();}}>
