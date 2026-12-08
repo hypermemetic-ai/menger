@@ -5,7 +5,7 @@
 <script>
   import { tick } from "svelte";
   let { route=$bindable("#/"), here="board", filter=null, pages=[], embedded=false,
-    onnavigate, keys, thin=false, onfold, typing=false, tree=false, ontickets, onnotes,
+    onnavigate, keys, thin=false, onfold, typing=false, tree=false, ontickets, onnotes, onthreads, threadsExpanded,
     organization, tools, accessories, children }=$props();
   const uid=$props.id();
   const listId=$derived(embedded ? uid+"-pages" : "top-pages-list");
@@ -145,7 +145,7 @@
     {#if available("#/board")}<a class="side-link" href="#/board" aria-expanded={onTickets && ontickets ? tree : undefined} onclick={(e) => { if (onTickets && ontickets && plain(e)) { e.preventDefault(); ontickets(); } }} aria-current={/^#\/(board|f|ticket|t)\b/.test(hash) ? "page" : undefined} title={folded ? "Tickets" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Tickets</span></a>{/if}
     {#if available("#/")}<a class="side-link" href="#/" onclick={(e) => { if (/^#\/note\b/.test(hash) && onnotes && plain(e)) { e.preventDefault(); onnotes(); } }} aria-current={hash === "#/" || /^#\/(note|edit|doc)\b/.test(hash) ? "page" : undefined} title={folded ? "Notes" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg><span>Notes</span></a>{/if}
     {#if available("#/queue")}<a class="side-link" href="#/queue" aria-current={hash === "#/queue" || hash.startsWith("#/queue") ? "page" : undefined} title={folded ? "Queue" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Queue</span></a>{/if}
-    {#if available("#/threads")}<a class="side-link" href="#/threads" aria-current={/^#\/threads\b/.test(hash) ? "page" : undefined} title={folded ? "Threads" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v10H9l-5 4zM10 18h7l3 3v-5M8 9h8"/></svg><span>Threads</span></a>{/if}
+    {#if available("#/threads")}<a class="side-link" href="#/threads" aria-expanded={/^#\/threads\b/.test(hash) ? threadsExpanded : undefined} onclick={(e) => { if (/^#\/threads\b/.test(hash) && onthreads && threadsExpanded != null && plain(e)) { e.preventDefault(); onthreads(); } }} aria-current={/^#\/threads\b/.test(hash) ? "page" : undefined} title={folded ? "Threads" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v10H9l-5 4zM10 18h7l3 3v-5M8 9h8"/></svg><span>Threads</span></a>{/if}
     {#if available("#/search")}<a class="side-link" href="#/search" aria-current={hash === "#/search" || hash.startsWith("#/search") ? "page" : undefined} title={folded ? "Search" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5"/></svg><span>Search</span></a>{/if}
     {#if available("#/studio")}<a class="side-link" href="#/studio" aria-current={hash === "#/studio" || hash.startsWith("#/studio") ? "page" : undefined} title={folded ? "Studio" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z"/></svg><span>Studio</span></a>{/if}
   <nav class="top-pages" aria-label="pages" data-pages>
