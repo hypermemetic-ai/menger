@@ -239,7 +239,8 @@
   import { tick, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import ConfirmContent, { positionOf } from "./confirm-content.svelte";
-  import Files, { commentUploads, appendFile, fileEvents } from "./comment-files.svelte";
+  import { commentUploads, appendFile } from "./comment-files.svelte";
+  import CommentComposer from "./comment-composer.svelte";
   import Thread from "plexus-ui:comment-thread";
   // `seats`: how many pages this reader may have loaded at once. The note's page says it (it reads
   // members.mine; this component calls only what an editor holds on `*`, so it can be authored).
@@ -571,14 +572,13 @@
     const target=draft;
     if (target) uploads.add(target,files,{note},link=>{ target.text=appendFile(target.text,link); });
   }
-  function editDraft(event) {
-    if (draft) draft.text = event.currentTarget.value;
+  function editDraft(value) {
+    if (draft) draft.text = value;
   }
   async function saveComment() {
     const held = draft, text = held?.text.trim();
-    if (uploads.sending.has(held)) return;
+    if (!text || uploads.sending.has(held)) return;
     draft = null;
-    if (!text) return;
     const id = crypto.randomUUID().slice(0,13);
     const patch = {[commentPrefix+id]:{text,x:held.x,y:held.y,frame:held.frame,at:Date.now(),...signed,
       ...(held.el ? {el:held.el,box:held.box} : {}), ...(held.mark ? {mark:held.mark} : {})}};
@@ -723,10 +723,6 @@
       }
     }
   });
-  function draftKey(e) {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveComment(); }
-  }
-  const focusNow = node => { node.focus({preventScroll:true}); };
   // Where each comment's element is now, in its page's pixels: found again by its path while the
   // page is on the route it was on. `null`: not on the page now. Not in the map: its page is not loaded.
   let boxes = $state.raw(new Map()), found = "";
@@ -980,9 +976,7 @@
   .pin { position:absolute; display:flex; align-items:flex-start; gap:6px; width:max-content; max-width:240px; padding:5px 7px; transform-origin:0 0; font:13px/1.35 var(--font-text); color:var(--ink); background:var(--card); border:1px solid var(--ink); border-radius:var(--radius-sm); cursor:default; }
   .pin b { flex:none; min-width:1.5em; padding:0 3px; text-align:center; font:12px/1.5 var(--mono); color:var(--bg); background:var(--ink); border-radius:var(--radius-sm); }
   .pin .words { min-width:0; overflow-wrap:anywhere; }
-  [data-comment-draft] textarea { box-sizing:border-box; width:100%; min-width:0; max-width:100%; }
-  .phone-draft { flex-wrap:wrap; }
-  .phone-draft small { flex-basis:100%; order:1; overflow-wrap:anywhere; }
+  .pin[data-comment-draft] { box-sizing:border-box; width:240px; }
   .pin .said { white-space:pre-wrap; }
   /* A closed pin: one size, whatever it holds. */
   .pin.closed { box-sizing:border-box; align-items:center; width:176px; max-width:none; height:28px; padding:0 6px; overflow:hidden; cursor:pointer; user-select:none; }
@@ -1018,7 +1012,6 @@
     .pin.closed::after { content:none; }
     .phone-draft { position:absolute; z-index:4; right:8px; display:flex; background:var(--card);
       border:1px solid var(--line); border-radius:var(--radius); }
-    .phone-draft textarea { flex:1; padding:8px; min-width:0; color:var(--ink); background:var(--bg); }
     .waiting { display:grid; place-items:center; color:var(--muted); }
     .waiting small { font:12px var(--mono); white-space:nowrap; }
     .page-list { width:6.3em; }
@@ -1048,17 +1041,14 @@
   <a href={"/app/"+f.route} target="_blank" rel="noopener" aria-label="Open in tab" title="Open in tab">↗</a>
   <button title="Remove frame" aria-label="Remove frame" type="button" onclick={e=>frameAction("remove",f,e.currentTarget)}>×</button>
 {/snippet}
-{#snippet uploadStatus()}
-  {#if uploads.sending.has(draft)}<small role="status">Sending {uploads.sending.get(draft)}…</small>{/if}
-  {#if uploads.errors.has(draft)}<small role="alert">{uploads.errors.get(draft)}</small>{/if}
-{/snippet}
 {#snippet composer()}
   {@const f = draft.box ? frames.find(f=>f.id===draft.frame) : null}
   {@const ring = f ? outlined(f,Math.max(0,draft.box[0]),Math.max(0,draft.box[1]),Math.min(f.w,draft.box[0]+draft.box[2]),Math.min(f.h,draft.box[1]+draft.box[3])) : null}
   {#if ring}<div class="target" data-comment-target="draft" style:left={ring[0]+'px'} style:top={ring[1]+'px'} style:width={ring[2]+'px'} style:height={ring[3]+'px'} style:z-index={layers.top}></div>{/if}
   {@const left = flipped((frames.find(f=>f.id===draft.frame)?.x ?? 0)+draft.x)}
-  <div class="pin" use:fileEvents={addFiles} data-comment-draft data-flipped={left ? "" : undefined} style:left={draft.x+'px'} style:top={draft.y+'px'} style:z-index={layers.top} style:transform={'scale('+1/view.zoom+')'+(left ? ' translateX(-100%)' : '')}>
-    <Files choose={addFiles}/><span class="words"><textarea rows="2" aria-label="Comment" placeholder="Comment, then enter" value={draft?.text ?? ""} oninput={editDraft} onkeydown={draftKey} use:focusNow></textarea>{@render uploadStatus()}{#if draft.el}<small data-comment-on>on {on(draft.el)}</small>{/if}</span>
+  <div class="pin" data-comment-draft data-flipped={left ? "" : undefined} style:left={draft.x+'px'} style:top={draft.y+'px'} style:z-index={layers.top} style:transform={'scale('+1/view.zoom+')'+(left ? ' translateX(-100%)' : '')}>
+    <CommentComposer value={draft.text} edit={editDraft} send={saveComment} choose={addFiles}
+      sending={uploads.sending.get(draft)} issue={uploads.errors.get(draft)} about={draft.el ? on(draft.el) : ""}/>
   </div>
 {/snippet}
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1106,12 +1096,9 @@
     {#if !phone && draft && draft.frame==null}{@render composer()}{/if}
   </div>
   {#if phone && draft}
-    <div class="phone-draft" use:fileEvents={addFiles} data-comment-draft>
-      <Files choose={addFiles}/>
-      <textarea rows="1" aria-label="Comment" placeholder="Write a comment" value={draft?.text ?? ""} oninput={editDraft} onkeydown={draftKey} use:focusNow></textarea>
-      {@render uploadStatus()}
-      <button type="button" disabled={!draft.text.trim() || uploads.sending.has(draft)} onclick={saveComment}>Pin</button>
-      <button type="button" aria-label="Cancel comment" onclick={()=>draft=null}>×</button>
+    <div class="phone-draft" data-comment-draft>
+      <CommentComposer value={draft.text} edit={editDraft} send={saveComment} choose={addFiles}
+        sending={uploads.sending.get(draft)} issue={uploads.errors.get(draft)} cancel={()=>draft=null}/>
     </div>
   {/if}
   {#if opened}

@@ -148,6 +148,13 @@ export default async function(ctx) {
       await action.click();
       const pageDraft = article.locator("[data-comment-draft] textarea");
       await pageDraft.fill("Frame review");
+      await pageDraft.evaluate(el=>el.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",isComposing:true,bubbles:true,cancelable:true})));
+      assert(await pageDraft.inputValue()==="Frame review","IME Enter does not pin composing text");
+      const controls=article.locator("[data-comment-draft] [data-comment-composer]");
+      assert(await controls.evaluate(el=>{
+        const a=el.querySelector("[data-chat-file]").getBoundingClientRect(), b=el.querySelector("[data-comment-post]").getBoundingClientRect();
+        return Math.abs((a.top+a.bottom)-(b.top+b.bottom))<4;
+      }),"the canvas's attachment and Post controls share a row");
       await pageDraft.evaluate(field=>{
         const files=new DataTransfer();
         const png=Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="),c=>c.charCodeAt(0));
@@ -172,7 +179,7 @@ export default async function(ctx) {
       await action.click();
       const deskDraft = world.locator(":scope > [data-comment-draft] textarea");
       await deskDraft.fill("Desk review");
-      await deskDraft.press("Enter");
+      await world.locator(":scope > [data-comment-draft] [data-comment-post]").click();
       await eventually("the desk comment kept its location before the pan", () =>
         Object.values(props(id)).some(c => c?.text === "Desk review" && c.frame === null &&
           Math.abs(c.x-(desk.x+x-before.x)) <= 1 && Math.abs(c.y-(desk.y+y-before.y)) <= 1));

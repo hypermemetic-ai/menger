@@ -273,6 +273,68 @@ export default async (ctx) => {
     } finally { await context.close(); }
   });
 
+  for (const width of [1440,390]) await test("page_comment_composer_posts_once_"+width, async()=>{
+    const {page,context}=await open("#/board");
+    try {
+      await page.setViewportSize({width,height:844});
+      await page.locator(".board-head").first().click({button:"right"});
+      await menu(page).getByRole("menuitem",{name:"Add comment…"}).click();
+      const composer=menu(page).locator("[data-comment-composer]");
+      const field=composer.locator("textarea"), post=composer.getByRole("button",{name:"Post comment"});
+      const from=(await sentCalls(page)).length;
+      assert(await post.isDisabled(),"blank disabled");
+      await field.press("Enter");
+      assert((await setCalls(page,from,"threads.create")).length===0,"blank Enter posts nothing");
+      assert(await field.evaluate(el=>document.activeElement===el),"the draft gets focus");
+      await field.fill("First line");
+      await field.press("Shift+Enter");
+      await field.pressSequentially("Second line");
+      assert(await field.inputValue()==="First line\nSecond line","Shift+Enter preserves a newline");
+      await field.evaluate(el=>el.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",isComposing:true,bubbles:true,cancelable:true})));
+      assert((await setCalls(page,from,"threads.create")).length===0,"IME Enter posts nothing");
+      const positions=await composer.evaluate(el=>{
+        const a=el.querySelector("[data-chat-file]").getBoundingClientRect(), b=el.querySelector("[data-comment-post]").getBoundingClientRect();
+        return {sameLine:Math.abs((a.top+a.bottom)-(b.top+b.bottom))<4, fits:el.scrollWidth<=el.clientWidth};
+      });
+      assert(positions.sameLine && positions.fits && await inside(page),"attachment and Post share a line inside the menu");
+      await page.evaluate(()=>{
+        const send=WebSocket.prototype.send, held=[];
+        WebSocket.prototype.send=function(data){
+          if(typeof data==="string" && (data.includes('"media.put"') || data.includes('"threads.create"')))held.push([this,data]);
+          else send.call(this,data);
+        };
+        window.commentHeld=held;
+        window.releaseComment=method=>{
+          for(const [socket,data] of held.splice(0).filter((v)=>v[1].includes('"'+method+'"')))send.call(socket,data);
+        };
+      });
+      await field.evaluate(el=>{
+        const files=new DataTransfer(), png=Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="),c=>c.charCodeAt(0));
+        files.items.add(new File([png],"paste.png",{type:"image/png"}));
+        el.dispatchEvent(new ClipboardEvent("paste",{clipboardData:files,bubbles:true,cancelable:true}));
+      });
+      await composer.getByRole("status").waitFor();
+      assert(await post.isDisabled(),"an upload blocks Post");
+      await field.press("Enter");
+      assert(await page.evaluate(()=>window.commentHeld.every(([,d])=>!d.includes('"threads.create"'))),"upload-in-flight Enter posts nothing");
+      await page.evaluate(()=>releaseComment("media.put"));
+      await eventually("pasted image is in the draft",async()=>/!\[paste\]\(media:[0-9a-f]{64}\)/.test(await field.inputValue()));
+      const text=(await field.inputValue()).trim();
+      if(width===390)await post.click();else await field.press("Enter");
+      await eventually("post request held",()=>page.evaluate(()=>commentHeld.some(([,d])=>d.includes('"threads.create"'))));
+      assert(await post.isDisabled(),"a pending send disables the pointer action");
+      await field.press("Enter");
+      assert(await page.evaluate(()=>commentHeld.filter(([,d])=>d.includes('"threads.create"')).length===1),"repeat Enter cannot produce a second write");
+      await page.evaluate(()=>releaseComment("threads.create"));
+      await menu(page).waitFor({state:"detached"});
+      const writes=await setCalls(page,from,"threads.create");
+      assert(writes.length===1 && writes[0].params.text===text,"first message and attachment are written once");
+      const thread=sy("threads","list","--route",writes[0].params.anchor.route).find(e=>e.thread?.text===text)?.thread;
+      assert(thread,"the same text is stored");
+      sy("threads","resolve","--id",thread.id);
+    } finally {await context.close();}
+  });
+
   await test("the_page_menu_restores_a_thread_at_the_clicked_element", async () => {
     const { page, context } = await open("#/board");
     try {

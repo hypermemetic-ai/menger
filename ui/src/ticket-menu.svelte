@@ -298,7 +298,8 @@
 
 <script>
   import PageMarks,{pageAnchor,watchMarkPreference,setMarkPreference} from "./page-comment-marks.svelte";
-  import Files, {commentUploads, appendFile, fileEvents} from "./comment-files.svelte";
+  import {commentUploads, appendFile} from "./comment-files.svelte";
+  import CommentComposer from "./comment-composer.svelte";
   import { appControls } from "./app-frame.svelte";
   import { tick } from "svelte";
   import { bus, live } from "plexus-ui/host";
@@ -308,11 +309,11 @@
   const b = bus();
   const organization = activeOrg(b);
   let draft = $state("");
-  let commentField;
+  let commentPosting = $state(null);
   const uploads=commentUploads(params=>b.call("media.put",params));
   function addFiles(files) {
     const entry=at?.page?.comment;
-    if (!entry) return;
+    if (!entry || commentPosting === entry) return;
     const owner=at.ref ? {ticket:at.ref} : entry.noteId ? {note:entry.noteId} : {};
     uploads.add(entry,files,owner,(link,hash)=>{
       if (at?.page?.comment===entry) {draft=appendFile(draft,link); entry.files.push(hash);}
@@ -614,26 +615,31 @@
     group = "comment";
     await tick();
     place();
-    commentField?.focus({ preventScroll: true });
+    box?.querySelector("[data-comment-composer] textarea")?.focus({ preventScroll: true });
   }
 
-  async function postComment(e) {
-    e.preventDefault();
-    const text = draft.trim();
-    if (!text || said?.asking || uploads.sending.has(at?.page?.comment)) return;
-    const entry=at.page.comment;
-    if(!entry.saved){
-      const args={anchor:entry.anchor,text,org:organization.name || null};
-      if(at.ref) args.ticket=t?.id || at.ref;
-      else if(entry.noteId) args.note=entry.noteId;
-      const result=await write(b.call("threads.create",args));
-      if(!result)return;
-      entry.saved=first(result,"thread")?.thread;
-      if(!entry.saved){said={refused:"The service did not return the new thread."};return;}
-    }
-    for(const hash of entry.files) if(!await write(b.call("media.attach",{thread:entry.saved.id,hash})))return;
-    window.dispatchEvent(new CustomEvent("menger:page-comment",{detail:entry.saved}));
-    close(true);
+  async function postComment() {
+    const text = draft.trim(), entry=at?.page?.comment;
+    if (!entry || !text || said?.asking || commentPosting === entry || uploads.sending.has(entry) ||
+        ((at.ref || !entry.noteId) && organization.name === undefined)) return;
+    commentPosting = entry;
+    try {
+      if(!entry.saved){
+        const args={anchor:entry.anchor,text,org:organization.name || null};
+        if(at.ref) args.ticket=t?.id || at.ref;
+        else if(entry.noteId) args.note=entry.noteId;
+        const result=await write(b.call("threads.create",args));
+        if(!result)return;
+        entry.saved=first(result,"thread")?.thread;
+        if(!entry.saved){said={refused:"The service did not return the new thread."};return;}
+      }
+      for(const hash of entry.files) if(!await write(b.call("media.attach",{thread:entry.saved.id,hash})))return;
+      if(at?.page?.comment !== entry)return;
+      window.dispatchEvent(new CustomEvent("menger:page-comment",{detail:entry.saved}));
+      close(true);
+    } catch(e) {
+      if(at?.page?.comment === entry)said={refused:e.message || "Could not post this comment."};
+    } finally { if(commentPosting === entry)commentPosting=null; }
   }
 
   // The keys, the menu's alone while it is open.
@@ -845,15 +851,12 @@
       <div class="tm-grp" role="group" aria-label="Comments" data-menu-part="comments">
         <button type="button" class="tm-item" role="menuitem" data-menu-item="comment" onclick={startComment}>Add comment…</button>
         {#if group === "comment"}
-          <form class="tm-comment" use:fileEvents={addFiles} onsubmit={postComment}>
-            <label>{at.page.comment?.noteId && !at.ref ? "Comment on this note" : "Comment on this page"}
-              <textarea class="tm-in" bind:this={commentField} bind:value={draft} required></textarea>
-            </label>
-            <Files choose={addFiles}/>
-            {#if uploads.sending.has(at.page.comment)}<small role="status">Sending {uploads.sending.get(at.page.comment)}…</small>{/if}
-            {#if uploads.errors.has(at.page.comment)}<small role="alert">{uploads.errors.get(at.page.comment)}</small>{/if}
-            <button type="submit" class="tm-item" disabled={!!said?.asking || uploads.sending.has(at.page.comment) || !draft.trim() || ((at.ref || !at.page.comment?.noteId) && organization.name === undefined)}>Post comment</button>
-          </form>
+          <div class="tm-comment">
+            <CommentComposer value={draft} edit={value=>draft=value} send={postComment} choose={addFiles}
+              label={at.page.comment?.noteId && !at.ref ? "Comment on this note" : "Comment on this page"}
+              sending={uploads.sending.get(at.page.comment)} issue={uploads.errors.get(at.page.comment)}
+              disabled={!!said?.asking || commentPosting === at.page.comment || ((at.ref || !at.page.comment?.noteId) && organization.name === undefined)}/>
+          </div>
         {/if}
       </div>
     {/if}
@@ -917,8 +920,6 @@
   .tm-in { margin: 3px 0 3px 8px; padding: 3px 6px; font: inherit; font-size: 13px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
   .tm-in:focus-visible, .tm-in:global([data-sheet~=focus]) { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
   .tm-comment { box-sizing:border-box; display:grid; gap:4px; min-width:0; max-width:100%; padding:4px; overflow-wrap:anywhere; }
-  .tm-comment label { min-width:0; }
-  .tm-comment textarea.tm-in { display:block; box-sizing:border-box; width:100%; min-width:0; max-width:100%; max-height:40dvh; resize:vertical; margin:4px 0; }
   .tm-grp { display: flex; flex-direction: column; }
   .tm-grp:not(:first-child) { margin-top: 4px; padding-top: 4px; border-top: var(--border) solid var(--line); }
   .tm-rule { height: 0; margin: 4px 2px; border-top: var(--border) solid var(--line); }

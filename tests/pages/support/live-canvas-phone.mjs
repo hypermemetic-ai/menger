@@ -158,7 +158,7 @@ export async function phoneCanvas(ctx, {make, patch, props, cell, shot}) {
       assert(await p.locator("[data-comment-draft]").count()===0,"a drag in Comment never pins");
       await p.touchscreen.tap(86,y);
       const field=p.getByRole("textbox",{name:"Comment"}); await field.fill("Keep this alignment");
-      await p.getByRole("button",{name:"Pin",exact:true}).tap();
+      await p.getByRole("button",{name:"Post comment",exact:true}).tap();
       await eventually("pin at the touched place",async()=>{
         const pin=p.getByRole("button",{name:/Pinned comment.*Keep this alignment/});
         const box=await pin.boundingBox();return box && Math.abs(box.x-86)<2 && Math.abs(box.y-y)<2;
