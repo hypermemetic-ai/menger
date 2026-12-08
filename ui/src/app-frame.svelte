@@ -35,6 +35,7 @@
     "#/new": "page-new",
     "#/new/:parent": "page-new",
     "#/queue": "page-queue",
+    "#/threads": "page-threads",
     "#/ready": "page-ready",
     "#/ready/:filter": "page-ready",
     "#/gantt": "page-gantt",

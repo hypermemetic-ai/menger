@@ -60,7 +60,7 @@
 <script module>
   export const uses = ["tickets.get", "tickets.may", "auth.requires", "auth.whoami",
     "tickets.set_status", "tickets.set_kind", "tickets.label", "tickets.archive", "tickets.restore",
-    "ui.slots.list", "ui.slots.clear", "ui.history", "notes.ask", "notes.create"];
+    "ui.slots.list", "ui.slots.clear", "ui.history", "threads.create", "media.put", "media.attach"];
 
   /** The statuses a ticket is set to (set_status's values; a doc's `Doc` is never set). No shared list
    *  is exported in ui/src: ticket-actions, ticket-head and bulk-bar keep their own. */
@@ -240,7 +240,8 @@
     const h = shareOf(window);
     h.heard.push(heard);
     join(h);
-    return () => { h.heard.splice(h.heard.indexOf(heard), 1); leave(h); };
+    window.dispatchEvent(new Event("menger:menu-host"));
+    return () => { h.heard.splice(h.heard.indexOf(heard),1); leave(h); window.dispatchEvent(new Event("menger:menu-host")); };
   }
 
   /** A point in `win`'s viewport, in this window's: through each frame between, its place and its scale
@@ -296,6 +297,9 @@
 </script>
 
 <script>
+  import PageMarks,{pageAnchor,watchMarkPreference,setMarkPreference} from "./page-comment-marks.svelte";
+  import {commentUploads, appendFile} from "./comment-files.svelte";
+  import CommentComposer from "./comment-composer.svelte";
   import { appControls } from "./app-frame.svelte";
   import { tick } from "svelte";
   import { bus, live } from "plexus-ui/host";
@@ -305,8 +309,19 @@
   const b = bus();
   const organization = activeOrg(b);
   let draft = $state("");
-  let commentField;
+  let commentPosting = $state(null);
+  const uploads=commentUploads(params=>b.call("media.put",params));
+  function addFiles(files) {
+    const entry=at?.page?.comment;
+    if (!entry || commentPosting === entry) return;
+    const owner=at.ref ? {ticket:at.ref} : entry.noteId ? {note:entry.noteId} : {};
+    uploads.add(entry,files,owner,(link,hash)=>{
+      if (at?.page?.comment===entry) {draft=appendFile(draft,link); entry.files.push(hash);}
+    });
+  }
   const onApp = appControls();
+  let marksVisible=$state(true);
+  $effect(()=>watchMarkPreference(value=>marksVisible=value));
 
   // Who may put a section back: ui.slots.set's roles, held on `*` — known before a right click, so a
   // right click with nothing else to offer is the browser's at once.
@@ -440,8 +455,8 @@
     if (e.shiftKey && e.button === 2) return; // the browser's, asked for
     let win = el?.ownerDocument?.defaultView ?? window;
     // Asked first: what claimed the right click in the window it came from (the editor's fold, …).
-    const offered = claimed(e);
-    if (offered === true) return;
+    const claim = claimed(e);
+    const offered = Array.isArray(claim) ? claim : [];
     let from = isEl(el) ? el : el?.parentElement;
     // On a canvas page's cover: what lies beneath it, in the page.
     const keyboard = e.button !== 2; // the menu key and Shift+F10 come as a right click on the focused element, its button not 2
@@ -467,12 +482,17 @@
       cy = r.bottom;
     }
     const { x, y } = inTop(win, cx, cy);
-    const hasPassage = offered.some(g => g.items.some(it => it.id === "comment"));
+    let hasPassage=false;
+    for(const group of offered) group.items=group.items.filter(it=>{
+      if(it.id!=="comment" && !/^(add |leave )?comment(?:…|\.\.\.)?$/i.test(it.label)) return true;
+      if(hasPassage) return false;
+      hasPassage=true;
+      return true;
+    });
     const canvas = hasPassage ? null : canvasComment(from, win, cx, cy);
-    const noteLink = from.closest("a[href]")?.hash || "";
-    const noteId = (noteLink.match(/^#\/note\/([a-z0-9]{8})(?:[/?]|$)/) ??
-                    win.location.hash.match(/^#\/note\/([a-z0-9]{8})(?:[/?]|$)/))?.[1];
-    const comment = { canvas, hasPassage, noteId, hash: win.location.hash || "#/" };
+    const noteId = win.location.hash.match(/^#\/note\/([a-z0-9]{8})(?:[/?]|$)/)?.[1];
+    const comment = { canvas, hasPassage, noteId, hash: win.location.hash || "#/", files:[],
+      anchor: pageAnchor(from,win,cx,cy), saved:null };
     show({ x, y, keyboard, win: win === window ? null : win, ref: tk?.ref ?? null, section: section ? { layout: section.layout, slot: section.slot, el: section.el } : null,
            page: { field: !!spot.field, text: !!spot.text, link: tk ? null : spot.link, image: spot.image, extra: offered, comment } });
   }
@@ -552,9 +572,13 @@
     try { w.location.href = new URL(h, w.location.href).href; } catch { location.href = h; }
   }
 
+  let primary=$state(false);
   $effect(() => {
     if (sheet != null || !onApp) return;
-    return hold(heard);
+    const sync=()=>primary=shareOf(window).heard[0]===heard;
+    window.addEventListener("menger:menu-host",sync);
+    const off=hold(heard);
+    return ()=>{window.removeEventListener("menger:menu-host",sync);off();};
   });
 
   // A completed click dismisses the menu. Touch scrolling can start with a pointerdown.
@@ -591,24 +615,31 @@
     group = "comment";
     await tick();
     place();
-    commentField?.focus({ preventScroll: true });
+    box?.querySelector("[data-comment-composer] textarea")?.focus({ preventScroll: true });
   }
 
-  async function postComment(e) {
-    e.preventDefault();
-    const text = draft.trim();
-    if (!text || said?.asking) return;
-    const { noteId, hash } = at.page.comment ?? { hash: "#/" };
-    let result;
-    if (noteId && !at.ref) {
-      result = await write(b.call("notes.ask", { id: noteId, from: 0, to: 0, text }));
-    } else {
-      const target = at.ref ? ticketHref(t ?? { id: at.ref }) : hash;
-      const url = new URL(target, location.origin + "/app/");
-      const title = Array.from("Comment on " + (t?.id || at.ref || hash)).slice(0, 200).join("");
-      result = await write(b.call("notes.create", { title, body: text + "\n\n" + url.href, org: organization.name || null }));
-    }
-    if (result) close(true);
+  async function postComment() {
+    const text = draft.trim(), entry=at?.page?.comment;
+    if (!entry || !text || said?.asking || commentPosting === entry || uploads.sending.has(entry) ||
+        ((at.ref || !entry.noteId) && organization.name === undefined)) return;
+    commentPosting = entry;
+    try {
+      if(!entry.saved){
+        const args={anchor:entry.anchor,text,org:organization.name || null};
+        if(at.ref) args.ticket=t?.id || at.ref;
+        else if(entry.noteId) args.note=entry.noteId;
+        const result=await write(b.call("threads.create",args));
+        if(!result)return;
+        entry.saved=first(result,"thread")?.thread;
+        if(!entry.saved){said={refused:"The service did not return the new thread."};return;}
+      }
+      for(const hash of entry.files) if(!await write(b.call("media.attach",{thread:entry.saved.id,hash})))return;
+      if(at?.page?.comment !== entry)return;
+      window.dispatchEvent(new CustomEvent("menger:page-comment",{detail:entry.saved}));
+      close(true);
+    } catch(e) {
+      if(at?.page?.comment === entry)said={refused:e.message || "Could not post this comment."};
+    } finally { if(commentPosting === entry)commentPosting=null; }
   }
 
   // The keys, the menu's alone while it is open.
@@ -733,6 +764,7 @@
 
 {#snippet check(on)}<span class="tm-mark" aria-hidden="true">{on ? "✓" : ""}</span>{/snippet}
 
+{#if primary}<PageMarks enabled={marksVisible}/>{/if}
 {#if at}
   <div class="ticket-menu" data-surface="ticket-menu" data-ticket-menu data-for={id ?? undefined} data-keyboard={at.keyboard ? "" : undefined}
        data-sheet-open={sheet != null ? "" : undefined} role="menu" aria-label={id ? `${id}'s menu` : at.section ? "the section's menu" : "the page's menu"}
@@ -819,12 +851,12 @@
       <div class="tm-grp" role="group" aria-label="Comments" data-menu-part="comments">
         <button type="button" class="tm-item" role="menuitem" data-menu-item="comment" onclick={startComment}>Add comment…</button>
         {#if group === "comment"}
-          <form onsubmit={postComment}>
-            <label>{at.page.comment?.noteId && !at.ref ? "Comment on this note" : "Save a comment as a linked note"}
-              <textarea class="tm-in" bind:this={commentField} bind:value={draft} required></textarea>
-            </label>
-            <button type="submit" class="tm-item" disabled={!!said?.asking || !draft.trim() || ((at.ref || !at.page.comment?.noteId) && organization.name === undefined)}>Post comment</button>
-          </form>
+          <div class="tm-comment">
+            <CommentComposer value={draft} edit={value=>draft=value} send={postComment} choose={addFiles}
+              label={at.page.comment?.noteId && !at.ref ? "Comment on this note" : "Comment on this page"}
+              sending={uploads.sending.get(at.page.comment)} issue={uploads.errors.get(at.page.comment)}
+              disabled={!!said?.asking || commentPosting === at.page.comment || ((at.ref || !at.page.comment?.noteId) && organization.name === undefined)}/>
+          </div>
         {/if}
       </div>
     {/if}
@@ -855,6 +887,7 @@
     {/if}
     {#if at.page}
       <div class="tm-grp" role="group" aria-label="the page" data-menu-part="page">
+        <button type="button" class="tm-item" role="menuitemcheckbox" aria-checked={marksVisible} data-menu-item="show-comment-marks" onclick={()=>setMarkPreference(!marksVisible)}>{@render check(marksVisible)}Show comment marks</button>
         <button type="button" class="tm-item" role="menuitem" data-menu-item="back" onclick={() => pageDo("back")}>Back</button>
         <button type="button" class="tm-item" role="menuitem" data-menu-item="forward" onclick={() => pageDo("forward")}>Forward</button>
         <button type="button" class="tm-item" role="menuitem" data-menu-item="reload" onclick={() => pageDo("reload")}>Reload</button>
@@ -867,7 +900,7 @@
 {/if}
 
 <style>
-  .ticket-menu { position: fixed; inset: auto; margin: 0; z-index: 60; box-sizing: border-box; display: flex; flex-direction: column; min-width: 220px; max-width: min(340px, calc(100vw - 8px)); max-height: calc(100vh - 8px); overflow-y: auto; padding: 4px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 18px var(--shadow); font-size: 13px; }
+  .ticket-menu { position: fixed; inset: auto; margin: 0; z-index: 60; box-sizing: border-box; display: flex; flex-direction: column; min-width: min(220px, calc(100vw - 8px)); max-width: min(340px, calc(100vw - 8px)); max-height: calc(100vh - 8px); overflow-y: auto; padding: 4px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 18px var(--shadow); font-size: 13px; }
   .ticket-menu[data-sheet-open] { position: relative; }
   .tm-head { display: flex; gap: 8px; align-items: baseline; min-width: 0; padding: 4px 8px 6px; font-size: 13px; color: var(--muted); }
   .tm-id { color: var(--accent); font-weight: var(--weight-bold); white-space: nowrap; }
@@ -886,6 +919,7 @@
   .tm-confirm { color: var(--warn); }
   .tm-in { margin: 3px 0 3px 8px; padding: 3px 6px; font: inherit; font-size: 13px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
   .tm-in:focus-visible, .tm-in:global([data-sheet~=focus]) { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
+  .tm-comment { box-sizing:border-box; display:grid; gap:4px; min-width:0; max-width:100%; padding:4px; overflow-wrap:anywhere; }
   .tm-grp { display: flex; flex-direction: column; }
   .tm-grp:not(:first-child) { margin-top: 4px; padding-top: 4px; border-top: var(--border) solid var(--line); }
   .tm-rule { height: 0; margin: 4px 2px; border-top: var(--border) solid var(--line); }

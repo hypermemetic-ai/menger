@@ -108,6 +108,7 @@ pub enum Owner {
     /// V2-29: the note it was put for, by its id — kept in the
     /// `ticket` column as `doc:<id>` (a ticket's id never begins so).
     Note(String),
+    Thread(String),
 }
 
 /// V2-29: how a note's id is kept in `media_owners.ticket`.
@@ -118,6 +119,7 @@ impl Owner {
     fn columns(&self) -> (String, String) {
         match self {
             Owner::Ticket(t) => (t.clone(), String::new()),
+            Owner::Thread(id) => (format!("thread:{id}"),String::new()),
             Owner::Note(d) => (format!("{DOC_PREFIX}{d}"), String::new()),
             Owner::App(p) => (String::new(), p.clone().unwrap_or_default()),
             Owner::Anyone => (String::new(), ANYONE.into()),
@@ -125,6 +127,7 @@ impl Owner {
     }
 
     fn of(ticket: String, principal: String) -> Self {
+        if let Some(id)=ticket.strip_prefix("thread:"){return Owner::Thread(id.to_owned())}
         if let Some(doc) = ticket.strip_prefix(DOC_PREFIX) {
             return Owner::Note(doc.to_string());
         }

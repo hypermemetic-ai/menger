@@ -6,10 +6,11 @@
      SV-4: real Svelte (svelte/1), page-queue.rhx's port (ui/retired-rhx/). -->
 <script module>
   export const suite = "questions";
-  export const uses = ["members.mine", "notes.watch", "notes.waiting", "notes.list"];
+  export const uses = ["members.mine", "notes.watch", "notes.list", "notes.slot", "notes.threads", "notes.get", "threads.list", "threads.watch"];
 </script>
 
 <script>
+  import {noteDiscussionIndex, discussionHref, rowsOf} from "./note-discussion-index.svelte";
   import { bus, live } from "plexus-ui/host";
   import QueuePage from "plexus-ui:queue-page";
 
@@ -17,51 +18,32 @@
   const me = live({ snapshot: "members.mine", key: "principal" });
   const identity=$derived(me.rows.find(r=>r.admin_everywhere!=null));
   const reader=$derived(identity?.name || identity?.principal);
-  // Thread.to is a text offset. A live snapshot parameter named to would
-  // make the host compare that offset with a recipient on every watch upsert.
-  const waiting=live({snapshot:"notes.waiting",when:()=>!!reader,
-    changes:"notes.watch",key:"thread",on:{asked:"upsert:thread",resolved:"upsert:thread"}});
-  const notes=live({snapshot:"notes.list",params:{limit:1000},changes:"notes.watch",key:"id",
-    on:{page:"upsert:.",created:"upsert:note",renamed:"upsert:note",deleted:"upsert:."}});
-  const page=$derived(notes.rows.find(r=>"remaining" in r));
-  let older=$state.raw(new Map()), issue=$state("");
+  const comments=noteDiscussionIndex(b,{legacyNotes:true,waitingFor:()=>reader?[reader,identity?.principal]:false});
+  let pageThreads=$state.raw([]), legacy=$state.raw(new Set()), threadIssue=$state("");
   $effect(()=>{
-    if(notes.status!=="live") return;
-    const cursor=page?.next;
-    let current=true;
-    async function read() {
-      const found=new Map();
-      let after=cursor;
-      while(current && after) {
-        const reply=await b.call("notes.list",{limit:1000,after});
-        const error=reply.events.find(e=>e.type==="error" || e.type==="refused");
-        if (!reply.ok || error) throw Error(error?.message || reply.message);
-        for(const event of reply.events.flatMap(e=>e.items??[e])) if(event.note) found.set(event.note.id,event.note.title);
-        after=reply.events.find(e=>e.type==="page")?.next;
-      }
-      if(current) { older=found;issue=""; }
+    if(!reader)return;
+    let active=true,seq=0;
+    async function refresh(){
+      const n=++seq,found=[],replaced=new Set();let after;
+      do{
+        const rows=rowsOf(await b.call("threads.list",{after}));
+        for(const {thread:t} of rows)if(t){
+          if(t.legacy_doc)replaced.add(t.legacy_doc);
+          found.push({key:"thread:"+t.id,group:"page:"+t.anchor.route,route:t.anchor.route,place:t.anchor.route,question:t.text,kind:"page comment",time:t.at,href:discussionHref(t)});
+        }
+        after=rows.find(e=>e.type==="page")?.next;
+      }while(active && seq===n && after);
+      if(active && seq===n){pageThreads=found;legacy=replaced;threadIssue="";}
     }
-    read().catch(e=>{if(current) issue=e.message;});
-    return ()=>{current=false;};
+    const reload=()=>refresh().catch(e=>{if(active)threadIssue=e.message;});
+    const sub=b.stream("threads.watch",{},({content:e})=>{if(e?.type==="ready" || e?.type==="changed")reload();});
+    reload();return ()=>{active=false;sub.stop();};
   });
-  // The first page and subsequent watch changes override the older pages.
-  // A deleted id is a tombstone, including an id initially past page one.
-  const names=$derived.by(()=>{
-    const all=new Map(older);
-    for(const n of notes.rows) if(n.id) {
-      if(n.title!=null) all.set(n.id,n.title);
-      else all.delete(n.id);
-    }
-    return all;
-  });
-  const threads=$derived(waiting.rows.filter(t=>!t.resolved && (t.to_whom===reader || t.to_whom===identity?.principal) && names.has(t.id)).map(t=>({
-    key:"note:"+t.thread,note:t.id,thread:t.thread,place:names.get(t.id),question:t.question,kind:"note thread",time:t.at,
-    href:"#/note/"+t.id+"?thread="+encodeURIComponent(t.thread)
-  })));
+  const threads=$derived(comments.rows.filter(t=>!(t.kind==="page comment" && legacy.has(t.note))).concat(pageThreads));
 </script>
 
 <section class="page page-queue">
-  <QueuePage threads={JSON.stringify(threads)} noteissue={issue || notes.message || waiting.message || ""}/>
+  <QueuePage threads={JSON.stringify(threads)} noteissue={threadIssue || comments.issue || ""}/>
   <div data-slot="palette"></div>
 </section>
 

@@ -1,0 +1,151 @@
+// The directory reads the same thread opened on its source page.
+export default async ({ test, assert, eventually, sy, openPage }) => {
+  const make = (text) => sy("threads","create","--anchor.route","#/board?directory=check","--anchor.path","body",
+    "--anchor.fx","0.2","--anchor.fy","0.2","--text",text).find(e=>e.thread).thread;
+  await test("page_pin_moves_independently_and_opens_in_place",async()=>{
+    const thread=make("Move this comment pin");
+    const {context,page}=await openPage(thread.anchor.route,{signedIn:true});
+    try {
+      const pin=page.locator('[data-mark-id="'+thread.id+'"]'), dialog=page.locator("[data-page-thread]");
+      const box=()=>pin.boundingBox(), center=r=>({x:r.x+r.width/2,y:r.y+r.height/2});
+      await pin.waitFor();
+      const first=center(await box()), route=page.url();
+      await page.evaluate(()=>{window.originalBoard=document.querySelector(".board-head");window.pinScroll=[scrollX,scrollY];});
+      await pin.hover();
+      await eventually("hover enlarges only the icon",async()=>pin.evaluate(el=>new DOMMatrix(getComputedStyle(el,"::after").transform).a>1.1));
+      assert(Math.abs(center(await box()).x-first.x)<1,"hover preserves the anchor");
+      await page.mouse.move(first.x,first.y);await page.mouse.down();
+      await page.mouse.move(first.x+76,first.y+32,{steps:6});await page.mouse.up();
+      const moved=()=>sy("threads","get","--id",thread.id).find(r=>r.thread).thread.anchor;
+      await eventually("the new page anchor was saved",async()=>JSON.stringify(moved())!==JSON.stringify(thread.anchor));
+      assert(await dialog.count()===0,"releasing a moved pin leaves the thread closed");
+      await eventually("the pin follows the new anchor",async()=>Math.abs(center(await box()).x-first.x-76)<2);
+      const saved=center(await box());
+      await pin.click();await dialog.getByText(thread.text,{exact:true}).waitFor();
+      const same=await page.evaluate(()=>window.originalBoard===document.querySelector(".board-head") && scrollX===window.pinScroll[0] && scrollY===window.pinScroll[1]);
+      assert(same && page.url()===route,"opening preserves the route, board instance and scroll");
+      await eventually("opening settles",async()=>dialog.evaluate(el=>!el.getAnimations().length));
+      const head=await dialog.locator("header").boundingBox(), before=await dialog.boundingBox();
+      await page.mouse.move(head.x+20,head.y+8);await page.mouse.down();
+      await page.mouse.move(head.x+90,head.y+40,{steps:5});await page.mouse.up();
+      assert((await dialog.boundingBox()).x>before.x+40,"the discussion moves by its header");
+      assert(Math.abs(center(await box()).x-saved.x)<1,"moving the discussion leaves its icon in place");
+      await dialog.getByRole("button",{name:"Close thread"}).click();await dialog.waitFor({state:"detached"});
+      await page.reload();await pin.waitFor();
+      assert(Math.abs(center(await box()).x-saved.x)<2,"the saved anchor survives reload");
+      await pin.focus();await page.keyboard.press("Enter");await dialog.getByText(thread.text,{exact:true}).waitFor();
+      await page.keyboard.press("Escape");await dialog.waitFor({state:"detached"});
+    } finally {sy("threads","resolve","--id",thread.id);await context.close();}
+  });
+  await test("page_discussion_detaches_from_its_pin_with_a_touch_drag",async()=>{
+    const thread=make("Move only this phone discussion");
+    const {page,context}=await openPage(thread.anchor.route,{signedIn:true});
+    try{
+      await page.setViewportSize({width:390,height:844});
+      const cdp=await context.newCDPSession(page);
+      await cdp.send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
+      const touch=(type,x,y)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd" ? [] : [{x,y,id:1}]});
+      const pin=page.locator('[data-mark-id="'+thread.id+'"]'), dialog=page.locator("[data-page-thread]");
+      await pin.waitFor();const anchor=await pin.boundingBox(), route=page.url();
+      const tap=async()=>{await touch("touchStart",anchor.x+anchor.width/2,anchor.y+anchor.height/2);await touch("touchEnd");};
+      await tap();await dialog.getByText(thread.text,{exact:true}).waitFor();
+      await dialog.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+      assert((await dialog.boundingBox()).width===390,"opens full screen on the phone");
+      const header=await dialog.locator("header").boundingBox();
+      await touch("touchStart",header.x+32,header.y+9);
+      for(let i=1;i<=5;i++)await touch("touchMove",header.x+32+10*i,header.y+9+12*i);
+      await touch("touchEnd");
+      const frame=await dialog.boundingBox();
+      assert(frame.x>0 && frame.y>0 && frame.width<390 && frame.height<844 && frame.x+frame.width<=390 && frame.y+frame.height<=844,"dragged frame fits");
+      assert(page.url()===route && (await pin.boundingBox()).x===anchor.x,"dragging the discussion keeps its page and mark");
+      await dialog.getByRole("button",{name:"Close thread"}).click();await dialog.waitFor({state:"detached"});
+      await tap();await dialog.waitFor();await dialog.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+      assert((await dialog.boundingBox()).width===390,"the next tap reopens the same conversation full screen");
+    }finally{sy("threads","resolve","--id",thread.id);await context.close();}
+  });
+  await test("threads_directory_updates_and_opens_the_source", async()=>{
+    const first=make("Threads directory browser fixture");
+    const {context,page}=await openPage("#/threads",{signedIn:true});
+    let second;
+    try {
+      const directory=page.locator("[data-surface=threads-page]");
+      const row=id=>directory.locator(`[data-thread-id="${id}"]`);
+      await row(first.id).waitFor();
+      await page.setViewportSize({width:390,height:844});
+      assert(await directory.evaluate(e=>e.scrollWidth<=e.clientWidth),"mobile directory fits its viewport");
+      second=make("Another live conversation");
+      await row(second.id).waitFor();
+      await directory.getByRole("searchbox").fill("browser fixture");
+      await row(second.id).waitFor({state:"detached"});
+      await directory.getByRole("searchbox").fill("");
+      await row(second.id).waitFor();
+      sy("threads","resolve","--id",second.id);
+      await row(second.id).waitFor({state:"detached"});
+      await directory.getByRole("searchbox").fill("browser fixture");
+      await row(first.id).locator("a").click();
+      const conversation=page.locator("[data-thread-conversation]");
+      await conversation.getByText(first.text,{exact:true}).last().waitFor();
+      assert(page.url().includes("#/threads?thread="+first.id),"opens within Threads");
+      assert(await directory.evaluate(el=>Math.abs(el.getBoundingClientRect().width-innerWidth)<2 && Math.abs(el.getBoundingClientRect().height-innerHeight)<2),"phone workspace fills the viewport");
+      await conversation.getByRole("textbox",{name:"Reply"}).fill("Reply from the workspace");
+      await conversation.getByRole("button",{name:"Send reply"}).click();
+      await conversation.locator("article").getByText("Reply from the workspace").waitFor();
+      await page.reload();
+      await conversation.locator("article").getByText("Reply from the workspace").waitFor();
+      await conversation.getByRole("button",{name:"Conversation details"}).click();
+      const source=conversation.getByRole("link",{name:"Open original location"});
+      assert(await source.getAttribute("href")==="#/board?directory=check&discussion="+first.id,"preserves the source anchor");
+      await conversation.getByRole("button",{name:"Back to Threads"}).click();
+      await row(first.id).waitFor();
+      assert(await directory.getByRole("searchbox").inputValue()==="browser fixture","restores list search");
+      sy("threads","resolve","--id",first.id);
+      await row(first.id).waitFor({state:"detached"});
+    } finally {
+      sy("threads","resolve","--id",first.id);
+      if(second)sy("threads","resolve","--id",second.id);
+      await context.close();
+    }
+  });
+  await test("threads_directory_opens_and_resolves_canvas_discussions", async()=>{
+    const note=sy("notes","create","--title","Threads canvas fixture","--body","A note with a canvas and an anchored question.").find(e=>e.note).note.id;
+    const patch=(value)=>sy("threads","canvas","--id",note,"--patch",JSON.stringify(value));
+    const pin="directory-check", key="menger.comment."+pin;
+    sy("notes","props","--id",note,"--patch",JSON.stringify({"menger.canvas":{frames:[]}}));
+    const native=sy("notes","ask","--id",note,"--from","0","--to","6","--text","Native margin thread?").find(e=>e.thread).thread.thread;
+    const {context,page}=await openPage("#/threads",{signedIn:true});
+    try {
+      const directory=page.locator("[data-surface=threads-page]");
+      const nativeRow=directory.getByRole("link",{name:/Native margin thread/});
+      await nativeRow.waitFor();
+      await nativeRow.click();
+      const conversation=page.locator("[data-thread-conversation]");
+      await conversation.locator("article").getByText("Native margin thread?",{exact:true}).waitFor();
+      await conversation.getByRole("textbox",{name:"Reply"}).fill("Passage reply");
+      await conversation.getByRole("button",{name:"Send reply"}).click();
+      await conversation.locator("article").getByText("Passage reply").waitFor();
+      await conversation.getByRole("button",{name:"Back to Threads"}).click();
+      await nativeRow.waitFor();
+      patch({[key]:{x:50,y:90,text:"Canvas thread directory fixture",by:"builder",at:Date.now()}});
+      const row=directory.getByRole("link",{name:/Canvas thread directory fixture/});
+      await row.waitFor();
+      const href="#/note/"+note+"?comment="+pin;
+
+      await directory.getByRole("searchbox").fill("Threads canvas fixture");
+      await row.waitFor();
+      await row.click();
+      await conversation.locator("article").getByText("Canvas thread directory fixture",{exact:true}).waitFor();
+      await conversation.getByRole("textbox",{name:"Reply"}).fill("Canvas reply");
+      await conversation.getByRole("button",{name:"Send reply"}).click();
+      await conversation.locator("article").getByText("Canvas reply").waitFor();
+      await conversation.getByRole("button",{name:"Conversation details"}).click();
+      assert(await conversation.getByRole("link",{name:"Open original location"}).getAttribute("href")===href,"same canvas pin");
+      await conversation.getByRole("button",{name:"Back to Threads"}).click();
+      await row.waitFor();
+      patch({["menger.resolved."+pin]:{at:Date.now(),by:"builder"}});
+      await row.waitFor({state:"detached"});
+    } finally {
+      sy("notes","delete","--id",note);
+      await context.close();
+    }
+  });
+};

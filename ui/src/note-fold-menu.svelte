@@ -3,13 +3,21 @@
      answered by editor-body's claim; choosing one opens here only what it needs — the summary's field
      (`collapse`), the comment's (`comment`), a request's progress and refusal (`send`) — or the canvas. -->
 <script module>
-  export const uses = [];
+  export const uses = ["media.put"];
   /** What the agent is asked (editor-body's items name them). */
   export const SUMMARY = "AI summary: Summarize the selected passage concisely. Reply here with the summary.";
   export const REORGANIZE = "Reorganize selection: Rewrite the selected passage in a clearer order. Preserve its meaning and details. Reply here with the reorganized draft.";
 </script>
 
 <script>
+  import { bus } from "plexus-ui/host";
+  import Files, {commentUploads, appendFile, fileEvents} from "./comment-files.svelte";
+  const b=bus();
+  const uploads=commentUploads(params=>b.call("media.put",params));
+  function files(chosen) {
+    const target=actions;
+    if (target?.owner) uploads.add(target,chosen,target.owner,link=>{if(actions===target) comment=appendFile(comment,link);});
+  }
   import { getContext, tick } from "svelte";
   import { UndoManager } from "yjs";
 
@@ -193,9 +201,12 @@
 
 <div bind:this={menu} popover="manual" role="dialog" aria-label="Selection actions" class="fold-menu">
   {#if composing}
-    <form onsubmit={(ev) => { ev.preventDefault(); if (comment.trim()) request(comment.trim(), actions.comment); }}>
+    <form use:fileEvents={files} onsubmit={(ev) => { ev.preventDefault(); if (comment.trim() && !uploads.sending.has(actions)) request(comment.trim(), actions.comment); }}>
       <label>Comment<textarea bind:this={commentBox} bind:value={comment} rows="3" required></textarea></label>
-      <button type="submit" disabled={busy || !comment.trim()}>Post comment</button>
+      <Files choose={files}/>
+      {#if uploads.sending.has(actions)}<small role="status">Sending {uploads.sending.get(actions)}…</small>{/if}
+      {#if uploads.errors.has(actions)}<small role="alert">{uploads.errors.get(actions)}</small>{/if}
+      <button type="submit" disabled={busy || uploads.sending.has(actions) || !comment.trim()}>Post comment</button>
     </form>
   {:else}
   {#if actions?.collapse}<form onsubmit={save}>
@@ -289,7 +300,9 @@
   .agent-actions button { width:100%; margin:0; padding:7px 5px; text-align:left; background:transparent; border-color:transparent; }
   .agent-actions button:hover, .agent-actions button:global([data-sheet~=hover]) { background:var(--sel); }
   label { display:grid; gap:4px; color:var(--muted); }
-  textarea { resize: vertical; max-height: 45vh; }
+  .fold-menu { max-height:calc(100dvh - 12px); overflow:auto; overflow-wrap:anywhere; }
+  form, form label { min-width:0; max-width:100%; }
+  textarea { box-sizing:border-box; width:100%; max-width:100%; resize: vertical; max-height: 45vh; }
   input, textarea { min-width:0; padding:6px; font:inherit; color:var(--ink); background:var(--bg); border:var(--border) solid var(--line); border-radius:var(--radius); }
   button { display:block; margin-top:10px; padding:5px 9px; color:var(--ink); background:var(--sel); border:var(--border) solid var(--line); border-radius:var(--radius); cursor:pointer; font:inherit; }
   button:focus-visible,input:focus-visible,textarea:focus-visible,button:global([data-sheet~=focus]),input:global([data-sheet~=focus]),textarea:global([data-sheet~=focus]) { outline:2px solid var(--focus); outline-offset:1px; }

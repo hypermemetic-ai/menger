@@ -2376,7 +2376,10 @@ fn style_of(src: &str) -> String {
 /// could stand for them; every reader but note-marker's own gives a fallback
 /// for where none is set. Each: the token, the components that set it
 /// (`style:--name=` or `setProperty("--name"`), and why.
-const RUNTIME_TOKENS: [(&str, &[&str], &str); 3] = [
+const RUNTIME_TOKENS: [(&str, &[&str], &str); 6] = [
+    ("--flow-content", &["motion-watch.svelte"], "Animated row content height"),
+    ("--flow-space", &["motion-watch.svelte"], "Animated cell padding fraction"),
+    ("--flow-overflow", &["motion-watch.svelte"], "Clip row content during its transition"),
     ("--page-height", &["app-frame.svelte"], "APP-120: the height under the frame's top, measured; a page drawn alone falls back to 100dvh less --foot"),
     ("--artifact-limit", &["comment-thread.svelte", "body-renderer.svelte"], "APP-137: a message's artifacts' height, from the chat's measured size or the body's bounds"),
     ("--swatch", &["note-marker.svelte"], "a marker swatch's colour: the theme token it names, on its own button"),
@@ -2390,7 +2393,7 @@ fn runtime_token_breaks(sources: &[(String, String)]) -> Vec<String> {
         for f in setters {
             match sources.iter().find(|(n, _)| n == f) {
                 None => out.push(format!("ui/src/{f} is missing: it set {token}")),
-                Some((_, src)) if !src.contains(&format!("style:{token}=")) && !src.contains(&format!("setProperty(\"{token}\"")) => {
+                Some((_, src)) if !src.contains(&format!("style:{token}=")) && !src.contains(&format!("{token}:")) && !src.contains(&format!("setProperty(\"{token}\"")) => {
                     out.push(format!("ui/src/{f} no longer sets {token} (style:{token}= or setProperty): RUNTIME_TOKENS names it"))
                 }
                 Some(_) => {}
@@ -2482,6 +2485,9 @@ fn the_tokens_are_whole() {
     assert_eq!(
         runtime_token_breaks(&given(&[("app-frame.svelte", "<div style:--page-height={h}></div>"), ("comment-thread.svelte", "<p/>"), ("note-marker.svelte", "<b style:--swatch={c}></b>")])),
         [
+            "ui/src/motion-watch.svelte is missing: it set --flow-content",
+            "ui/src/motion-watch.svelte is missing: it set --flow-space",
+            "ui/src/motion-watch.svelte is missing: it set --flow-overflow",
             "ui/src/comment-thread.svelte no longer sets --artifact-limit (style:--artifact-limit= or setProperty): RUNTIME_TOKENS names it",
             "ui/src/body-renderer.svelte is missing: it set --artifact-limit",
         ]

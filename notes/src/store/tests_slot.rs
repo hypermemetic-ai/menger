@@ -137,3 +137,30 @@ async fn a_file_from_before_opens_with_every_slot_empty() {
     let slot = s.slot(&n.id).await.unwrap();
     assert_eq!((slot.fill, slot.fills.len()), (None, 0));
 }
+
+#[tokio::test]
+async fn legacy_page_anchors_and_canvas_discussions_survive_two_reopens() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(&dir);
+    let note = store.create("acme", "Comment on #/board", "Original text", "reader", "key:r").await.unwrap();
+    let entries = obj(json!({
+        (format!("menger.page-comment.{}", note.id)): {"note":note.id,"route":"#/board","path":"main","fx":0.2,"fy":0.8,"text":"Original text","at":12345},
+        "menger.canvas":{"frames":[]},
+        "menger.comment.pin":{"x":4,"y":2,"text":"A canvas comment"},
+        "menger.reply.pin.r":{"text":"A reply"}
+    }));
+    store.fill(&note.id, graph(&"c".repeat(64)), hand()).await.unwrap();
+    store.lock().execute("UPDATE note_slots SET props=? WHERE id=?", rusqlite::params![json!(entries).to_string(),note.id]).unwrap();
+    drop(store);
+    for _ in 0..2 {
+        let store = open(&dir);
+        assert_eq!(store.slot(&note.id).await.unwrap().props, entries);
+        let db = store.lock();
+        let thread:(String,String,i64)=db.query_row("SELECT route,body,at FROM page_threads WHERE id=?", [&note.id], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+        assert_eq!(thread,("#/board".into(),"Original text".into(),12345));
+        let count:u32=db.query_row("SELECT count(*) FROM canvas_thread_entries WHERE note=?",[&note.id],|r|r.get(0)).unwrap();
+        assert_eq!(count,2);
+        let raw:String=db.query_row("SELECT props FROM note_slots WHERE id=?",[&note.id],|r|r.get(0)).unwrap();
+        assert!(!raw.contains("menger.reply.pin"));
+    }
+}

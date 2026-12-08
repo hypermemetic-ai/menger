@@ -34,6 +34,7 @@
 
 <script>
   import { onMount } from "svelte";
+  import { listFlow } from "./motion-watch.svelte";
   import { bus } from "plexus-ui/host";
   import { memberLabel, signIn, memberKind, providerWords } from "./member-words.svelte";
   import GrantEditor, { ROLES, setAccess } from "./grant-editor.svelte";
@@ -78,6 +79,57 @@
   });
   const groupOf = (m) => (m.kind === "team" || m.kind === "everyone" ? "group" : m.kind);
 
+
+  // Let the browser size the real cells, then move the visible columns to those proportions.
+  function smoothColumns(table) {
+    const group = table.querySelector("colgroup");
+    const cols = [...group.children];
+    const headers = [...table.tHead.rows[0].cells];
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    let targets = [], animations = [], frame = 0, lastWidth = -1;
+    const cancel = () => { animations.forEach(animation => animation.cancel()); animations = []; };
+    function measure() {
+      frame = 0;
+      if (getComputedStyle(table).display !== "table" || !table.clientWidth) {
+        cancel();
+        targets = [];
+        return;
+      }
+      const width = table.getBoundingClientRect().width;
+      const proportions = () => headers.map(cell => 100 * cell.getBoundingClientRect().width / width);
+      const from = proportions();
+      table.style.tableLayout = "auto";
+      group.style.display = "none";
+      const to = proportions();
+      group.style.removeProperty("display");
+      table.style.removeProperty("table-layout");
+      if (to.every((w, i) => Math.abs(w - targets[i]) < 0.05)) return;
+      cancel();
+      targets = to;
+      cols.forEach((col, i) => {
+        col.style.width = to[i] + "%";
+        if (!reduced.matches && Math.abs(from[i] - to[i]) >= 0.05) {
+          animations.push(col.animate([{width: from[i]+"%"}, {width: to[i]+"%"}],
+            { duration: 440, easing: "cubic-bezier(.4,0,.2,1)" }));
+        }
+      });
+    }
+    function schedule() { if (!frame) frame = requestAnimationFrame(measure); }
+    const content = new MutationObserver(schedule);
+    content.observe(table.tBodies[0], { childList: true, subtree: true, characterData: true });
+    const resize = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width !== lastWidth) { lastWidth = entry.contentRect.width; schedule(); }
+    });
+    resize.observe(table.parentElement);
+    document.fonts.addEventListener("loadingdone", schedule);
+    reduced.addEventListener("change", cancel);
+    schedule();
+    return { destroy() {
+      cancelAnimationFrame(frame); cancel(); resize.disconnect(); content.disconnect();
+      document.fonts.removeEventListener("loadingdone", schedule);
+      reduced.removeEventListener("change", cancel);
+    }};
+  }
 
   function words(m) {
     const kindWord = m.kind === "key" ? "key" : m.kind === "team" ? "team" : m.kind === "everyone" ? "everyone" : "";
@@ -247,9 +299,10 @@
   .u-tabs i { font-style: normal; color: var(--muted); font-weight: normal; margin-left: 5px; }
   .u-find { flex: 1; min-width: 180px; max-width: 340px; margin: 6px 0 6px auto; padding: 6px 9px; font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); }
   .u-find:focus-visible, .u-find:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .u-table { width: 100%; border-collapse: collapse; font: inherit; color: inherit; }
+  .u-table { table-layout: fixed; width: 100%; border-collapse: collapse; font: inherit; color: inherit; }
   .u-table th { text-align: left; padding: 8px; color: var(--muted); font-weight: var(--weight-medium); font-size: 12px; }
-  .u-table td { padding: 10px 8px; border-top: var(--border) solid var(--line); vertical-align: top; }
+  .u-cell { max-height: var(--flow-content, none); overflow: var(--flow-overflow, visible); }
+  .u-table td { padding: calc(10px * var(--flow-space, 1)) 8px; border-top: var(--border) solid var(--line); vertical-align: top; }
   .u-row { cursor: pointer; }
   .u-row:hover td, .u-row:global([data-sheet~=hover]) td { background: var(--hover); }
   .u-row[data-marked] td { background: var(--row-sel); }
@@ -294,7 +347,7 @@
     .u-tabs { width: 100%; overflow-x: auto; border-bottom: var(--border) solid var(--line); }
     .u-ask { grid-template-columns: minmax(0, 1fr); }
     .u-ask .u-acts { grid-row: auto; grid-column: 1; }
-    .u-table thead { display: none; }
+    .u-table thead, .u-table colgroup { display: none; }
     .u-table, .u-table tbody, .u-row, .u-row td { display: block; }
     .u-row { padding: 10px 0; border-top: var(--border) solid var(--line); }
     .u-row:first-child { border-top: 0; }
@@ -304,7 +357,8 @@
 </style>
 
 {#snippet grantLine(m, g)}
-  <li class="u-g" data-scope={g.scope} data-role={g.role} data-operator={g.operator ? "" : null}>
+  <!-- motion-ok: the grant keeps its place until its own outro closes the gap -->
+  <li transition:listFlow data-still="list-flow" class="u-g" data-scope={g.scope} data-role={g.role} data-operator={g.operator ? "" : null}>
     {#if g.operator}
       <span class="u-grant" data-operator><b>{g.role}</b>{g.scope}<small>operator</small></span>
     {:else}
@@ -336,11 +390,12 @@
   {:else if loaded}
     <div class="u-head"><span class="u-counts" data-field="counts">{counts}</span></div>
     {#if waitingShown.length}
-      <section class="u-wait" data-surface="users-waiting" aria-label="waiting">
+      <!-- motion-ok: the waiting band and its entries own their in-flow transitions -->
+      <section transition:listFlow data-still="list-flow" class="u-wait" data-surface="users-waiting" aria-label="waiting">
         <h2>{waitingShown.length} waiting for access</h2>
         <ul>
           {#each waitingShown as w (w.principal)}
-            <li class="u-ask" data-waiting data-open={open === "w:" + w.principal ? "" : null}>
+            <li transition:listFlow class="u-ask" data-waiting data-open={open === "w:" + w.principal ? "" : null}>
               <div class="u-who"><span class="u-name" data-field="name">{w.name || "Unnamed"}</span> <span class="u-sub">· {providerWords(w.provider)} · signed in {since(w.since)}</span></div>
               {#if w.note}
                 <figure class="u-note"><figcaption class="u-sub">Their note, written <span data-field="noted-at">{since(w.noted_at)}</span>:</figcaption><blockquote data-field="note">{w.note}</blockquote></figure>
@@ -362,31 +417,36 @@
     </div>
     {#if error}<p role="alert">{error}</p>{/if}
     {#if listed.length}
-      <table class="u-table">
-        <thead><tr><th>Member</th><th>Signs in with</th><th>Holds</th></tr></thead>
-        <tbody>
-          {#each listed as m (m.member)}
-            <tr class="u-row" data-member={m.member} data-kind={m.kind} data-marked={open === m.member ? "" : null} aria-busy={!!rowBusy[m.member]} onclick={() => show(m.member)}>
-              <td class="u-who">
-                <button class="u-name" data-field="name" aria-haspopup="dialog" onclick={(e) => { e.stopPropagation(); show(m.member); }}>{memberLabel(m)}</button>
-                {#if sub(m).length}
-                  <div class="u-sub">{#if m.identity?.username}<span data-field="username">{m.identity.username}</span>{/if}{#if m.identity?.email}<span data-field="email">{m.identity.email}</span>{/if}</div>
-                {/if}
-              </td>
-              <td class="u-how" data-field="sign-in">{howOf(m)}</td>
-              <td>
-                <ul class="u-holds" data-field="holds" aria-label={"What " + memberLabel(m) + " holds"}>
-                  {#each m.grants as g (g.scope + (g.operator ? " operator" : ""))}
-                    <li class="u-g" data-scope={g.scope} data-role={g.role} data-operator={g.operator ? "" : null}><span class="u-grant" data-operator={g.operator ? "" : null}><b>{g.role}</b>{g.scope}{#if g.operator}<small>operator</small>{/if}</span></li>
-                  {/each}
-                </ul>
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+      <!-- motion-ok: listFlow handles the directory and its keyed rows in both directions -->
+      <div transition:listFlow data-still="list-flow">
+        <table class="u-table" use:smoothColumns>
+          <colgroup><col/><col/><col/></colgroup>
+          <thead><tr><th>Member</th><th>Signs in with</th><th>Holds</th></tr></thead>
+          <tbody>
+            {#each listed as m (m.member)}
+              <tr transition:listFlow class="u-row" data-member={m.member} data-kind={m.kind} data-marked={open === m.member ? "" : null} aria-busy={!!rowBusy[m.member]} onclick={() => show(m.member)}>
+                <td class="u-who"><div class="u-cell">
+                  <button class="u-name" data-field="name" aria-haspopup="dialog" onclick={(e) => { e.stopPropagation(); show(m.member); }}>{memberLabel(m)}</button>
+                  {#if sub(m).length}
+                    <div class="u-sub">{#if m.identity?.username}<span data-field="username">{m.identity.username}</span>{/if}{#if m.identity?.email}<span data-field="email">{m.identity.email}</span>{/if}</div>
+                  {/if}
+                </div></td>
+                <td class="u-how" data-field="sign-in"><div class="u-cell">{howOf(m)}</div></td>
+                <td><div class="u-cell">
+                  <ul class="u-holds" data-field="holds" aria-label={"What " + memberLabel(m) + " holds"}>
+                    {#each m.grants as g (g.scope + (g.operator ? " operator" : ""))}
+                      <li class="u-g" data-scope={g.scope} data-role={g.role} data-operator={g.operator ? "" : null}><span class="u-grant" data-operator={g.operator ? "" : null}><b>{g.role}</b>{g.scope}{#if g.operator}<small>operator</small>{/if}</span></li>
+                    {/each}
+                  </ul>
+                </div></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
     {:else if !waitingShown.length || needle}
-      <p class="u-empty" data-empty>{needle ? "Nobody matches “" + query.trim() + "”." : "Nobody holds a grant you administer."}</p>
+      <!-- motion-ok: the empty state shares the list transition -->
+      <p transition:listFlow data-still="list-flow" class="u-empty" data-empty>{needle ? "Nobody matches “" + query.trim() + "”." : "Nobody holds a grant you administer."}</p>
     {/if}
 
     {#if openMember || openWaiting}

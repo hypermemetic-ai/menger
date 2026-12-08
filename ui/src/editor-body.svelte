@@ -1330,6 +1330,7 @@
     }
     const x = keyboard ? box?.left ?? 0 : ev.clientX, y = keyboard ? box?.bottom ?? 0 : ev.clientY;
     const acts = {
+      owner: isNote ? {note:doc_id} : {ticket:doc_id},
       collapse: onSelection && isNote ? collapse : null,
       request: onSelection ? prompt => request(prompt, "agent") : null,
       comment: isNote ? body => request(body, "") : null,

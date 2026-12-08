@@ -148,9 +148,23 @@ export default async function(ctx) {
       await action.click();
       const pageDraft = article.locator("[data-comment-draft] textarea");
       await pageDraft.fill("Frame review");
+      await pageDraft.evaluate(el=>el.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",isComposing:true,bubbles:true,cancelable:true})));
+      assert(await pageDraft.inputValue()==="Frame review","IME Enter does not pin composing text");
+      const controls=article.locator("[data-comment-draft] [data-comment-composer]");
+      assert(await controls.evaluate(el=>{
+        const a=el.querySelector("[data-chat-file]").getBoundingClientRect(), b=el.querySelector("[data-comment-post]").getBoundingClientRect();
+        return Math.abs((a.top+a.bottom)-(b.top+b.bottom))<4;
+      }),"the canvas's attachment and Post controls share a row");
+      await pageDraft.evaluate(field=>{
+        const files=new DataTransfer();
+        const png=Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="),c=>c.charCodeAt(0));
+        files.items.add(new File([png],"first.png",{type:"image/png"}));
+        field.dispatchEvent(new ClipboardEvent("paste",{clipboardData:files,bubbles:true,cancelable:true}));
+      });
+      await eventually("the first comment accepts a clipboard image",async()=>/!\[first\]\(media:[0-9a-f]{64}\)/.test(await pageDraft.inputValue()));
       await pageDraft.press("Enter");
       await eventually("the frame comment kept the page it was on", () =>
-        Object.values(props(id)).some(c => c?.text === "Frame review" && c.frame === "phone"
+        Object.values(props(id)).some(c => c?.text?.startsWith("Frame review\n\n![first](media:") && c.frame === "phone"
           && Math.abs(c.x-100) <= 1 && Math.abs(c.y-200) <= 1 && c.el?.route === "#/queue"));
 
       const desk = await bounds(p,viewport);
@@ -165,7 +179,7 @@ export default async function(ctx) {
       await action.click();
       const deskDraft = world.locator(":scope > [data-comment-draft] textarea");
       await deskDraft.fill("Desk review");
-      await deskDraft.press("Enter");
+      await world.locator(":scope > [data-comment-draft] [data-comment-post]").click();
       await eventually("the desk comment kept its location before the pan", () =>
         Object.values(props(id)).some(c => c?.text === "Desk review" && c.frame === null &&
           Math.abs(c.x-(desk.x+x-before.x)) <= 1 && Math.abs(c.y-(desk.y+y-before.y)) <= 1));
@@ -445,7 +459,7 @@ export default async function(ctx) {
       // Opened on a desk: a phone's width, at the pin, inside the canvas; everything is there; nothing on the canvas moved.
       const pageWas=await bounds(p,art), propsWas=JSON.stringify(props(id));
       await pin(A).click();
-      await chat(A).waitFor();
+      await chat(A).waitFor();await still(chat(A));
       assert(await chat(A).evaluate(el => !!el.closest('[data-component="comment-thread"]')), "the pin opens the shared thread through its bound mark");
       const inside=async()=>{const c=await any.boundingBox(); return c.x>=d.x-.5&&c.y>=d.y-.5&&c.x+c.width<=d.x+d.width+.5&&c.y+c.height<=d.y+d.height+.5 ? c : null;};
       let c;
@@ -528,8 +542,11 @@ export default async function(ctx) {
       // Another pin: the chat shows that one, at that pin; its words are drawn as a body's.
       await pin(B).click();
       await chat(B).waitFor();
+      await chat(A).waitFor({state:'detached'});
+      await still(chat(B));
       assert(await any.count()===1&&await pin(A).getAttribute("data-open")===null&&await pin(B).getAttribute("data-open")==="","the chat shows the second comment");
-      assert(await chat(B).locator("[data-chat-words] strong").count()===1&&(await chat(B).locator("[data-chat-words]").textContent()).trim()==="Three words here","opened, its words are drawn");
+      const secondWords=chat(B).locator("[data-chat-words]");
+      await eventually("the rendered body replaces the plain preview",async()=>await secondWords.locator("strong").count()===1 && (await secondWords.textContent()).trim()==="Three words here");
       // Its close closes it (the chat lies over its own pin until it is moved).
       await chat(B).getByRole("button",{name:"Close comment"}).click();
       await eventually("its close closes it",async()=>await any.count()===0);
@@ -546,7 +563,7 @@ export default async function(ctx) {
       assert(new URL(p.url()).hash==="#/note/"+id,"still on the note");
       // A press on the empty desk closes it, and makes no comment of it.
       await pin(A).click(); await chat(A).waitFor();
-      const open=await any.boundingBox();
+      const open=await (await still(any)).boundingBox();
       await p.mouse.click(Math.round(open.x+open.width+40<d.x+d.width-10 ? open.x+open.width+40 : open.x-40),Math.round(d.y+d.height-14));
       await eventually("a press on the empty desk closes it",async()=>await any.count()===0);
       // Near the canvas's edge, the chat is moved in.
@@ -1139,6 +1156,7 @@ export default async function(ctx) {
     const whole=async(p,w,h,name)=>{
       const chat=p.locator('[data-comment-chat="'+A+'"]');
       await chat.waitFor();
+      await still(chat);
       let c;
       await eventually("the chat is the whole window, "+name,async()=>{c=await chat.boundingBox(); return Math.abs(c.x)<=.5&&Math.abs(c.y)<=.5&&Math.abs(c.width-w)<=.5&&Math.abs(c.height-h)<=.5;}).catch(e=>{throw Error(e.message+": "+JSON.stringify(c));});
       assert(await p.evaluate(([x,y])=>!!document.elementFromPoint(x,y)?.closest("[data-comment-chat]"),[w/2,h/2]),"and is on top, "+name);
@@ -1167,11 +1185,31 @@ export default async function(ctx) {
       await pin.evaluate(el=>el.click());
       const chat=await whole(p,844,390,"on its side");
       await shot(p,"phone-landscape");
-      // It is not moved there.
+      // A deliberate drag detaches the full-screen panel.
       const head=await chat.locator("[data-chat-head]").boundingBox();
       await drag(p,head.x+120,head.y+head.height/2,60,60);
-      await whole(p,844,390,"after a drag of its head");
-      await chat.getByRole("button",{name:"Close comment"}).click();
+      const floating=await chat.boundingBox();
+      assert(floating.x>=8 && floating.y>=8 && floating.x+floating.width<=844 && floating.y+floating.height<=390 && floating.height<390,"the floating panel fits the phone");
+      await p.emulateMedia({reducedMotion:"no-preference"});
+      const closing = await chat.evaluate(async el => {
+        const before = el.getBoundingClientRect();
+        el.querySelector('button[aria-label="Close comment"]').click();
+        const deadline = performance.now() + 2000;
+        let animation;
+        do {
+          await new Promise(requestAnimationFrame);
+          animation = el.getAnimations().find(a => a.effect.getKeyframes().some(f => "scale" in f));
+        } while (!animation && el.isConnected && performance.now() < deadline);
+        if (!animation) throw Error("the mounted chat has no close animation");
+        animation.pause();
+        animation.currentTime = animation.effect.getTiming().duration / 2;
+        await new Promise(requestAnimationFrame);
+        const during = el.getBoundingClientRect();
+        animation.finish();
+        return {x: during.x-before.x, y: during.y-before.y, width: during.width-before.width, height: during.height/before.height};
+      });
+      assert(Math.abs(closing.x)<1 && Math.abs(closing.y)<1 && Math.abs(closing.width)<1 && closing.height>0.1 && closing.height<0.9,
+        "the same dialog shrinks toward its own top edge: "+JSON.stringify(closing));
       await eventually("its close closes it",async()=>await chat.count()===0);
     });
     // Upright, enter the real desk from the text.

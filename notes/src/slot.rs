@@ -87,6 +87,31 @@ pub fn merged(mut props: Map<String, Value>, patch: Map<String, Value>) -> Map<S
     props
 }
 
+/// Compose the historical slot view for clients using either API.
+fn with_canvas(db:&Connection,id:&str,raw:&str)->Result<Map<String,Value>,StoreError>{
+    let decode=|e:serde_json::Error|StoreError::BadUpdate(e.to_string());
+    let mut props:Map<String,Value>=serde_json::from_str(raw).map_err(decode)?;
+    let mut stmt=db.prepare("SELECT key,value FROM canvas_thread_entries WHERE note=?")?;
+    let mut rows=stmt.query([id])?;
+    while let Some(r)=rows.next()?{
+        let raw:String=r.get(1)?;
+        props.insert(r.get(0)?,serde_json::from_str(&raw).map_err(decode)?);
+    }
+    Ok(props)
+}
+
+/// Replace the canvas conversation entries in the caller's transaction.
+pub(crate) fn split_canvas(db:&Connection,id:&str,props:Map<String,Value>)->Result<String,StoreError>{
+    db.execute("DELETE FROM canvas_thread_entries WHERE note=?",[id])?;
+    let mut insert=db.prepare("INSERT INTO canvas_thread_entries(note,key,value) VALUES(?,?,?)")?;
+    let mut other=Map::new();
+    for (key,value) in props {
+        if crate::page_threads::canvas_key(&key){insert.execute(params![id,key,value.to_string()])?;}
+        else{other.insert(key,value);}
+    }
+    Ok(Value::Object(other).to_string())
+}
+
 impl NotesStore {
     /// The slot of `id` as `conn` holds it, with `building` beside it.
     fn slot_in(&self, conn: &Connection, id: &str) -> Result<Slot, StoreError> {
@@ -97,7 +122,7 @@ impl NotesStore {
         Ok(Slot {
             id: id.to_string(),
             fill: now.and_then(|n| fills.iter().find(|f| f.n == n).cloned()),
-            props: serde_json::from_str(&props).unwrap_or_default(),
+            props: with_canvas(conn,id,&props)?,
             fills,
             building: self.builds().get(id).cloned(),
         })
@@ -134,7 +159,7 @@ impl NotesStore {
                     "INSERT INTO note_fills (id, n, component, version, say, by, principal, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                     params![id, n, fill.component, fill.version, fill.say, hand.name, hand.principal, at],
                 )?;
-                let props = fill.props.map(|p| Value::Object(p).to_string());
+                let props = fill.props.map(|p| split_canvas(&tx,&id,p)).transpose()?;
                 tx.execute(
                     "INSERT INTO note_slots (id, fill, props, at, by) VALUES (?1, ?2, COALESCE(?3, '{}'), ?4, ?5)
                      ON CONFLICT(id) DO UPDATE SET fill = excluded.fill, props = COALESCE(?3, props), at = excluded.at, by = excluded.by",
@@ -156,12 +181,15 @@ impl NotesStore {
         let (org, slot) = self
             .blocking(move |s| {
                 let conn = s.lock();
-                let org = live_doc(&conn, &id)?.org;
-                conn.execute(
+                let tx=conn.unchecked_transaction()?;
+                let org = live_doc(&tx, &id)?.org;
+                tx.execute("DELETE FROM canvas_thread_entries WHERE note=?",[&id])?;
+                tx.execute(
                     "INSERT INTO note_slots (id, fill, props, at, by) VALUES (?1, NULL, '{}', ?2, ?3)
                      ON CONFLICT(id) DO UPDATE SET fill = NULL, props = '{}', at = excluded.at, by = excluded.by",
                     params![id, now_ms(), hand.name],
                 )?;
+                tx.commit()?;
                 s.builds().remove(&id);
                 Ok((org, s.slot_in(&conn, &id)?))
             })
@@ -181,15 +209,15 @@ impl NotesStore {
                 let tx = conn.unchecked_transaction()?;
                 let org = live_doc(&tx, &id)?.org;
                 let was: Option<String> = tx.query_row("SELECT props FROM note_slots WHERE id = ?1", [&id], |r| r.get(0)).optional()?;
-                let props = merged(was.and_then(|p| serde_json::from_str(&p).ok()).unwrap_or_default(), patch);
-                let text = Value::Object(props).to_string();
-                if text.len() > crate::vocab::PROPS_MAX {
-                    return Err(StoreError::TooLarge(format!("the slot's props would be {} bytes written as JSON; they are held to {} (nothing was written)", text.len(), crate::vocab::PROPS_MAX)));
+                let props = merged(with_canvas(&tx,&id,was.as_deref().unwrap_or("{}"))?, patch);
+                let size = serde_json::to_vec(&props).expect("serializable JSON map").len();
+                if size > crate::vocab::PROPS_MAX {
+                    return Err(StoreError::TooLarge(format!("the slot's props would be {} bytes written as JSON; they are held to {} (nothing was written)", size, crate::vocab::PROPS_MAX)));
                 }
                 tx.execute(
                     "INSERT INTO note_slots (id, fill, props, at, by) VALUES (?1, NULL, ?2, ?3, ?4)
                      ON CONFLICT(id) DO UPDATE SET props = excluded.props, at = excluded.at, by = excluded.by",
-                    params![id, text, now_ms(), hand.name],
+                    params![id, split_canvas(&tx,&id,props)?, now_ms(), hand.name],
                 )?;
                 tx.commit()?;
                 Ok((org, s.slot_in(&conn, &id)?))

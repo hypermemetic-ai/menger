@@ -283,6 +283,7 @@
     <a class="side-link" href="#/board" aria-expanded={onTickets ? tree : undefined} onclick={(e) => { if (onTickets && !e.metaKey && !e.ctrlKey) { e.preventDefault(); tree = !tree; } }} aria-current={/^#\/(board|f|ticket|t)\b/.test(hash) ? "page" : undefined} title={thin ? "Tickets" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Tickets</span></a>
     <a class="side-link" href="#/" onclick={(e) => { if (/^#\/note\b/.test(hash)) { e.preventDefault(); b.emit("notes.list", {}); } }} aria-current={hash === "#/" || /^#\/(note|edit|doc)\b/.test(hash) ? "page" : undefined} title={thin ? "Notes" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg><span>Notes</span></a>
     <a class="side-link" href="#/queue" aria-current={hash === "#/queue" || hash.startsWith("#/queue") ? "page" : undefined} title={thin ? "Queue" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Queue</span></a>
+    <a class="side-link" href="#/threads" aria-current={/^#\/threads\b/.test(hash) ? "page" : undefined} title={thin ? "Threads" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v10H9l-5 4zM10 18h7l3 3v-5M8 9h8"/></svg><span>Threads</span></a>
     <a class="side-link" href="#/search" aria-current={hash === "#/search" || hash.startsWith("#/search") ? "page" : undefined} title={thin ? "Search" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5"/></svg><span>Search</span></a>
     <a class="side-link" href="#/studio" aria-current={hash === "#/studio" || hash.startsWith("#/studio") ? "page" : undefined} title={thin ? "Studio" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z"/></svg><span>Studio</span></a>
   <nav class="top-pages" aria-label="pages" data-pages>
@@ -404,7 +405,7 @@
     .side-link, .top-pages { flex: 1 1 0; min-width: 0; }
     .side-link, .top-pages-toggle { height: 46px; justify-content: center; gap: 0; padding: 0; }
     .side-link span, .top-pages-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .side-link[href="#/search"], .side-link[href="#/studio"] { display: none; }
+    .side-link[href="#/threads"], .side-link[href="#/search"], .side-link[href="#/studio"] { display: none; }
     .side-mark { left: 0; top: auto; bottom: 0; width: 28px; height: 3px; margin: 0; }
     .top-pages-menu { left: 0; right: 0; width: auto; top: 64px; bottom: calc(var(--foot) + 168px); }
     .top-pages-list { max-height: none; }

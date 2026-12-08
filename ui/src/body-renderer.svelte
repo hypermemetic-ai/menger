@@ -66,14 +66,16 @@
   function watch(node) {
     function inspect() {
       const parts = [...node.querySelectorAll("[data-message-part]")];
+      // A discussion grows from its pin. The body is laid out even while
+      // the opening transform gives it a screen height of zero.
       drawn = parts.length > 0 && parts.every(part => {
-        if (!part.getBoundingClientRect().height) return false;
+        if (!part.offsetHeight) return false;
         if (part.dataset.messagePart === "page") {
           return part.querySelector('[data-state=drawn] iframe[data-buffer=shown], [data-kind=live] iframe[data-loaded], [data-state=note] [data-field=note]');
         }
         if (part.querySelectorAll("[data-message-question] > .tq-item, [data-body-task] [data-task]").length < Number(part.dataset.controls)) return false;
         const body = part.querySelector("[data-prose-drawing], [data-ticket-body]");
-        return body?.getBoundingClientRect().height > 0 &&
+        return body?.offsetHeight > 0 &&
           (body.innerText.trim() || body.querySelector("img, svg, hr, video, audio, iframe"));
       });
     }

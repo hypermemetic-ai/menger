@@ -126,6 +126,7 @@ async fn reads(me: &MediaActivation, user: &Caller, owner: Owner) -> Option<Stri
             Answer::Held(now) => Some(now),
             _ => None,
         }),
+        Owner::Thread(_) => Ok(None),
         Owner::Note(id) => me.seam.note_may(user.context(), id, Role::Viewer).await.map(|a| match a {
             NoteAnswer::Held(now) => Some(now),
             _ => None,

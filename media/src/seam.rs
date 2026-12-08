@@ -80,6 +80,12 @@ impl Seam {
     /// V2-29: `notes.may { id: note, role }` asked as `caller`: whether it
     /// holds `role` on the note, by the notes service's word. `Err`: the
     /// seam itself failed, in words — never a note's absence.
+    pub async fn thread_may(&self,caller:&AuthContext,id:&str,write:bool)->Result<bool,String>{
+        let service=self.service().ok_or("thread service unavailable")?;
+        let client=menger_notes::ThreadsClient::new(HubTransport::as_(service,caller.clone()));
+        let events=client.may(id.parse()?,write).try_collect::<Vec<_>>().await.map_err(|e|e.to_string())?;
+        Ok(events.iter().any(|e|matches!(e,menger_notes::page_threads::ThreadsEvent::May{held:true})))
+    }
     pub async fn note_may(&self, caller: &AuthContext, note: &str, role: Role) -> Result<menger_notes::seam::Answer, String> {
         let service = self.service().ok_or("the media service is not attached to a running service")?;
         menger_notes::seam::may(service, caller.clone(), note, role).await

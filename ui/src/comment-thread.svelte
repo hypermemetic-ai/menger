@@ -23,6 +23,8 @@
 </script>
 
 <script>
+  import {dragPin,headerOrigin,floatingFrame,pinMotion,frameMotion} from "./comment-pin.svelte";
+  import Files, { commentUploads, appendFile, fileEvents } from "./comment-files.svelte";
   import { tick } from "svelte";
   import ConfirmContent, { positionOf } from "./confirm-content.svelte";
   import BodyRenderer from "./body-renderer.svelte";
@@ -90,44 +92,10 @@
   // margin does) and its link is put into the words being written: `![name](media:<hash>)` for an image,
   // `[name](media:<hash>)` for anything else. While it is sent the foot says so; one that is refused says why
   // and the words written so far stay. One message carries a file whole, so 7 MiB at most.
-  const MEDIA_MAX = 7*1024*1024;
-  const sending = new SvelteMap(), unsent = new SvelteMap();
-  const uploads = new Map();
-  async function attach(c, files) {
-    if (uploads.has(c.id)) { uploads.get(c.id).push(...files); return; }
-    const queue = [...files];
-    const owner = note ? {note} : {ticket};
-    uploads.set(c.id, queue);
-    unsent.delete(c.id);
-    while (queue.length) {
-      const file = queue.shift();
-      const name = (file.name || "file").slice(0,120);
-      if (file.size > MEDIA_MAX) { unsent.set(c.id, name+" is larger than 7 MiB and was not sent."); continue; }
-      sending.set(c.id, name);
-      let stored = null, why = "";
-      try {
-        const data = await new Promise((done,fail) => { const r = new FileReader(); r.onload = () => done(String(r.result).replace(/^data:[^,]*,/,"")); r.onerror = () => fail(r.error ?? Error("could not be read")); r.readAsDataURL(file); });
-        const r = await b.call("media.put",{...owner,data,name,mime:file.type || undefined});
-        stored = r.events?.find(e => e.type === "stored") ?? null;
-        if (!stored) why = String(r.events?.find(e => e.message)?.message ?? r.message ?? r.events?.[0]?.reason ?? r.events?.[0]?.type ?? "refused");
-      } catch (e) { why = String(e?.message ?? e); }
-      if (!stored) { unsent.set(c.id, name+" was not sent: "+why); continue; }
-      const label = name.replace(/\.[a-z0-9]+$/i,"").replace(/[[\]\n]/g," ");
-      const was = (drafts.get(c.id) ?? "").replace(/\s+$/,"");
-      drafts.set(c.id, (was ? was+"\n\n" : "")+(stored.kind === "image" || file.type.startsWith("image/") ? "!" : "")+"["+label+"](media:"+stored.hash+")\n");
-    }
-    sending.delete(c.id);
-    uploads.delete(c.id);
-  }
-  function pastedInto(e, c) {
-    const files = [...(e.clipboardData?.files ?? [])];
-    if (!files.length) return;
-    e.preventDefault(); attach(c,files);
-  }
-  function droppedOn(e, c) {
-    const files = [...(e.dataTransfer?.files ?? [])];
-    if (!files.length) return;
-    e.preventDefault(); e.stopPropagation(); attach(c,files);
+  const uploads = commentUploads(params=>b.call("media.put",params));
+  const {sending, errors:unsent} = uploads;
+  function attach(c, files) {
+    if (c) uploads.add(c.id, files, note ? {note} : {ticket}, link => drafts.set(c.id, appendFile(drafts.get(c.id),link)));
   }
   // A phone dialog can be opened from a clipped or hidden slot. Move the
   // component element with it: the engine observes this element for bound marks.
@@ -177,18 +145,22 @@
   }
   // Dragged by its head, anywhere inside the canvas. The press is the head's alone: the desk does not pan,
   // no stroke or comment starts, and no text is selected.
-  function chatGrab(e) {
-    if (phone || e.button !== 0 || !chatAt || e.target.closest("button")) return;
-    e.preventDefault(); e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    chatDrag = {id:e.pointerId, x:e.clientX-chatAt.x, y:e.clientY-chatAt.y};
+  function dragHeader(node) {
+    function position(p){if(p)chatMoved=p;}
+    return dragPin(node,{origin:e=>phone ? headerOrigin(node.parentElement,e,!chatMoved) : chatAt,
+      preview:position,drop:position});
   }
+  const floating=$derived.by(()=>{
+    if(!phone || !chatMoved || !tall)return null;
+    const {w,h}=floatingFrame(tall.w,tall.h);
+    return {w,h,x:clamp(chatMoved.x,tall.left+8,tall.left+tall.w-w-8),
+      y:clamp(chatMoved.y,tall.top+8,tall.top+tall.h-h-8)};
+  });
   function chatDragged(e) {
     if (!chatDrag || chatDrag.id !== e.pointerId) return;
     e.stopPropagation();
     const {edge, at, x, y} = chatDrag;
     const dx = e.clientX-x, dy = e.clientY-y;
-    if (!edge) { chatMoved = {x:dx, y:dy}; return; }
     const right = at.x+at.w, bottom = at.y+at.h;
     const minW = Math.min(CHAT_W, bounds.width-16), minH = Math.min(CHAT_H, bounds.height-16);
     const left = edge.includes("w") ? clamp(at.x+dx, 8, right-minW) : at.x;
@@ -208,7 +180,7 @@
     if (chat == null || !phone) { tall = null; return; }
     const vv = window.visualViewport;
     const fit = () => {
-      tall = vv ? {top:Math.round(vv.offsetTop), h:Math.round(vv.height)} : {top:0, h:window.innerHeight};
+      tall = vv ? {top:vv.offsetTop,left:vv.offsetLeft,w:vv.width,h:vv.height} : {top:0,left:0,w:innerWidth,h:innerHeight};
     };
     fit();
     vv?.addEventListener("resize", fit); vv?.addEventListener("scroll", fit); window.addEventListener("resize", fit);
@@ -254,7 +226,7 @@
   .chat { position:absolute; z-index:6; box-sizing:border-box; display:flex; flex-direction:column; max-width:calc(100% - 16px); max-height:calc(100% - 16px); font:14px/1.45 var(--font-text); color:var(--ink); background:var(--card); border:1px solid var(--ink); border-radius:var(--radius); box-shadow:0 6px 18px var(--shadow); cursor:default; touch-action:auto; }
   .chat[data-phone] { position:fixed; margin:0; padding:0; bottom:auto; z-index:1000; left:0; right:0; top:0; width:auto; height:100dvh; max-width:none; max-height:none; border:0; border-radius:0; box-shadow:none; font-size:16px; }
   .chat header { display:flex; align-items:center; flex:none; gap:6px; padding:8px 10px; border-bottom:1px solid var(--line); cursor:grab; background:none; font:inherit; user-select:none; touch-action:none; }
-  .chat[data-phone] header { cursor:default; touch-action:auto; }
+  .chat[data-floating] {right:auto;border:1px solid var(--ink);border-radius:var(--radius);box-shadow:0 6px 18px var(--shadow);}
   .chat header b { flex:none; min-width:1.5em; padding:0 3px; text-align:center; font:12px/1.5 var(--mono); color:var(--bg); background:var(--ink); border-radius:var(--radius-sm); }
   .chat .about { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font:11px/1.4 var(--mono); color:var(--muted); }
   .chat header button { flex:none; min-width:28px; height:28px; padding:0 6px; font:15px/1 var(--font-text); color:var(--muted); background:none; border:1px solid transparent; border-radius:var(--radius-sm); cursor:pointer; }
@@ -288,17 +260,14 @@
   .chat[data-phone] footer textarea { min-height:44px; padding:10px; }
   .chat footer .send { flex:none; height:32px; padding:0 10px; font:13px var(--font-text); color:var(--bg); background:var(--ink); border:1px solid var(--ink); border-radius:var(--radius-sm); cursor:pointer; }
   .chat footer .send:disabled, .chat footer .send:global([data-sheet~=disabled]) { opacity:.4; cursor:default; }
-  .chat footer .pick { flex:none; position:relative; display:grid; place-items:center; width:32px; height:32px; font:18px/1 var(--font-text); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius-sm); cursor:pointer; overflow:hidden; }
-  .chat footer .pick input { position:absolute; inset:0; opacity:0; cursor:pointer; font-size:0; }
-  .chat footer .pick:focus-within, .chat footer .pick:global([data-sheet~=focus]) { box-shadow:0 0 0 2px var(--sel); }
-  .chat[data-phone] footer .pick { width:44px; height:44px; }
+  .chat[data-phone] footer :global(.file) { width:44px; height:44px; }
   .chat .media { flex:none; margin:0; padding:6px 12px; font:12px/1.4 var(--font-text); color:var(--muted); border-top:1px solid var(--line); overflow-wrap:anywhere; }
   .chat .media[data-chat-unsent] { color:var(--ink); }
   .chat .media .bar { display:block; height:2px; margin-top:4px; background:var(--ink); animation:chat-sending var(--m-page) var(--e-move) infinite alternate; transform-origin:left; }
   @keyframes chat-sending { from { transform:scaleX(.08); } to { transform:scaleX(1); } }
   .chat[data-phone] footer .send { height:44px; padding:0 16px; font-size:15px; }
   @media (any-pointer: coarse) {
-    .chat header button, .chat footer .send, .chat footer .pick,
+    .chat header button, .chat footer .send, .chat footer :global(.file),
     .chat footer textarea { min-width:44px; min-height:44px; }
   }
 </style>
@@ -317,14 +286,14 @@
   </div>
 {/snippet}
 
-{#if c}
-{#key phone}
+{#if c && (!note || bounds?.id===chat)}
+{#key phone+":"+chat}
   {@const r = c.resolved}
-  <section class="chat" bind:clientHeight={chatHeight} use:windowed={phone} role="dialog" aria-label={"Comment "+c.number} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-resolved={r ? "" : undefined} ondragover={e=>{ if ([...(e.dataTransfer?.types ?? [])].includes("Files")) e.preventDefault(); }} ondrop={e=>droppedOn(e,c)}
-    style:--artifact-limit={0.4*(phone ? tall?.h ?? window.innerHeight : chatAt?.h ?? CHAT_H)+"px"} style:left={phone ? undefined : (chatAt?.x ?? 8)+'px'} style:top={phone ? (tall?.top ?? 0)+'px' : (chatAt?.y ?? 8)+'px'}
-    style:width={phone ? undefined : (chatAt?.w ?? CHAT_W)+'px'} style:height={phone ? (tall ? tall.h+'px' : undefined) : (chatAt?.h ?? CHAT_H)+'px'} style:visibility={phone || chatAt ? undefined : 'hidden'}>
+  <section in:pinMotion|global={bounds?.origin} out:frameMotion|global data-frame-motion class="chat" bind:clientHeight={chatHeight} use:windowed={phone} role="dialog" aria-label={"Comment "+c.number} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-floating={floating ? "" : undefined} data-resolved={r ? "" : undefined} use:fileEvents={files=>attach(c,files)}
+    style:--artifact-limit={0.4*(phone ? floating?.h ?? tall?.h ?? window.innerHeight : chatAt?.h ?? CHAT_H)+"px"} style:left={phone ? (floating ? floating.x+"px" : undefined) : (chatAt?.x ?? 8)+'px'} style:top={phone ? (floating?.y ?? tall?.top ?? 0)+'px' : (chatAt?.y ?? 8)+'px'}
+    style:width={phone ? (floating ? floating.w+"px" : undefined) : (chatAt?.w ?? CHAT_W)+'px'} style:height={phone ? (tall ? (floating?.h ?? tall.h)+'px' : undefined) : (chatAt?.h ?? CHAT_H)+'px'} style:visibility={phone || chatAt ? undefined : 'hidden'}>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <header data-chat-head onpointerdown={chatGrab} onpointermove={chatDragged} onpointerup={chatDropped} onpointercancel={chatDropped}>
+    <header data-chat-head use:dragHeader tabindex="0" role="group" aria-label="Move comment with Alt and arrow keys">
       <b>{c.number}</b>
       <span class="about">{#if c.about}<span data-comment-on>{c.about}</span>{/if}{#if c.missing}<span data-comment-lost> {c.missing}</span>{/if}{#if r}<span data-comment-resolved>resolved{r.by ? " by "+r.by : ""}{r.say ? ": "+r.say : ""}</span>{/if}</span>
       {#if earlier}<button type="button" class="word" aria-label="Read earlier messages" title="Read from the opening comment" onclick={() => { talk.scrollTop = 0; }}>↑ Earlier</button>{/if}
@@ -348,8 +317,8 @@
         cancel={()=>deleting=null} accept={()=>{ act("delete"); deleting=null; }}/>
     {/if}
     <footer>
-      <label class="pick" title="Add a picture or a file"><input type="file" multiple aria-label="Add a picture or a file" data-chat-file onchange={e=>{ const f=[...e.currentTarget.files]; e.currentTarget.value=""; attach(c,f); }}/><span aria-hidden="true">+</span></label>
-      <textarea rows={phone ? 1 : 2} aria-label="Respond" placeholder={phone ? "Respond" : "Respond, then enter"} value={drafts.get(c.id) ?? ""} oninput={e=>drafts.set(c.id,e.currentTarget.value)} onkeydown={e=>replyKey(e,c)} onpaste={e=>pastedInto(e,c)}></textarea>
+      <Files choose={files=>attach(c,files)}/>
+      <textarea rows={phone ? 1 : 2} aria-label="Respond" placeholder={phone ? "Respond" : "Respond, then enter"} value={drafts.get(c.id) ?? ""} oninput={e=>drafts.set(c.id,e.currentTarget.value)} onkeydown={e=>replyKey(e,c)}></textarea>
       <button type="button" class="send" aria-label="Send response" disabled={!(drafts.get(c.id) ?? "").trim() || !!sending.get(c.id) || !!pending.get(c.id)} onclick={()=>saveReply(c)}>Send</button>
     </footer>
     {#if !phone}
