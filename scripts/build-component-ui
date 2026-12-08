@@ -94,8 +94,9 @@ def build(tool, args):
                 data = src.extractfile(member)
                 if member.name == "manifest.json":
                     manifest = json.load(data)
-                    for name, entry in manifest["components"].items():
-                        entry["suite"] = suites.get(name, "core")
+                    for name, suite in suites.items():
+                        if name in manifest["components"]:
+                            manifest["components"][name]["suite"] = suite
                     body = (json.dumps(manifest, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
                     member.size = len(body)
                     data = io.BytesIO(body)

@@ -335,7 +335,8 @@ suite in its own module, alongside `uses`:
 The application defaults to `core`. A normal build includes every suite.
 To install a smaller UI, select suites when building the source checkout.
 Each selection includes core, drops routes and slot defaults for omitted
-components, and records the suite beside each component in the manifest.
+components, and records explicitly declared suites in the manifest. An omitted
+suite denotes core.
 
 ```sh
 scripts/plexus-ui build ui --engine dist/engine --suite core -o dist/core.tar
