@@ -3,6 +3,7 @@
   export const uses = ["threads.get","threads.reply","threads.watch","threads.canvas","notes.threads","notes.slot","notes.reply","notes.watch","media.put","media.attach","members.mine"];
 </script>
 <script>
+  import Source from "./comment-source.svelte";
   import { bus, markdown } from "plexus-ui/host";
   import { tick } from "svelte";
   import Composer from "./comment-composer.svelte";
@@ -49,7 +50,11 @@
         let root, replies, link, closed;
         if(canvas){
           const props=events.find(e=>e.slot)?.slot.props??{}, pin=address[2];
-          root=props["menger.comment."+pin]; closed=!!props["menger.resolved."+pin];
+          root=props["menger.comment."+pin];
+          if(root?.frame){
+            const item=props["menger.canvas.frame."+root.frame] ?? props["menger.canvas"]?.frames?.find(f=>f.id===root.frame);
+            root={...root,content:item?.content};
+          } closed=!!props["menger.resolved."+pin];
           replies=Object.entries(props).filter(([k,v])=>k.startsWith("menger.reply."+pin+".") && typeof v?.text==="string").map(([,v])=>v).sort((a,b)=>a.at-b.at);
           link="#/note/"+address[1]+"?comment="+encodeURIComponent(pin);
         }else if(address){
@@ -141,6 +146,7 @@
         <div class="transcript" aria-live="polite">
           {#if issue}<p role="alert">{issue} <button onclick={()=>revision++}>Retry</button></p>
           {:else if loading}<p role="status">Loading conversation…</p>{/if}
+          {#if messages[0]}<Source content={messages[0].content} note={ref?.[1]} quote={messages[0].quote ?? ""} anchor={messages[0].el ?? (noteRef ? null : messages[0].anchor)}/>{/if}
           {#each messages as m,i}
             <article class:own={!!(m.by && m.by===name || m.principal && m.principal===principal)} data-message={i}>
               <div class="meta"><strong>{m.by || "Unknown author"}</strong><time>{timestamp(m.at)}</time></div>

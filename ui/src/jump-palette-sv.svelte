@@ -305,6 +305,7 @@
   function keep() {
     if (!inline || sheet != null) return;
     const t = q.trim();
+    window.dispatchEvent(new CustomEvent("menger:search-page",{detail:q}));
     wrote = t + "\n" + archived;
     const to = t === "" ? "#/search" : "#/search/" + enc(t) + (archived ? "/include/archived" : "") + (filter ? "/f/" + enc(filter) : "");
     try { if (location.hash !== to) history.replaceState(history.state, "", to); } catch { /* a browser that rations it: the address lags, the list does not */ }
@@ -407,7 +408,14 @@
     return b.keys({ "/": { to: show, label: "search" } });
   });
   function focus(node) {
-    if (sheet == null) node.focus();
+    if(sheet!=null)return;
+    if(!inline){node.focus();return;}
+    const side=document.querySelector(".top-search input");
+    const change=e=>{q=e.detail;typed();};
+    window.addEventListener("menger:search-nav",change);
+    if(side && side===document.activeElement){q=side.value;typed();}
+    else node.focus();
+    return {destroy:()=>window.removeEventListener("menger:search-nav",change)};
   }
 </script>
 

@@ -23,6 +23,7 @@
 </script>
 
 <script>
+  import Source from "./comment-source.svelte";
   import {threadPage,canvasKey,dragPin,headerOrigin,floatingFrame,pinMotion,frameMotion} from "./comment-pin.svelte";
   import Composer from "./comment-composer.svelte";
   import { commentUploads, appendFile, fileEvents } from "./comment-files.svelte";
@@ -296,6 +297,7 @@
     </header>
     <div class="talk" data-chat-talk bind:this={talk} use:followNewest={c.id+":"+said.length}>
       <div>
+        <Source content={c.content} {note} anchor={c.el}/>
         {@render turn(c, true)}
         {#each said as reply (reply.id)}{@render turn(reply, false)}{/each}
       </div>

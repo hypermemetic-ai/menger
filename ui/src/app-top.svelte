@@ -110,6 +110,15 @@
         do { await new Promise((r) => setTimeout(r, 20)); } while (performance.now() < until && !there());
       });
       const mine = move.now;
+      if(a.classList.contains("side-link") && matchMedia("(max-width:720px)").matches){
+        mine.ready.then(()=>{
+          // The outgoing snapshot covers the canvas until the incoming one has painted.
+          for(const animation of document.documentElement.getAnimations({subtree:true})){
+            if(animation.animationName==="vt-out")animation.effect.setKeyframes([{opacity:1},{opacity:1}]);
+            if(animation.animationName==="vt-back")animation.effect.updateTiming({delay:0});
+          }
+        },()=>{});
+      }
       mine.finished.finally(() => { if (move.now === mine) { move.now = null; delete document.documentElement.dataset.vt; } });
     };
     // While a page moves the browser gives a press to nothing: the move ends at once and what is under the press gets it.

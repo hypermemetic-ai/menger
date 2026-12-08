@@ -499,7 +499,7 @@
     let win = el?.ownerDocument?.defaultView ?? window;
     // Asked first: what claimed the right click in the window it came from (the editor's fold, …).
     const alreadyHandled=e.defaultPrevented;
-    const claim = claimed(e);
+    const claim = e.picked ? [] : claimed(e);
     const offered = Array.isArray(claim) ? claim : [];
     let from = isEl(el) ? el : el?.parentElement;
     // On a canvas page's cover: what lies beneath it, in the page.
@@ -520,6 +520,7 @@
     // the page's own, always. Shift + right click alone is the browser's.
     e.preventDefault();
     spot = spotOf(from, win);
+    spot.element=from;
     if (keyboard) {
       const r = (tk?.el ?? from).getBoundingClientRect();
       cx = r.left + 8;
@@ -667,6 +668,48 @@
     };
   });
 
+  let picking=$state(false), pickBox=$state(null), chosen, pickLayer;
+  function highlight(el) {
+    if(!el)return;
+    chosen=el;
+    const r=el.getBoundingClientRect(), w=el.ownerDocument.defaultView;
+    const p=inTop(w,r.left,r.top), end=inTop(w,r.right,r.bottom);
+    pickBox={x:p.x,y:p.y,w:end.x-p.x,h:end.y-p.y,name:el.getAttribute("aria-label") || el.localName};
+  }
+  async function beginPick(){
+    const el=spot?.element;
+    close(false);picking=true;
+    await tick();pickLayer?.focus({preventScroll:true});highlight(el);
+  }
+  function hit(x,y){
+    let doc=document, point={x,y}, el;
+    for(let depth=0;depth<12;depth++){
+      el=doc.elementsFromPoint(point.x,point.y).find(n=>!n.closest("[data-element-picker]"));
+      if(!el)break;
+      const frame=el.localName==="iframe" ? el : el.closest("[data-frame-cover]")?.parentElement?.querySelector("iframe");
+      if(!frame?.contentDocument?.body)break;
+      const r=frame.getBoundingClientRect();
+      point={x:(point.x-r.left)*frame.offsetWidth/r.width-frame.clientLeft,y:(point.y-r.top)*frame.offsetHeight/r.height-frame.clientTop};
+      doc=frame.contentDocument;
+    }
+    return el;
+  }
+  async function selectElement(el){
+    picking=false;chosen=null;pickBox=null;
+    if(!el?.isConnected)return;
+    const r=el.getBoundingClientRect();
+    heard({target:el,clientX:r.left+r.width/2,clientY:r.top+r.height/2,button:2,picked:true,preventDefault(){},stopPropagation(){}});
+    await tick();
+    if(at)await startComment();
+  }
+  function pickKey(e){
+    if(!["Escape","Enter","ArrowUp","ArrowDown"].includes(e.key))return;
+    e.preventDefault();e.stopPropagation();
+    if(e.key==="Escape")selectElement(null);
+    if(e.key==="Enter")selectElement(chosen);
+    if(e.key==="ArrowUp")highlight(chosen?.parentElement);
+    if(e.key==="ArrowDown")highlight(chosen?.firstElementChild);
+  }
   async function startComment() {
     const canvas = at.page.comment?.canvas;
     if (canvas) { close(false); canvas(); return; }
@@ -822,6 +865,15 @@
 
 {#snippet check(on)}<span class="tm-mark" aria-hidden="true">{on ? "✓" : ""}</span>{/snippet}
 
+{#if picking}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div data-element-picker class="picker" role="dialog" aria-label="Pick an element to comment on" tabindex="-1" bind:this={pickLayer}
+    onpointermove={e=>highlight(hit(e.clientX,e.clientY))} onkeydown={pickKey}
+    onclick={e=>{e.stopPropagation();selectElement(hit(e.clientX,e.clientY));}}>
+    {#if pickBox}<i style:left={pickBox.x+"px"} style:top={pickBox.y+"px"} style:width={pickBox.w+"px"} style:height={pickBox.h+"px"}></i>{/if}
+    <span>Pick an element{pickBox ? " · "+pickBox.name : ""} <button type="button" onclick={e=>{e.stopPropagation();selectElement(null);}}>Cancel</button></span>
+  </div>
+{/if}
 {#if primary}<PageMarks enabled={marksVisible}/>{/if}
 {#if at}
   <div class="ticket-menu" data-surface="ticket-menu" data-ticket-menu data-menu-handler={at.handler} data-menu-frame={at.frameName || undefined} data-for={id ?? undefined} data-keyboard={at.keyboard ? "" : undefined}
@@ -907,6 +959,7 @@
         <button type="button" class="tm-item" role="menuitem" data-menu-item="section-default" disabled={!!said?.asking} onclick={backToDefault}>Back to default <code>{sec.default}</code></button>
       {/if}
     {/if}
+    {#if at.page}<button type="button" role="menuitem" class="tm-item" data-menu-item="pick-element" onclick={beginPick}>Pick an element to comment on…</button>{/if}
     {#if at.page && !at.page.comment?.hasPassage}
       <div class="tm-grp" role="group" aria-label="Comments" data-menu-part="comments">
         <button type="button" class="tm-item" role="menuitem" data-menu-item="comment" onclick={startComment}>Add comment…</button>
@@ -989,4 +1042,7 @@
   .tm-section code, .tm-item code { font-size: 13px; color: var(--accent); }
   .tm-refused { margin: 4px 8px 2px; font-size: 13px; line-height: 1.4; color: var(--warn); white-space: normal; }
   .tm-said { margin: 4px 8px 2px; font-size: 13px; color: var(--muted); }
+  .picker { position:fixed; inset:0; z-index:2147483646; cursor:crosshair; outline:none; touch-action:manipulation; }
+  .picker i { position:fixed; pointer-events:none; outline:2px solid var(--accent); background:transparent; }
+  .picker span { position:fixed; top:max(8px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%); border-radius:var(--radius); background:var(--card); color:var(--ink); padding:6px 12px; box-shadow:0 2px 8px var(--shadow); }
 </style>

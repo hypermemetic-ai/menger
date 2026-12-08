@@ -19,9 +19,17 @@
     window.addEventListener("storage",sync);
     return ()=>{window.removeEventListener("menger:comment-visibility",changed);window.removeEventListener("storage",sync);};
   }
+  function imagePath(el) {
+    if(el?.localName!=="img")return null;
+    const url=new URL(el.src,el.ownerDocument.baseURI);
+    const hash=url.origin===el.ownerDocument.location.origin && /^\/media\/([a-f0-9]{64})$/.exec(url.pathname)?.[1];
+    return hash ? 'img[src$="/media/'+hash+'"]' : null;
+  }
   // A path that finds the element again: from the nearest component that is alone on its page,
   // else from the body, by tag and place among its kind. No class is in it: a class comes and goes.
   export function pathOf(el, doc) {
+    const picture=imagePath(el);
+    if(picture && doc.querySelectorAll(picture).length===1)return picture;
     const steps = [];
     let n = el;
     for (; n && n.nodeType === 1 && n !== doc.body && n !== doc.documentElement; n = n.parentElement) {

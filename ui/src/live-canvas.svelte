@@ -50,6 +50,7 @@
      Written through `ui.author`: the styles stand before the markup so that a save in the middle
      of writing does not compile and nothing half-written is drawn. -->
 <script module>
+  import {contentOf} from "./canvas-content.svelte";
   import {pathOf} from "./comment-pin.svelte";
   export const uses = ["threads.canvas", "notes.props", "notes.slot", "notes.watch", "notes.may", "media.put"];
   const sizes = [[390,844], [768,1024], [1280,800]];
@@ -68,10 +69,11 @@
     const seed = props["menger.canvas"]?.frames;
     const frames = new Map();
     function take(f) {
-      if (!f || typeof f.id !== "string" || !f.id.length || !validRoute(f.route) ||
+      const content=contentOf(f?.content);
+      if (!f || typeof f.id !== "string" || !f.id.length || (!content && !validRoute(f.route)) ||
           ![f.x,f.y,f.w,f.h].every(Number.isFinite)) return;
       const size = value => Math.max(240,Math.min(2560,Math.round(value)));
-      frames.set(f.id,{id:f.id,route:f.route,x:f.x,y:f.y,w:size(f.w),h:size(f.h)});
+      frames.set(f.id,{id:f.id,...(content ? {content} : {route:f.route}),x:f.x,y:f.y,w:size(f.w),h:size(f.h)});
     }
     for (const f of Array.isArray(seed) ? seed : []) if (!frames.has(f?.id)) take(f);
     for (const [key,f] of Object.entries(props)) {
@@ -235,6 +237,7 @@
   }
 </script>
 <script>
+  import CanvasContent from "./canvas-content.svelte";
   import {dragPin,watchMarkPreference} from "./comment-pin.svelte";
   import { tick, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
@@ -472,14 +475,24 @@
     void view; void bounds;
     tick().then(() => b.emit("canvas.view", { note }));
   });
-  function add(e) {
+  let itemKind=$state("page");
+  const frameLabel=f=>f.content?.name || (f.content ? "HTML element" : f.route);
+  async function add(e) {
     e.preventDefault();
     const raw = route.trim(), hash = raw.startsWith("#") ? raw : "#" + (raw.startsWith("/") ? raw : "/" + raw);
-    if (!raw || !validRoute(hash)) { error = "Enter an app route, such as #/queue."; return; }
+    let content=null;
+    if(itemKind==="html")content=contentOf({kind:"html",html:raw});
+    if(itemKind==="component"){
+      const [name,pinned]=raw.split("@");
+      const version=pinned || document.querySelector('meta[name="menger-ui-version"]')?.content;
+      content=contentOf({kind:"component",name,version});
+    }
+    if(itemKind!=="page" && (!raw || !content)){error=itemKind==="component" ? "Enter a component name and its bundle version (name@version)." : "Enter HTML up to 48,000 characters.";return;}
+    if (itemKind==="page" && (!raw || !validRoute(hash))) { error = "Enter an app route, such as #/queue."; return; }
     if (frames.length>=24) { error="Live pages hold up to 24 frames."; return; }
     const offset = 24 + frames.length % 5 * 24, id=crypto.randomUUID();
-    write(id,{id, route:hash,x:(offset-view.x)/view.zoom,y:(58+offset-view.y)/view.zoom,w:390,h:844});
-    route = ""; adding = false;
+    await write(id,{id, ...(content ? {content} : {route:hash}),x:(offset-view.x)/view.zoom,y:(58+offset-view.y)/view.zoom,w:390,h:844});
+    if(!error){route = ""; adding = false;}
   }
   function preset(f, value) {
     const [w,h] = sizes[Number(value)];
@@ -689,7 +702,7 @@
   const chatOf = $derived(chat == null ? null : seenComments.find(c => c.id === chat) ?? null);
   $effect(() => { if (chat != null && !chatOf) chat = null; });
   const entry = $derived(chatOf && {
-    id: chatOf.id, replyCount:repliesOf(chatOf.id).length, answers:answersOf(chatOf.id,"open"), text: chatOf.text, by: chatOf.by, at: chatOf.at,
+    id: chatOf.id, content:frames.find(f=>f.id===chatOf.frame)?.content, el:chatOf.el, replyCount:repliesOf(chatOf.id).length, answers:answersOf(chatOf.id,"open"), text: chatOf.text, by: chatOf.by, at: chatOf.at,
     number: comments.indexOf(chatOf)+1, resolved: resolved.get(chatOf.id),
     about: chatOf.el ? "on "+on(chatOf.el)+(boxes.get(chatOf.id) === null ? " (not on this page now)" : "")
       : chatOf.frame == null ? "on the desk" : "",
@@ -900,7 +913,7 @@
     };
     if (action !== "remove" && !dirty.has(f.id)) { finish(); return; }
     const verb = {remove:"Remove", unload:"Unload", reload:"Reload"}[action];
-    frameChoice = {at:positionOf(node), id:f.id, finish, words:verb+" the "+f.route+" frame"+(dirty.has(f.id)?" and discard the local edits you typed":"")+"?"};
+    frameChoice = {at:positionOf(node), id:f.id, finish, words:verb+" the "+frameLabel(f)+" frame"+(dirty.has(f.id)?" and discard the local edits you typed":"")+"?"};
   }
   // Marker gestures reach the same wheel and pinch transforms as the desk.
   function markerWheel(e) { wheel(e.detail); }
@@ -1066,7 +1079,7 @@
   </select>
   <button title="Reload page" aria-label="Reload page" type="button" onclick={e=>frameAction("reload",f,e.currentTarget)}>↻</button>
   {#if loaded.includes(f.id)}<button title="Unload page" aria-label="Unload page" type="button" onclick={e=>frameAction("unload",f,e.currentTarget)}>−</button>{/if}
-  <a href={"/app/"+f.route} target="_blank" rel="noopener" aria-label="Open in tab" title="Open in tab">↗</a>
+  {#if f.route}<a href={"/app/"+f.route} target="_blank" rel="noopener" aria-label="Open in tab" title="Open in tab">↗</a>{/if}
   <button title="Remove frame" aria-label="Remove frame" type="button" onclick={e=>frameAction("remove",f,e.currentTarget)}>×</button>
 {/snippet}
 {#snippet composer()}
@@ -1088,14 +1101,14 @@
       <article data-frame-id={f.id} data-active={active===f.id ? "" : undefined} style:left={f.x+'px'} style:top={f.y+'px'} style:width={f.w+'px'}>
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <header onpointerdown={e=>start(e,phone ? null : f)} data-frame-handle>
-          <strong>{f.route}</strong>
+          <strong>{frameLabel(f)}</strong>
           {#if !phone}{@render frameControls(f)}{/if}
         </header>
         {#if frameChoice?.id === f.id}
           <ConfirmContent at={frameChoice.at} words={frameChoice.words} cancel={()=>frameChoice=null} accept={()=>{frameChoice.finish(); frameChoice=null;}}/>
         {/if}
         <div class="glass" style:height={f.h+'px'}>
-          {#if loaded.includes(f.id)}{#key reloads.get(f.id) ?? 0}<iframe use:frameWheel title={f.route} src={"/app/"+f.route}></iframe>{/key}
+          {#if loaded.includes(f.id)}{#key reloads.get(f.id) ?? 0}{#if f.content}<CanvasContent content={f.content} {note}/>{:else}<iframe use:frameWheel title={f.route} src={"/app/"+f.route}></iframe>{/if}{/key}
             {#if active!==f.id}<div class="cover" data-frame-cover title={commenting ? "Click to comment here" : "Click to use this page"}><span>{phone ? "Tap to use" : "Click to use"}</span></div>{/if}
           {:else if phone}<div class="cover waiting" data-frame-cover data-frame-waiting><small style:transform={'scale('+1/view.zoom+')'}>Tap to load</small></div>
           {:else if paused.has(f.id)}<button onclick={()=>{const next=new Set(paused);next.delete(f.id);paused=next;}}>Load page</button>
@@ -1142,12 +1155,16 @@
     {#if phone && !adding && frames.length}
       <select class="page-list" aria-label="Go to page" onchange={e=>enterPage(e.currentTarget.value,true)}>
         <option value="">Pages ({frames.length})</option>
-        {#each frames as f,i}<option value={f.id}>{i+1} · {f.route}</option>{/each}
+        {#each frames as f,i}<option value={f.id}>{i+1} · {frameLabel(f)}</option>{/each}
       </select>
     {/if}
     {#if phone}<button type="button" aria-expanded={adding} onclick={()=>adding=!adding}>{adding ? "Cancel" : "Add page"}</button>{/if}
-    {#if !phone || adding}<label><span>Live pages</span><input aria-label="App route" bind:value={route} placeholder="#/queue" /></label>
-    <button type="submit">{phone ? "Add" : "Add page"}</button>{/if}
+    {#if !phone || adding}<select aria-label="Canvas item type" bind:value={itemKind} onchange={()=>{route="";error="";}}>
+      <option value="page">App page</option><option value="component">Component</option><option value="html">HTML element</option>
+    </select>
+    {#if itemKind==="html"}<textarea aria-label="Element HTML" bind:value={route} rows="2"></textarea>
+    {:else}<label><span>{itemKind==="page" ? "Live pages" : "Component"}</span><input aria-label={itemKind==="page" ? "App route" : "Component name or name@version"} bind:value={route} placeholder={itemKind==="page" ? "#/queue" : "m-details"} /></label>{/if}
+    <button type="submit">{phone ? "Add" : itemKind==="page" ? "Add page" : "Add element"}</button>{/if}
     <button type="button" aria-pressed={commenting} title="Comment (C): click a place on a page or on the desk, type, enter. Escape leaves." onclick={()=>setCommenting(!commenting)}>Comment <kbd>C</kbd></button>
     {#if resolvedCount}<button type="button" data-resolved-count aria-pressed={showResolved} title="Show the resolved marks and comments, or hide them" onclick={()=>showResolved=!showResolved}>{resolvedCount} resolved</button>{/if}
     <output>{Math.round(view.zoom*100)}%</output>
