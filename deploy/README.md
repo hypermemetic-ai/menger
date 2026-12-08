@@ -78,6 +78,7 @@ deploy/pipeline build [REV] [--branch B] [--no-gate] [--fast]
                                                        # a commit → a release (prints its name); --branch B: B's tip,
                                                        # named in the release; --no-gate: the suite comes after;
                                                        # CI-9: --fast, test's quick build (never a prod candidate)
+deploy/pipeline timings [--stages]                     # build history, stage durations, and saved Cargo reports
 deploy/pipeline image [RELEASE]                        # RUN-10: the release as an image (IMAGE_STORE=ghcr pushes it to GHCR)
 deploy/pipeline remote test --image IMG                # app-test.menger.sh through infra, the bundle pushed, then the smoke
 deploy/pipeline suite RELEASE                          # DEPLOY-52: the full suite at the release's commit; marks the release
@@ -142,6 +143,14 @@ the owner's.
      goldens are the perf build's). A prod candidate is the perf build:
      `build` without `--fast`, image, `remote test`, `suite`, then `remote
      prod`. A tree with no `[profile.fast]` builds perf, and says so;
+     Each build keeps a timing record under `$MENGER_DEPLOY_HOME/build-history`
+     (by default `~/.local/share/menger-deploy/build-history`). Run
+     `deploy/pipeline timings --stages` to compare elapsed seconds, commit,
+     profile, release, and the last stage reached. The Cargo HTML report shows
+     the crate timeline for that invocation. A failed run records its last stage.
+     A run killed before it can record an outcome appears as `unfinished`.
+     History survives release pruning. Entries marked `historical estimate` use the original run and release timestamps. Earlier builds retain their original
+     per-stage logs under `~/.local/state/menger-deploy/logs`.
    - `plexus-ui` — the framework's tool, `cargo build --release
      --manifest-path $PUI/Cargo.toml -p plexus-ui-cli`, `$PUI` the
      framework's checkout the tree's `scripts/plexus-ui-src` names (V2-47):

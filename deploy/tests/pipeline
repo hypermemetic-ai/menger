@@ -26,7 +26,7 @@ has()  { [[ $2 == *"$3"* ]] && ok || bad "$1: wanted '$3' in: $2"; }
 
 # ── the throwaway root ──────────────────────────────────────────────────────
 export HOME=$SCRATCH/home
-unset MENGER_DEPLOY_HOME MENGER_DEPLOY_OUTBOX MENGER_DEPLOY_TRACKER_HOST MENGER_DEPLOY_TRACKER_TOKEN DEPLOY_SMOKE_FAIL MENGER_DEPLOY_KEY MENGER_DEPLOY_KEY_FILE MENGER_CALL \
+unset MENGER_DEPLOY_HOME MENGER_BUILD_HISTORY MENGER_DEPLOY_OUTBOX MENGER_DEPLOY_TRACKER_HOST MENGER_DEPLOY_TRACKER_TOKEN DEPLOY_SMOKE_FAIL MENGER_DEPLOY_KEY MENGER_DEPLOY_KEY_FILE MENGER_CALL \
   MENGER_APP_TEST_URL MENGER_APP_URL MENGER_SUITE_CHECKOUT MENGER_APP_YML IMAGE_STORE MENGER_BUILD_CHECKOUT MENGER_BUILD_TARGET MENGER_PLEXUS_UI MENGER_DEPLOY_LOGS MENGER_CONTRACT_WAIT \
   PLEXUS_UI_SRC PLEXUS_UI_CHECKOUTS PLEXUS_UI_REPO MENGER_BENCH_DIR MENGER_GATE_RUNNER MENGER_PLEXUS_UI_CACHE
 export MENGER_DEPLOY_TRACKER_PORT=4769
@@ -1361,6 +1361,10 @@ cat >"$B/bin/cargo" <<'CARGO'
 echo "$PWD: cargo $*" >>"$STUB_CARGO_LOG"
 case $1 in
   build) prev="" prof=debug; for a in "$@"; do [[ $a == --release ]] && prof=release; [[ $prev == --profile ]] && prof=$a; prev=$a; done
+         if [[ " $* " == *" --timings "* ]]; then
+           report=$CARGO_TARGET_DIR/cargo-timings/report.html
+           mkdir -p "$(dirname "$report")"; echo 'crate timings' > "$report"; echo "Timing report saved to $report"
+         fi
          prev=""; for a in "$@"; do
            if [[ $prev == -p ]]; then mkdir -p "$CARGO_TARGET_DIR/$prof"
              if [[ $a == plexus-ui-cli ]]; then cp "$STUB_PLEXUS_UI" "$CARGO_TARGET_DIR/$prof/plexus-ui"
@@ -1479,6 +1483,14 @@ field() { sed -n "s/^$1: *//p" "$2" 2>/dev/null; } # FIELD RELEASEFILE
 bb build --branch v2 --no-gate
 same "$T1: build --branch v2 exits 0" "$code" 0
 VR=$(tail -n 1 "$SCRATCH/out"); RF=$D5/releases/$VR/RELEASE
+HIST=$D5/build-history
+summary=$(cat "$HIST"/*/result.tsv)
+has "$T1: completed build timing has its commit, profile and outcome" "$summary" "$VSHA"$'\tperf\tpassed\t'
+has "$T1: timing identifies the packaged release" "$summary" "$VR"
+same "$T1: per-crate Cargo report preserved" "$(cat "$HIST"/*/cargo.html)" "crate timings"
+HOME=$H5 "$BR/deploy/pipeline" timings --stages >"$SCRATCH/out"
+has "$T1: timing history shows the Rust stage" "$(<"$SCRATCH/out")" $'  rust\t'
+has "$T1: timing history shows UI compilation" "$(<"$SCRATCH/out")" $'  ui-build\t'
 same "$T1: a release of v2's tip" "$(field commit "$RF")" "$VSHA"
 same "$T1: the release names its branch" "$(field branch "$RF")" "v2"
 same "$T1: the release's steps" "$(field steps "$RF")" "cargo build, plexus-ui, ui-prebuild, ui-build, ui-compiler-wasm, svelte-compiler-wasm"
@@ -1486,7 +1498,7 @@ same "$T1: the release's steps" "$(field steps "$RF")" "cargo build, plexus-ui, 
 same "$T1: no studio built" "$(grep -c -- '--name studio' "$STUB_UI_TOOL_LOG")" 0
 [[ ! -e $D5/releases/$VR/dist/studio.tar ]] && ok || bad "$T1: the release carries a dist/studio.tar"
 same "$T1: no trunk, no npm ran" "$(<"$B/browser.log")" ""
-same "$T1: cargo build of the workspace's packages, the perf profile (RUN-39): menger alone" "$(grep -o 'cargo build --profile .*' "$STUB_CARGO_LOG")" "cargo build --profile perf -p menger"
+same "$T1: cargo build of the workspace's packages, the perf profile (RUN-39): menger alone" "$(grep -o 'cargo build --profile .*' "$STUB_CARGO_LOG")" "cargo build --profile perf -p menger --timings"
 same "$T1: the release says it is the perf build (RUN-39)" "$(field profile "$RF")" "perf (RUN-39: the build the bench measures)"
 has "$T1: the tool built from ../plexus-ui beside the build checkout" "$(<"$STUB_CARGO_LOG")" "cargo build --release --manifest-path $B/menger-build/../plexus-ui/Cargo.toml -p plexus-ui-cli"
 has "$T1: the engine built by the tool, into dist/engine" "$(<"$STUB_UI_TOOL_LOG")" "plexus-ui build --prebuild --engine $B/menger-build/dist/engine"
@@ -1522,6 +1534,8 @@ done
 # NOTES-2: no Svelte compiler module, no release — the same three ways, the step named
 mv "$B/plexus-ui/scripts/svelte-compiler-wasm.sh" "$B/svelte-compiler-wasm.sh.away"
 next_second0; bb build --branch v2 --no-gate
+has "$T1: failure and the interrupted stage preserved in history" "$(cat "$HIST"/*/result.tsv)" $'\tsvelte-compiler-wasm\t-'
+
 [[ $code != 0 ]] && ok || bad "$T1: no ../plexus-ui/scripts/svelte-compiler-wasm.sh: the build exits 0"
 has "$T1: no Svelte script: the step named" "$err" "svelte-compiler-wasm: no scripts/svelte-compiler-wasm.sh in $B/menger-build/../plexus-ui"
 same "$T1: no Svelte script: no release" "$(releases_now)" "$before"
@@ -1541,7 +1555,7 @@ MR=$(tail -n 1 "$SCRATCH/out")
 same "$T1: no --branch: the release is main's" "$(field branch "$D5/releases/$MR/RELEASE")" "main"
 same "$T1: no --branch: main's tip" "$(field commit "$D5/releases/$MR/RELEASE")" "$MSHA"
 # RUN-39: a tree with no [profile.perf] (older than PERF-6) builds the release profile, and says so
-same "$T1: no perf profile in the tree: the release profile" "$(grep -o 'cargo build --profile [a-z]* -p menger$' "$STUB_CARGO_LOG")" "cargo build --profile release -p menger"
+same "$T1: no perf profile in the tree: the release profile" "$(grep -o 'cargo build --profile [a-z]* -p menger --timings$' "$STUB_CARGO_LOG")" "cargo build --profile release -p menger --timings"
 same "$T1: no perf profile in the tree: the release says release" "$(field profile "$D5/releases/$MR/RELEASE")" "release"
 # the suite of a v2 release: the workspace's alone (no frontend to test) — a release at v2's
 # tip made here, so the suite is checked whatever the build above did
@@ -1564,17 +1578,17 @@ has "$T1: suite beside an untracked frontend/: said, no frontend suite" "$err" "
 # [profile.fast] (v2's tip here) builds perf, and says so; one that defines it builds it and says fast.
 bb build --branch v2 --no-gate --fast
 same "$T1: --fast, no [profile.fast] in the tree: exits 0" "$code" 0
-same "$T1: --fast, no [profile.fast]: the perf profile" "$(grep -o 'cargo build --profile .*' "$STUB_CARGO_LOG")" "cargo build --profile perf -p menger"
+same "$T1: --fast, no [profile.fast]: the perf profile" "$(grep -o 'cargo build --profile .*' "$STUB_CARGO_LOG")" "cargo build --profile perf -p menger --timings"
 has "$T1: --fast, no [profile.fast]: said" "$err" "the tree defines no [profile.fast] — the perf profile"
 gitf checkout -q -b fast v2 && printf '\n[profile.fast]\ninherits = "release"\nlto = false\n' >>"$BR/Cargo.toml" && gitf commit -qam "fast: [profile.fast]" && gitf checkout -q main
 bb build --branch fast --no-gate --fast
 same "$T1: --fast: exits 0" "$code" 0
 FR=$(tail -n 1 "$SCRATCH/out")
-same "$T1: --fast: cargo build --profile fast" "$(grep -o 'cargo build --profile .*' "$STUB_CARGO_LOG")" "cargo build --profile fast -p menger"
+same "$T1: --fast: cargo build --profile fast" "$(grep -o 'cargo build --profile .*' "$STUB_CARGO_LOG")" "cargo build --profile fast -p menger --timings"
 same "$T1: --fast: the release says fast, never a prod candidate" "$(field profile "$D5/releases/$FR/RELEASE")" "fast (CI-9: test's quick build — never a prod candidate)"
 [[ -x $D5/releases/$FR/bin/menger ]] && ok || bad "$T1: --fast: the release carries bin/menger"
 bb build --branch fast --no-gate
-same "$T1: no --fast on a tree with [profile.fast]: the perf profile" "$(grep -o 'cargo build --profile .*' "$STUB_CARGO_LOG")" "cargo build --profile perf -p menger"
+same "$T1: no --fast on a tree with [profile.fast]: the perf profile" "$(grep -o 'cargo build --profile .*' "$STUB_CARGO_LOG")" "cargo build --profile perf -p menger --timings"
 # DIST-26: a tree with the `login` feature (the default build has none) builds every release with
 # it, and RELEASE says so; one without it (before DIST-26) is built as it was, and says that.
 same "$T1: a tree with no login feature: RELEASE names none" "$(field features "$D5/releases/$VR/RELEASE")" "none named"
@@ -1582,7 +1596,7 @@ gitf checkout -q -b login v2 && printf '\n[features]\nlogin = []\n' >>"$BR/Cargo
 bb build --branch login --no-gate
 same "$T1: a tree with the login feature: exits 0" "$code" 0
 LR=$(tail -n 1 "$SCRATCH/out")
-same "$T1: a tree with the login feature: built with it" "$(grep -o 'cargo build --profile .*' "$STUB_CARGO_LOG")" "cargo build --profile perf -p menger --features login"
+same "$T1: a tree with the login feature: built with it" "$(grep -o 'cargo build --profile .*' "$STUB_CARGO_LOG")" "cargo build --profile perf -p menger --features login --timings"
 same "$T1: a tree with the login feature: RELEASE says features: login" "$(field features "$D5/releases/$LR/RELEASE")" "login"
 # DIST-28: the binary built is asked which it is — one that says it has no login (the feature named
 # so that cargo dropped it) is never a release

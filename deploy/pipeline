@@ -19,6 +19,7 @@
 #                                           (DEPLOY-52); refused up front on a low disk (CI-2:
 #                                           scripts/disk-check.sh — under 50 GB free or 90% used);
 #                                           V2-9: the release builds menger alone, v1 commits included
+#   deploy/pipeline timings [--stages]      release build history, elapsed seconds and outcome
 #   deploy/pipeline suite RELEASE           DEPLOY-52: the full suite (cargo test --workspace +
 #                                           the frontend's) at RELEASE's commit, in its own
 #                                           checkout (../menger-suite); marks the release
@@ -161,6 +162,41 @@ LANDING_EXPORT="" # the export a landing run made, removed on exit
 say()  { printf '%s\n' "$*" >&2; }
 die()  { say "pipeline: $*"; exit 1; }
 step() { say "── $*"; }
+# One directory per invocation. Stage boundaries survive a failed or interrupted build,
+# and the history survives pruning a release or cleaning its Cargo target.
+BUILD_HISTORY=${MENGER_BUILD_HISTORY:-$HOME_DIR/build-history}
+TIMING_DIR="" TIMING_SHA="-" TIMING_RELEASE="-" TIMING_START=0 TIMING_STAGE="" TIMING_SINCE=0
+build_phase() {
+  [[ -n $TIMING_DIR ]] || return 0
+  local now=$SECONDS
+  if [[ -n $TIMING_STAGE ]]; then
+    printf '%s\t%d\n' "$TIMING_STAGE" "$((now - TIMING_SINCE))" >> "$TIMING_DIR/stages.tsv"
+  fi
+  TIMING_STAGE=$1 TIMING_SINCE=$now
+}
+finish_build_timing() {
+  local rc=$1 outcome=passed last=$TIMING_STAGE
+  [[ -n $TIMING_DIR ]] || return 0
+  [[ $rc == 0 ]] || outcome=failed
+  build_phase ""
+  printf '%s\t%s\t%s\t%s\t%d\t%s\t%s\n' "$LOG_STAMP" "$TIMING_SHA" "${REL_PROFILE:--}" "$outcome" "$((SECONDS - TIMING_START))" "$last" "$TIMING_RELEASE" > "$TIMING_DIR/result.tmp"
+  mv "$TIMING_DIR/result.tmp" "$TIMING_DIR/result.tsv"
+}
+cmd_timings() {
+  local stages=0 dir
+  case $#:${1:-} in 0:) ;; 1:--stages) stages=1 ;; *) die "usage: deploy/pipeline timings [--stages]" ;; esac
+  printf 'START_UTC\tCOMMIT\tPROFILE\tRESULT\tSECONDS\tLAST_STAGE\tRELEASE\n'
+  for dir in "$BUILD_HISTORY"/*; do
+    [[ -d $dir ]] || continue
+    if [[ -f $dir/result.tsv ]]; then cat "$dir/result.tsv"
+    else printf '%s\t-\t-\tunfinished\t-\t-\t-\n' "${dir##*/}"; fi
+    if [[ $stages == 1 ]]; then
+      [[ ! -f $dir/stages.tsv ]] || awk -F '\t' '{printf "  %s\t%ss\n",$1,$2}' "$dir/stages.tsv"
+      [[ ! -f $dir/cargo.html ]] || printf '  Cargo report\t%s/cargo.html\n' "$dir"
+    fi
+  done
+  return 0
+}
 record() { # env action release result — one line of deployments.log, a run's ending with its id
   mkdir -p "$HOME_DIR"
   printf '%s\t%s\t%s\t%s\t%s%s\n' "$(date -u +%FT%TZ)" "$1" "$2" "$3" "$4" "${RUN:+$'\t'$RUN}" >> "$LOG"
@@ -227,6 +263,7 @@ begin_run() { RUN_AT=$(date -u +%FT%TZ); RUN="$1@$RUN_AT#$$"; } # e.g. promote@2
 PENDING=() # ENV RELEASE PREVIOUS of a run that told `started` and has not ended
 on_exit() {
   local rc=$?
+  finish_build_timing "$rc" || say "could not finish build timing history"
   contract_stop # UI-12: the menger a build started to read its hash, never left running
   [[ $rc -ne 0 && -n $LOG_STAMP ]] && red_run # CI-6: a run that failed keeps its logs
   [[ ${#PENDING[@]} -eq 3 ]] && tell "${PENDING[0]}" failed "${PENDING[1]}" "${PENDING[2]}"
@@ -449,6 +486,7 @@ gate_workspace() { # DIR — the gate's command, its exit 0 only if every part p
 }
 run_gate() {
   local dir=$1 short=$2 lw lf
+  build_phase workspace-tests
   step "gate: the workspace's tests, --no-fail-fast"
   lw=$(log_path gate-workspace); say "log: $lw"
   GATE_WS=$(close_suite_lock; cd "$dir" && gate_workspace "$dir" | tee "$lw" | gate_counts) || gate_red workspace "$lw" "$short"
@@ -460,6 +498,7 @@ run_gate() {
   # frontend/ with no manifest of its own walks up to the workspace's and ran the root
   # package's tests a second time (351 of the 1170, 8 minutes of the suite's 17½).
   if [[ -z $(git -C "$dir" ls-files -- frontend | head -n 1) ]]; then GATE_FE=""; say "gate: workspace $GATE_WS (no frontend/)"; return 0; fi
+  build_phase frontend-tests
   step "gate: frontend tests"
   lf=$(log_path gate-frontend); say "log: $lf"
   GATE_FE=$(close_suite_lock; cd "$dir/frontend" && CARGO_TARGET_DIR=$dir/frontend/target cargo test --no-fail-fast 2>&1 | tee "$lf" | grep -E '^test result' \
@@ -471,8 +510,10 @@ run_gate() {
 # them: id=<UTC>-<short>, stage=$RELEASES/$id.tmp); the caller writes RELEASE.
 build_legacy() {
   step "release build (the perf profile, RUN-39)"
+  build_phase rust
   lr=$(log_path build-release); say "log: $lr"
   cargo_release "$lr"
+  build_phase trunk
   lr=$(log_path build-trunk); say "log: $lr"
   (cd "$BUILD/frontend" && CARGO_TARGET_DIR=$BUILD/frontend/target trunk build --release >"$lr" 2>&1) || { red_run; die "trunk build failed — $lr"; }
   # What goes into the release was built now, from this commit, and is whole.
@@ -482,6 +523,7 @@ build_legacy() {
     [[ -s $f ]] || die "trunk build: $f is empty"
   done
 
+  build_phase packaging
   id=$(date -u +%Y%m%dT%H%M%SZ)-$short
   stage=$RELEASES/$id.tmp
   mkdir -p "$stage/bin"
@@ -530,7 +572,13 @@ cargo_release() { # LOG — cargo build --profile perf (or --release) of WS_PKGS
   REL_FEATURES=""
   if grep -qx 'login = \[\]' "$BUILD/Cargo.toml" 2>/dev/null; then REL_FEATURES=login; args+=(--features login); fi
   say "release build: the $REL_PROFILE profile${REL_FEATURES:+, with $REL_FEATURES}"
-  (cd "$BUILD" && cargo build --profile "$REL_PROFILE" "${args[@]}" >> "$lr" 2>&1) || { red_run; die "release build failed — $lr"; }
+  local cargo_rc=0 report
+  (cd "$BUILD" && cargo build --profile "$REL_PROFILE" "${args[@]}" --timings >> "$lr" 2>&1) || cargo_rc=$?
+  # Cargo names this invocation's unique report, including on compilation errors.
+  # Its shared cargo-timing.html can still point to an earlier build.
+  report=$(sed -n 's/^[[:space:]]*Timing report saved to //p' "$lr" | tail -n 1)
+  if [[ -n $report && -f $report ]]; then cp "$report" "$TIMING_DIR/cargo.html"; fi
+  [[ $cargo_rc == 0 ]] || { red_run; die "release build failed — $lr"; }
   for p in $WS_PKGS; do [[ -s $REL_OUT/$p ]] || die "release build: $REL_OUT/$p is missing or empty"; done
   if [[ -n $REL_FEATURES ]]; then
     local v; v=$("$REL_OUT/menger" --version 2>/dev/null || true)
@@ -697,15 +745,18 @@ build_v2() { # V2-7, FRAME-8: every step on this machine — the release, the to
   local lr f
   V2_STEPS="cargo build"
   if [[ $FAST == 1 ]]; then step "release build (--fast: the fast profile, CI-9 — test's alone)"; else step "release build (the perf profile, RUN-39)"; fi
+  build_phase rust
   lr=$(log_path build-release); say "log: $lr"
   cargo_release "$lr"
   [[ -d $BUILD/ui/src ]] || die "ui-build: no ui/src at $short — a v2 tree's UI is its components' sources"
+  build_phase plexus-ui
   step "plexus-ui (the tool, from the plexus-ui release the tree takes)"
   lr=$(log_path build-plexus-ui); say "log: $lr"
   plexus_ui_src "$BUILD" "$lr"
   ui_tool_build "$lr"
   V2_STEPS+=", plexus-ui"
   # the engine is cargo's (wasm32, wasm-bindgen): built here, into dist/engine
+  build_phase ui-prebuild
   step "ui-prebuild (plexus-ui build --prebuild: the engine)"
   lr=$(log_path build-ui-prebuild); say "log: $lr"
   (cd "$BUILD" && "$UI_TOOL" build --prebuild --engine "$BUILD/dist/engine") >"$lr" 2>&1 || { red_run; die "ui-prebuild failed — $lr"; }
@@ -720,14 +771,17 @@ build_v2() { # V2-7, FRAME-8: every step on this machine — the release, the to
   # SURFACE-11: the bundle built once unstamped — its manifest says the methods its components use —
   # then stamped with ui.contract's hash over the services they name, and built again
   local app_uses
+  build_phase ui-uses
   step "ui-uses (plexus-ui build, unstamped: the methods the bundle's components use)"
   lr=$(log_path build-ui-uses); say "log: $lr"
   ui_bundle "$lr" "" || { red_run; die "ui-build failed — $lr"; }
   app_uses=$(bundle_uses "$BUILD/dist/ui.tar") || { red_run; die "ui-uses: $BUILD/dist/ui.tar holds no readable manifest.json — $lr"; }
+  build_phase contract
   step "contract (ui.contract over the services the bundle names, of the menger just built)"
   lr=$(log_path build-contract); say "log: $lr"
   contract_read "$lr" "$REL_OUT/menger" contract "$app_uses"
   say "contract: $CONTRACT over $(uses_services "$app_uses") (ui.contract for the bundle's uses: $app_uses)"
+  build_phase ui-build
   step "ui-build (plexus-ui build --contract $CONTRACT)"
   lr=$(log_path build-ui); say "log: $lr"
   ui_bundle "$lr" "$CONTRACT" || { red_run; die "ui-build failed — $lr"; }
@@ -737,6 +791,7 @@ build_v2() { # V2-7, FRAME-8: every step on this machine — the release, the to
   # FRAME-7: the compiler module is the framework's script's — $PUI/scripts/ui-compiler-wasm.sh
   # OUT, cargo's (wasm32-unknown-unknown), on this machine into the build's target. A release of v2
   # always carries it: no script, a failed one, or no module after it fails the build, named.
+  build_phase ui-compiler-wasm
   step "ui-compiler-wasm (the framework's scripts/ui-compiler-wasm.sh, on this machine)"
   lr=$(log_path build-ui-compiler); say "log: $lr"
   local wasm_sh=$PUI/scripts/ui-compiler-wasm.sh
@@ -749,6 +804,7 @@ build_v2() { # V2-7, FRAME-8: every step on this machine — the release, the to
   # the script fetches once and holds to its sha256) — what --ui-svelte-compiler takes, so ui.author
   # takes svelte/1. A release of v2 always carries it: no script, a failed one, or no module after it
   # fails the build, named.
+  build_phase svelte-compiler-wasm
   step "svelte-compiler-wasm (the framework's scripts/svelte-compiler-wasm.sh, on this machine)"
   lr=$(log_path build-svelte-compiler); say "log: $lr"
   local svelte_sh=$PUI/scripts/svelte-compiler-wasm.sh
@@ -756,6 +812,7 @@ build_v2() { # V2-7, FRAME-8: every step on this machine — the release, the to
   (cd "$BUILD" && bash "$svelte_sh" "$BUILD/dist/svelte-compiler.wasm") >"$lr" 2>&1 || { red_run; die "svelte-compiler-wasm failed — $lr"; }
   [[ -s $BUILD/dist/svelte-compiler.wasm ]] || { red_run; die "svelte-compiler-wasm: no $BUILD/dist/svelte-compiler.wasm after $PUI/scripts/svelte-compiler-wasm.sh — $lr"; }
   V2_STEPS+=", svelte-compiler-wasm"
+  build_phase packaging
   id=$(date -u +%Y%m%dT%H%M%SZ)-$short
   stage=$RELEASES/$id.tmp
   mkdir -p "$stage/bin" "$stage/dist"
@@ -769,6 +826,11 @@ build_v2() { # V2-7, FRAME-8: every step on this machine — the release, the to
   return 0
 }
 cmd_build() {
+  TIMING_START=$SECONDS
+  mkdir -p "$BUILD_HISTORY"
+  TIMING_DIR=$(mktemp -d "$BUILD_HISTORY/$LOG_STAMP.XXXXXX")
+  say "build timings: $TIMING_DIR"
+  build_phase setup
   need cargo   # DEPLOY-41: what the build needs; fail now, not half-way (the rest once the tree is known)
   local rev="" branch="" gated=1 a sha short id stage disk
   while [[ $# -gt 0 ]]; do
@@ -789,6 +851,8 @@ cmd_build() {
   say "$disk"
   sha=$(git -C "$REPO" rev-parse --verify "$rev^{commit}") || die "no commit '$rev'"
   short=${sha:0:7}
+  TIMING_SHA=$sha
+  build_phase checkout
   step "build $short — $(git -C "$REPO" log -1 --format=%s "$sha")"
   checkout "$BUILD" "$sha"
   # V2-7: a tree with frontend/ builds as before (trunk, npm); one without it (v2) builds its
@@ -842,6 +906,7 @@ cmd_build() {
   } > "$stage/RELEASE"
   chmod -R a-w "$stage"
   mv "$stage" "$RELEASES/$id"
+  TIMING_RELEASE=$id
   record build - "$id" ok
   prune
   say "release $id"
@@ -1946,6 +2011,7 @@ case $cmd in
     say "pipeline: 'media' is retired on v2 (V2-9) — landing/media was captured from v1's app; its regenerator is at tag v0.0.1"
     say "  landing/media stays as committed until the landing is redone for v2"
     exit 2 ;;
+  timings)  cmd_timings "$@" ;;
   build)    cmd_build "$@" ;;
   suite)    cmd_suite "$@" ;;
   perf)     cmd_perf "$@" ;;
