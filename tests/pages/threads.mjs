@@ -34,7 +34,9 @@ export default async ({ test, assert, eventually, sy, openPage }) => {
       await page.reload();await pin.waitFor();
       assert(Math.abs(center(await box()).x-saved.x)<2,"the saved anchor survives reload");
       await pin.focus();await page.keyboard.press("Enter");await dialog.getByText(thread.text,{exact:true}).waitFor();
-      await page.keyboard.press("Escape");await dialog.waitFor({state:"detached"});
+      await dialog.getByRole("link",{name:"Open in Threads"}).click();
+      await page.locator("[data-thread-conversation] article").getByText(thread.text,{exact:true}).waitFor();
+      assert(new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("thread")===thread.id,"the comment opens its own thread");
     } finally {sy("threads","resolve","--id",thread.id);await context.close();}
   });
   await test("page_discussion_detaches_from_its_pin_with_a_touch_drag",async()=>{

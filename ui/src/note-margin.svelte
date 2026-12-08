@@ -419,6 +419,7 @@
 </script>
 
 <script>
+  import {threadPage,passageKey} from "./comment-pin.svelte";
   import {watchMarkPreference} from "./page-comment-marks.svelte";
   let commentMarks=$state(true);
   $effect(()=>watchMarkPreference(value=>commentMarks=value));
@@ -577,6 +578,7 @@
     <article class="card" data-thread={t.thread} tabindex="-1" use:reveal={t.thread} data-state={t.resolved ? "resolved" : t.gone ? "detached" : "open"}>
       <p class="quote" title={t.quote}>{#if t.gone}<span class="tag" data-detached>detached</span>{/if}«{t.quote.length > 80 ? t.quote.slice(0, 80) + "…" : t.quote}»</p>
       <div class="q"><b>{t.by}</b>{#if t.to_whom} → <b data-field="to-whom">{t.to_whom}</b>{/if} <span class="muted">{when(t.at)}</span><div class="md" use:drawPills={t.question}>{@html markdown(mediaLinks(t.question))}</div></div>
+      <a class="link" href={threadPage(passageKey(doc_id,t.thread))}>Open in Threads</a>
       {#each t.replies ?? [] as r (r.n)}
         <div class="r" data-reply={r.n}><b>{r.by}</b> <span class="muted">{when(r.at)}</span><div class="md" use:drawPills={r.body}>{@html markdown(mediaLinks(r.body))}</div></div>
       {/each}

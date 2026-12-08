@@ -23,7 +23,7 @@
 </script>
 
 <script>
-  import {dragPin,headerOrigin,floatingFrame,pinMotion,frameMotion} from "./comment-pin.svelte";
+  import {threadPage,canvasKey,dragPin,headerOrigin,floatingFrame,pinMotion,frameMotion} from "./comment-pin.svelte";
   import Files, { commentUploads, appendFile, fileEvents } from "./comment-files.svelte";
   import { tick } from "svelte";
   import ConfirmContent, { positionOf } from "./confirm-content.svelte";
@@ -222,6 +222,7 @@
 </script>
 
 <style>
+  .thread-link { color:var(--accent);font-size:13px;line-height:1.2; }
   /* The open chat: a phone's screen on the desk, the window on a phone. */
   .chat { position:absolute; z-index:6; box-sizing:border-box; display:flex; flex-direction:column; max-width:calc(100% - 16px); max-height:calc(100% - 16px); font:14px/1.45 var(--font-text); color:var(--ink); background:var(--card); border:1px solid var(--ink); border-radius:var(--radius); box-shadow:0 6px 18px var(--shadow); cursor:default; touch-action:auto; }
   .chat[data-phone] { position:fixed; margin:0; padding:0; bottom:auto; z-index:1000; left:0; right:0; top:0; width:auto; height:100dvh; max-width:none; max-height:none; border:0; border-radius:0; box-shadow:none; font-size:16px; }
@@ -296,6 +297,7 @@
     <header data-chat-head use:dragHeader tabindex="0" role="group" aria-label="Move comment with Alt and arrow keys">
       <b>{c.number}</b>
       <span class="about">{#if c.about}<span data-comment-on>{c.about}</span>{/if}{#if c.missing}<span data-comment-lost> {c.missing}</span>{/if}{#if r}<span data-comment-resolved>resolved{r.by ? " by "+r.by : ""}{r.say ? ": "+r.say : ""}</span>{/if}</span>
+      {#if note}<a class="thread-link" href={threadPage(canvasKey(note,c.id))}>Open in Threads</a>{/if}
       {#if earlier}<button type="button" class="word" aria-label="Read earlier messages" title="Read from the opening comment" onclick={() => { talk.scrollTop = 0; }}>↑ Earlier</button>{/if}
       {#if !phone}<button type="button" title={size === "full" ? "Phone size" : "Fill canvas"} aria-label={size === "full" ? "Phone size" : "Fill canvas"} onclick={toggleSize}>{size === "full" ? "↙" : "⛶"}</button>{/if}
       {#if r}<button type="button" title="Open again" aria-label="Open comment again" onclick={()=>act("reopen")}>↺</button>

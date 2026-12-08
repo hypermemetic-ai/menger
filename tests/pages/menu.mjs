@@ -299,6 +299,10 @@ export default async (ctx) => {
       await disclosure.click();
       await menu(page).waitFor({state:"detached"});
       assert(await disclosure.getAttribute("aria-expanded") === "true", "the first click activated the note component");
+      await disclosure.click({button:"right"});
+      await menu(page).getByRole("menuitem",{name:"Add comment…"}).waitFor();
+      assert(await menu(page).getAttribute("data-menu-frame")==="m-details", "a sandboxed component opens the host menu");
+      assert(await menu(page).getAttribute("data-menu-handler")==="Menger", "the host records who handled the click");
     } finally { await context.close(); }
   });
 

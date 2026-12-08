@@ -115,9 +115,8 @@
   // the topmost window whose menu is mounted holds it and listens, in the capture phase, on its own
   // window and on each frame's window (adopted as it loads). A frame's own menu does not listen. What
   // else wants a right click does not add a listener: it claims through `claimRightClick`, and is asked
-  // first; returning true takes the click (it prevents the browser's menu itself). An opaque frame
-  // (m-mockup's sandbox, m-live's other origin) is out of any page script's reach: its right click
-  // stays its own.
+  // first; its actions join the same menu. A participating opaque frame
+  // forwards its gesture through the checked message bridge.
   // The state is kept on each window (`Symbol.for` is the same in every realm), so several bundles of
   // this module, and the app in a frame, find each other.
   const KEY = Symbol.for("menger.right-click");
@@ -131,8 +130,9 @@
 
   /** Something other than the menu that wants a right click in this window (the editor's fold, …):
    *  `fn(event)` is asked before the menu, in the order claimed; true takes the click. Returns the off. */
-  export function claimRightClick(fn) {
+  export function claimRightClick(fn, name=fn.name || "component") {
     const h = shareOf(window);
+    (h.claimNames ??= new WeakMap()).set(fn,name);
     h.claimants.push(fn);
     join(h);
     return () => { const i = h.claimants.indexOf(fn); if (i >= 0) h.claimants.splice(i, 1); leave(h); };
@@ -147,6 +147,7 @@
     const groups = [];
     for (const claim of [...(share?.claimants ?? [])]) {
       const r = claim(e);
+      if (r) e.mengerClaim = share.claimNames?.get(claim) || claim.name || "component";
       if (r === true) return true;
       if (r && Array.isArray(r.items) && r.items.length) groups.push({ label: String(r.label ?? ""), items: [...r.items] });
     }
@@ -168,6 +169,38 @@
     }
   }
 
+  // An opaque child can request a menu at its own coordinates. The host
+  // chooses the anchor and every action from the embedding DOM.
+  function bridgeable(f, origin) {
+    if (f.contentDocument) return false;
+    const src = new URL(f.src || "about:blank", f.ownerDocument.baseURI);
+    if (f.dataset.channel && src.origin === f.ownerDocument.location.origin && src.pathname === "/frame")
+      return origin === "null";
+    return f.hasAttribute("data-menger-live") && origin === src.origin;
+  }
+  function frameMessage(w, event) {
+    const msg=event.data;
+    if (!msg || (msg.type!=="menger:menu-ready" && msg.type!=="menger:menu-open" && msg.type!=="menger:menu-press")) return;
+    const f=Array.from(w.document.querySelectorAll("iframe")).find(i=>i.contentWindow===event.source);
+    if (!f || !bridgeable(f,event.origin)) return;
+    if (msg.type==="menger:menu-ready") {
+      f.dataset.menuBridge="connected";
+      event.source.postMessage({type:"menger:menu-enable"},event.origin==="null" ? "*" : event.origin);
+      return;
+    }
+    if (f.dataset.menuBridge!=="connected" || !f.offsetWidth || !f.offsetHeight) return;
+    if (msg.type==="menger:menu-press") {
+      document.documentElement.dataset.menuHandler="right press seen; menu event not observed";
+      return;
+    }
+    if (!Number.isFinite(msg.x) || !Number.isFinite(msg.y) || msg.x<0 || msg.y<0 || msg.x>f.clientWidth || msg.y>f.clientHeight) return;
+    const r=f.getBoundingClientRect(), x=r.left+(f.clientLeft+msg.x)*r.width/f.offsetWidth, y=r.top+(f.clientTop+msg.y)*r.height/f.offsetHeight;
+    if (w.document.elementFromPoint(x,y)!==f) return;
+    shareOf(window).heard[0]?.({target:f,clientX:x,clientY:y,button:2,frameKeyboard:msg.keyboard===true,
+      framePin:typeof msg.pin==="string" && /^[a-zA-Z0-9_-]{1,128}$/.test(msg.pin) ? msg.pin : null,
+      frameName:f.title || "Frame",defaultPrevented:msg.overridden===true,preventDefault(){},stopPropagation(){}});
+  }
+
   /** Listen on `w` for this window (the holder): its right clicks, and its frames as they load. */
   function watch(w) {
     // This window's menu hears it; with none mounted here, the menu of the window it came from, else
@@ -180,11 +213,17 @@
     };
     const loaded = (e) => { if (e.target?.localName === "iframe") adoptFrame(e.target); };
     const gone = () => { shareOf(window).frames.get(w)?.(); shareOf(window).frames.delete(w); };
+    const press=e=>{if (e.button===2 && !e.altKey && !e.shiftKey) document.documentElement.dataset.menuHandler="right press seen; menu event not observed";};
+    w.addEventListener("pointerdown",press,true);
+    const message=e=>frameMessage(w,e);
+    w.addEventListener("message",message);
     w.addEventListener("contextmenu", fire, true);
     w.document.addEventListener("load", loaded, true);
     if (w !== window) w.addEventListener("pagehide", gone);
     for (const f of w.document.querySelectorAll("iframe")) adoptFrame(f);
     return () => {
+      w.removeEventListener("pointerdown",press,true);
+      w.removeEventListener("message",message);
       w.removeEventListener("contextmenu", fire, true);
       w.document.removeEventListener("load", loaded, true);
       if (w !== window) w.removeEventListener("pagehide", gone);
@@ -193,7 +232,9 @@
   function adoptFrame(f) {
     let w = null;
     try { w = f.contentDocument ? f.contentWindow : null; } catch { w = null; }
-    if (w) adopt(w);
+    if (w) { f.dataset.menuBridge="direct"; adopt(w); }
+    else if (!f.dataset.menuBridge) f.dataset.menuBridge="unconfirmed";
+    if (!w && (f.dataset.channel || f.hasAttribute("data-menger-live"))) f.contentWindow?.postMessage({type:"menger:menu-probe"},"*");
   }
   /** Take `w`'s right clicks into this window's handler: it stops listening for itself, as do its frames. */
   function adopt(w) {
@@ -297,6 +338,7 @@
 </script>
 
 <script>
+  import {threadPage,canvasKey} from "./comment-pin.svelte";
   import PageMarks,{pageAnchor,watchMarkPreference,setMarkPreference} from "./page-comment-marks.svelte";
   import {commentUploads, appendFile} from "./comment-files.svelte";
   import CommentComposer from "./comment-composer.svelte";
@@ -448,13 +490,15 @@
   // it, through `watch`. A target in a frame is in another realm: it is told by `nodeType`, never by
   // `instanceof`.
   function heard(e) {
-    if (e.altKey) return; // the engine's menu
+    const record=owner=>{document.documentElement.dataset.menuHandler=owner;};
+    if (e.altKey) {record("engine");return;}
     e.stopPropagation(); // never the engine's on a plain right click
     let el = e.composedPath?.()[0] ?? e.target;
     if (box && el?.nodeType && box.contains(el)) { e.preventDefault(); return; }
-    if (e.shiftKey && e.button === 2) return; // the browser's, asked for
+    if (e.shiftKey && e.button === 2) {record("browser");return;}
     let win = el?.ownerDocument?.defaultView ?? window;
     // Asked first: what claimed the right click in the window it came from (the editor's fold, …).
+    const alreadyHandled=e.defaultPrevented;
     const claim = claimed(e);
     const offered = Array.isArray(claim) ? claim : [];
     let from = isEl(el) ? el : el?.parentElement;
@@ -482,6 +526,11 @@
       cy = r.bottom;
     }
     const { x, y } = inTop(win, cx, cy);
+    const frameName=e.frameName || (win!==window ? win.frameElement?.title || "Frame" : "");
+    const handler=e.mengerClaim || (alreadyHandled ? "previous handler" : "Menger");
+    record(handler);
+    const sourceNote=e.framePin && from.closest('[data-fill-component="live-canvas"]')?.closest("[data-note]")?.dataset.note;
+    const threadHref=sourceNote ? threadPage(canvasKey(sourceNote,e.framePin)) : null;
     let hasPassage=false;
     for(const group of offered) group.items=group.items.filter(it=>{
       if(it.id!=="comment" && !/^(add |leave )?comment(?:…|\.\.\.)?$/i.test(it.label)) return true;
@@ -493,7 +542,7 @@
     const noteId = win.location.hash.match(/^#\/note\/([a-z0-9]{8})(?:[/?]|$)/)?.[1];
     const comment = { canvas, hasPassage, noteId, hash: win.location.hash || "#/", files:[],
       anchor: pageAnchor(from,win,cx,cy), saved:null };
-    show({ x, y, keyboard, win: win === window ? null : win, ref: tk?.ref ?? null, section: section ? { layout: section.layout, slot: section.slot, el: section.el } : null,
+    show({ x, y, keyboard:keyboard || !!e.frameKeyboard, handler, frameName, threadHref, win: win === window ? null : win, ref: tk?.ref ?? null, section: section ? { layout: section.layout, slot: section.slot, el: section.el } : null,
            page: { field: !!spot.field, text: !!spot.text, link: tk ? null : spot.link, image: spot.image, extra: offered, comment } });
   }
 
@@ -775,9 +824,11 @@
 
 {#if primary}<PageMarks enabled={marksVisible}/>{/if}
 {#if at}
-  <div class="ticket-menu" data-surface="ticket-menu" data-ticket-menu data-for={id ?? undefined} data-keyboard={at.keyboard ? "" : undefined}
+  <div class="ticket-menu" data-surface="ticket-menu" data-ticket-menu data-menu-handler={at.handler} data-menu-frame={at.frameName || undefined} data-for={id ?? undefined} data-keyboard={at.keyboard ? "" : undefined}
        data-sheet-open={sheet != null ? "" : undefined} role="menu" aria-label={id ? `${id}'s menu` : at.section ? "the section's menu" : "the page's menu"}
        popover={sheet == null ? "manual" : undefined} bind:this={box}>
+    {#if at.threadHref}<a class="tm-item" role="menuitem" href={at.threadHref} onclick={()=>close(false)}>Open in Threads</a>{/if}
+    {#if at.handler && at.handler!=="Menger"}<small class="tm-origin">Handled by {at.handler}</small>{/if}
     {#each at.page?.extra ?? [] as g, gi (gi)}
       <div class="tm-grp" role="group" aria-label={g.label} data-menu-part="passage">
         {#each g.items as it (it.id)}

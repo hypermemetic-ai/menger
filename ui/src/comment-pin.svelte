@@ -1,6 +1,9 @@
 <script module>
   export const uses = [];
 
+  export const threadPage = key => "#/threads?" + new URLSearchParams({thread:key});
+  export const passageKey = (note, thread) => "note:" + note + ":" + thread;
+  export const canvasKey = (note, pin) => note + ":menger.comment." + pin;
   const pref="menger.showCommentMarks";
   export function readMarkPreference() {
     try { return localStorage.getItem(pref)!=="false"; } catch { return true; }
@@ -63,7 +66,7 @@
       // A touch drag may produce no click at all. A fresh press on a header
       // button belongs to that button, even just after moving the panel.
       dragged=false;
-      const control=e.target.closest("button,input,textarea,select");
+      const control=e.target.closest("a[href],button,input,textarea,select");
       if (control && control !== node) return;
       const point = options.origin(e);
       if (!point) return;

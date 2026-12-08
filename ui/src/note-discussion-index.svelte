@@ -1,6 +1,7 @@
 <!-- Read accessible note conversations for Queue and Threads, keeping one
      snapshot per note. Both destinations use the original note's deep link. -->
 <script module>
+  import {passageKey,canvasKey} from "./comment-pin.svelte";
   export const uses = ["notes.list", "notes.watch", "notes.threads", "notes.slot", "notes.get"];
   export function discussionHref(thread) {
     let route = thread.anchor.route;
@@ -42,14 +43,14 @@
         const base="#/note/"+id, out=[], props=slotEvents.find(e=>e.slot)?.slot?.props??{};
         for(const {thread:t} of threadEvents)if(t && !t.resolved &&
             (!reader || !t.to_whom || reader.includes(t.to_whom))){
-          out.push({key:"note:"+id+":"+t.thread, note:id, thread:t.thread, place:title,
+          out.push({key:passageKey(id,t.thread), note:id, thread:t.thread, place:title,
             question:t.question, by:t.by, kind:t.to_whom?"note thread":"note comment", time:t.at,
             href:base+"?thread="+encodeURIComponent(t.thread)});
         }
         for(const [key,c] of Object.entries(props))if(key.startsWith("menger.comment.") && c?.text){
           const pin=key.slice("menger.comment.".length);
           if(!props["menger.resolved."+pin]){
-            out.push({key:id+":"+key,note:id,place:title,question:c.text,by:c.by,
+            out.push({key:canvasKey(id,pin),note:id,place:title,question:c.text,by:c.by,
               kind:"canvas comment",time:c.at,href:base+"?comment="+encodeURIComponent(pin)});
           }
         }
