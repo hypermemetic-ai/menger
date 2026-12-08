@@ -59,12 +59,15 @@
     let press, dragged = false;
     const controller = new AbortController(), signal = controller.signal;
     function down(e) {
+      if (!e.isPrimary || e.button !== 0) return;
+      // A touch drag may produce no click at all. A fresh press on a header
+      // button belongs to that button, even just after moving the panel.
+      dragged=false;
       const control=e.target.closest("button,input,textarea,select");
-      if (!e.isPrimary || e.button !== 0 || (control && control !== node)) return;
+      if (control && control !== node) return;
       const point = options.origin(e);
       if (!point) return;
       press = {id:e.pointerId,x:e.clientX,y:e.clientY,point};
-      dragged = false;
       node.setPointerCapture(e.pointerId);
       e.stopPropagation();
     }
