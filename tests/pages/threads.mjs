@@ -20,8 +20,10 @@ export default async ({ test, assert, eventually, sy, openPage }) => {
       await row(second.id).waitFor();
       sy("threads","resolve","--id",second.id);
       await row(second.id).waitFor({state:"detached"});
+      const target="#/board?directory=check&discussion="+first.id;
+      assert(await row(first.id).locator("a").getAttribute("href")===target,"source route and same thread id preserved");
       await row(first.id).locator("a").click();
-      assert(page.url().endsWith("#/board?directory=check&discussion="+first.id),"source route and same thread id preserved");
+      await page.waitForURL(url=>url.hash===target);
       await page.getByRole("dialog",{name:"Comment thread"}).getByText(first.text,{exact:true}).waitFor();
       await page.goBack();
       await row(first.id).waitFor();
