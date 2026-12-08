@@ -38,6 +38,8 @@
   import { bus } from "plexus-ui/host";
   import { memberLabel, signIn, memberKind, providerWords } from "./member-words.svelte";
   import GrantEditor, { ROLES, setAccess } from "./grant-editor.svelte";
+  // ACCESS-77: View as — its own component (its own `uses`), for an admin of `*` (who reads `requests`).
+  import ViewAs from "plexus-ui:view-as";
 
   let { sample = null, sheet = null } = $props();
   const b = bus();
@@ -462,6 +464,7 @@
             {#if m.kind === "key"}
               <button disabled={busy} aria-expanded={!!revealed[m.member]} onclick={() => reveal(m)}>{revealed[m.member] ? "Hide public key" : "Show public key"}</button>
             {/if}
+            {#if waiting !== null && (m.kind === "person" || m.kind === "key")}{#if sample == null}<ViewAs member={m.member} name={memberLabel(m)}/>{:else}<ViewAs member={m.member} name={memberLabel(m)} sample="1"/>{/if}{/if}
           </div>
           {#if revealed[m.member]}<code class="u-key" data-field="public-key">{revealed[m.member]}</code>{/if}
           <h4>Holds</h4>

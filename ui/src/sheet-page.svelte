@@ -64,6 +64,9 @@
   import PageUsers from "plexus-ui:page-users";
   import UsersList from "plexus-ui:users-list";
   import MemberWords from "plexus-ui:member-words";
+  // ACCESS-77: View as, and the band across a tab opened as a member.
+  import ViewAs from "plexus-ui:view-as";
+  import ViewAsBanner from "plexus-ui:view-as-banner";
   // ACCESS-74: the grant editor both member pages open.
   import GrantEditor from "plexus-ui:grant-editor";
   // ACCESS-67: asking an organization for a role, and an admin deciding on it.
@@ -461,6 +464,9 @@
       ["access-requests", AccessRequests, () => ({ sample: JSON.stringify(ASKED) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: "[]" } }, false, { hover: ["[data-action=approve]"], focus: ["[data-action=decline]"], disabled: ["[data-action=approve]"] }],
       ["access-ask", AccessAsk, () => ({ sample: JSON.stringify({ orgs: ["hypermemetic"], mine: ASKED_MINE }) }), ["hover", "focus", "disabled"], { loading: { sheet: "loading", sample: null }, empty: { sample: JSON.stringify({ orgs: ["hypermemetic"], mine: [] }) } }, false, { hover: ["[data-action=withdraw]"], focus: ["[data-field=ask-note]"], disabled: ["[data-action=ask]"] }],
       ["member-words", MemberWords, () => ({ identity: JSON.stringify({ provider: "workos", method: "githuboauth" }) }), [], {}],
+      // ACCESS-77: a member's View as (calls nothing here), and the band a view-as tab draws, made up.
+      ["view-as", ViewAs, () => ({ member: "m-sample", name: "Ada Reader", sample: "1" }), ["hover", "focus", "disabled"], {}, false, { hover: ["button"], focus: ["button"], disabled: ["button"] }],
+      ["view-as-banner", ViewAsBanner, () => ({ sample: JSON.stringify({ name: "Ada Reader", until: 1796750000 }) }), ["hover", "focus", "disabled"], {}, true, { hover: ["button"], focus: ["button"], disabled: ["button"] }],
       // ACCESS-73: someone who holds nothing, with the note they left; empty: none left yet.
       ["waiting-note", WaitingNote, () => ({ sample: JSON.stringify({ note: "I'm on the kiln team, I need the KILN tickets", at: AT }) }), ["hover", "focus", "disabled"], { empty: { sample: "{}" } }, false, { hover: ["button"], focus: ["textarea"], disabled: ["button"] }],
       // APP-119: the app's pages, the top bar's menu and the palette's `>` read from it.

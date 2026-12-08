@@ -320,6 +320,8 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     ("session.login", Today::SignedIn, None),
     ("session.logout", Today::SignedIn, None),
     ("session.providers", Today::Anyone, None),
+    // ACCESS-77: a view as a member — an admin of `*`'s alone (`everywhere`).
+    ("session.view_as", Today::Admin, None),
     // V2-24: the media service — a viewer reads an image, an editor puts
     // one; no target: whose a ticket is, is the tickets service's word
     // (`tickets.may` over the seam), so a stranger's put is `not_found`.

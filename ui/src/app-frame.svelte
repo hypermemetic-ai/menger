@@ -118,6 +118,9 @@
 
 <script>
   import { onMount } from "svelte";
+  // ACCESS-77: the band across a tab opened as a member — in that tab alone (its boot's note).
+  import ViewAsBanner from "plexus-ui:view-as-banner";
+  const viewing = (() => { try { return !!sessionStorage.getItem("menger.view-as"); } catch { return false; } })();
   // SURFACE-10: `route`, a hash drawn instead of the address's and kept whatever the address does
   // (the sheet places the frame so; at #/sheet the address's page would be the sheet itself).
   let { route = null } = $props();
@@ -200,6 +203,7 @@
   });
 </script>
 
+{#if viewing}<ViewAsBanner/>{/if}
 <div class="frame-top" data-slot="top" data-here={here} data-filter={filter} bind:clientHeight={topHeight}></div>
 {#if drawn}
   {#key drawn.page}

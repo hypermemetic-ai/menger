@@ -27,6 +27,11 @@ pub enum SessionEvent {
         /// The provider adapter that admitted it: `plexus-idp`, `auth0`,
         /// `nostr`, or a configured OIDC provider's name.
         provider: Option<String>,
+        /// ACCESS-77: on a view-as session (`session.view_as`), when the
+        /// view ends (unix seconds): an admin of `*` reading the app as this
+        /// member, read-only. Absent on every other session.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        view_as_until: Option<i64>,
     },
     /// The connection proved no one.
     Anonymous,
@@ -59,6 +64,16 @@ pub enum SessionEvent {
     },
     /// IDENTITY-42, `logout`: the caller's session has ended.
     LoggedOut,
+    /// ACCESS-77, `view_as`: a session for a member, held to `viewer@*`,
+    /// for an admin of `*` to read the app as them. `token` (`mgs_…`) opens
+    /// a socket only as the `menger_view_as` cookie, on the path the page
+    /// scopes it to (README "Viewing as a member"); `name` is the member's
+    /// to show; the view ends at `expires_at` (unix seconds) or `logout`.
+    ViewAs {
+        token: String,
+        name: String,
+        expires_at: i64,
+    },
     /// A refusal, naming the problem; nothing was changed.
     Error { message: String },
 }

@@ -922,7 +922,8 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `members access list` · `approve` · `decline` | `[--org] [--state] [--after] [--limit]` · `--id [--scope] [--replace true]` · `--id [--note]` | the requests to the organizations you administer (open unless `--state`), named by the directory's member id, never a principal (ACCESS-65); grant one on its organization or a scope inside it — `held { request, role, scope }` when that would replace another role held there, unless `--replace true`; decline one |
 | `members teams list` · `show` · `create` · `rename` · `delete` · `add` · `remove` | `[--org]` · `--team` · `--name [--org]` · `--team --to` · `--team` · `--team --principal` · `--team --principal` | teams (ACCESS-22): made, renamed and deleted by an admin of the team's organization; who is in one, by such an admin or, when it holds a grant, by an admin of every scope it holds (KEEL-48) |
 | `orgs list` · `create` · `rename` · `delete` | — · `--name [--admin]` · `--name --to` · `--name` | organizations (ORG-4); each person's own, its `owner` (V2-41), named by their email and renamed by them (ACCESS-72) |
-| `session whoami` · `providers` · `login` · `logout` | — · — · `[--ttl-secs] [--scope]` · — | the connection's identity; an agent's session |
+| `session whoami` · `providers` · `login` · `logout` | — · — · `[--ttl-secs] [--scope]` · — | the connection's identity (ACCESS-77: `view_as_until` on a view as a member); an agent's session |
+| `session view_as` | `--member` | ACCESS-77: an admin of `*` alone (`everywhere`) views the app as a member of the users page — a person or a key, by its opaque member id — read-only: `view_as { token, name, expires_at }`, a session for them held to `viewer@*` for 30 minutes, logged with the admin and the member ("Viewing as a member") |
 | `auth providers` · `login` · `signup` · `whoami` · `logout` · `requires` | — · `--flow` · `[--via]` · — · — · `--method` | the door (AUTH-7) |
 | `auth roles` · `role_set` · `grant` · `revoke` · `waiting` | — · `--role --grants` · `--principal --role --scope` · `--principal --scope [--role]` · — | roles and grants (admin) |
 
@@ -2062,6 +2063,42 @@ all of it: `synapse -P 4460 _login menger --key builder --as builder`, then
 every call. A key is granted like anyone (`members grant --principal
 key:<hex>`); `tests/agent_login.rs` runs it over the socket.
 
+### Viewing as a member (ACCESS-77)
+
+An admin of `*` opens the app as a member, read-only, from that member's
+panel on the users page (`#/users`, `ui/src/users-list.svelte`, real Svelte, `svelte/1`): **View as**,
+shown to an admin of `*` alone and only for a person or a key (`view-as`,
+its own component). It asks `session.view_as --member <id>` — the member by
+the page's opaque id (ACCESS-65), so their principal never reaches the page
+or an address — and gets a session for the member's principal held to the
+ceiling `viewer@*`, lasting 30 minutes, marked as a view (`menger_view_as`
+in its metadata, naming the acting admin) and logged at its start
+(`menger::view_as`, the admin's principal and the member's). The gate
+intersects the member's reach with the ceiling, so the view reads exactly
+what the member reads and every method a viewer does not hold is refused;
+the signed-in methods the gate admits whatever a ceiling says are refused it
+too, all but those that read or end the view (`VIEW_AS_SIGNED_IN`:
+`session.whoami`, `session.logout`, `members.mine`, `quota.usage`, …), by
+the call layer (`src/calls.rs`, `forbidden`, "read-only"); it mints no other
+session and opens no other view, and verifying it puts the member on no
+waiting list.
+
+A browser's sign-in is the site's cookie, which every tab sends, so the
+view never replaces it: the users page keeps the view's token in the cookie
+`menger_view_as`, scoped to a socket path of the new tab's own
+(`/ws/as/<nonce>`), and opens `/app/?view-as=<nonce>&until=<end>`. That
+tab's boot (`ui/index.html`) keeps the nonce for the tab's life
+(sessionStorage) and dials its socket at that path, so it alone presents
+the cookie; every other tab is still the admin. The socket's validator
+(`src/view_as.rs`, `ViewAsGate`, around plexus-login's) takes a
+`menger_view_as` cookie as that view or nobody — never the site cookie
+beside it — and a view-as session through that cookie alone, never as a
+bearer or an `access_token` (so `/mcp` never holds one). The tab draws
+`view-as-banner` above the top bar ("Viewing as <name>", read-only, when it
+ends, **Exit**); Exit ends the view (`session.logout`, which closes its
+socket) and closes the tab, and a view past its end draws no app. The
+build without login, whose every tab is the local admin, opens no view.
+
 ### Members and roles (IDENTITY-21)
 
 A grant gives a principal (or a team, or everyone signed in) a role on a
@@ -2075,7 +2112,8 @@ scope; every read answers under the caller's filter **and** its scopes.
 | `deployer` | `ui.push`, and `ui.packages.add` and `ui.packages.remove` (PKG-7) — a CI's key (V2-7: the pipeline key) |
 | `member` | `auth.whoami`, `auth.logout`, `auth.requires` |
 
-Any signed-in caller holds `session.*` and `members.mine` beside its
+Any signed-in caller holds `session.*` (but `session.view_as`, an admin of
+`*`'s alone: ACCESS-77) and `members.mine` beside its
 roles — ACCESS-66: and `members.access.request`, `mine` and `withdraw`, so a
 principal can ask an organization it holds a role in for another (one it
 holds none in is answered as one there is not). ACCESS-73: and `members.note` — someone

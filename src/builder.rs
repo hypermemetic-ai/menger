@@ -917,9 +917,10 @@ where
         .register(SharesActivation::new(shares.store, shares.seam.clone()))
         // ORG-4: `orgs` beside `members` — the organizations, and their making.
         .register(OrgsActivation::with_access(Arc::clone(&store), access.clone()))
-        .register(MembersActivation::new(store, access.clone()))
+        .register(MembersActivation::new(Arc::clone(&store), access.clone()))
         // IDENTITY-37: a signed-out connection is `anonymous` to whoami too.
-        .register(SessionActivation::offering(offers, access.clone()));
+        // ACCESS-77: over the store, whose members `session.view_as` finds.
+        .register(SessionActivation::offering(offers, access.clone()).over(store));
     // POLYGLOT-5: each `--child`, mounted like any activation — before the
     // gate, so its roles are in `declared_roles` and the book seeds them.
     for child in children {

@@ -75,6 +75,10 @@ pub mod bind;
 /// and a connection idle with none closed.
 pub mod calls;
 
+/// ACCESS-77: one tab opened as a member — the upgrade's validator that
+/// takes a view-as session from its tab's own cookie alone.
+pub mod view_as;
+
 /// DIST-3: the whole server started from code, without login or REST —
 /// `LocalServer::start(LocalConfig)`.
 pub mod local;

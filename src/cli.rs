@@ -957,6 +957,8 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
     // mints its tokens in the login's own table.
     let table = menger::session_table(wiring.sessions());
     let access = Access::with_login(table.clone(), admins.clone()).minting(table);
+    // ACCESS-77: without login every tab is the local admin: no view as a member.
+    let access = if wiring.login_on() { access } else { access.without_view_as() };
     // IDENTITY-35: the dev sign-in is the test environment's, never prod's.
     // IDENTITY-38: allowed only where named for it, `--env test` — not
     // refused only where named prod, so an unnamed server is not open.
@@ -1182,6 +1184,12 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
     // AUTH-6/AUTH-7: no credential → admitted into the anonymous view (only the auth door); a credential presented and
     // refused → 401 with RFC 6750's challenge (plexus-login's `apply`).
     builder = wired.apply(builder);
+    // ACCESS-77: the upgrade's validator, a view-as tab's own cookie first
+    // (menger::view_as); the MCP bridge takes the same, so no view reaches it.
+    let validator = wired.gate.clone().map(|g| Arc::new(menger::view_as::ViewAsGate::new(g, wired.sessions.clone())) as Arc<dyn plexus_rpc::core::plexus::SessionValidator>);
+    if let Some(v) = &validator {
+        builder = builder.with_session_validator(v.clone());
+    }
     let names: Vec<&str> = wired.providers.iter().map(|p| p.name()).collect();
     if open.is_some() {
         tracing::info!("Login:     none (built without it) — this machine only; a caller with no credential is the local admin");
@@ -1265,7 +1273,7 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
                         scopes: None,
                     });
                 }
-                let validator = wired.gate.clone().map(|g| g as std::sync::Arc<dyn plexus_rpc::core::plexus::SessionValidator>);
+                let validator = validator.clone();
                 let upstream = plexus_rpc::transport::ServiceUpstream::new(service.clone(), validator);
                 use plexus_rpc::transport::plexus_transport_mcp::{router as mcp_router, McpBridge};
                 // V2-64: how to find it from the domain alone — the AI

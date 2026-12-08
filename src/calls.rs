@@ -179,6 +179,15 @@ pub fn rpc_module_as(service: Arc<DynamicHub>, limits: CallLimits, unproved: Opt
                         }
                     }
                 }
+                // ACCESS-77: a view as a member reads: the signed-in methods the
+                // gate admits whatever its ceiling, but those that read or end
+                // the view, are refused it, and nothing runs.
+                if auth.is_some_and(|a| menger_tickets_api::access::view_as_refuses(a, &p.method, &crate::builder::SIGNED_IN_GRANTS)) {
+                    let sink = pending.accept().await?;
+                    sink.send(serde_json::value::to_raw_value(&viewing(ns, &p.method))?).await?;
+                    drop(place);
+                    return Ok(());
+                }
                 // V2-31: a write past the principal's rate is answered, not run.
                 if let Some(principal) = auth.and_then(|a| a.principal()).map(|p| p.to_string()) {
                     if writes.get_or_init(|| writes_of(&service)).contains(&p.method) {
@@ -242,6 +251,25 @@ fn too_many(ns: &str, max: usize) -> Value {
     if let Some(o) = v.as_object_mut() {
         o.insert("error_kind".into(), TOO_MANY_CALLS.into());
         o.insert("max".into(), max.into());
+    }
+    v
+}
+
+/// ACCESS-77: the refusal a view as a member gets for a method that writes:
+/// an error item, typed `forbidden`, as the gate's own refusal is.
+fn viewing(ns: &str, method: &str) -> Value {
+    let message = format!("{method}: a view as a member is read-only — exit the view to write");
+    let item = PlexusStreamItem::Error {
+        metadata: StreamMetadata::new(vec![ns.into()], PlexusContext::hash()),
+        message: message.clone(),
+        code: Some("forbidden".into()),
+        recoverable: false,
+        error: other_error("forbidden", "method", method.into()),
+        fields: Default::default(),
+    };
+    let mut v = serde_json::to_value(&item).unwrap_or(Value::Null);
+    if let Some(o) = v.as_object_mut() {
+        o.insert("error_kind".into(), "forbidden".into());
     }
     v
 }

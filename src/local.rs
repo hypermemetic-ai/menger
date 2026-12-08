@@ -137,7 +137,9 @@ impl LocalServer {
         };
         // ACCESS-13: menger's own module — its calls' limits.
         let module = crate::calls::rpc_module(service.clone(), crate::calls::CallLimits::default())?;
-        let gate: Arc<dyn plexus_rpc::core::plexus::SessionValidator> = Arc::new(crate::sessions::Gate::new(sessions, None).noticing(crate::MengerAccess(access.clone())));
+        let gate: Arc<dyn plexus_rpc::core::plexus::SessionValidator> = Arc::new(crate::sessions::Gate::new(sessions.clone(), None).noticing(crate::MengerAccess(access.clone())));
+        // ACCESS-77: a view-as tab's own cookie, as the binary's socket takes it.
+        let gate: Arc<dyn plexus_rpc::core::plexus::SessionValidator> = Arc::new(crate::view_as::ViewAsGate::new(gate, sessions));
         let options = UpgradeOptions { anonymous_view: true, credential_cookies: vec!["access_token".into()], ..UpgradeOptions::default() };
         let server = plexus_webapp::LocalServer::start_guarded(service, module, local, Some(gate), options).await?;
         Ok(LocalServer { server, access, owner })

@@ -109,6 +109,27 @@ fn find(store: &Store, access: &Access, user: &VerifiedUser, member: &MemberId) 
         })
 }
 
+/// ACCESS-77: who `session.view_as` opens the app as — `member`'s principal
+/// and the name the users page heads them with — for an admin of `*` alone,
+/// and only a person or a key: a team and everyone signed in are no one.
+pub(crate) fn viewable(store: &Store, access: &Access, user: &VerifiedUser, member: &MemberId) -> Result<(String, String), String> {
+    if !global_admin(store, user) {
+        return Err("Only an admin of everything views the app as a member.".into());
+    }
+    match find(store, access, user, member) {
+        Some(Grantee::Principal(p)) => {
+            let seen = identity(store, &Grantee::Principal(p.clone()))
+                .or_else(|| store.registrations.read().expect("registration lock").get(&p).cloned());
+            let name = store.member_names(p.as_str()).into_iter().next()
+                .or_else(|| seen.as_ref().and_then(|s| s.username.clone().or_else(|| s.email.clone())))
+                .unwrap_or_else(|| if is_key(&Grantee::Principal(p.clone())) { "Unnamed key".into() } else { "Unnamed member".into() });
+            Ok((p.as_str().to_string(), name))
+        }
+        Some(_) => Err("A team or everyone signed in is no one to view as: pick a person or a key.".into()),
+        None => Err("Member unavailable on the scopes you administer.".into()),
+    }
+}
+
 fn unavailable() -> DirectoryEvent {
     DirectoryEvent::Error {
         message: "Member unavailable on the scopes you administer.".into(),
