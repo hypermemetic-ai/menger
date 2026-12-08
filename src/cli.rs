@@ -397,6 +397,10 @@ struct Args {
     #[arg(global = true, long, env = "MENGER_WORKOS_API_KEY_FILE", value_name = "FILE", help_heading = SIGN_IN, hide_short_help = true)]
     workos_api_key_file: Option<std::path::PathBuf>,
 
+    /// Include this WorkOS environment's registered users in the global admin directory.
+    #[arg(long, env = "MENGER_WORKOS_DIRECTORY")]
+    workos_directory: bool,
+
     // IDENTITY-29.
     /// Another origin whose pages may open the WebSocket (repeatable); the
     /// app's own always may.
@@ -636,6 +640,7 @@ pub const LOGIN_FLAGS: &[&str] = &[
     "login_password",
     "login_forgot",
     "workos_api_key_file",
+    "workos_directory",
     "mcp_authorization_server",
     "allowed_origin",
     "allowed_host",
@@ -1110,7 +1115,14 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
             std::process::exit(2);
         }
     };
+    let directory_key = if args.workos_directory {
+        Some(match std::env::var("MENGER_WORKOS_API_KEY").ok().filter(|v| !v.trim().is_empty()) {
+            Some(key) => key,
+            None => std::fs::read_to_string(args.workos_api_key_file.as_ref().ok_or_else(|| anyhow::anyhow!("WorkOS directory needs the configured WorkOS API key"))?)?,
+        })
+    } else { None };
     let service = crate::builder::build_rpc_with_study(&db_path, seed, args.seed_shape, offers, access, wired.backend.clone(), metadata, args.max_body_bytes, ui, media, notes, quota, code, logs, shares, study, children, |store, access| {
+        if let Some(key) = directory_key { crate::registered_users::start(store.clone(), key); }
         menger::TicketsActivation::with_access(store, access)
     })
     .await?;

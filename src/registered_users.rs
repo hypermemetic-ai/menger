@@ -1,0 +1,91 @@
+//! Project the configured WorkOS environment's registered users into the admin directory.
+//! Replace the snapshot only after every page has arrived. Registration grants no role.
+use menger_tickets_api::{members::MemberIdentity, store::Store, vocab::Principal};
+use serde::Deserialize;
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
+
+#[derive(Deserialize)]
+struct Page {
+    data: Vec<User>,
+    list_metadata: Cursor,
+}
+#[derive(Deserialize)]
+struct Cursor {
+    after: Option<String>,
+}
+#[derive(Deserialize)]
+struct User {
+    id: String,
+    email: String,
+    first_name: Option<String>,
+    last_name: Option<String>,
+}
+
+async fn read(
+    client: &reqwest::Client,
+    key: &str,
+) -> anyhow::Result<BTreeMap<Principal, MemberIdentity>> {
+    let mut accounts = BTreeMap::new();
+    let mut cursors = HashSet::new();
+    let mut after = None;
+    loop {
+        let mut request = client
+            .get("https://api.workos.com/user_management/users")
+            .bearer_auth(key)
+            .query(&[("limit", "100")]);
+        if let Some(cursor) = &after {
+            request = request.query(&[("after", cursor)]);
+        }
+        let page: Page = request.send().await?.error_for_status()?.json().await?;
+        for user in page.data {
+            let principal = format!("oidc:workos/{}", user.id)
+                .parse()
+                .map_err(anyhow::Error::msg)?;
+            let name = [user.first_name, user.last_name]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" ");
+            accounts.insert(
+                principal,
+                MemberIdentity {
+                    username: (!name.trim().is_empty()).then(|| name.trim().to_owned()),
+                    email: Some(user.email),
+                    provider: Some("workos".into()),
+                    method: None,
+                },
+            );
+        }
+        after = page.list_metadata.after;
+        match &after {
+            None => return Ok(accounts),
+            Some(cursor) => anyhow::ensure!(
+                cursors.insert(cursor.clone()),
+                "registration directory repeated its cursor"
+            ),
+        }
+    }
+}
+
+pub fn start(store: Arc<Store>, key: String) {
+    tokio::spawn(async move {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(15))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .expect("WorkOS HTTP client");
+        loop {
+            match read(&client, key.trim()).await {
+                Ok(accounts) => store.set_registered_accounts(accounts),
+                Err(error) => {
+                    tracing::warn!("Could not refresh the WorkOS registration directory: {error}")
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        }
+    });
+}

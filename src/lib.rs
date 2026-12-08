@@ -82,6 +82,7 @@ pub mod local;
 /// DIST-26: the binary's program — its flags and the server they start, as
 /// either build (`cli::Build`): with login, or without (the default).
 pub mod cli;
+mod registered_users;
 
 /// DIST-14: `menger start` with no flags — the local admin and its one-time links.
 pub mod first_run;

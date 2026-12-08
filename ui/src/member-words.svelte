@@ -20,7 +20,7 @@
   const plain = (word) => String(word).toLowerCase().replace(/[^a-z0-9]/g, "");
 
   /** A member's heading: its first name, else what it is. */
-  export const memberLabel = (member) => member.names?.[0] ?? (member.has_key ? "Unnamed key" : "Unnamed member");
+  export const memberLabel = (member) => member.names?.[0] ?? member.identity?.username ?? member.identity?.email ?? (member.has_key ? "Unnamed key" : "Unnamed member");
 
   /** A login provider in words: `workos` → WorkOS; another as the service spelled it. */
   export const providerWords = (provider) => (provider ? PROVIDERS[plain(provider)] ?? provider : "");
