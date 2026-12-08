@@ -153,8 +153,8 @@
       {#if source && !resolved}
         <form use:fileEvents={attach} onsubmit={e=>{e.preventDefault();send();}}>
           <textarea bind:this={input} aria-label="Reply" placeholder="Reply to this thread…" rows="2" value={draft} oninput={e=>edit(e.currentTarget.value)} onkeydown={key}></textarea>
-          <div class="actions"><Files choose={attach}/><small role="status">{uploads.sending.get(threadKey) || ""}</small>
-            <button class="send" aria-label="Send reply" disabled={busy || !draft.trim() || uploads.sending.has(threadKey)}>↑</button></div>
+          <div class="actions"><Files choose={attach} paperclip/><small role="status">{uploads.sending.get(threadKey) || ""}</small>
+            <button class="send" aria-label="Send reply" disabled={busy || !draft.trim() || uploads.sending.has(threadKey)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div>
           {#if writeIssue || uploads.errors.get(threadKey)}<small role="alert">{writeIssue || uploads.errors.get(threadKey)}</small>{/if}
         </form>
       {:else if resolved}<p class="closed">Resolved</p>{/if}
@@ -167,7 +167,7 @@
   header,.actions{display:flex;align-items:center;gap:10px}header{min-height:48px;padding:0 16px;border-bottom:1px solid var(--line)}
   .title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:var(--weight-medium)}
   button{font:inherit;color:var(--ink);cursor:pointer;border:0;background:transparent;min-height:36px;padding:0 8px;border-radius:var(--radius-sm)}
-  button:hover,button:global([data-sheet~=hover]){background:var(--hover)}button:focus-visible,a:focus-visible,textarea:focus-visible,button:global([data-sheet~=focus]){outline:2px solid var(--focus)}
+  button:hover,button:global([data-sheet~=hover]){background:var(--hover)}button:focus-visible,a:focus-visible,button:global([data-sheet~=focus]){outline:2px solid var(--focus)}
   header svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6}
   .latest{align-self:center;flex:none;margin:3px 0;border:1px solid var(--line);background:var(--card);font-size:13px}
   .body,.column{display:flex;min-height:0;min-width:0;flex:1}.column{flex-direction:column}
@@ -176,14 +176,22 @@
   article.own{align-self:flex-end;max-width:88%}.meta{display:flex;align-items:baseline;gap:8px;color:var(--muted);font-size:12px}.own .meta{justify-content:flex-end}
   .message{padding:2px 0}.own .message{padding:9px 14px;background:var(--hover);border-radius:var(--radius)}
   .message :global(p){margin:5px 0}.message :global(img){max-width:100%;max-height:36vh;object-fit:contain}.message :global(pre){max-width:100%;overflow:auto}
-  form{width:min(calc(100% - 32px),736px);margin-bottom:max(12px,env(safe-area-inset-bottom));padding:10px 12px;flex:none;border:1px solid var(--line);border-radius:var(--radius);background:var(--card)}
-  textarea{box-sizing:border-box;display:block;width:100%;resize:vertical;max-height:25dvh;border:0;background:transparent;color:var(--ink);font:inherit}.actions{margin-top:5px}.actions small{flex:1}
-  .send{background:var(--ink);color:var(--bg);border-radius:50%;min-height:32px;width:32px;font-size:20px}.send:disabled,.send:global([data-sheet~=disabled]){background:var(--hover);color:var(--disabled);cursor:default}
+  form { width:min(calc(100% - 24px),736px); flex:none; margin-bottom:max(12px,env(safe-area-inset-bottom)); padding:12px 8px 8px; background:var(--card); border:1px solid var(--line); border-radius:16px; transition:border-color var(--motion-fast) var(--ease); }
+  form:focus-within { border-color:var(--focus); }
+  textarea { box-sizing:border-box; display:block; width:100%; min-height:46px; max-height:25dvh; field-sizing:content; overflow-y:auto; resize:none; padding:2px 8px; font:inherit; color:var(--ink); background:transparent; border:0; outline:0; box-shadow:none; }
+  textarea:focus-visible { outline:0; }
+  .actions { margin-top:8px; }
+  .actions small { flex:1; color:var(--muted); }
+  .send { display:grid; place-items:center; padding:0; border-radius:50%; width:32px; height:32px; min-height:32px; background:var(--ink); color:var(--bg); transition:background-color var(--motion-fast) var(--ease); }
+  .send:hover:enabled { background:var(--accent); }
+  .send:disabled,.send:global([data-sheet~=disabled]) { background:var(--hover); color:var(--disabled); cursor:default; }
+  .send svg { width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  @media(pointer:coarse) { .send { width:44px; height:44px; } }
   .details-reveal{flex:none;display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--m-small) var(--ease)}
   .details-reveal.expanded{grid-template-rows:1fr}
   .details-clip{min-height:0;overflow:clip}
   aside{box-sizing:border-box;max-height:35dvh;overflow:auto;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--card);overflow-wrap:anywhere}
   aside p{margin:4px 0}aside p,.closed{color:var(--muted)}aside a{color:var(--accent)}
   @media(max-width:760px){header{padding:0 8px}.rail{display:none}.transcript{padding:16px}button{min-height:44px}textarea{font-size:16px}}
-  @media(prefers-reduced-motion:reduce){.details-reveal{transition:none}}
+  @media(prefers-reduced-motion:reduce){form,.send,.details-reveal{transition:none}}
 </style>

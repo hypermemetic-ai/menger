@@ -136,7 +136,7 @@ export default async (ctx) => {
     const x = await bar(page);
     await shot(page, "phone-bar-1440");
     assert(x.bar.x === 0 && x.bar.y === 0 && x.bar.w === 224 && x.bar.h === 900, `the sidebar, the window's height at the left: ${JSON.stringify(x.bar)}`);
-    assert(x.places.map((p) => p.name).join(",") === "Tickets,Notes,Queue,Search,Studio,More" && x.places.every((p) => p.words), `six places with their words: ${JSON.stringify(x.places.map((p) => p.name))}`);
+    assert(x.places.map((p) => p.name).join(",") === "Tickets,Notes,Queue,Threads,Search,Studio,More" && x.places.every((p) => p.words), `seven places with their words: ${JSON.stringify(x.places.map((p) => p.name))}`);
     assert(x.foot === "" && x.pad === 0, `no room kept under the page: ${x.foot}, ${x.pad}`);
     assert((await page.locator("app-frame [data-slot=page][data-component=board-frame]").count()) === 1, "the board is the page");
     assert(errors.length === 0, `no page error: ${errors.join("; ")}`);

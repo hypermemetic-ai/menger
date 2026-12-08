@@ -57,6 +57,7 @@
 </script>
 
 <script>
+  import ComponentInventory from "./component-inventory.svelte";
   import { tick, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
 
@@ -221,6 +222,7 @@
 
   {#if fills.length || building}
     <div class="list" data-field="fills">
+      {#if shown}<ComponentInventory component={shown.component} version={shown.version}/>{/if}
       <p class="list-head"><b>built here</b> {shown?.component ?? building?.component} · {fills.length} {fills.length === 1 ? "version" : "versions"}{fills.length > 1 ? " · pick one to draw it" : ""}</p>
       <div class="rows" data-field="fill-rows" use:inView={shown?.n}>
         {#if building}

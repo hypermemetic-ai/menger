@@ -47,7 +47,7 @@
   import ErrorCopy from "plexus-ui:error-copy";
   import FaultWatch from "plexus-ui:fault-watch";
   import ThemePicker from "./theme-picker.svelte";
-  import { tick } from "svelte";
+  import Navigation from "./app-navigation.svelte";
   import { bus, live } from "plexus-ui/host";
   import KeysGlobal from "plexus-ui:keys-global";
   import ImageZoom from "plexus-ui:image-zoom";
@@ -88,22 +88,6 @@
   let thin = $state(false);
   try { thin = localStorage.getItem("menger.side") === "thin"; } catch { /* kept for this page */ }
   $effect(() => { document.documentElement.classList.toggle("thin", thin); });
-  // The mark of where you are slides to it; it never jumps.
-  let sideNav = $state(null), mark = $state("none"), markOn = $state(false);
-  $effect(() => {
-    void hash; void thin;
-    const place = () => {
-      const a = sideNav?.querySelector("[aria-current=page]"), n = sideNav?.getBoundingClientRect();
-      markOn = !!a;
-      if (!a) return;
-      const r = a.getBoundingClientRect(), row = getComputedStyle(sideNav).flexDirection === "row";
-      // In a row the mark is centred on its place, whatever its own width.
-      mark = row ? `translateX(${r.left - n.left + (r.width - (sideNav.querySelector(".side-mark")?.offsetWidth ?? 0)) / 2}px)` : `translateY(${r.top - n.top + (r.height - 46) / 2}px)`;
-    };
-    tick().then(place);
-    addEventListener("resize", place);
-    return () => removeEventListener("resize", place);
-  });
   // Going somewhere: the page leaves and the next arrives from the side it lies on; a ticket's title grows out of its row.
   $effect(() => {
     const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -192,127 +176,27 @@
   const onTickets = $derived(/^#\/(board|f|ticket|t)\b/.test(hash));
   const ticketHere = $derived(hash.match(/^#\/ticket\/([A-Za-z0-9.]+-\d+)/)?.[1] ?? hash.match(/^#\/t\/[^/]+\/([A-Z][A-Z0-9.]*-\d+)/)?.[1] ?? null);
   let tree = $state(false);
-  $effect(() => { void hash; tree = false; open = false; });
+  $effect(() => { void hash; tree = false; });
   $effect(() => { if (tree) return b.keys({ escape: { to: () => (tree = false), in_inputs: true, only: true, label: "close the tree" } }); });
-  // The page you are on: the listed one the hash names, else the page's own word (`here`).
-  const current = $derived(pages.find((p) => p.href === hash.split("?")[0])?.name ?? (pages.some((p) => p.name === here) ? here : null) ?? here);
 
-  // The dropdown: open, what is typed, the option the arrows are on.
-  let open = $state(false);
-  let typed = $state("");
-  let at = $state(0);
-  let toggle = $state(null);
-  let field = $state(null);
-  let menu = $state(null);
-  const shown = $derived.by(() => {
-    const q = typed.trim().toLowerCase();
-    return q === "" ? pages : pages.filter((p) => p.name.toLowerCase().includes(q) || p.href.toLowerCase().includes(q));
-  });
-  function show() {
-    typed = "";
-    at = Math.max(0, pages.findIndex((p) => p.name === current));
-    open = true;
-    tick().then(() => field?.focus());
-  }
-  function hide(refocus) {
-    open = false;
-    if (refocus) toggle?.focus();
-  }
-  function go(p) {
-    if (!p) return;
-    hide(false);
-    b.navigate(p.href);
-  }
-  function toggled(ev) {
-    if (ev.key === "Enter" || ev.key === " " || ev.key === "ArrowDown") {
-      ev.preventDefault();
-      show();
-    }
-  }
-  const step = (d) => { const n = shown.length; if (n) at = (at + d + n) % n; };
-  // The open dropdown's keys, the host's while it is open (as the palette's): they run alone, in its filter too.
-  $effect(() => {
-    if (!open) return;
-    return b.keys({
-      "arrowdown": { to: () => step(1), in_inputs: true, only: true, label: "the next page" },
-      "arrowup": { to: () => step(-1), in_inputs: true, only: true, label: "the page before" },
-      "enter": { to: () => go(shown[at]), in_inputs: true, only: true, label: "go to the page" },
-      "escape": { to: () => hide(true), in_inputs: true, only: true, label: "close the pages" },
-    });
-  });
-  $effect(() => {
-    if (shown.length && at >= shown.length) at = shown.length - 1;
-  });
-  $effect(() => {
-    if (!open) return;
-    menu?.querySelector("[data-active]")?.scrollIntoView?.({ block: "nearest" });
-  });
-  // A press outside closes it.
-  $effect(() => {
-    if (!open) return;
-    // APP-130: the tools drawn under the open menu on a phone are its own: a press on one is not a press away
-    // (closed at the press, the tool was gone before its click landed); the tool's own action closes the menu.
-    const away = (e) => { if (!e.composedPath().some((n) => n === menu || n === toggle || n?.classList?.contains("side-tools"))) hide(false); };
-    addEventListener("pointerdown", away, true);
-    return () => removeEventListener("pointerdown", away, true);
-  });
-  const enc = (t) => t.trim().replaceAll("%", "%25").replaceAll("/", "%2F").replaceAll("#", "%23");
-  function searched(ev) {
-    if (ev.key !== "Enter") return;
-    const t = enc(ev.currentTarget.value);
-    if (t !== "") b.navigate("#/search/" + t + (filter ? "/f/" + enc(filter) : ""));
-  }
 </script>
-
 {#if framed}<div class="frame-stage" aria-hidden="true"></div>{/if}
-<header class="app-top" data-surface="app-top" data-thin={thin ? "" : undefined} data-open={open ? "" : undefined} data-typing={typing ? "" : undefined}>
-  <div class="side-head">
-    <button class="side-fold" type="button" aria-expanded={!thin} aria-label={thin ? "Open sidebar" : "Fold sidebar"} onclick={fold}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path class="fold-bar" d="M9 5v14"/></svg></button>
-    <a class="brand" href="#/">menger</a>
-  </div>
-  <div class="top-org"><SearchSelect label="Active organization" value={chosen} disabled={!orgReady} onpick={chooseOrg}
-    options={organizationChoices(options, { value: "", label: "All organizations" }, principal)}/></div>
-  <div class="top-search" data-form="search" role="search">
-    <input type="search" name="q" placeholder="search titles and bodies" aria-label="search" spellcheck="false" autocomplete="off" onkeydown={searched}/>
-  </div>
-  <nav class="side-main" aria-label="Main" bind:this={sideNav}>
-    <i class="side-mark" aria-hidden="true" style:transform={mark} style:opacity={markOn ? 1 : 0}></i>
-    <a class="side-link" href="#/board" aria-expanded={onTickets ? tree : undefined} onclick={(e) => { if (onTickets && !e.metaKey && !e.ctrlKey) { e.preventDefault(); tree = !tree; } }} aria-current={/^#\/(board|f|ticket|t)\b/.test(hash) ? "page" : undefined} title={thin ? "Tickets" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Tickets</span></a>
-    <a class="side-link" href="#/" onclick={(e) => { if (/^#\/note\b/.test(hash)) { e.preventDefault(); b.emit("notes.list", {}); } }} aria-current={hash === "#/" || /^#\/(note|edit|doc)\b/.test(hash) ? "page" : undefined} title={thin ? "Notes" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg><span>Notes</span></a>
-    <a class="side-link" href="#/queue" aria-current={hash === "#/queue" || hash.startsWith("#/queue") ? "page" : undefined} title={thin ? "Queue" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Queue</span></a>
-    <a class="side-link" href="#/threads" aria-current={/^#\/threads\b/.test(hash) ? "page" : undefined} title={thin ? "Threads" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v10H9l-5 4zM10 18h7l3 3v-5M8 9h8"/></svg><span>Threads</span></a>
-    <a class="side-link" href="#/search" aria-current={hash === "#/search" || hash.startsWith("#/search") ? "page" : undefined} title={thin ? "Search" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5"/></svg><span>Search</span></a>
-    <a class="side-link" href="#/studio" aria-current={hash === "#/studio" || hash.startsWith("#/studio") ? "page" : undefined} title={thin ? "Studio" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z"/></svg><span>Studio</span></a>
-  <nav class="top-pages" aria-label="pages" data-pages>
-    <button class="top-pages-toggle" type="button" bind:this={toggle} data-action="pages.open" aria-haspopup="listbox" aria-expanded={open ? "true" : "false"}
-            title="Every page" onclick={() => (open ? hide(true) : show())} onkeydown={toggled}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h2v2H4zM11 11h2v2h-2zM18 11h2v2h-2z"/></svg><span class="top-pages-lbl">More</span><b class="sr" data-pages-here>{current}</b>
-    </button>
-    {#if open}
-      <div class="top-pages-menu" bind:this={menu} data-pages-menu>
-        <input type="text" bind:this={field} bind:value={typed} oninput={() => (at = 0)} onkeydown={(e) => e.key === "Tab" && hide(false)} placeholder="filter pages" aria-label="filter pages"
-               spellcheck="false" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="top-pages-list" aria-activedescendant={shown[at] ? "top-page-" + shown[at].name : undefined} data-pages-filter/>
-        <div class="top-pages-list" id="top-pages-list" role="listbox" aria-label="pages">
-          {#each shown as p, i (p.href)}
-            <a id={"top-page-" + p.name} href={p.href} role="option" aria-selected={i === at ? "true" : "false"} data-page={p.name} data-active={i === at ? "" : undefined}
-               aria-current={p.name === current ? "page" : undefined} tabindex="-1" onmousemove={() => (at = i)} onclick={(e) => { e.preventDefault(); go(p); }}>
-              <span class="top-page-name">{p.name}</span><code class="top-page-href">{p.href}</code>
-            </a>
-          {:else}
-            <p class="top-pages-none" data-pages-none>{pages.length ? "no page matches" : "no pages yet"}</p>
-          {/each}
-        </div>
-      </div>
-    {/if}
-  </nav>
-  </nav>
-  <div class="side-tools">
+<Navigation route={hash} {here} {filter} {pages} {typing} {thin} {tree}
+  onfold={fold} ontickets={()=>tree=!tree} onnotes={()=>b.emit("notes.list", {})}
+  onnavigate={href=>b.navigate(href)} keys={bindings=>b.keys(bindings)}>
+  {#snippet organization()}
+    <SearchSelect label="Active organization" value={chosen} disabled={!orgReady} onpick={chooseOrg}
+    options={organizationChoices(options, { value: "", label: "All organizations" }, principal)}/>
+  {/snippet}
+  {#snippet tools(hide)}
   <button class="top-jump" type="button" data-action="note.open" title={"write a note (" + capsOf("note.open").join("+") + ")"} onclick={() => { hide(false); b.emit("note.open", {}); }}>note {#each capsOf("note.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
   <button class="top-jump" type="button" data-action="palette.open" onclick={() => { hide(false); b.emit("palette.open", {}); }}>jump {#each capsOf("palette.open") as cap}<kbd class="top-kbd">{cap}</kbd>{/each}</button>
   <StudioOpen/>
   <ThemePicker/>
   <a class="top-health" href="#/board" data-field="health" data-action="tickets.open" data-loading={loading ? "" : undefined} data-state={born.status === "live" ? "live" : "offline"} title={"open the tickets (" + born.status + ")"}><b data-health-count>{loading ? 0 : count}</b>tickets</a>
-  </div>
+
+  {/snippet}
+  {#snippet accessories()}
   <FaultWatch/>
   <MotionWatch/>
   <ErrorCopy/>
@@ -328,90 +212,11 @@
       <NavTree filter={filter} current={ticketHere}/>
     </aside>
   {/if}
-</header>
+  {/snippet}
+</Navigation>
 <!-- ACCESS-73: someone who holds nothing is told so under the bar of every page, with a note for the admins. -->
 <WaitingNote/>
 
 <style>
-  /* Taller than wide: the frame is a phone held upright, not on its side. */
-  .frame-stage { height: 420px; }
-  .app-top { view-transition-name: side; position: fixed; z-index: 20; inset: 0 auto 0 0; width: var(--side); box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border-right: var(--border) solid var(--line); white-space: nowrap; font-size: 16px; transition: width var(--m-panel) cubic-bezier(.2,.7,.1,1); }
-  .side-head { display: flex; align-items: center; flex: none; height: 62px; }
-  .side-fold { flex: none; width: 72px; height: 46px; display: grid; place-items: center; background: none; border: 0; }
-  .app-top svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
-  .fold-bar { transition: transform var(--m-panel) cubic-bezier(.2,.7,.1,1); transform-origin: 9px 12px; }
-  .app-top[data-thin] .fold-bar { transform: translateX(-2px); }
-  .brand { font-size: 23px; line-height: 1; font-family: var(--font-display); font-stretch: var(--title-stretch); font-weight: var(--title-weight); letter-spacing: var(--title-track); color: var(--ink); margin-left: -10px; }
-  .top-org { margin: 0 20px 10px 22px; }
-  .top-search { margin: 0 20px 16px 22px; }
-  .top-search input { width: 100%; height: 38px; padding: 0 2px; background: none; border: 0; border-bottom: 2px solid var(--ink); }
-  .side-main { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
-  .side-link, .top-pages-toggle { position: relative; flex: none; display: flex; align-items: center; gap: 14px; height: 46px; padding: 0 0 0 25px; color: var(--muted); background: none; border: 0; text-align: left; transition: color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease); }
-  .side-link[aria-current=page] { color: var(--ink); font-weight: 640; }
-  .side-link:hover, .top-pages-toggle:hover, .side-link:global([data-sheet~=hover]), .top-pages-toggle:global([data-sheet~=hover]) { color: var(--ink); background: var(--hover); }
-  .side-link span, .top-pages-lbl, .brand, .top-org, .top-search, .side-tools { transition: opacity var(--m-small) linear; }
-  .top-pages { display: flex; flex-direction: column; }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .side-tools { flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 10px 14px 16px; }
-  .top-jump, .side-tools :global(.top-edit), .side-tools :global(.tp-toggle), .top-health { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 11px; font-size: 14px; color: var(--muted); background: none; border: 0; text-align: left; }
-  .side-tools :global(.top-edit) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
-  .side-tools :global(.tp-toggle) { transition: color var(--m-small), background-color var(--m-small), border-color var(--m-small), opacity var(--m-small); }
-  .top-jump:hover, .side-tools :global(.top-edit:hover), .side-tools :global(.tp-toggle:hover), .top-jump:global([data-sheet~=hover]) { color: var(--ink); background: var(--hover); }
-  .side-tools :global(.top-tip) { display: none !important; }
-  .side-tools :global(.tp-panel) { position: fixed; left: calc(var(--side) + 8px); right: auto; top: auto; bottom: 12px; }
-  .top-kbd { margin-left: 2px; padding: 0 4px; font: 12px/18px var(--font-text); color: var(--muted); border: var(--border) solid var(--line); }
-  .top-jump .top-kbd:first-of-type { margin-left: auto; }
-  .top-health b { color: var(--ink); font-weight: 640; font-variant-numeric: tabular-nums; }
-  .top-health::before { content: ""; width: 7px; height: 7px; background: var(--live); margin: 0 4px 0 2px; }
-  .top-health[data-state=offline]::before { background: var(--warn); }
-  .app-top > :global([data-slot=note-quick]), .app-top > :global([data-slot=keys-global]), .app-top > :global([data-slot=image-zoom]), .app-top > :global([data-slot=ticket-menu]) { display: contents; }
-  .side-link:focus-visible, .side-fold:focus-visible, .top-pages-toggle:focus-visible, .brand:focus-visible, .top-jump:focus-visible, .side-link:global([data-sheet~=focus]), .side-fold:global([data-sheet~=focus]), .top-pages-toggle:global([data-sheet~=focus]), .brand:global([data-sheet~=focus]), .top-jump:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -3px; }
-  .top-pages-menu { animation: menu-in var(--m-small) var(--e-enter); transform-origin: 0 30%; position: fixed; left: calc(var(--side) + 8px); top: 72px; z-index: 40; display: flex; flex-direction: column; gap: 4px; width: 320px; padding: 10px; background: var(--card); border: var(--border) solid var(--line); box-shadow: 0 10px 30px var(--shadow); }
-  .side-tools :global(.tp-panel) { animation: menu-in var(--m-small) var(--e-enter); transform-origin: 0 100%; }
-  @keyframes menu-in { from { opacity: 0; transform: scale(.97) translateX(-8px); } }
-  .tree { position: fixed; z-index: 30; left: var(--side); top: 0; bottom: var(--foot); width: min(380px, calc(100vw - var(--side))); box-sizing: border-box; overflow: auto; padding: 18px 12px 28px; white-space: normal; background: var(--bg); border-right: var(--border) solid var(--line); animation: tree-in var(--m-panel) var(--e-enter); }
-  .tree-scrim { position: fixed; z-index: 29; inset: 0 0 var(--foot) var(--side); padding: 0; background: var(--shadow); border: 0; animation: scrim-in var(--m-panel) linear; }
-  .tree-head { display: flex; gap: 4px; margin: 0 0 8px; }
-  .tree-head a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; font-size: 15px; color: var(--ink); }
-  .tree-head a:hover, .tree-head a:global([data-sheet~=hover]) { background: var(--hover); }
-  @keyframes tree-in { from { opacity: 0; translate: -14px 0; } }
-  @keyframes scrim-in { from { opacity: 0; } }
-  .side-mark { position: absolute; left: 0; top: 0; width: 3px; height: 20px; margin-top: 13px; background: var(--ink); transition: transform var(--m-panel) var(--e-move), opacity var(--m-small) linear; }
-  .top-pages-menu input { padding: 4px 8px; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius); }
-  .top-pages-menu input:focus-visible, .top-pages-menu input:global([data-sheet~=focus]) { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px var(--sel); }
-  .top-pages-list { display: flex; flex-direction: column; max-height: min(60vh, 420px); overflow-y: auto; }
-  .top-pages-list a { display: flex; gap: 10px; justify-content: space-between; align-items: baseline; padding: 4px 8px; color: var(--ink); text-decoration: none; border-radius: var(--radius-sm); }
-  .top-pages-list a[data-active] { background: var(--sel); }
-  .top-pages-list a[aria-current=page] .top-page-name { font-weight: var(--weight-bold); }
-  .top-page-href { font-size: 13px; color: var(--muted); }
-  .top-pages-none { margin: 4px 8px; font-size: 13px; color: var(--muted); }
-  @media (min-width: 721px) and (min-height: 521px) {
-    .app-top[data-thin] .side-link span, .app-top[data-thin] .top-pages-lbl, .app-top[data-thin] .brand { opacity: 0; }
-    .app-top[data-thin] .top-org, .app-top[data-thin] .top-search, .app-top[data-thin] .side-tools { opacity: 0; visibility: hidden; }
-  }
-  @media (max-width: 720px), (max-height: 520px) and (orientation: landscape) {
-    .side-head, .top-org, .top-search, .side-tools { display: none; }
-    .app-top[data-open] .side-tools { display: flex; position: fixed; z-index: 41; left: 0; right: 0; bottom: var(--foot); background: var(--card); border-top: var(--border) solid var(--line); }
-    .app-top[data-open] .top-org { display: block; position: fixed; z-index: 42; left: 0; right: 0; top: 0; margin: 0; padding: 12px 16px; background: var(--card); }
-    .top-kbd { display: none; }
-  }
-  @media (max-width: 720px) {
-    .app-top { inset: auto 10px calc(6px + env(safe-area-inset-bottom, 0px)) 10px; width: auto; height: 48px; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-lg); box-shadow: 0 6px 20px var(--shadow); }
-    .app-top[data-typing] { height: 0; border-width: 0; box-shadow: none; }
-    .side-main { flex-direction: row; overflow: hidden; }
-    .side-link, .top-pages { flex: 1 1 0; min-width: 0; }
-    .side-link, .top-pages-toggle { height: 46px; justify-content: center; gap: 0; padding: 0; }
-    .side-link span, .top-pages-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .side-link[href="#/threads"], .side-link[href="#/search"], .side-link[href="#/studio"] { display: none; }
-    .side-mark { left: 0; top: auto; bottom: 0; width: 28px; height: 3px; margin: 0; }
-    .top-pages-menu { left: 0; right: 0; width: auto; top: 64px; bottom: calc(var(--foot) + 168px); }
-    .top-pages-list { max-height: none; }
-    .top-pages-list a { min-height: 44px; align-items: center; }
-  }
-  @media (max-height: 520px) and (orientation: landscape) {
-    .side-link, .top-pages-toggle { flex: 1 1 44px; height: auto; min-height: 44px; padding: 0; justify-content: center; }
-    .side-link span, .top-pages-lbl { position: absolute; clip-path: inset(50%); }
-    .top-pages-menu { top: 8px; bottom: 8px; }
-  }
-  @media (prefers-reduced-motion: reduce) { .app-top, .fold-bar, .side-link, .top-pages-toggle, .side-mark { transition: none; } .top-pages-menu { animation: none; } }
+  .frame-stage { height:420px; }
 </style>
