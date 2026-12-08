@@ -239,5 +239,5 @@
   .workspace.railHidden .threads-inner{transform:translateX(-100%);visibility:hidden;transition:transform var(--m-panel) var(--e-move),visibility 0s var(--m-panel)}
   .rail-scrim{position:absolute;inset:0;z-index:1;background:transparent;border:0;padding:0}
   @media(prefers-reduced-motion:reduce){.workspace .threads-inner,.workspace.railHidden .threads-inner{transition:none}}
-  @media(max-width:760px){.workspace{position:fixed;inset:0;height:100dvh;z-index:60}.workspace .threads-inner,.rail-scrim{display:none}}
+  @media(max-width:760px){.workspace .threads-inner,.rail-scrim{display:none}}
 </style>

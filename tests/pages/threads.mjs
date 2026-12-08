@@ -86,7 +86,15 @@ export default async ({ test, assert, eventually, sy, openPage }) => {
       const conversation=page.locator("[data-thread-conversation]");
       await conversation.getByText(first.text,{exact:true}).last().waitFor();
       assert(page.url().includes("#/threads?thread="+first.id),"opens within Threads");
-      assert(await directory.evaluate(el=>Math.abs(el.getBoundingClientRect().width-innerWidth)<2 && Math.abs(el.getBoundingClientRect().height-innerHeight)<2),"phone workspace fills the viewport");
+      const more=page.locator("[data-action='pages.open']");
+      const bar=page.locator("[data-surface=app-top]");
+      const bounds=await directory.boundingBox(), nav=await bar.boundingBox();
+      assert(Math.abs(bounds.width-390)<2 && bounds.y+bounds.height<=nav.y+1,"phone conversation fits above Menger navigation");
+      assert((await conversation.getByRole("button",{name:"Send reply"}).boundingBox()).y<nav.y,"composer sits inside the frame");
+      await more.click();
+      await page.getByRole("listbox").waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("listbox").waitFor({state:"hidden"});
       await conversation.getByRole("textbox",{name:"Reply"}).fill("Reply from the workspace");
       await conversation.getByRole("button",{name:"Send reply"}).click();
       await conversation.locator("article").getByText("Reply from the workspace").waitFor();
