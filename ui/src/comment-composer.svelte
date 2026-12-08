@@ -45,14 +45,14 @@
 <style>
   .composer { box-sizing:border-box; display:grid; gap:4px; width:100%; min-width:0; max-width:100%; margin:0; font:inherit; color:var(--ink); }
   .entry { box-sizing:border-box; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:end; gap:6px; padding:4px; min-width:0; border:1px solid var(--line); border-radius:28px; background:var(--card); transition:border-color var(--motion-fast) var(--ease); }
-  .entry:focus-within { border-color:var(--focus); }
+  .entry:focus-within, .entry:global([data-sheet~=focus]) { border-color:var(--focus); }
   textarea { box-sizing:border-box; align-self:center; display:block; width:100%; min-width:0; min-height:24px; max-height:min(9em,25dvh); field-sizing:content; overflow:auto; resize:none; padding:2px 3px; font:inherit; color:var(--ink); background:transparent; border:0; outline:0; }
   .entry :global(.file),.post { box-sizing:border-box; display:grid; place-items:center; width:32px; height:32px; padding:0; background:var(--hover); color:var(--ink); border:0; border-radius:50%; }
   .post { background:var(--ink); color:var(--bg); cursor:pointer; }
   .post svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
-  .post:disabled { color:var(--muted); background:var(--hover); cursor:default; }
+  .post:disabled, .post:global([data-sheet~=disabled]) { color:var(--muted); background:var(--hover); cursor:default; }
   .cancel { justify-self:end; border:0; color:var(--muted); background:transparent; cursor:pointer; font:inherit; }
-  button:focus-visible { outline:2px solid var(--focus); }
+  button:focus-visible, button:global([data-sheet~=focus]) { outline:2px solid var(--focus); }
   small { color:var(--muted); overflow-wrap:anywhere; }
   small[role=alert] { color:var(--warn); }
   @media (min-width:761px) {
