@@ -1,5 +1,4 @@
-<!-- A directory of open page discussions. The source page owns the conversation
-     and its actions: the directory only reads, and links to that same thread. -->
+<!-- Conversations stay in Threads. Each transcript links back to its original source. -->
 <script module>
   export const uses = ["threads.list", "threads.watch", "notes.list", "notes.watch", "notes.threads", "notes.slot"];
   function place(thread) {
@@ -16,9 +15,47 @@
 
 <script>
   import { bus } from "plexus-ui/host";
+  import Conversation from "./thread-conversation.svelte";
   import { listFlow } from "./motion-watch.svelte";
   import { noteDiscussionIndex, rowsOf, discussionHref } from "./note-discussion-index.svelte";
   const b=bus();
+  const getSelection=()=>new URLSearchParams(location.hash.split("?")[1]??"").get("thread")??"";
+  let selected=$state(getSelection()),railHidden=$state(false),listPane=$state(),returnFocus="";
+  function address(id=""){
+    const base=location.hash.split("?")[0] || "#/threads";
+    return base+(id?"?"+new URLSearchParams({thread:id}):"");
+  }
+  function remember(){
+    const state={...(history.state??{}),threadsList:{query,top:listPane?.scrollTop??0}};
+    history.replaceState(state,"",location.href);
+  }
+  function openThread(e,id){
+    if(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button)return;
+    e.preventDefault();
+    if(id===selected)return;
+    if(!selected)remember();
+    const state={...(history.state??{}),threadsFromList:selected?history.state?.threadsFromList:true};
+    if(selected)history.replaceState(state,"",address(id));
+    else history.pushState(state,"",address(id));
+    returnFocus=id;selected=id;
+  }
+  function closeThread(){
+    if(history.state?.threadsFromList){history.back();return;}
+    history.replaceState(history.state,"",address());selected="";
+  }
+  $effect(()=>{
+    function follow(){
+      selected=getSelection();
+      if(!selected && history.state?.threadsList){
+        query=history.state.threadsList.query??"";
+        const y=history.state.threadsList.top??0;
+        requestAnimationFrame(()=>{if(listPane){listPane.scrollTop=y;
+          if(returnFocus)listPane.querySelector('[data-thread-id="'+CSS.escape(returnFocus)+'"] a')?.focus({preventScroll:true});}});
+      }
+    }
+    window.addEventListener("popstate",follow);window.addEventListener("hashchange",follow);
+    return ()=>{window.removeEventListener("popstate",follow);window.removeEventListener("hashchange",follow);};
+  });
   let rows=$state.raw([]), loading=$state(true), issue=$state(""), query=$state("");
   let revision=$state(0);
   const notes=noteDiscussionIndex(b);
@@ -82,8 +119,8 @@
   });
 </script>
 
-<section class="threads-page" data-surface="threads-page" aria-label="Threads">
-  <div class="threads-inner">
+<section class="threads-page" class:workspace={!!selected} class:railHidden data-surface="threads-page" aria-label="Threads">
+  <div class="threads-inner" bind:this={listPane}>
     <header>
       <div>
         <h1>Threads</h1>
@@ -107,7 +144,7 @@
       <ul aria-label="Open conversations" data-still="rows have explicit in-flow transitions">
         {#each found as t (t.id)}
           <li transition:listFlow data-thread-id={t.id}>
-            <a href={t.href ?? discussionHref(t)} class="thread">
+            <a href={address(t.id)} class="thread" aria-current={selected===t.id?"page":undefined} onclick={e=>openThread(e,t.id)}>
               <span class="avatar" aria-hidden="true">{(t.by || "?").slice(0,1).toUpperCase()}</span>
               <span class="conversation">
                 <span class="meta"><strong>{t.by || "Unknown author"}</strong><time datetime={new Date(t.at??0).toISOString()}>{t.at ? localTime(t.at) : ""}</time></span>
@@ -122,6 +159,7 @@
       {#if !found.length && !pending && !problem}<p class="notice" data-empty>{query.trim() ? "No threads match your search." : "No open threads. New discussions will appear here."}</p>{/if}
     {/if}
   </div>
+  {#if selected}{#key selected}<Conversation threadKey={selected} label={all.find(t=>t.id===selected)?.place??""} back={closeThread} toggleRail={()=>railHidden=!railHidden} {railHidden}/>{/key}{/if}
   <div data-slot="palette"></div>
 </section>
 
@@ -167,4 +205,15 @@
     .open { font-size:0; align-self:center; gap:0; }
   }
   @media(prefers-reduced-motion:reduce) { .thread { transition:none; } }
+
+  .threads-inner{height:100%;overflow:auto}
+  .workspace{position:fixed;inset:0;height:100dvh;z-index:60;display:grid;grid-template-columns:256px minmax(0,1fr);overflow:hidden}
+  .workspace .threads-inner{box-sizing:border-box;width:100%;padding:12px 8px;min-width:0;border-right:1px solid var(--line);background:var(--panel)}
+  .workspace .threads-inner>header{padding:4px 8px 12px;align-items:center}.workspace h1{font-size:18px}
+  .workspace .toolbar{padding:4px 8px;border:0}.workspace .search{width:100%}.workspace .search input{width:100%}
+  .workspace .intro,.workspace .queue,.workspace .count,.workspace .avatar,.workspace .open{display:none}
+  .workspace .thread{padding:9px 10px;gap:0;border:0;border-radius:var(--radius-sm)}.workspace .thread[aria-current=page]{background:var(--row-sel)}
+  .workspace .conversation{gap:2px}.workspace .text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:14px}
+  .workspace.railHidden{grid-template-columns:minmax(0,1fr)}.workspace.railHidden .threads-inner{display:none}
+  @media(max-width:760px){.workspace{grid-template-columns:minmax(0,1fr)}.workspace .threads-inner{display:none}}
 </style>
