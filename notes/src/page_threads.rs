@@ -281,7 +281,7 @@ impl ThreadsActivation {
     }
 }
 #[plexus_rpc::macros::activation(auth="required",request=NotesRequest,typed_params,
-    roles(viewer=["get","list","may","watch"],editor=[viewer,"create","reply","resolve","canvas"]))]
+    roles(viewer=["get","list","may","watch"],editor=[viewer,"create","reply","resolve","canvas","move"]))]
 impl ThreadsActivation {
     /// Write a canvas conversation, including an associated ink change in the same transaction.
     #[plexus_rpc::macros::method(group = "write")]
@@ -449,6 +449,50 @@ impl ThreadsActivation {
             a.store.blocking(move|s|{s.lock().execute("INSERT INTO page_thread_replies(thread,body,principal,author,at) VALUES(?,?,?,?,?)",params![id.as_str(),message.text,user.principal(),message.by,message.at])?;let _=s.thread_changes.send(id.into_string());Ok(message)}).await.map(|message|ThreadsEvent::Message{message}).unwrap_or_else(refused)
         })
     }
+    /// Move a discussion's pin to another position on its original page.
+    #[plexus_rpc::macros::method(name = "move", group = "write")]
+    pub async fn relocate(
+        &self,
+        #[from_auth(self.callers.verify)] user: Caller,
+        id: ThreadId,
+        anchor: PageAnchor,
+    ) -> impl Stream<Item = ThreadsEvent> + Send + 'static {
+        let a = self.clone();
+        stream::once(async move {
+            let current = match a.load(&user, id.as_str(), "threads.move", true).await {
+                Ok(thread) => thread,
+                Err(event) => return event,
+            };
+            if !anchor.valid() || anchor.route != current.anchor.route {
+                return refused("A pin must stay on its original page and within its target");
+            }
+            let saved = match serde_json::to_string(&anchor) {
+                Ok(json) => json,
+                Err(error) => return refused(error),
+            };
+            let result = a
+                .store
+                .blocking(move |s| {
+                    let db = s.lock();
+                    let changed = db.execute(
+                        "UPDATE page_threads SET anchor=?1 WHERE id=?2 AND anchor<>?1",
+                        params![saved, id.as_str()],
+                    )?;
+                    let thread = find(&db, id.as_str())?;
+                    if changed > 0 {
+                        let _ = s.thread_changes.send(id.into_string());
+                    }
+                    Ok(thread)
+                })
+                .await;
+            match result {
+                Ok(Some(thread)) => ThreadsEvent::Thread { thread },
+                Ok(None) => ThreadsEvent::NotFound,
+                Err(error) => refused(error),
+            }
+        })
+    }
+
     /// Resolve a conversation, or reopen it.
     #[plexus_rpc::macros::method(group = "write")]
     pub async fn resolve(
