@@ -563,7 +563,7 @@ export default async function(ctx) {
       assert(new URL(p.url()).hash==="#/note/"+id,"still on the note");
       // A press on the empty desk closes it, and makes no comment of it.
       await pin(A).click(); await chat(A).waitFor();
-      const open=await any.boundingBox();
+      const open=await (await still(any)).boundingBox();
       await p.mouse.click(Math.round(open.x+open.width+40<d.x+d.width-10 ? open.x+open.width+40 : open.x-40),Math.round(d.y+d.height-14));
       await eventually("a press on the empty desk closes it",async()=>await any.count()===0);
       // Near the canvas's edge, the chat is moved in.
@@ -1156,6 +1156,7 @@ export default async function(ctx) {
     const whole=async(p,w,h,name)=>{
       const chat=p.locator('[data-comment-chat="'+A+'"]');
       await chat.waitFor();
+      await still(chat);
       let c;
       await eventually("the chat is the whole window, "+name,async()=>{c=await chat.boundingBox(); return Math.abs(c.x)<=.5&&Math.abs(c.y)<=.5&&Math.abs(c.width-w)<=.5&&Math.abs(c.height-h)<=.5;}).catch(e=>{throw Error(e.message+": "+JSON.stringify(c));});
       assert(await p.evaluate(([x,y])=>!!document.elementFromPoint(x,y)?.closest("[data-comment-chat]"),[w/2,h/2]),"and is on top, "+name);
