@@ -78,6 +78,8 @@ pub mod calls;
 /// ACCESS-77: one tab opened as a member — the upgrade's validator that
 /// takes a view-as session from its tab's own cookie alone.
 pub mod view_as;
+/// ACCESS-77: the record of every call, written at the doors.
+pub mod audit_calls;
 
 /// DIST-3: the whole server started from code, without login or REST —
 /// `LocalServer::start(LocalConfig)`.

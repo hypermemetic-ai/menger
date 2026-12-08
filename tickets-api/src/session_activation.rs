@@ -166,11 +166,7 @@ impl SessionActivation {
     /// no session.
     #[plexus_macros::method(group = "you")]
     pub async fn logout(&self, #[from_auth(self.access.verify)] user: VerifiedUser) -> impl Stream<Item = SessionEvent> + Send + 'static {
-        let event = match self.access.logout(user.context()) {
-            Ok(()) => SessionEvent::LoggedOut,
-            Err(message) => SessionEvent::Error { message },
-        };
-        futures::stream::once(std::future::ready(event))
+        futures::stream::once(view_as::logout(self.store.clone(), self.access.clone(), user))
     }
 
     /// View the app as a member, read-only: view_as { token, name, expires_at }.
@@ -188,7 +184,7 @@ impl SessionActivation {
         /// The member to view as, by the users page's opaque id.
         member: MemberId,
     ) -> impl Stream<Item = SessionEvent> + Send + 'static {
-        futures::stream::once(std::future::ready(view_as::view_as(self.store.as_deref(), &self.access, &user, &member)))
+        futures::stream::once(view_as::view_as(self.store.clone(), self.access.clone(), user, member))
     }
 
     /// The providers this menger admits callers through: provider { name, kind, issuer, audience }.

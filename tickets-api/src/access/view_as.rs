@@ -46,6 +46,15 @@ pub const VIEW_AS_SIGNED_IN: &[&str] = &[
     "auth.providers",
 ];
 
+/// The metadata key a view-as session carries its view's id under — the
+/// record of calls holds its every call under (`crate::audit`, ACCESS-77).
+pub const VIEW_ID_KEY: &str = "menger_view_id";
+
+/// The view a view-as session's calls are kept under.
+pub fn view_id(ctx: &AuthContext) -> Option<String> {
+    is_view_as(ctx).then(|| ctx.get_metadata_string(VIEW_ID_KEY)).flatten()
+}
+
 /// Whether `ctx` is a view-as session.
 pub fn is_view_as(ctx: &AuthContext) -> bool {
     ctx.metadata.get(VIEW_AS_KEY).is_some_and(|v| v.is_string())
@@ -76,7 +85,7 @@ impl Access {
     /// [`VIEW_AS_TTL_SECS`], marked with `admin`'s principal and logged.
     /// Who may ask is the caller's to decide (an admin of `*`); a view-as
     /// session never may.
-    pub fn mint_view_as(&self, admin: &VerifiedUser, principal: &str, name: &str) -> Result<Minted, String> {
+    pub fn mint_view_as(&self, admin: &VerifiedUser, principal: &str, name: &str, view: &str) -> Result<Minted, String> {
         let Some(minter) = self.minter.as_ref().filter(|_| self.views_as) else {
             return Err("this menger opens no view as a member: it is served without login".into());
         };
@@ -89,11 +98,12 @@ impl Access {
             "principal": principal,
             "name": name,
             VIEW_AS_KEY: acting,
+            VIEW_ID_KEY: view,
             CEILING_KEY: [[ceiling.clone()]],
         });
         let ctx = AuthContext::new(principal.to_string(), "mgs".into(), vec![], meta);
         let (token, expires_at) = minter.mint(ctx, VIEW_AS_TTL_SECS as i64)?;
-        tracing::info!(target: "menger::view_as", admin = %acting, member = %principal, expires_at, "ACCESS-77: a view as a member started");
+        tracing::info!(target: "menger::view_as", admin = %acting, member = %principal, view, expires_at, "ACCESS-77: a view as a member started");
         Ok(Minted { token, principal: principal.to_string(), agent: None, name: Some(name.to_string()), expires_at, scope: vec![ceiling] })
     }
 }

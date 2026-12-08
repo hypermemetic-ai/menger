@@ -67,6 +67,10 @@
   // ACCESS-77: View as, and the band across a tab opened as a member.
   import ViewAs from "plexus-ui:view-as";
   import ViewAsBanner from "plexus-ui:view-as-banner";
+  import ViewNotice from "plexus-ui:view-notice";
+  import ViewsRecord from "plexus-ui:views-record";
+  import AuditLog from "plexus-ui:audit-log";
+  import MemberViews from "plexus-ui:member-views";
   // ACCESS-74: the grant editor both member pages open.
   import GrantEditor from "plexus-ui:grant-editor";
   // ACCESS-67: asking an organization for a role, and an admin deciding on it.
@@ -77,6 +81,8 @@
   // V2-31: the quota pages.
   import PageQuota from "plexus-ui:page-quota";
   import PageUsage from "plexus-ui:page-usage";
+  import PageViews from "plexus-ui:page-views";
+  import PageAudit from "plexus-ui:page-audit";
   import QuotaTable from "plexus-ui:quota-table";
   import OpenUploads from "plexus-ui:open-uploads";
   import QuotaUsage from "plexus-ui:quota-usage";
@@ -467,6 +473,11 @@
       // ACCESS-77: a member's View as (calls nothing here), and the band a view-as tab draws, made up.
       ["view-as", ViewAs, () => ({ member: "m-sample", name: "Ada Reader", sample: "1" }), ["hover", "focus", "disabled"], {}, false, { hover: ["button"], focus: ["button"], disabled: ["button"] }],
       ["view-as-banner", ViewAsBanner, () => ({ sample: JSON.stringify({ name: "Ada Reader", until: 1796750000 }) }), ["hover", "focus", "disabled"], {}, true, { hover: ["button"], focus: ["button"], disabled: ["button"] }],
+      // ACCESS-77: the notice to a person viewed, where the view went, the record of calls and a member's views — made up, calling nothing.
+      ["view-notice", ViewNotice, () => ({ sample: JSON.stringify({ id: "v1", viewer: "Olive Admin", member: "m-sample", member_name: "Ada Reader", began: 1796748000, expires_at: 1796749800, ended_at: 1796748420, ended: "exited", acknowledged_at: null, calls: [] }) }), ["hover", "focus", "disabled"], {}, true, { hover: ["button"], focus: ["button"], disabled: ["button"] }],
+      ["views-record", ViewsRecord, () => ({ sample: JSON.stringify({ views: [{ ...{ id: "v1", viewer: "Olive Admin", member: "m-sample", member_name: "Ada Reader", began: 1796748000, expires_at: 1796749800, ended_at: 1796748420, ended: "exited", acknowledged_at: null, calls: [] }, calls: [{ id: 1, at_ms: 1796748010000, member: "m-sample", name: "Ada Reader", acting: "Olive Admin", view: "v1", door: "socket", method: "tickets.get", named: [{ name: "id", value: "DOCS-1" }], write: false, outcome: "answered", error_kind: null, ended_ms: 1796748010050 }, { id: 2, at_ms: 1796748030000, member: "m-sample", name: "Ada Reader", acting: "Olive Admin", view: "v1", door: "socket", method: "tickets.set_status", named: [{ name: "id", value: "DOCS-1" }, { name: "status", value: "Ready" }], write: true, outcome: "refused", error_kind: "forbidden", ended_ms: null }] }] }) }), ["hover", "focus"], {}, false, { hover: ["button"], focus: ["button"] }],
+      ["audit-log", AuditLog, () => ({ sample: JSON.stringify({ calls: [{ id: 1, at_ms: 1796748010000, member: "m-sample", name: "Ada Reader", acting: "Olive Admin", view: "v1", door: "socket", method: "tickets.get", named: [{ name: "id", value: "DOCS-1" }], write: false, outcome: "answered", error_kind: null, ended_ms: 1796748010050 }, { id: 2, at_ms: 1796748030000, member: "m-sample", name: "Ada Reader", acting: "Olive Admin", view: "v1", door: "socket", method: "tickets.set_status", named: [{ name: "id", value: "DOCS-1" }, { name: "status", value: "Ready" }], write: true, outcome: "refused", error_kind: "forbidden", ended_ms: null }] }) }), ["hover", "focus", "disabled"], {}, false, { hover: ["button"], focus: ["input"], disabled: ["button"] }],
+      ["member-views", MemberViews, () => ({ member: "m-sample", sample: JSON.stringify({ views: [{ id: "v1", viewer: "Olive Admin", member: "m-sample", member_name: "Ada Reader", began: 1796748000, expires_at: 1796749800, ended_at: 1796748420, ended: "exited", acknowledged_at: null, calls: [] }] }) }), ["hover", "focus"], {}, false, { hover: ["a"], focus: ["a"] }],
       // ACCESS-73: someone who holds nothing, with the note they left; empty: none left yet.
       ["waiting-note", WaitingNote, () => ({ sample: JSON.stringify({ note: "I'm on the kiln team, I need the KILN tickets", at: AT }) }), ["hover", "focus", "disabled"], { empty: { sample: "{}" } }, false, { hover: ["button"], focus: ["textarea"], disabled: ["button"] }],
       // APP-119: the app's pages, the top bar's menu and the palette's `>` read from it.
@@ -498,6 +509,9 @@
       ["page-orgs", PageOrgs, F, [], {}, true],
       ["page-users", PageUsers, F, [], {}, true],
       ["page-usage", PageUsage, F, [], {}, true],
+      // ACCESS-77: where views as you went, and the record of calls (each reads the live record).
+      ["page-views", PageViews, F, [], {}, true],
+      ["page-audit", PageAudit, F, [], {}, true],
       ["page-quota", PageQuota, F, [], {}, true],
       ["page-components", PageComponents, () => ({ sheet: "loading" }), [], {}, true],
       ["agent-follow", AgentFollow, () => ({ sheet: "sample" }), [], {}],

@@ -273,3 +273,27 @@ text_type!(
     MemberId,
     |s| if lower_hex(s, 64) { Ok(s.to_owned()) } else { Err("invalid member identifier".into()) }
 );
+
+text_type!(
+    /// ACCESS-77: a view as a member's identifier (32 lower-case hex digits).
+    ViewId,
+    |s| if lower_hex(s, 32) { Ok(s.to_owned()) } else { Err("invalid view identifier".into()) }
+);
+
+text_type!(
+    /// ACCESS-77: a method as the record of calls names it — dotted lower-case
+    /// words (`tickets.set_status`, `tickets.commits.link`), at most 120 bytes.
+    MethodName,
+    |s| {
+        let ok = !s.is_empty() && s.len() <= 120 && s.split('.').all(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'));
+        if ok { Ok(s.to_owned()) } else { Err("invalid method name: dotted lower-case words, e.g. tickets.set_status".into()) }
+    }
+);
+
+text_type!(
+    /// ACCESS-77: what a call named, as the record of calls is read by — a
+    /// ticket's id, an organization, a filter's text: 1 to 200
+    /// bytes, no control character. Matched whole, or as one of a list's.
+    AuditTarget,
+    |s| if !s.is_empty() && s.len() <= 200 && !s.chars().any(char::is_control) { Ok(s.to_owned()) } else { Err("invalid target: 1 to 200 characters, none a control character".into()) }
+);

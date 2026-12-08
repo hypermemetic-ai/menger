@@ -86,6 +86,9 @@ const PATHS: &[&str] = &[
     // LOGS-2: the logs service.
     "logs",
     "shares",
+    // ACCESS-77: the record of every call, and the views as a member.
+    "audit",
+    "views",
     // STUDY-2: the study service.
     "study",
     "threads",

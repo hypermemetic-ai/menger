@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 
 /// ACCESS-65: a grantee's opaque member id. ACCESS-66: also how an admin's
 /// rows of `members.access` name a requester and a decider.
-pub(super) fn id(subject: &Grantee) -> MemberId {
+pub(crate) fn id(subject: &Grantee) -> MemberId {
     MemberId::stored(format!(
         "{:x}",
         Sha256::digest(format!("menger/member/{}", subject))

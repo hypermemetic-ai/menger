@@ -303,6 +303,8 @@ pub(crate) struct Broadcast {
     /// wakes an open watch to verify its caller again (never a value it
     /// trusts: it reads [`Store::grants_generation`]).
     grants: Arc<tokio::sync::watch::Sender<u64>>,
+    /// ACCESS-77: each view as a member as it begins (its id).
+    views: broadcast::Sender<String>,
 }
 
 /// How many changes a subscriber may fall behind before it lags (SCALE-5).
@@ -317,6 +319,7 @@ impl Broadcast {
             wrote: broadcast::channel(BROADCAST_CAPACITY).0,
             epics: broadcast::channel(BROADCAST_CAPACITY).0,
             grants: Arc::new(tokio::sync::watch::channel(0).0),
+            views: broadcast::channel(BROADCAST_CAPACITY).0,
         }
     }
 
@@ -1745,6 +1748,8 @@ struct Cache {
     member_identities: member_identity::Identities,
     /// ACCESS-73: the notes people who hold nothing left for the admins.
     waiting_notes: waiting_notes::WaitingNotes,
+    /// ACCESS-77: every view as a member, with its trail.
+    views: views::Views,
     order: BTreeMap<OrderKey, Row>,
     at: HashMap<String, OrderKey>,
     /// WAVE-10: the path addresses ([`Paths`]).
@@ -2141,6 +2146,7 @@ impl Cache {
             member_names: Default::default(),
             member_identities: Default::default(),
             waiting_notes: Default::default(),
+            views: Default::default(),
             // AUTH-7: and the edited roles.
             roles: roles::RoleEdits::new(),
             // MENGER-13: and the transition log.
@@ -2221,6 +2227,7 @@ impl Cache {
             member_names: Default::default(),
             member_identities: Default::default(),
             waiting_notes: Default::default(),
+            views: Default::default(),
             // AUTH-7: and the edited roles.
             roles: roles::RoleEdits::new(),
             // MENGER-13: and the transition log.
@@ -3168,6 +3175,7 @@ impl Store {
         cache.member_names = member_names::load(conn)?;
         cache.member_identities = member_identity::load(conn)?;
         cache.waiting_notes = waiting_notes::load(conn, waiting_notes::NOTES_MAX)?;
+        cache.views = views::load(conn)?;
         cache.members = orgs::settle(conn, &cache, grant_rows)?;
         // V2-41: whose own each personal organization is.
         personal::load(conn, &mut cache.shortcodes)?;
@@ -5029,6 +5037,11 @@ mod waiting_notes;
 pub use waiting_notes::WaitingNote;
 #[cfg(test)]
 mod tests_waiting_notes;
+/// ACCESS-77: the record of every view as a member, and its trail.
+mod views;
+pub use views::View as ViewKept;
+#[cfg(test)]
+mod tests_views;
 /// ACCESS-22: the teams — a named set of principals holding grants as one.
 mod teams;
 pub use teams::OnTeam;

@@ -3,6 +3,8 @@ use menger_tickets_api::access::Access;
 // browser's sign-in — `members`, `orgs`, `session` (V2-25: `epics` went; the
 // board is the organization's whole set).
 use menger_tickets_api::{MembersActivation, OrgsActivation, ProviderOffer, SessionActivation, TicketsActivation};
+// ACCESS-77: the record of every call, and the views as a member read from it.
+use menger_tickets_api::{audit::Audit, AuditActivation, ViewsActivation};
 use plexus_ui_service::{Compiler, Signers, UiActivation, UiStore, DEFAULT_CHANNEL, UI_DB_FILE};
 // V2-24: the media service — a service of v2's own, its file its own, the
 // ticket's permit asked of `tickets` through the seam.
@@ -38,7 +40,7 @@ use crate::auth_backend::MengerAuth;
 /// ACCESS-73: and the note someone who holds nothing leaves for the admins.
 /// V2-77: anyone signed in can list their uploads. Cancel checks the writer
 /// or admin grant inside the method so a refusal discloses no upload.
-pub const SIGNED_IN_GRANTS: [&str; 13] = [
+pub const SIGNED_IN_GRANTS: [&str; 18] = [
     "session.whoami",
     "session.login",
     "session.logout",
@@ -52,7 +54,24 @@ pub const SIGNED_IN_GRANTS: [&str; 13] = [
     "media.cancel",
     "quota.usage",
     "quota.history",
+    // ACCESS-77: your own calls, and the views of you, read and acknowledged.
+    "audit.mine",
+    "views.mine",
+    "views.get",
+    "views.acknowledge",
+    "views.watch",
 ];
+
+/// ACCESS-77: the record of every call's file when none is named — beside
+/// the tickets file, never it ([`sibling_db_path`]: `audit.db`, or
+/// `<stem>.audit.db`).
+pub fn default_audit_db_path(db_path: &Path) -> PathBuf {
+    sibling_db_path(db_path, "audit.db")
+}
+
+/// ACCESS-77: how many days a read's record is kept (`--audit-retention-days`;
+/// set before the service is built). A write's, and a view's, are kept.
+pub static AUDIT_RETENTION_DAYS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(menger_tickets_api::audit::RETENTION_DAYS_DEFAULT);
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -904,6 +923,11 @@ where
     let logs = logs.metered(access.meter());
     let logs_seam = menger_logs::Seam::default();
     let logs = LogsActivation::new(Arc::new(LogsService::new(logs.store, Arc::new(logs_seam.clone())).with_allowance(logs.allowance)));
+    // ACCESS-77: the record of every call, in its own file (menger_tickets_api::audit).
+    let audit_path = default_audit_db_path(db_path);
+    let retention = AUDIT_RETENTION_DAYS.load(std::sync::atomic::Ordering::Relaxed);
+    let audit = Audit::open(&audit_path, retention).map_err(|e| anyhow::anyhow!("{}: {e}", audit_path.display()))?;
+    tracing::info!("record of calls: {} (reads kept {retention} days)", audit_path.display());
     let mut service = DynamicHub::new("menger")
         .register(tickets)
         .register(ui)
@@ -918,6 +942,8 @@ where
         // ORG-4: `orgs` beside `members` — the organizations, and their making.
         .register(OrgsActivation::with_access(Arc::clone(&store), access.clone()))
         .register(MembersActivation::new(Arc::clone(&store), access.clone()))
+        .register(AuditActivation::new(Some(Arc::clone(&audit)), Arc::clone(&store), access.clone()))
+        .register(ViewsActivation::new(Arc::clone(&store), access.clone(), Some(Arc::clone(&audit))))
         // IDENTITY-37: a signed-out connection is `anonymous` to whoami too.
         // ACCESS-77: over the store, whose members `session.view_as` finds.
         .register(SessionActivation::offering(offers, access.clone()).over(store));
@@ -943,6 +969,8 @@ where
     // under its path (`tickets.commits.link`).
     book.seed(service.declared_roles());
     let service = Arc::new(service);
+    // ACCESS-77: the doors find the record by the service (crate::audit_calls).
+    crate::audit_calls::keep(&service, &audit);
     // UI-7, FRAME-5: the ui service asks the services a manifest names
     // (`tickets`) through this service, as the server's own caller (its full
     // view, whoever pushes).

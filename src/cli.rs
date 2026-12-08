@@ -532,6 +532,11 @@ struct Args {
     #[arg(global = true, long, env = "MENGER_MAX_WRITES_PER_SECOND", default_value_t = menger::calls::WRITES_PER_SECOND, value_name = "N", help_heading = LIMITS, hide_short_help = true)]
     max_writes_per_second: u32,
 
+    // ACCESS-77: the record of every call (`audit.db` beside the database).
+    /// Days a read's record of a call is kept; a write's, and a view's, are kept for good
+    #[arg(global = true, long, env = "MENGER_AUDIT_RETENTION_DAYS", default_value_t = menger_tickets_api::audit::RETENTION_DAYS_DEFAULT, value_name = "DAYS", help_heading = LIMITS, hide_short_help = true)]
+    audit_retention_days: u64,
+
     // ACCESS-29 (AUTH-12's quotas).
     /// Connections open in all.
     #[arg(global = true, long, env = "MENGER_MAX_CONNECTIONS", default_value_t = ConnectionQuotas::default().max_connections, value_name = "N", help_heading = LIMITS, hide_short_help = true)]
@@ -1123,6 +1128,7 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
             None => std::fs::read_to_string(args.workos_api_key_file.as_ref().ok_or_else(|| anyhow::anyhow!("WorkOS directory needs the configured WorkOS API key"))?)?,
         })
     } else { None };
+    crate::builder::AUDIT_RETENTION_DAYS.store(args.audit_retention_days.max(1), std::sync::atomic::Ordering::Relaxed);
     let service = crate::builder::build_rpc_with_study(&db_path, seed, args.seed_shape, offers, access, wired.backend.clone(), metadata, args.max_body_bytes, ui, media, notes, quota, code, logs, shares, study, children, |store, access| {
         if let Some(key) = directory_key { crate::registered_users::start(store.clone(), key); }
         menger::TicketsActivation::with_access(store, access)
@@ -1274,17 +1280,19 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
                     });
                 }
                 let validator = validator.clone();
-                let upstream = plexus_rpc::transport::ServiceUpstream::new(service.clone(), validator);
+                // ACCESS-77: every call through `/mcp` on the record, as the socket's are.
+                // DIST-26: without login, no Bearer is the local admin (`open`); one presented is checked.
+                let upstream = menger::audit_calls::RecordedUpstream::new(service.clone(), validator, open.clone());
                 use plexus_rpc::transport::plexus_transport_mcp::{router as mcp_router, McpBridge};
                 // V2-64: how to find it from the domain alone — the AI
                 // Catalog, the Server Card, llms.txt; public, like the
                 // metadata, and only where /mcp is.
                 match &open {
                     // DIST-26: without login, no Bearer is the local admin; one presented is checked as before.
-                    Some(admin) => {
+                    Some(_) => {
                         tracing::info!("MCP:       {public}/mcp — no credential: the local admin");
                         menger::discovery::router_with(&public, menger::discovery::SignIn::None)
-                            .merge(mcp_router(McpBridge::new(start::OpenUpstream::new(service.clone(), upstream, admin.clone()), mcp)))
+                            .merge(mcp_router(McpBridge::new(upstream, mcp)))
                     }
                     None => {
                         tracing::info!("MCP:       {public}/mcp — the login's callers: a session or a key proof as the Bearer");

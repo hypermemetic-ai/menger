@@ -254,7 +254,7 @@ named as a data directory's — `tickets.db` (prod, test, the image) or
 `code/blobs/`; beside any other, they
 carry the database's stem: `/tmp/menger-dev.db` → `/tmp/menger-dev.ui.db`,
 `.media.db`, `.notes.db`, `.quota.db`, `.code.db`, `.logs.db`, `.study.db`, `/tmp/menger-dev.media.blobs/`
-and `/tmp/menger-dev.code.blobs/`, as
+and `/tmp/menger-dev.code.blobs/` (ACCESS-77: and the record of every call, `audit.db`, `.audit.db`), as
 its sessions are `/tmp/menger-dev.sessions.jsonl`. So two dev servers in
 one directory share no file, and `scripts/cleanup-gate.sh dev` takes all of
 one. A push needs `--ui-signer` (below, "The ui service").
@@ -498,7 +498,7 @@ beyond loopback), naming `cargo install menger --features login`.
 | run | `--open`, `--foreground` (DIST-29: `menger start` in this terminal, not the background; `MENGER_FOREGROUND`), `-p/--port` (4455), `--shell-port` (4456), `--data-dir`, `--db-path`, `--ui-db-path` (`ui.db` beside the database — named after it beside one not named `tickets.db` or `local.db`, `menger-dev.ui.db`; so every file below, SCRATCH-NAMES), `--ui-signer`, `--ui-compiler`, `--ui-svelte-compiler` (NOTES-2: plexus-ui's Svelte compiler module, `dist/svelte-compiler.wasm` — what `ui.author` compiles `svelte/1` in; without it a `svelte/1` source is refused `no_compiler`; a push is never compiled in it; `MENGER_UI_SVELTE_COMPILER`), `--ui-registry` (PKG-7: the npm registry the ui service takes packages from, `https://registry.npmjs.org`; `MENGER_UI_REGISTRY`; none or `none`: every `ui packages add` refused `no_registry`), `--ui-allow-rhx` (SV-6: rhx/1 taken again — without it every `ui.push` and `ui.author` carrying an rhx component is refused `rhx_disabled`, naming it; `MENGER_UI_ALLOW_RHX`), `--ui-author-key`, `--media-db-path` (`media.db` beside the database), `--media-store` (`disk`), `--media-blob-dir` (`media/blobs` beside `media.db`; `<stem>.media.blobs` beside a `<stem>.media.db`), `--media-max-bytes`, `--notes-db-path` (`notes.db` beside the database; NOTES-3: a `docs.db` there and no `notes.db` is moved to it at start, a link left at the old name), `--quota-db-path` (`quota.db` beside the database), `--quota-plan` (the defaults a new quota file starts from; the built-in `free-1k`), `--code-db-path` (CODE-2: `code.db` beside the database; `MENGER_CODE_DB_PATH`), `--code-blob-dir` (`code/blobs` beside `code.db`; `<stem>.code.blobs` beside a `<stem>.code.db`; `MENGER_CODE_BLOB_DIR`), `--code-max-bytes` (what the code service keeps at most, 5 GiB; past it the commit read longest ago goes; `MENGER_CODE_MAX_BYTES`), `--logs-db-path` (LOGS-2: `logs.db` beside the database; `MENGER_LOGS_DB_PATH`), `--study-db-path` (`study.db` beside the database; `MENGER_STUDY_DB_PATH`), `--ui-channel` (UI-15: the live pointer this environment serves in its ui file; default from `--env`: `test`, `prod`, else `default`), `--bind`, `--app-dist` (other files under `/app/`, from a directory), `--env` (`test` titles the tab `menger.test` and allows the dev sign-in), `--no-shell`, `--no-mcp` (V2-43: no `/mcp`), `--child NAME=stdio:CMD` or `NAME=ws://…` (POLYGLOT-5: an activation in another process mounted under NAME behind the gate; repeatable; `--child-timeout`, `--child-max-calls`, `--child-env`, `--child-key`: plexus-core's `ChildArgs`; one that does not answer stops the start, exit 2; NAME a service of menger's own is refused) |
 | sign-in | `--auth-provider`, `--admin`, `--public-url`, `--login-button`, `--login-email`, `--login-password`, `--login-forgot`, `--identity`, `--workos-api-key-file`, `--allowed-origin`, `--frame-ancestor` (an additional origin allowed to frame the app and studio; both allow their own origin by default), `--live-origin` (an origin the shell's pages may frame), `--allowed-host`, `--trusted-proxy`, `--return-origin`, `--session-hours` (12), `--session-idle-minutes` (120), `--mcp-authorization-server` (V2-43: `/mcp` a protected resource naming it) |
 | maintenance and testing | `--dev-login`, `--dev-password`, `--dev-idp-ws`, `--dev-user` (all `--env test` only), `--verify-derived`, `--seed-synthetic`, `--seed-value`, `--seed-shape` (`flat`, `nested`), `--seed-into-existing` |
-| limits | `--max-body-bytes` (8 MiB), `--max-message-bytes` (48 MiB; V2-54, FRAME-75: one socket message — a UI bundle is pushed in one), `--max-calls-per-connection` (256), `--idle-timeout-secs` (900), `--max-connections` (1,024), `--max-connections-per-ip` (256), `--max-connections-per-principal` (4; V2-31: a person's), `--max-connections-per-agent` (64; V2-31: a `key:` principal's), `--max-writes-per-second` (20; V2-31), `--max-anonymous-connections` (128), `--max-anonymous-connections-per-ip` (32) |
+| limits | `--max-body-bytes` (8 MiB), `--max-message-bytes` (48 MiB; V2-54, FRAME-75: one socket message — a UI bundle is pushed in one), `--max-calls-per-connection` (256), `--idle-timeout-secs` (900), `--max-connections` (1,024), `--max-connections-per-ip` (256), `--max-connections-per-principal` (4; V2-31: a person's), `--max-connections-per-agent` (64; V2-31: a `key:` principal's), `--max-writes-per-second` (20; V2-31), `--audit-retention-days` (90; ACCESS-77: how long a read's record of a call is kept — a write's, and a view's, are kept for good; `MENGER_AUDIT_RETENTION_DAYS`), `--max-anonymous-connections` (128), `--max-anonymous-connections-per-ip` (32) |
 
 `--ui-svelte-compiler` (NOTES-2) names the module plexus-ui compiles
 `svelte/1` in (`dist/svelte-compiler.wasm`, made by the framework's
@@ -924,6 +924,8 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `orgs list` · `create` · `rename` · `delete` | — · `--name [--admin]` · `--name --to` · `--name` | organizations (ORG-4); each person's own, its `owner` (V2-41), named by their email and renamed by them (ACCESS-72) |
 | `session whoami` · `providers` · `login` · `logout` | — · — · `[--ttl-secs] [--scope]` · — | the connection's identity (ACCESS-77: `view_as_until` on a view as a member); an agent's session |
 | `session view_as` | `--member` | ACCESS-77: an admin of `*` alone (`everywhere`) views the app as a member of the users page — a person or a key, by its opaque member id — read-only: `view_as { token, name, expires_at }`, a session for them held to `viewer@*` for 30 minutes, logged with the admin and the member ("Viewing as a member") |
+| `audit mine` · `list` | `[--method] [--target] [--since-ms] [--until-ms] [--after] [--limit]` · `[--member]` and the same `[--oldest-first true]` | ACCESS-77: the record of every call ("The record of calls") — your own (any signed-in caller), or everyone's by member (the users page's opaque id), method, target and time (admin of `*`, `everywhere`): `call { id, at_ms, member, name, acting, view, door, method, named, write, outcome, error_kind, ended_ms }` each, then `page { next }`; nothing deletes or edits one |
+| `views mine` · `get` · `acknowledge` · `watch` · `of` | — · `--id` · `--id` · — · `--member` | ACCESS-77: the views as a member — yours (`mine`), one with its whole trail (`get`: yours, or any for an admin of `*`), the notice of one of yours seen (`acknowledge`: kept once, never by a view), yours as they begin and are acknowledged (`watch`, open-ended), a member's (`of`, admin of `*`) |
 | `auth providers` · `login` · `signup` · `whoami` · `logout` · `requires` | — · `--flow` · `[--via]` · — · — · `--method` | the door (AUTH-7) |
 | `auth roles` · `role_set` · `grant` · `revoke` · `waiting` | — · `--role --grants` · `--principal --role --scope` · `--principal --scope [--role]` · — | roles and grants (admin) |
 
@@ -2098,6 +2100,62 @@ bearer or an `access_token` (so `/mcp` never holds one). The tab draws
 ends, **Exit**); Exit ends the view (`session.logout`, which closes its
 socket) and closes the tab, and a view past its end draws no app. The
 build without login, whose every tab is the local admin, opens no view.
+
+**The person viewed is told, and sees where the view went** (owner,
+2026-12-08). A view is kept before its session is minted (`views` in the
+tickets file: who viewed and their name, whom, when it began and ends, when
+it was exited and when the person acknowledged it) — a view that cannot be
+kept is not opened — and its id rides in the session, so every call it makes
+is on the record of calls under it (below). The person viewed gets
+`view-notice` (real Svelte, `svelte/1`, placed by `app-frame` over the page,
+never in a view-as tab): who viewed and when, **See where they went**
+(`#/views`, `views-record`: each view's trail in order, a ticket linked by
+`ticket-links`) and **I've seen this** (`views.acknowledge`, kept on the
+server, so it shows once a view on any device). It is there on the next
+open (`views.mine`) and at once on a page already open (`views.watch`). The
+users page's member panel lists the member's views for an admin of `*`
+(`member-views`, `views.of`), with a link to all their calls (`#/audit/:member`).
+
+### The record of calls (ACCESS-77)
+
+Every call is recorded (owner, 2026-12-08: "we realy want to audit trail
+across all actions"): when, who (and, in a view as a member, the admin who
+was acting), the door, the method, what it named, whether it writes, and how
+it ended. It is written at the doors menger serves — the socket's
+`menger.call` (`src/calls.rs`; the app, synapse, and `menger mcp`, which
+reaches the local menger over its socket) and `/mcp` (`src/audit_calls.rs`,
+`RecordedUpstream`, around plexus-transport's in-process upstream). menger
+serves no REST bridge; a service's call to another on a caller's behalf
+(the seams) is inside a call already recorded and is not recorded again; the
+shell's HTTP routes that are not calls (`/media/<hash>`, the sign-in pages,
+`/app/`) are not on it.
+
+- **What it named**: the parameters on an allowlist that identify (`id`,
+  `ids`, `filter`, `query`, `scope`, `org`, `note`, `member`, `route`, …;
+  `menger_tickets_api::audit::NAMED`), at most 8, each cut to 200 bytes —
+  never a body, a token, a key, a pairing code or an answer.
+- **How it ended**: a refusal is known before the call runs — the gate's
+  own decision is asked of it with the method's grant and target as the
+  schemas declare them, and its kind kept (`forbidden`, `unauthenticated`;
+  a view's refused write, `forbidden`; a write past its rate,
+  `too_many_writes`). Otherwise the socket's call is `answered` when its
+  stream ends (`failed` if the pipe failed; plexus-core pipes the items to
+  the peer, so an in-band error is not seen there), and `/mcp`'s is
+  `failed` with its kind when an error item passes.
+- **Its own file**, `audit.db` beside the database, one writer thread
+  committing what has come in as one transaction (a group commit), off the
+  call path, through a bounded queue (65,536). A **write's** record (a
+  method a viewer does not hold) and **every call of a view** are written
+  before the call runs, and the call is refused `audit_unavailable` when
+  they cannot be; a **read's** is queued and the read goes on — a full
+  queue drops it, counted and logged at error (`menger::audit`).
+- **Retention**: a read's record older than `--audit-retention-days` (90)
+  is dropped; a write's and a view's are kept. No method deletes or edits a
+  record.
+- **Read**: `audit mine` (yours), `audit list` (admin of `*`: by member,
+  method, target — a ticket's id finds every call that named it — and time,
+  paged). Callers are said by the users page's member id and their name,
+  never a principal. The admin's page is `#/audit` (`audit-log`).
 
 ### Members and roles (IDENTITY-21)
 

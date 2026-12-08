@@ -75,6 +75,10 @@
     "#/sheet": "page-sheet",
     "#/sheet/:id": "page-sheet",
     "#/usage": "page-usage",
+    "#/views": "page-views",
+    "#/views/:view": "page-views",
+    "#/audit": "page-audit",
+    "#/audit/:member": "page-audit",
     "#/usage/:principal": "page-usage",
     "#/quota": "page-quota",
     "#/media": "page-media",
@@ -120,6 +124,8 @@
   import { onMount } from "svelte";
   // ACCESS-77: the band across a tab opened as a member — in that tab alone (its boot's note).
   import ViewAsBanner from "plexus-ui:view-as-banner";
+  // ACCESS-77: the notice to a person viewed — in every tab but a view-as one (acknowledging writes).
+  import ViewNotice from "plexus-ui:view-notice";
   const viewing = (() => { try { return !!sessionStorage.getItem("menger.view-as"); } catch { return false; } })();
   // SURFACE-10: `route`, a hash drawn instead of the address's and kept whatever the address does
   // (the sheet places the frame so; at #/sheet the address's page would be the sheet itself).
@@ -203,7 +209,7 @@
   });
 </script>
 
-{#if viewing}<ViewAsBanner/>{/if}
+{#if viewing}<ViewAsBanner/>{:else}<ViewNotice/>{/if}
 <div class="frame-top" data-slot="top" data-here={here} data-filter={filter} bind:clientHeight={topHeight}></div>
 {#if drawn}
   {#key drawn.page}

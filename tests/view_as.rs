@@ -147,6 +147,18 @@ async fn an_admin_views_as_a_member_read_only_in_one_tab() {
     let admin_tab = tab(port, "/ws", &format!("access_token={admin_session}")).await.expect("the admin's tab");
     assert_eq!(one(&admin_tab, "session.whoami", json!({})).await["principal"].as_str(), Some(support::admin().as_str()));
 
+    // ACCESS-77: the person viewed is told — the view is theirs to read, not yet acknowledged.
+    let mine = support::call(&own, "views.mine", json!({})).await;
+    assert_eq!(mine.len(), 1, "{mine:?}");
+    let view_id = mine[0]["view"]["id"].as_str().unwrap().to_string();
+    assert!(mine[0]["view"]["viewer"].as_str().is_some_and(|n| !n.is_empty() && !n.contains("key:")), "the viewer by name, never a principal: {mine:?}");
+    assert!(mine[0]["view"]["acknowledged_at"].is_null() && mine[0]["view"]["ended"].is_null(), "{mine:?}");
+    // The view itself acknowledges nothing and reads no record.
+    for (method, params) in [("views.acknowledge", json!({ "id": view_id })), ("views.mine", json!({})), ("audit.mine", json!({}))] {
+        let answer = one(&as_member, method, params).await;
+        assert!(refused(&answer), "{method} from a view: {answer}");
+    }
+
     // Exit: the view ends, and its cookie opens no one after.
     assert_eq!(one(&as_member, "session.logout", json!({})).await["type"], "logged_out");
     if let Ok(c) = tab(port, "/ws/as/n0nce", &cookie).await {
@@ -154,4 +166,46 @@ async fn an_admin_views_as_a_member_read_only_in_one_tab() {
         assert_ne!(who["type"], "identity", "an ended view is no one: {who}");
     }
     assert_eq!(one(&admin_tab, "session.whoami", json!({})).await["principal"].as_str(), Some(support::admin().as_str()), "the admin is still signed in");
+
+    // ACCESS-77: the trail — every call the view made, in order, the writes refused.
+    let trail = one(&own, "views.get", json!({ "id": view_id })).await;
+    assert_eq!(trail["type"], "view", "{trail}");
+    assert_eq!(trail["view"]["ended"], "exited", "{trail}");
+    let calls = trail["view"]["calls"].as_array().unwrap();
+    let methods: Vec<&str> = calls.iter().map(|c| c["method"].as_str().unwrap()).collect();
+    assert_eq!(methods, [
+        "session.whoami", "tickets.list", "tickets.create", "tickets.set_status", "members.note", "members.access.request",
+        "session.login", "session.view_as", "views.acknowledge", "views.mine", "audit.mine", "session.logout",
+    ], "{trail}");
+    let outcome = |m: &str| calls.iter().find(|c| c["method"] == m).map(|c| c["outcome"].as_str().unwrap().to_string()).unwrap();
+    for m in ["tickets.create", "tickets.set_status", "members.note", "session.login", "session.view_as", "views.acknowledge"] {
+        assert_eq!(outcome(m), "refused", "{m}: {trail}");
+    }
+    assert_eq!(outcome("tickets.list"), "answered", "{trail}");
+    let set = calls.iter().find(|c| c["method"] == "tickets.set_status").unwrap();
+    assert_eq!((set["named"][0]["name"].as_str(), set["named"][0]["value"].as_str(), set["error_kind"].as_str()), (Some("id"), Some("DOCS-1"), Some("forbidden")), "{set}");
+    assert!(set["acting"].as_str().is_some_and(|n| !n.contains("key:")), "the admin, by name: {set}");
+    assert_eq!(set["member"].as_str(), Some(member_id(&member).as_str()), "the member, by the users page's id: {set}");
+    assert!(!trail.to_string().contains(&member) && !trail.to_string().contains(&support::admin()), "no principal on the wire: {trail}");
+
+    // Another person reads none of it; the admin of `*` reads it, and lists it by the member's id.
+    let third = one(&scoped, "views.get", json!({ "id": view_id })).await;
+    assert!(refused(&third), "{third}");
+    assert!(refused(&one(&scoped, "views.of", json!({ "member": member_id(&member) })).await));
+    assert_eq!(one(&admin, "views.get", json!({ "id": view_id })).await["view"]["calls"].as_array().map(Vec::len), Some(calls.len()));
+    let of = support::call(&admin, "views.of", json!({ "member": member_id(&member) })).await;
+    assert_eq!(of.len(), 1, "{of:?}");
+
+    // The notice stays until the person acknowledges it, once.
+    let ack = one(&own, "views.acknowledge", json!({ "id": view_id })).await;
+    assert_eq!(ack["type"], "acknowledged", "{ack}");
+    assert!(refused(&one(&admin, "views.acknowledge", json!({ "id": view_id })).await), "only the person viewed acknowledges");
+    let after = support::call(&own, "views.mine", json!({})).await;
+    assert_eq!(after[0]["view"]["acknowledged_at"], ack["at"], "{after:?}");
+
+    // No method deletes or edits a view or a call.
+    let schemas = format!("{} {}", one(&admin, "views.schema", json!({})).await, one(&admin, "audit.schema", json!({})).await);
+    for word in ["\"delete\"", "\"remove\"", "\"edit\"", "\"update\"", "\"forget\"", "\"clear\""] {
+        assert!(!schemas.contains(word), "a method {word}: {schemas}");
+    }
 }

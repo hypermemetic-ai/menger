@@ -67,7 +67,7 @@ pub mod request;
 mod notes;
 // ACCESS-77: an admin of `*` views the app as a member, read-only.
 pub mod view_as;
-pub use view_as::{is_view_as, view_as_refuses, view_as_until, VIEW_AS_COOKIE, VIEW_AS_KEY, VIEW_AS_SIGNED_IN, VIEW_AS_TTL_SECS};
+pub use view_as::{is_view_as, view_as_refuses, view_as_until, view_id, VIEW_AS_COOKIE, VIEW_AS_KEY, VIEW_AS_SIGNED_IN, VIEW_AS_TTL_SECS, VIEW_ID_KEY};
 pub use request::MengerRequest;
 pub use crate::store::System;
 pub use reach::{GrantsReach, Held, Reach, ReachKey};
