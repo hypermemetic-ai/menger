@@ -31,6 +31,9 @@
   "page-queue": {
     "palette": "jump-palette-sv"
   },
+  "page-threads": {
+    "palette": "jump-palette-sv"
+  },
   "page-ready": {
     "palette": "jump-palette-sv"
   },
