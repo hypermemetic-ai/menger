@@ -1,0 +1,125 @@
+<!-- Read accessible note conversations for Queue and Threads, keeping one
+     snapshot per note. Both destinations use the original note's deep link. -->
+<script module>
+  export const uses = ["notes.list", "notes.watch", "notes.threads", "notes.slot", "notes.get"];
+  export function discussionHref(thread) {
+    let route = thread.anchor.route;
+    const i = route.indexOf("?");
+    if (i >= 0) {
+      const params = new URLSearchParams(route.slice(i + 1));
+      if (params.has("discussion")) {
+        params.delete("discussion");
+        route = route.slice(0, i) + (params.size ? "?" + params : "");
+      }
+    }
+    return route + (route.includes("?") ? "&" : "?") + "discussion=" + encodeURIComponent(thread.id);
+  }
+  export function rowsOf(answer) {
+    const rows=(answer.events??[]).flatMap(e=>e.items??[e]);
+    const bad=rows.find(e=>["refused","error","forbidden","not_found"].includes(e.type));
+    if(!answer.ok || bad)throw Error(bad?.message || answer.message || "Could not read discussions.");
+    return rows;
+  }
+
+  export function noteDiscussionIndex(b, {waitingFor=()=>null, legacyNotes=false}={}) {
+    let rows=$state.raw([]),loading=$state(true),issue=$state(""),revision=$state(0);
+    $effect(()=>{
+      revision;
+      const reader=waitingFor();
+      if(reader===false)return;
+      let active=true, indexReady=false, running=0, watch;
+      const notes=new Map(), pending=new Set(), busy=new Set(), found=new Map(), dirty=new Map(), failures=new Map();
+      const publish=()=>{
+        rows=[...found.values()].flat();
+        loading=!indexReady || pending.size>0 || running>0;
+        issue=[...failures.values()][0]??"";
+      };
+      rows=[];loading=true;issue="";
+      async function read(id,title) {
+        const [threadEvents,slotEvents]=await Promise.all([
+          b.call("notes.threads",{id}).then(rowsOf),b.call("notes.slot",{id}).then(rowsOf)
+        ]);
+        const base="#/note/"+id, out=[], props=slotEvents.find(e=>e.slot)?.slot?.props??{};
+        for(const {thread:t} of threadEvents)if(t && !t.resolved &&
+            (!reader || !t.to_whom || reader.includes(t.to_whom))){
+          out.push({key:"note:"+id+":"+t.thread, note:id, thread:t.thread, place:title,
+            question:t.question, by:t.by, kind:t.to_whom?"note thread":"note comment", time:t.at,
+            href:base+"?thread="+encodeURIComponent(t.thread)});
+        }
+        for(const [key,c] of Object.entries(props))if(key.startsWith("menger.comment.") && c?.text){
+          const pin=key.slice("menger.comment.".length);
+          if(!props["menger.resolved."+pin]){
+            out.push({key:id+":"+key,note:id,place:title,question:c.text,by:c.by,
+              kind:"canvas comment",time:c.at,href:base+"?comment="+encodeURIComponent(pin)});
+          }
+        }
+        if(legacyNotes && title?.startsWith("Comment on ") && !Object.keys(props).some(k=>k.startsWith("menger.page-comment."))){
+          const row=rowsOf(await b.call("notes.get",{id})).find(e=>e.note)?.note;
+          if(row?.body)out.push({key:id+":body",note:id,place:title,question:row.body.replace(/\n\nhttps?:\/\/\S+\s*$/,""),
+            by:row.by,kind:"page comment",time:row.created_at*1000,href:base});
+        }
+        return out;
+      }
+      function pump(){
+        for(const id of pending){
+          if(!active || running>=4)break;
+          if(busy.has(id))continue;
+          pending.delete(id);
+          if(!notes.has(id))continue;
+          const title=notes.get(id);busy.add(id);running++;
+          read(id,title).then(next=>{
+            // A watch event received while this call was in flight wins.
+            if(active && notes.has(id) && !pending.has(id)){found.set(id,next);failures.delete(id);}
+          }).catch(e=>{
+            if(active && notes.has(id) && !pending.has(id)){found.delete(id);failures.set(id,e.message);}
+          }).finally(()=>{
+            running--;busy.delete(id);if(active){pump();publish();}
+          });
+        }
+      }
+      async function list(){
+        let after=null;
+        const cursors=new Set();
+        do{
+          const events=rowsOf(await b.call("notes.list",after?{limit:1000,after}:{limit:1000}));
+          if(!active)return;
+          const page=events.find(e=>e.type==="page");
+          if(!page)throw Error("The note list ended before its page cursor.");
+          for(const {note} of events)if(note)notes.set(note.id,note.title);
+          after=page.next;
+          if(after && cursors.has(after))throw Error("Could not advance the note list.");
+          if(after)cursors.add(after);
+        }while(after);
+        for(const [id,title] of dirty)if(title===null)notes.delete(id);else if(title!==undefined)notes.set(id,title);
+        for(const id of notes.keys())pending.add(id);
+        dirty.clear();indexReady=true;pump();publish();
+      }
+      function changed(e){
+        const id=e?.note?.id || e?.thread?.id || e?.slot?.id || e?.id;
+        if(!id)return;
+        if(e.type==="deleted"){
+          notes.delete(id);pending.delete(id);found.delete(id);failures.delete(id);
+          if(!indexReady)dirty.set(id,null);
+        }else if(e.type==="created" || e.type==="renamed"){
+          const title=e.note?.title??e.title;
+          if(!indexReady)dirty.set(id,title);
+          else{notes.set(id,title);pending.add(id);}
+        }else if(["asked","resolved","replied","props_changed","slot_changed","saved","updated"].includes(e.type) && notes.has(id)){
+          pending.add(id);
+        }
+        if(indexReady){pump();publish();}
+      }
+      watch=b.stream("notes.watch",{},({content:e})=>{
+        if(e?.type==="lagged"){revision++;return;}
+        changed(e);
+      });
+      watch.done.then(end=>{
+        if(!active)return;active=false;rows=[];loading=false;
+        issue=end.message || "Note discussion updates stopped.";
+      });
+      list().catch(e=>{if(active){active=false;watch.stop();rows=[];loading=false;issue=e.message;}});
+      return ()=>{active=false;watch.stop();};
+    });
+    return {get rows(){return rows;},get loading(){return loading;},get issue(){return issue;},retry(){revision++;}};
+  }
+</script>

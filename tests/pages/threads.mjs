@@ -35,4 +35,36 @@ export default async ({ test, assert, eventually, sy, openPage }) => {
       await context.close();
     }
   });
+  await test("threads_directory_opens_and_resolves_canvas_discussions", async()=>{
+    const note=sy("notes","create","--title","Threads canvas fixture","--body","A note with a canvas and an anchored question.").find(e=>e.note).note.id;
+    const patch=(value)=>sy("threads","canvas","--id",note,"--patch",JSON.stringify(value));
+    const pin="directory-check", key="menger.comment."+pin;
+    sy("notes","props","--id",note,"--patch",JSON.stringify({"menger.canvas":{frames:[]}}));
+    const native=sy("notes","ask","--id",note,"--from","0","--to","6","--text","Native margin thread?").find(e=>e.thread).thread.thread;
+    const {context,page}=await openPage("#/threads",{signedIn:true});
+    try {
+      const directory=page.locator("[data-surface=threads-page]");
+      const nativeRow=directory.getByRole("link",{name:/Native margin thread/});
+      await nativeRow.waitFor();
+      assert((await nativeRow.getAttribute("href")).endsWith("?thread="+native),"native thread uses its original range anchor");
+      patch({[key]:{x:50,y:90,text:"Canvas thread directory fixture",by:"builder",at:Date.now()}});
+      const row=directory.getByRole("link",{name:/Canvas thread directory fixture/});
+      await row.waitFor();
+      const href="#/note/"+note+"?comment="+pin;
+      assert((await row.getAttribute("href"))===href,"same canvas pin");
+      await directory.getByRole("searchbox").fill("Threads canvas fixture");
+      await row.waitFor();
+      await row.click();
+      await page.waitForURL(url=>url.hash===href);
+      const chat=page.locator("[data-comment-chat='"+pin+"']");
+      await chat.getByText("Canvas thread directory fixture",{exact:true}).waitFor();
+      await page.goBack();
+      await row.waitFor();
+      patch({["menger.resolved."+pin]:{at:Date.now(),by:"builder"}});
+      await row.waitFor({state:"detached"});
+    } finally {
+      sy("notes","delete","--id",note);
+      await context.close();
+    }
+  });
 };

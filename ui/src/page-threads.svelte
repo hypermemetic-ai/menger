@@ -1,19 +1,7 @@
 <!-- A directory of open page discussions. The source page owns the conversation
      and its actions: the directory only reads, and links to that same thread. -->
 <script module>
-  export const uses = ["threads.list", "threads.watch"];
-  export function discussionHref(thread) {
-    let route = thread.anchor.route;
-    const i = route.indexOf("?");
-    if (i >= 0) {
-      const params = new URLSearchParams(route.slice(i + 1));
-      if (params.has("discussion")) {
-        params.delete("discussion");
-        route = route.slice(0, i) + (params.size ? "?" + params : "");
-      }
-    }
-    return route + (route.includes("?") ? "&" : "?") + "discussion=" + encodeURIComponent(thread.id);
-  }
+  export const uses = ["threads.list", "threads.watch", "notes.list", "notes.watch", "notes.threads", "notes.slot"];
   function place(thread) {
     const route = thread.anchor.route.split("?")[0];
     if (route === "#/") return "Notes";
@@ -29,12 +17,17 @@
 <script>
   import { bus } from "plexus-ui/host";
   import { listFlow } from "./motion-watch.svelte";
+  import { noteDiscussionIndex, rowsOf, discussionHref } from "./note-discussion-index.svelte";
   const b=bus();
   let rows=$state.raw([]), loading=$state(true), issue=$state(""), query=$state("");
   let revision=$state(0);
-  const found=$derived(rows.filter(t=>{
+  const notes=noteDiscussionIndex(b);
+  const all=$derived([...rows,...notes.rows.map(t=>({id:t.key,by:t.by,text:t.question,at:t.time,place:t.place,href:t.href,kind:t.kind}))].sort((a,b)=>(b.at??0)-(a.at??0) || a.id.localeCompare(b.id)));
+  const pending=$derived(loading || notes.loading);
+  const problem=$derived(issue || notes.issue);
+  const found=$derived(all.filter(t=>{
     const q=query.trim().toLowerCase();
-    return !q || [t.text,t.by,place(t)].some(s=>s?.toLowerCase().includes(q));
+    return !q || [t.text,t.by,t.place ?? place(t)].some(s=>s?.toLowerCase().includes(q));
   }));
   $effect(()=>{
     revision;
@@ -52,9 +45,7 @@
               const answer=await b.call("threads.list",after ? {after} : {});
               if(!active)return;
               if(generation!==requested)break;
-              const events=(answer.events??[]).flatMap(e=>e.items??[e]);
-              const bad=events.find(e=>["refused","error","forbidden","not_found"].includes(e.type));
-              if(!answer.ok || bad)throw Error(bad?.message || answer.message || "Could not load threads.");
+              const events=rowsOf(answer);
               const page=events.find(e=>e.type==="page");
               if(!page)throw Error("The thread list ended before its page cursor.");
               for(const {thread} of events)if(thread)all.set(thread.id,thread);
@@ -95,38 +86,39 @@
     <header>
       <div>
         <h1>Threads</h1>
-        <p class="intro">Open conversations across the pages you can access.</p>
+        <p class="intro">Open conversations across the pages and notes you can access.</p>
       </div>
       <a class="queue" href="#/queue">View queue <span aria-hidden="true">↗</span></a>
     </header>
     <div class="toolbar">
-      <p class="count" aria-live="polite">{loading ? "Loading…" : issue ? "Unavailable" : found.length === rows.length ? rows.length + " open " + (rows.length===1?"thread":"threads") : found.length+" of "+rows.length+" threads"}</p>
+      <p class="count" aria-live="polite">{pending ? "Loading…" : problem ? "Unavailable" : found.length === all.length ? all.length + " open " + (all.length===1?"thread":"threads") : found.length+" of "+all.length+" threads"}</p>
       <label class="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
         <input type="search" placeholder="Find a thread" aria-label="Find a thread" bind:value={query}/>
       </label>
     </div>
-    {#if issue}
-      <div class="notice" role="alert"><p>{issue}</p><button onclick={()=>{loading=true;issue="";revision++;}}>Try again</button></div>
-    {:else if loading}
+    {#if problem}
+      <div class="notice" role="alert"><p>{problem}</p><button onclick={()=>{loading=true;issue="";revision++;notes.retry();}}>Try again</button></div>
+    {/if}
+    {#if pending && !all.length}
       <p class="notice" role="status" data-loading>Loading conversations…</p>
     {:else}
       <ul aria-label="Open conversations" data-still="rows have explicit in-flow transitions">
         {#each found as t (t.id)}
           <li transition:listFlow data-thread-id={t.id}>
-            <a href={discussionHref(t)} class="thread">
+            <a href={t.href ?? discussionHref(t)} class="thread">
               <span class="avatar" aria-hidden="true">{(t.by || "?").slice(0,1).toUpperCase()}</span>
               <span class="conversation">
-                <span class="meta"><strong>{t.by || "Unknown author"}</strong><time datetime={new Date(t.at).toISOString()}>{localTime(t.at)}</time></span>
+                <span class="meta"><strong>{t.by || "Unknown author"}</strong><time datetime={new Date(t.at??0).toISOString()}>{t.at ? localTime(t.at) : ""}</time></span>
                 <span class="text">{t.text}</span>
-                <span class="source"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg>{place(t)}</span>
+                <span class="source"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg>{t.place ?? place(t)}{#if t.kind} · {t.kind}{/if}</span>
               </span>
               <span class="open" aria-hidden="true">Open thread <span>›</span></span>
             </a>
           </li>
         {/each}
       </ul>
-      {#if !found.length}<p class="notice" data-empty>{query.trim() ? "No threads match your search." : "No open threads. New discussions will appear here."}</p>{/if}
+      {#if !found.length && !pending && !problem}<p class="notice" data-empty>{query.trim() ? "No threads match your search." : "No open threads. New discussions will appear here."}</p>{/if}
     {/if}
   </div>
   <div data-slot="palette"></div>
