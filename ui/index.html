@@ -33,8 +33,42 @@
 <link rel="modulepreload" href="/app/{{UI_VERSION}}/components/svelte-runtime.js">
 <script type="module">
 const version = document.querySelector('meta[name="menger-ui-version"]').content;
-const { start } = await import(`/app/${version}/host.js`);
-start(version);
+// ACCESS-77: a tab opened as a member (session.view_as, from the users page's View as) dials a
+// socket path of its own, /ws/as/<nonce>, to which its view's cookie (menger_view_as) is scoped:
+// that tab alone is the member, read-only, and every other tab stays the admin. The page that
+// opened it said the nonce and when the view ends (?view-as=…&until=…); the tab keeps them for its
+// life (sessionStorage, this tab's) and drops them from its address. A view that has ended draws
+// no app: it says so.
+const VIEW = "menger.view-as";
+let view = null;
+try {
+  const q = new URLSearchParams(location.search);
+  if (/^[0-9a-f]{32}$/.test(q.get("view-as") ?? "") && Number(q.get("until")) > 0) {
+    sessionStorage.setItem(VIEW, JSON.stringify({ nonce: q.get("view-as"), until: Number(q.get("until")) }));
+    history.replaceState(null, "", location.pathname + location.hash);
+  }
+  view = JSON.parse(sessionStorage.getItem(VIEW) ?? "null");
+} catch {}
+if (view && !(view.until * 1000 > Date.now())) {
+  sessionStorage.removeItem(VIEW);
+  document.cookie = `menger_view_as=; Path=/ws/as/${view.nonce}; Max-Age=0`;
+  const said = document.createElement("p");
+  said.append("This view as a member has ended. ", Object.assign(document.createElement("a"), { href: "/app/", textContent: "Open the app" }));
+  document.body.replaceChildren(said);
+} else {
+  if (view) {
+    const Socket = window.WebSocket, path = `/ws/as/${view.nonce}`;
+    window.WebSocket = class extends Socket {
+      constructor(url, protocols) {
+        const u = new URL(url, location.href);
+        if (u.hostname === location.hostname && (u.pathname === "/" || u.pathname === "/ws")) u.pathname = path;
+        super(u.href, protocols);
+      }
+    };
+  }
+  const { start } = await import(`/app/${version}/host.js`);
+  start(version);
+}
 </script>
 <style>
 /* The two families, their files with the page: Archivo and JetBrains Mono (SIL Open Font License), Latin. */
