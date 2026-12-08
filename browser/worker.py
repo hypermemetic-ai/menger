@@ -69,7 +69,7 @@ class Worker:
 
     async def framebuffer(self, vm):
         path = self.args.sandboxes_runtime / vm / "v.sock"
-        async with asyncio.timeout(25):
+        async with asyncio.timeout(60):
             while True:
                 try:
                     read, write = await asyncio.open_unix_connection(path)
@@ -79,9 +79,12 @@ class Worker:
                 try:
                     write.write(b"CONNECT 5900\n")
                     await write.drain()
-                    if (await read.readline()).startswith(b"OK "):
-                        return read, write
-                except (OSError, ValueError):
+                    async with asyncio.timeout(2):
+                        if (await read.readline()).startswith(b"OK "):
+                            greeting = await read.readexactly(12)
+                            if re.fullmatch(rb"RFB [0-9]{3}[.][0-9]{3}\n", greeting):
+                                return read, write, greeting
+                except (OSError, ValueError, asyncio.IncompleteReadError):
                     pass
                 write.close()
                 await asyncio.sleep(.2)
@@ -109,7 +112,9 @@ class Worker:
             started = await self.rpc(["vm", vm, "exec"], argv=["/bin/sh", "-c", START])
             if not any(e.get("type") == "exited" and e.get("code") == 0 for e in started):
                 raise RuntimeError("browser startup failed")
-            pixels, remote = await self.framebuffer(vm)
+            pixels, remote, greeting = await self.framebuffer(vm)
+            client.write(greeting)
+            await client.drain()
             async with asyncio.timeout(self.args.lifetime):
                 tasks = [asyncio.create_task(copy(pixels, client)), asyncio.create_task(copy(incoming, remote))]
                 try:
