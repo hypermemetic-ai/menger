@@ -39,7 +39,11 @@
   let { sheet = null } = $props();
   $effect(() => {
     if (sheet) return;
-    const still = matchMedia("(prefers-reduced-motion: reduce)"), at = new WeakMap();
+    const still = matchMedia("(prefers-reduced-motion: reduce)");
+    // Where each thing stood when it came: a resize (a phone turned, a window narrowed) moves it, so what is
+    // kept from before one is forgotten, and its fading copy is never drawn where it no longer is.
+    let at = new WeakMap();
+    const moved = () => (at = new WeakMap());
     const css = getComputedStyle(document.documentElement), ms = (n, d) => parseFloat(css.getPropertyValue(n)) || d;
     let acted = -1e9;
     const act = (e) => { if (e.type === "keydown" && e.target.closest?.(".cm-editor, [contenteditable], textarea")) return; acted = performance.now(); };
@@ -61,7 +65,7 @@
     function leave(n) {
       const { r, over } = at.get(n) ?? {};
       if (n.matches("[data-frame-motion]") || n.querySelector("[data-frame-motion]")) return;
-      if (!r || (!over && r.height > innerHeight * .8) || n.isConnected) return;
+      if (!r || (!over && r.height > innerHeight * .8) || n.isConnected || r.left < 0 || r.right > innerWidth) return;
       const g = n.cloneNode(true);
       for (const e of [g, ...g.querySelectorAll("*")]) for (const a of [...e.attributes]) if (a.name === "id" || a.name.startsWith("data-") || a.name.startsWith("aria-") || a.name === "role") e.removeAttribute(a.name);
       g.querySelectorAll("iframe, canvas, video, audio").forEach((e) => e.remove());
@@ -85,8 +89,8 @@
       gone.forEach(leave);
     });
     o.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
-    addEventListener("pointerdown", act, true); addEventListener("keydown", act, true);
-    return () => { o.disconnect(); removeEventListener("pointerdown", act, true); removeEventListener("keydown", act, true); };
+    addEventListener("pointerdown", act, true); addEventListener("keydown", act, true); addEventListener("resize", moved);
+    return () => { o.disconnect(); removeEventListener("pointerdown", act, true); removeEventListener("keydown", act, true); removeEventListener("resize", moved); };
   });
 </script>
 
