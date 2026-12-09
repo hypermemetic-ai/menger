@@ -94,17 +94,30 @@ async fn every_call_is_recorded_and_read_by_whom_it_may_be() {
     let vw = support::connect_as(&VIEWER, port).await;
     let no = support::call(&vw, "tickets.set_status", json!({ "id": "DOCS-1", "status": "Ready" })).await;
     assert_eq!(no[0]["type"], "error", "{no:?}");
+    // An ordinary read is not recorded; a refused read is.
     support::call(&vw, "tickets.get", json!({ "id": "DOCS-1" })).await;
+    let not_theirs = support::call(&vw, "audit.list", json!({ "method": "tickets.get" })).await;
+    assert_eq!(not_theirs[0]["type"], "error", "{not_theirs:?}");
 
-    // A call by another door: `/mcp`'s upstream, as the editor's session.
+    // A write by another door: `/mcp`'s upstream, as the editor's session.
     let token = support::mint_session_for(&EDITOR, port).await;
     let upstream = menger::audit_calls::RecordedUpstream::new(service.clone(), Some(validator), None);
     let transport = upstream.transport_for(&Credential::Bearer(token)).await.expect("the editor's session opens /mcp");
-    let items: Vec<_> = transport.call(MethodRef::new("tickets", "get"), json!({ "id": "DOCS-1" })).collect().await;
+    let items: Vec<_> = transport.call(MethodRef::new("tickets", "update"), json!({ "id": "DOCS-1", "severity": "High" })).collect().await;
     assert!(items.iter().any(|i| matches!(i, Ok(StreamItem::Data { .. }))), "{items:?}");
+    let read: Vec<_> = transport.call(MethodRef::new("tickets", "get"), json!({ "id": "DOCS-1" })).collect().await;
+    assert!(read.iter().any(|i| matches!(i, Ok(StreamItem::Data { .. }))), "{read:?}");
 
-    // The admin asks what was done to DOCS-1: every call that named it, in order, with who.
-    let docs1 = calls(&admin, "audit.list", json!({ "target": "DOCS-1", "oldest_first": true })).await;
+    // The admin asks what was done to DOCS-1: every recorded call that named it, in order, with who.
+    // A write's record is written in the background: asked until it is there.
+    let mut docs1 = Vec::new();
+    for _ in 0..100 {
+        docs1 = calls(&admin, "audit.list", json!({ "target": "DOCS-1", "oldest_first": true })).await;
+        if docs1.len() >= 3 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
     let seen: Vec<(String, String, String, String)> = docs1.iter().map(|c| (
         c["method"].as_str().unwrap().into(), c["member"].as_str().unwrap().into(), c["outcome"].as_str().unwrap().into(), c["door"].as_str().unwrap().into(),
     )).collect();
@@ -112,17 +125,20 @@ async fn every_call_is_recorded_and_read_by_whom_it_may_be() {
     assert_eq!(seen[..], [
         ("tickets.set_status".into(), e.clone(), "answered".into(), "socket".into()),
         ("tickets.set_status".into(), v.clone(), "refused".into(), "socket".into()),
-        ("tickets.get".into(), v.clone(), "answered".into(), "socket".into()),
-        ("tickets.get".into(), e.clone(), "answered".into(), "mcp".into()),
-    ], "{docs1:?}");
+        ("tickets.update".into(), e.clone(), "answered".into(), "mcp".into()),
+    ], "the answered reads of DOCS-1 left no row: {docs1:?}");
     assert_eq!(docs1[0]["write"], true);
     assert_eq!(docs1[0]["named"], json!([{ "name": "id", "value": "DOCS-1" }, { "name": "status", "value": "Pending" }]));
     assert_eq!(docs1[1]["error_kind"], "forbidden", "{:?}", docs1[1]);
     assert!(!format!("{docs1:?}").contains(&editor) && !format!("{docs1:?}").contains(&viewer), "no principal on the wire");
+    let refused_read = calls(&admin, "audit.list", json!({ "member": v, "method": "audit.list" })).await;
+    assert_eq!(refused_read.len(), 1, "a refused read is recorded: {refused_read:?}");
+    assert_eq!((refused_read[0]["member"].as_str(), refused_read[0]["outcome"].as_str()), (Some(v.as_str()), Some("refused")));
 
     // plexus's gate record of each call is on its row: a correlation id, the
     // decision and its layer, the session (by a digest), what it needed — one
-    // row a call, every one also traced on `plexus::audit`.
+    // row a call, every one also traced on `plexus::audit` (this test's own
+    // subscriber takes the target; menger's default log filter holds it to warnings).
     let ids: Vec<String> = docs1.iter().map(|c| c["gate"]["correlation_id"].as_str().unwrap().to_string()).collect();
     assert!(ids.iter().all(|id| uuid::Uuid::parse_str(id).is_ok()), "{ids:?}");
     let traced_ids = traced.0.lock().unwrap().clone();
@@ -141,10 +157,11 @@ async fn every_call_is_recorded_and_read_by_whom_it_may_be() {
     all.dedup();
     assert_eq!(all.len(), rows, "no correlation id twice");
     assert!(everything.iter().all(|c| c["door"] != "plexus"), "plexus-core wrote no record of its own for a call here (its grant gate writes none)");
+    assert!(everything.iter().all(|c| c["write"] == true || c["outcome"] == "refused"), "only writes and refusals outside a view: {everything:?}");
 
     // By member and method.
     let by_viewer = calls(&admin, "audit.list", json!({ "member": v, "method": "tickets.get" })).await;
-    assert_eq!(by_viewer.len(), 1, "{by_viewer:?}");
+    assert!(by_viewer.is_empty(), "the viewer's answered read left no row: {by_viewer:?}");
 
     // A person reads their own, and only that; anyone else's list is refused.
     let own = calls(&vw, "audit.mine", json!({})).await;

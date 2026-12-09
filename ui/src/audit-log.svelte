@@ -68,6 +68,7 @@
 </script>
 
 <section class="audit-log" data-surface="audit-log">
+  <p class="al-muted al-what" data-field="what-is-recorded">Recorded: every change (answered or refused), every refused call, and everything done while viewing as a member. Ordinary reads that were answered are not recorded. Kept for the operator's retention (90 days by default); calls made in a view are kept for good.</p>
   <form class="al-filters" onsubmit={(e) => { e.preventDefault(); load(); }}>
     <label>Member <input name="member" bind:value={who} placeholder="member id" spellcheck="false" /></label>
     <label>Method <input name="method" bind:value={method} placeholder="tickets.set_status" spellcheck="false" /></label>
@@ -78,7 +79,7 @@
   </form>
   {#if failed}<p class="al-failed" role="alert">{failed}</p>{/if}
   {#if calls.length === 0 && !loading && !failed}
-    <p class="al-muted">No call matches.</p>
+    <p class="al-muted">No recorded call matches. Reads that were answered are not recorded, so a quiet history can still mean someone read.</p>
   {:else}
     <table class="al-calls">
       <thead><tr><th>When</th><th>Who</th><th>Call</th><th>Named</th><th>Ended</th></tr></thead>

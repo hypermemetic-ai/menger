@@ -30,6 +30,12 @@ use plexus_rpc::transport::{ConnectionQuotas, TransportServer};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+/// The log a started menger writes unless `RUST_LOG` says otherwise. ACCESS-77:
+/// `plexus::audit` (every recorded call's gate record, traced by the audit
+/// sink) is held to warnings, so it never fills `menger.log`;
+/// `RUST_LOG=…,plexus::audit=info` turns it on.
+pub const DEFAULT_LOG_FILTER: &str = "info,menger=debug,plexus::audit=warn";
+
 // DIST-14: `menger --help` is short — what menger is and the flags a person
 // uses; `--help-all` is everything, grouped by topic. User-facing text names
 // no tickets: the ids live in these `//` comments.
@@ -825,7 +831,7 @@ async fn run(build: Build, args: Args, matches: &ArgMatches, argv: Vec<std::ffi:
     // DIST-14: a first run's terminal shows the banner, not the log; RUST_LOG
     // says otherwise.
     let quiet = mode != Mode::Providers && !args.verify_derived;
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| if quiet { "error".into() } else { "info,menger=debug".into() });
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| if quiet { "error".into() } else { DEFAULT_LOG_FILTER.into() });
     // DIST-26: `try_init` — a host or a test may run the program twice in one process.
     let _ = tracing_subscriber::fmt()
         .with_env_filter(filter)

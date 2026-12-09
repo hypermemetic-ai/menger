@@ -46,7 +46,7 @@ impl AuditActivation {
 }
 
 // Not `#[cfg]`-gated: the client-only build needs it too (see activation.rs).
-/// The record of every call: when, who, the method, what it named, and how it ended.
+/// The record of calls: every write, every refused call, and every call made in a view as a member — not ordinary reads that were answered. When, who, the method, what it named, and how it ended.
 #[plexus_macros::activation(
     auth = "required",
     request = MengerRequest,
@@ -56,7 +56,7 @@ impl AuditActivation {
     /// Your own calls, oldest first: call { id, at_ms, method, named, outcome, … } each, then page { next }.
     ///
     /// ACCESS-77: any signed-in caller's, theirs alone — and the calls a
-    /// view as them made (`acting` names the admin).
+    /// view as them made (`acting` names the admin). Answered reads outside a view are not recorded.
     #[plexus_macros::method(group = "you")]
     #[allow(clippy::too_many_arguments)]
     pub async fn mine(

@@ -31,23 +31,29 @@
 //! one thread owns the file and commits what has come in as one transaction
 //! (a group commit: one fsync for a batch), off the call path.
 //!
+//! **What is recorded** (owner, 2026-12-08: "shortest path first … don't
+//! need to store absolutely every log forever"): every write, answered or
+//! refused; every refused call, reads included; and every call of a view as
+//! a member. An ordinary read the gate lets through is not recorded.
+//!
 //! **The queue** is bounded ([`QUEUE_MAX`]). A record is handed to it with
 //! `try_send`, never waiting for room:
 //!
-//! - a **read**'s record when the queue is full is dropped, counted
-//!   ([`Audit::dropped`]) and logged loudly — the read goes on;
-//! - a **write**'s (or any call of a view as a member) is *kept or the call
-//!   is refused*: its caller waits for the batch holding it to commit, and a
-//!   full queue or a failed commit refuses the call before it runs.
+//! - a write's or a refusal's record is queued and never waited for; when
+//!   the queue is full it is dropped, counted ([`Audit::dropped`]) and
+//!   logged loudly — the call goes on;
+//! - any call of a view as a member is *kept or the call is refused*: its
+//!   caller waits for the batch holding it to commit, and a full queue or a
+//!   failed commit refuses the call before it runs.
 //!
 //! **What a call named** is held to an allowlist of parameter names that
 //! identify ([`NAMED`]: ids, filters and queries, scopes, organizations,
 //! routes) — never a body, a token, a key or a code — at most
 //! [`NAMED_MAX`] of them, each cut to [`NAMED_VALUE_MAX`] bytes.
 //!
-//! **Retention**: a read's record older than the operator's bound
+//! **Retention**: every record older than the operator's bound
 //! (`--audit-retention-days`, [`RETENTION_DAYS_DEFAULT`]) is dropped by the
-//! writer thread; a write's, and every call of a view, are kept.
+//! writer thread, but a view's calls, which are kept.
 
 use plexus_rpc::auth_core::{AuditDecision, AuditRecord, AuditSink, TracingAuditSink};
 use serde_json::Value;
@@ -205,7 +211,7 @@ pub struct Entry {
     pub door: String,
     pub method: String,
     pub named: Vec<(String, String)>,
-    /// A write (a method a viewer does not hold): kept past retention.
+    /// A write (a method a viewer does not hold).
     pub write: bool,
     /// [`outcome`]'s words.
     pub outcome: String,
@@ -540,7 +546,7 @@ fn writer(mut conn: rusqlite::Connection, rx: Receiver<Msg>, keep: Duration) {
         if swept.elapsed() > Duration::from_secs(600) {
             swept = Instant::now();
             let before = chrono::Utc::now().timestamp_millis() - keep.as_millis() as i64;
-            if let Err(e) = conn.execute("DELETE FROM calls WHERE write = 0 AND view IS NULL AND at < ?1", [before]) {
+            if let Err(e) = conn.execute("DELETE FROM calls WHERE view IS NULL AND at < ?1", [before]) {
                 tracing::error!(target: "menger::audit", "ACCESS-77: the record's retention did not run: {e}");
             }
         }
@@ -659,16 +665,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn retention_drops_old_reads_alone() {
+    async fn retention_keeps_a_views_calls_alone() {
         let dir = tempfile::tempdir().unwrap();
-        let audit = Audit::open(&dir.path().join("audit.db"), 90).unwrap();
+        let path = dir.path().join("audit.db");
         let old = |write, view: Option<&str>| Entry { at_ms: 1_000, view: view.map(str::to_string), ..entry("key:aa", "tickets.get", &[], write) };
-        // The writer sweeps after its first batch: the old read goes, the old write and the old view's call stay.
+        let audit = Audit::open(&path, 90).unwrap();
         audit.begin_sure(old(false, None)).await.unwrap();
         audit.begin_sure(old(true, None)).await.unwrap();
         audit.begin_sure(old(false, Some("0123456789abcdef0123456789abcdef"))).await.unwrap();
-        audit.begin(entry("key:aa", "tickets.get", &[], false)).unwrap();
-let left: Vec<(bool, bool)> = audit.query(Query::default()).await.unwrap().iter().map(|e| (e.write, e.view.is_some())).collect();
-        assert_eq!(left, [(true, false), (false, true), (false, false)], "the old read went; the old write, the old view's call and the new read stayed");
+        drop(audit);
+        // A writer sweeps after its first batch: the old read and the old write go, the old view's call stays.
+        let audit = Audit::open(&path, 90).unwrap();
+        audit.begin_sure(entry("key:aa", "tickets.update", &[], true)).await.unwrap();
+        let left: Vec<(bool, bool)> = audit.query(Query::default()).await.unwrap().iter().map(|e| (e.write, e.view.is_some())).collect();
+        assert_eq!(left, [(false, true), (true, false)], "the old read and write went; the old view's call and the new write stayed");
     }
 }

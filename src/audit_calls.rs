@@ -36,11 +36,14 @@
 //! `failed` when the pipe failed); over `/mcp` its items pass through here,
 //! and an error item is kept as `failed` with its kind.
 //!
-//! **When it cannot be kept**: a write's record, and any call of a view as
-//! a member, are written before the call runs, and the call is refused when
-//! they cannot be (owner, 2026-12-08: a view writes nothing unrecorded). A
-//! read's record is queued and the read goes on; a full queue drops it,
-//! counted and logged at error ([`Audit::begin`]).
+//! **What is recorded** (owner, 2026-12-08, "shortest path first"): every
+//! write, every refused call, and every call of a view as a member; an
+//! ordinary read the gate lets through is not — nothing is built for it.
+//!
+//! **When it cannot be kept**: a view's call is written before it runs, and
+//! refused when it cannot be (a view does nothing unrecorded). A write's or
+//! a refusal's record is queued and the call goes on; a full queue drops it,
+//! counted and logged at error ([`menger_tickets_api::audit::Audit::begin`]).
 
 use menger_tickets_api::access::{view_as_refuses, view_id, VIEW_AS_KEY, VIEW_AS_SIGNED_IN};
 use menger_tickets_api::audit::{self, outcome, AuditStream, Entry};
@@ -247,6 +250,11 @@ pub async fn begin(service: &DynamicHub, judge: &Judge, door: &str, caller: Opti
     let started = std::time::Instant::now();
     let viewing = caller.is_some_and(|a| view_as_refuses(a, method, &crate::builder::SIGNED_IN_GRANTS));
     let refused = if viewing { Some("forbidden".to_string()) } else { judge.refusal(service, caller, method, params) };
+    // Owner, 2026-12-08 ("shortest path first"): an ordinary read the gate
+    // lets through is not recorded — no record built, nothing queued.
+    if view.is_none() && !write && refused.is_none() {
+        return Ok(None);
+    }
     // A view's refused write is the call layer's own rule, not a missing scope.
     let deny = refused.as_deref().map(|k| if viewing { AuditDenyReason::NotAccepted } else { layer(k) });
     let record = gate_record(judge, caller, method, deny, started.elapsed().as_micros() as u64, client_ip);
@@ -268,7 +276,9 @@ pub async fn begin(service: &DynamicHub, judge: &Judge, door: &str, caller: Opti
         ("auth.logout", Some(v), Some(end)) => Some((v.clone(), end)),
         _ => None,
     };
-    let sure = view.is_some() || write;
+    // A view's every call is written before it runs, or refused; anything
+    // else (a write, a refusal) is queued and never waited for.
+    let sure = view.is_some();
     match stream.call(record, entry, sure).await {
         Ok(correlation) => Ok(Some(Begun { stream, correlation, open, ends_view })),
         Err(e) => Err(format!("{method}: the call could not be recorded, so it was not run — {e}")),
