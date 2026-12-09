@@ -25,8 +25,26 @@
     const hash=url.origin===el.ownerDocument.location.origin && /^\/media\/([a-f0-9]{64})$/.exec(url.pathname)?.[1];
     return hash ? 'img[src$="/media/'+hash+'"]' : null;
   }
-  // A path that finds the element again: from the nearest component that is alone on its page,
-  // else from the body, by tag and place among its kind. No class is in it: a class comes and goes.
+  // What an element says of itself that outlasts its place on the page: a thread's row its thread, a ticket's row
+  // its ticket, a note's row its note. The first of them that is alone on the page names the element (APP-151).
+  const NAMES=["id","data-menu-ticket","data-thread-id","data-id","data-thread","data-note","data-frame-id","href"];
+  function nameOf(n,doc) {
+    return NAMES.map(k=>n.getAttribute(k) ? n.localName+"["+k+"="+CSS.escape(n.getAttribute(k))+"]" : null).find(s=>s && doc.querySelectorAll(s).length===1) ?? null;
+  }
+  const OVER="[data-comment-overlay],[data-page-thread],[data-comment-chat],[data-element-picker],[data-ticket-menu]";
+  // What a comment left at a point of `el` is on. Inside something that names itself, `el`. Else `el` is a
+  // container, a page's whole section, and a share of it is another row tomorrow: the named thing drawn under
+  // the point, when there is one (APP-151).
+  function anchored(el,x,y) {
+    const doc=el.ownerDocument;
+    for(let n=el;n && n.nodeType===1 && n!==doc.body;n=n.parentElement)if(nameOf(n,doc))return el;
+    const under=doc.elementsFromPoint(x,y).find(n=>n!==el && el.contains(n) && !n.closest(OVER));
+    for(let n=under;n && n!==el;n=n.parentElement)if(nameOf(n,doc))return n;
+    return el;
+  }
+  // A path that finds the element again: from the nearest element that names itself, else the nearest component
+  // that is alone on its page, else from the body, by tag and place among its kind. No class is in it: a class
+  // comes and goes.
   export function pathOf(el, doc) {
     const picture=imagePath(el);
     if(picture && doc.querySelectorAll(picture).length===1)return picture;
@@ -34,11 +52,8 @@
     let n = el;
     for (; n && n.nodeType === 1 && n !== doc.body && n !== doc.documentElement; n = n.parentElement) {
       const tag = n.localName;
-      const key=["id","data-menu-ticket","data-id","data-thread","data-frame-id","href"].find(k=>n.getAttribute(k));
-      if(key){
-        const selector=tag+"["+key+"="+CSS.escape(n.getAttribute(key))+"]";
-        if(doc.querySelectorAll(selector).length===1){steps.unshift(selector);break;}
-      }
+      const named=nameOf(n,doc);
+      if(named){steps.unshift(named);break;}
       if (tag.includes("-") && doc.getElementsByTagName(tag).length === 1) { steps.unshift(tag); break; }
       let i = 1, twins = false;
       for (let s = n.previousElementSibling; s; s = s.previousElementSibling) if (s.localName === tag) { i++; twins = true; }
@@ -50,6 +65,7 @@
     return steps.join(" > ");
   }
   export function pageAnchor(el,win,x,y) {
+    el=anchored(el,x,y);
     const r=el.getBoundingClientRect();
     return {route:sourceRoute(win.location.hash),path:pathOf(el,el.ownerDocument),
       fx:r.width?Math.max(0,Math.min(1,(x-r.left)/r.width)):0,fy:r.height?Math.max(0,Math.min(1,(y-r.top)/r.height)):0};
