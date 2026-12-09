@@ -3,7 +3,39 @@
      should open to an empty thread and the side panel open"): the composer alone, whose first Send creates a page
      discussion anchored on Threads itself (`DIRECT`, a mark nothing draws, so no pin) and says `opened(id)`. -->
 <script module>
-  export const uses = ["threads.create","threads.get","threads.reply","threads.watch","threads.canvas","notes.threads","notes.slot","notes.reply","notes.watch","media.put","media.attach","members.mine"];
+  export const uses = ["threads.create","threads.get","threads.reply","threads.watch","threads.canvas","threads.resolve","threads.may","notes.threads","notes.slot","notes.reply","notes.resolve","notes.may","notes.watch","media.put","media.attach","members.mine"];
+  // APP-154 (the owner, 2026-12-09, on #/threads: "we want to be able to close threads"). A thread is closed, and
+  // opened again, as its own kind keeps it: a page discussion by `threads.resolve` (`open: true` reopens), a note's
+  // passage thread by `notes.resolve`, a canvas comment by `menger.resolved.<pin>` written through `threads.canvas`
+  // (with its marking, as the canvas's own tick does). Closing is for everyone: every open page hears it on its watch.
+  const passage = key => /^note:([^:]+):(.+)$/.exec(key);
+  const canvas = key => /^([^:]+):menger\.comment\.(.+)$/.exec(key);
+  function answered(answer, expected) {
+    const rows = (answer.events ?? []).flatMap(e => e.items ?? [e]);
+    const bad = rows.find(e => ["refused", "error", "forbidden", "not_found"].includes(e.type));
+    if (!answer.ok || bad || !rows.some(e => e.type === expected))
+      throw Error(bad?.message || answer.message || (bad?.type === "not_found" ? "This thread is not yours to close." : "The thread could not be changed."));
+  }
+  /** Close (`on`) or reopen the thread `key`; throws the service's refusal in its own words. */
+  export async function setThreadClosed(b, key, on, by = "") {
+    const n = passage(key), c = canvas(key);
+    if (c) {
+      const slot = (await b.call("notes.slot", { id: c[1] })).events?.flatMap(e => e.items ?? [e]).find(e => e.slot)?.slot;
+      const props = slot?.props ?? {}, pin = c[2], mark = props["menger.comment." + pin]?.mark;
+      const value = on ? { at: Date.now(), ...(by ? { by } : {}) } : null, patch = { ["menger.resolved." + pin]: value };
+      const shared = Object.entries(props).some(([k, o]) => k.startsWith("menger.comment.") && k !== "menger.comment." + pin &&
+        o?.mark === mark && !props["menger.resolved." + k.slice("menger.comment.".length)]);
+      if (mark && props["menger.ink." + mark] != null && !(on && shared)) patch["menger.resolved." + mark] = value;
+      answered(await b.call("threads.canvas", { id: c[1], patch }), "props");
+    } else if (n) answered(await b.call("notes.resolve", { id: n[1], thread: n[2], ...(on ? {} : { open: true }) }), "resolved");
+    else answered(await b.call("threads.resolve", { id: key, ...(on ? {} : { open: true }) }), "thread");
+  }
+  /** Whether this reader may close or reopen `key`, as the service says (an editor's, on the thread's place). */
+  export async function mayClose(b, key) {
+    const n = passage(key) ?? canvas(key);
+    const answer = await (n ? b.call("notes.may", { id: n[1], role: "editor" }) : b.call("threads.may", { id: key, write: true }));
+    return (answer.events ?? []).flatMap(e => e.items ?? [e]).some(e => e.type === "may" && e.held);
+  }
 </script>
 <script>
   import Source from "./comment-source.svelte";
@@ -17,7 +49,8 @@
   import {threadPage} from "./comment-pin.svelte";
   import {activeOrg} from "./ticket-links.svelte";
 
-  let { threadKey="", label="", opened, toggleRail, railHidden=false }=$props();
+  // `closed`: on the empty thread, the thread this page has just closed ({ key, text }), offered back with Reopen.
+  let { threadKey="", label="", opened, toggleRail, railHidden=false, closed: closedHere=null, onclose }=$props();
   const detailsId=$props.id();
   const b=bus(), uploads=commentUploads(params=>b.call("media.put",params));
   const noteRef=$derived(/^note:([^:]+):(.+)$/.exec(threadKey));
@@ -41,6 +74,27 @@
     }).catch(()=>{});
     return ()=>{active=false;};
   });
+  // Closing is offered only to a reader the service would let close it (asked once a thread); a refusal that comes
+  // anyway is said under the header in the service's words.
+  let may=$state(false), acting=$state(false), actIssue=$state("");
+  $effect(()=>{
+    const key=threadKey;
+    may=false;actIssue="";
+    if(!key)return;
+    let active=true;
+    mayClose(b,key).then(held=>{if(active)may=held;}).catch(()=>{});
+    return ()=>{active=false;};
+  });
+  async function setClosed(key,on){
+    if(acting)return;
+    acting=true;actIssue="";
+    try{
+      await setThreadClosed(b,key,on,name);
+      if(key===threadKey){resolved=on;revision++;if(on)onclose?.(key,messages[0]?.text ?? "");}
+      else if(!on)opened?.(key);
+    }catch(e){actIssue=e.message || "The thread could not be changed.";}
+    finally{acting=false;}
+  }
   let scrollRestored=false;
   const scrollKey=()=> "menger.thread.scroll."+threadKey;
   const draftKey=()=> "menger.thread.draft."+threadKey;
@@ -150,8 +204,13 @@
   <header>
     {#if toggleRail}<button class="rail" aria-label={railHidden?"Show conversations":"Hide conversations"} aria-expanded={!railHidden} onclick={toggleRail}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/></svg></button>{/if}
     <div class="title" data-new-thread={fresh ? "" : undefined}>{fresh ? "New thread" : messages[0]?.text || label || "Conversation"}</div>
+    {#if !fresh && may && messages.length}
+      {#if resolved}<button class="act" data-action="reopen-thread" disabled={acting} onclick={()=>setClosed(threadKey,false)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/></svg><span>Reopen</span></button>
+      {:else}<button class="act" data-action="close-thread" disabled={acting} onclick={()=>setClosed(threadKey,true)}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16 9.8"/></svg><span>Close thread</span></button>{/if}
+    {/if}
     {#if !fresh}<button aria-label="Conversation details" aria-controls={detailsId} aria-expanded={details} onclick={()=>details=!details}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/></svg></button>{/if}
   </header>
+  {#if actIssue}<p class="act-issue" role="alert" data-refused>{actIssue}</p>{/if}
   <div id={detailsId} class="details-reveal" class:expanded={details} inert={!details}>
     <div class="details-clip">
       <aside aria-label="Conversation details">
@@ -165,6 +224,7 @@
     <div class="column">
       <div class="scroll" bind:this={pane} onscroll={rememberScroll}>
         <div class="transcript" aria-live="polite">
+          {#if fresh && closedHere}<p class="closed-notice" role="status" data-closed-notice><span>Closed <q>{closedHere.text || "the thread"}</q>.</span> <button class="act" data-action="reopen-closed" disabled={acting} onclick={()=>setClosed(closedHere.key,false)}>Reopen</button></p>{/if}
           {#if issue}<p role="alert">{issue} <button onclick={()=>revision++}>Retry</button></p>
           {:else if loading}<p role="status">Loading conversation…</p>{/if}
           {#if messages[0]}<Source content={messages[0].content} note={ref?.[1]} quote={messages[0].quote ?? ""} anchor={messages[0].el ?? (noteRef || home ? null : messages[0].anchor)}/>{/if}
@@ -183,7 +243,7 @@
             fieldLabel={fresh ? "New thread" : "Reply"} submitLabel={fresh ? "Start thread" : "Send reply"} placeholder={fresh ? "Start a new thread…" : "Reply to this thread…"}
             disabled={busy} sending={uploads.sending.get(threadKey)} issue={writeIssue || uploads.errors.get(threadKey)}/>
         </div>
-      {:else if resolved}<p class="closed">Resolved</p>{/if}
+      {:else if resolved}<p class="closed" data-thread-closed>This thread is closed{may ? "; Reopen above to answer it" : ""}.</p>{/if}
     </div>
   </div>
 </section>
@@ -208,6 +268,12 @@
   .details-clip{min-height:0;overflow:clip}
   aside{box-sizing:border-box;max-height:35dvh;overflow:auto;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--card);overflow-wrap:anywhere}
   aside p{margin:4px 0}aside p,.closed{color:var(--muted)}aside a{color:var(--accent)}
-  @media(max-width:760px){header{padding:0 8px}.transcript{padding:16px}button{min-height:44px}}
+  .act{display:inline-flex;align-items:center;gap:6px;flex:none;white-space:nowrap;font-size:13px;border:1px solid var(--line);background:var(--card)}
+  .act:disabled,.act:global([data-sheet~=disabled]){opacity:.6;cursor:default}
+  .act-issue{flex:none;margin:0;padding:8px 16px;color:var(--warn);font-size:13px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+  .closed-notice{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+  .closed-notice q{color:var(--ink)}
+  .closed{padding:12px 24px;margin-block:0}
+  @media(max-width:760px){header{padding:0 8px}.transcript{padding:16px}button{min-height:44px}.act-issue{padding:8px}}
   @media(prefers-reduced-motion:reduce){.details-reveal{transition:none}}
 </style>

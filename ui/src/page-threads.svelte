@@ -106,6 +106,7 @@
   // Choosing a thread: from the empty thread a step in the history (Back returns to it), from another thread in
   // place of it. On a phone the drawer gives the conversation its room.
   function show(id){
+    justClosed=null;
     if(phone)panelOpen=false;
     if(id===selected)return;
     if(!selected || !id)history.pushState(history.state,"",address(id));
@@ -119,13 +120,22 @@
   }
   // The empty thread's first message made this one: it takes the empty thread's place in the address.
   function opened(id){
+    justClosed=null;
     history.replaceState(history.state,"",address(id));selected=id;
+  }
+  // APP-154: the open thread closed from its header leaves the list (every page hears it on its watch), and this page
+  // shows the empty thread in its place, saying which one was closed and offering it back (Reopen). The drawer is
+  // left as it is.
+  let justClosed=$state(null);
+  function closedThread(key,text){
+    history.replaceState(history.state,"",address(""));
+    selected="";justClosed={key,text};
   }
   $effect(()=>{
     function follow(){
       const next=getSelection();
       if(next===selected)return;
-      selected=next;
+      selected=next;justClosed=null;
       if(phone)panelOpen=!next;
     }
     window.addEventListener("popstate",follow);window.addEventListener("hashchange",follow);
@@ -290,7 +300,7 @@
   </div>
   {#if phone && panelOpen}<button type="button" class="rail-scrim" aria-label="Close conversations" tabindex="-1" onclick={dismissRail}></button>{/if}
   <div class="main" inert={phone && panelOpen}>
-    {#key selected}<Conversation threadKey={selected} label={all.find(t=>t.id===selected)?.place??""} {opened} {toggleRail} railHidden={!panelOpen}/>{/key}
+    {#key selected}<Conversation threadKey={selected} label={all.find(t=>t.id===selected)?.place??""} {opened} {toggleRail} railHidden={!panelOpen} closed={selected ? null : justClosed} onclose={closedThread}/>{/key}
   </div>
   <div data-slot="palette"></div>
 </section>
