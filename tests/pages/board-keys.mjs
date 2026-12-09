@@ -294,6 +294,96 @@ export default async (ctx) => {
     await eventually(`enter opens ${first[1]}'s page`, async () => ticketAt(await hash(page), first[1]), 3_000);
   });
 
+  // APP-153: a comment on a board row is a mark in the row (owner, 2026-12-09, of the mark that followed its row
+  // from a layer above the page: "it's a curios little character. might not be suitable for our ui"). The row's
+  // line draws it at the one place every row shares; the browser scrolls it and clips it under the board's head;
+  // the layer above the page draws none for it, and still draws a comment on what is not a row.
+  await test("a_comment_on_a_board_row_is_a_mark_in_the_row", async () => {
+    const { context, page } = await board();
+    const made = [];
+    const threads = () => sy("threads", "list").map((e) => e.thread).filter(Boolean);
+    try {
+      const menu = page.locator("[data-ticket-menu]"), dialog = page.locator("[data-page-thread]");
+      const [, , , id, , other] = await ids(page);
+      const line = (i) => main(page, B).locator(`.board-line:has(> .board-row[data-id="${i}"])`);
+      const text = "Board row mark " + Date.now();
+      await line(id).locator("[data-field=title]").click({ button: "right" });
+      await menu.getByRole("menuitem", { name: "Add comment…" }).click();
+      await menu.locator("[data-comment-composer] textarea").fill(text);
+      await menu.getByRole("button", { name: "Post comment" }).click();
+      let left = null;
+      await eventually("the comment was posted", async () => (left = threads().find((t) => t.text === text) ?? null) !== null);
+      made.push(left);
+      assert(left.anchor.path.includes(id), `the comment is on the row: ${JSON.stringify(left.anchor)}`);
+      const mark = line(id).locator("[data-row-comment-mark]");
+      await mark.waitFor();
+      // A second row's comment, and one on the board's head, which is no row.
+      const path2 = await page.evaluate((i) => "a[data-id=" + CSS.escape(i) + "]", other);
+      for (const [path, words] of [[path2, "Board row mark, another row"], [".board-head", "Board head mark"]])
+        made.push(sy("threads", "create", "--anchor.route", left.anchor.route, "--anchor.path", path, "--anchor.fx", "0.3", "--anchor.fy", "0.5", "--text", words).find((e) => e.thread).thread);
+      await line(other).locator("[data-row-comment-mark]").waitFor();
+      const head = page.locator(`[data-comment-overlay] [data-mark-id="${made[2].id}"]`);
+      await head.waitFor();
+      assert(await head.evaluate((el) => { const m = el.getBoundingClientRect(), r = document.querySelector(".board-head").getBoundingClientRect(); const y = m.top + m.height / 2; return y >= r.top && y <= r.bottom; }), "a comment on the board's head keeps its floating mark, on the head");
+      const where = () => page.evaluate(([a, b2]) => [a, b2].map((mid) => {
+        const m = document.querySelector(`[data-mark-id="${mid}"]`), row = m?.closest(".board-line"), floating = document.querySelectorAll(`[data-comment-overlay] [data-mark-id="${mid}"]`).length;
+        if (!row) return { row: null, floating };
+        const k = m.getBoundingClientRect(), r = row.getBoundingClientRect();
+        return { row: row.querySelector(".board-row").dataset.id, floating, x: k.left + k.width / 2, down: k.top + k.height / 2 - r.top, inside: k.left >= r.left && k.right <= r.right && k.top >= r.top && k.bottom <= r.bottom };
+      }), [left.id, made[1].id]);
+      const [one, two] = await where();
+      assert(one.row === id && two.row === other && one.inside && two.inside && one.floating === 0 && two.floating === 0, `each mark is in its own row, none above the page: ${JSON.stringify([one, two])}`);
+      assert(Math.abs(one.x - two.x) < 0.5 && Math.abs(one.down - two.down) < 0.5, `every row draws its mark at the same place: ${JSON.stringify([one, two])}`);
+      const clear = () => line(id).evaluate((el) => { const m = el.querySelector("[data-row-comment-mark]").getBoundingClientRect(); return [...el.querySelectorAll(".board-row > span")].filter((n) => n.getClientRects().length).every((n) => n.getBoundingClientRect().right <= m.left + 6); });
+      assert(await clear(), "the row's words stop before the mark");
+      // The browser scrolls it: the row and its mark have moved together before any script could place one.
+      const moved = await main(page, B).locator(".board-scroll").evaluate((scroller, mid) => {
+        const m = document.querySelector(`[data-mark-id="${mid}"]`), row = m.closest(".board-line");
+        const before = [m.getBoundingClientRect().top, row.getBoundingClientRect().top];
+        scroller.scrollTop += 17;
+        const after = [m.getBoundingClientRect().top, row.getBoundingClientRect().top];
+        return { by: scroller.scrollTop, mark: before[0] - after[0], row: before[1] - after[1] };
+      }, left.id);
+      assert(moved.by === 17 && Math.abs(moved.mark - 17) < 0.01 && Math.abs(moved.row - 17) < 0.01, `scrolling the board moves the mark with its row, at once: ${JSON.stringify(moved)}`);
+      // Under the board's head the mark is clipped with its row.
+      const under = await main(page, B).locator(".board-scroll").evaluate(async (scroller, mid) => {
+        const m = document.querySelector(`[data-mark-id="${mid}"]`), s = scroller.getBoundingClientRect(), k = m.getBoundingClientRect();
+        scroller.scrollTop += k.top + k.height / 2 - s.top + 6;
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const now = document.querySelector(`[data-mark-id="${mid}"]`)?.getBoundingClientRect();
+        if (!now) return { drawn: false };
+        const x = now.left + now.width / 2, y = now.top + now.height / 2;
+        return { drawn: true, above: s.top - y, hit: !!document.elementFromPoint(x, y)?.closest("[data-comment-pins]"), floating: document.querySelectorAll(`[data-comment-overlay] [data-mark-id="${mid}"]`).length };
+      }, left.id);
+      assert(under.drawn && under.above > 4 && !under.hit && under.floating === 0, `a row under the board's head takes its mark under with it: ${JSON.stringify(under)}`);
+      await main(page, B).locator(".board-scroll").evaluate((s) => (s.scrollTop = 0));
+      // Its click opens the thread and leaves the ticket closed.
+      const route = page.url();
+      await mark.click();
+      await dialog.getByText(text, { exact: true }).waitFor();
+      assert(page.url() === route, `the mark opens its thread, not the row's ticket: ${page.url()}`);
+      if (process.env.SHOTS_DIR) await page.screenshot({ path: process.env.SHOTS_DIR + "/board-row-mark-1440.png" });
+      await dialog.getByRole("button", { name: "Close thread" }).click();
+      await dialog.waitFor({ state: "detached" });
+      // A phone: in the row, the row's words beside it, nothing scrolling sideways.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await eventually("at 390 the mark is in its row", async () => { const [at] = await where(); return at.row === id && at.inside && at.floating === 0; });
+      const narrow = await line(id).evaluate((el) => { const t = el.querySelector("[data-field=title]").getBoundingClientRect(), s = el.closest(".board-scroll"); return { title: t.width, sideways: Math.max(document.documentElement.scrollWidth - innerWidth, s.scrollWidth - s.clientWidth) }; });
+      assert(narrow.title > 150 && narrow.sideways <= 0 && (await clear()), `at 390 the row keeps its words beside the mark and nothing scrolls sideways: ${JSON.stringify(narrow)}`);
+      if (process.env.SHOTS_DIR) await page.screenshot({ path: process.env.SHOTS_DIR + "/board-row-mark-390.png" });
+      await mark.click();
+      const chat = page.locator("[data-comment-chat]");
+      await chat.getByText(text, { exact: true }).first().waitFor();
+      await chat.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+      const full = await chat.boundingBox();
+      assert(full.x <= 1 && full.y <= 1 && full.width >= 389 && full.height >= 800, `on a phone the mark's thread is the whole window: ${JSON.stringify(full)}`);
+      assert((await page.locator("[data-failure]").count()) === 0, "the page raised no fault");
+    } finally {
+      for (const t of [...made, ...threads().filter((t) => t.text.startsWith("Board row mark"))]) sy("threads", "resolve", "--id", t.id);
+      await context.close();
+    }
+  });
+
   await test("x_checks_rows_and_board_selected_is_emitted", async () => {
     const { page } = await board();
     const r = await ids(page);
