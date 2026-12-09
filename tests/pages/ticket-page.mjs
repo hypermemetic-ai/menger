@@ -16,7 +16,8 @@
 // tickets' marks `[data-mark=X]` (carrying `data-id`) holding — or being — the bound mark
 // `[data-slot=X][data-component=X]` for ticket-edit, ticket-actions (SURFACE-4; the page's
 // wrapper around its ticket-edit mark, STUDIO-12) and work-blockers (SURFACE-7, ticket-relations' own).
-import { bundle, push, sentCalls } from "../../scripts/ui-throwaway.mjs";
+import { bundle, playwright, push, sentCalls } from "../../scripts/ui-throwaway.mjs";
+import { browserSession } from "../../scripts/throwaway-login.mjs";
 
 export default async (ctx) => {
   const { test, assert, eventually, sleep, openPage, sy, groupsNow, fs, path, session, server, v1, ticketAt } = ctx;
@@ -556,6 +557,141 @@ export default async (ctx) => {
     } finally {
       await context.close();
     }
+  });
+
+  // The owner, of a phone's ticket page (note 540tjd3a): the family's rows ran past the column, and "make sure
+  // all elements in the tickets page fit the window". At 390 and 440 (the phone in the report) and 1440 the
+  // page is no wider than the window, and nothing inside a column of the page runs past that column — but
+  // what scrolls or clips inside itself (a code block, a table's own scroller, an ellipsized title).
+  await test("every_element_of_the_ticket_page_fits_the_window", async () => {
+    const zlib = await import("node:zlib");
+    const png = (w, h) => {
+      const chunk = (type, data) => {
+        const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+        const td = Buffer.concat([Buffer.from(type), data]);
+        const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32(td) >>> 0);
+        return Buffer.concat([len, td, crc]);
+      };
+      const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+      const raw = Buffer.alloc((w * 3 + 1) * h, 0x80); for (let y = 0; y < h; y++) raw[y * (w * 3 + 1)] = 0;
+      return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+    };
+    const long = "plexus-signin as built — the page, begin and finish, the cookie, and what the tests hold of a session that ends in a sign-in";
+    const word = "a-long-unbroken-identifier-" + "x".repeat(90);
+    const top = made(`A browser reaches a Layers service: the gate, sessions, sign-in, and what a page holds of a session ${long}`);
+    const sib = (t) => sy("tickets", "create", "--epic", top.id.split("-")[0], "--parent", top.id, "--title", t)[0].ticket;
+    sib(`the modules' interfaces, the order of the builds and where they wait for each other ${long}`);
+    sib(word);
+    const g = root();
+    const me = sy("tickets", "create", "--epic", top.id.split("-")[0], "--parent", top.id, "--title", `the sign-in page ends in a session ${long}`)[0].ticket;
+    assert(me?.id, `the ticket: ${JSON.stringify(me)}`);
+    sy("tickets", "label", "--id", me.id, "--add", "needs-you", "--add", "a-rather-long-label-for-a-phone-screen", "--add", "another-label");
+    sib(`plexus-gate: a WebSocket upgrade served as whoever a resolver answers ${long}`);
+    for (const t of [`${me.id}: ${long}`, word, `and a third child ${long}`])
+      sy("tickets", "create", "--epic", top.id.split("-")[0], "--parent", me.id, "--title", t);
+    const b64 = path.join(scratch, `fits-png-${++n}.b64`);
+    fs.writeFileSync(b64, png(1600, 40).toString("base64"));
+    const [stored] = sy("media", "put", "--ticket", me.id, "--mime", "image/png", "--data", `@${b64}`);
+    assert(stored?.type === "stored", `media put: ${JSON.stringify(stored)}`);
+    const cols = Array.from({ length: 12 }, (_, i) => `column ${i + 1}`);
+    sy("tickets", "amend", "--id", me.id, "--body", body([
+      `**Fulfils:** ${top.id} › sign-in › *The sign-in page ends in a session that a page holds for as long as its cookie does*`, "",
+      `See ${top.id}, ${g.root} and ${me.id} for the rest, and ${word} for the word.`, "",
+      `https://example.com/${"path/".repeat(30)}?query=${"q".repeat(80)}`, "",
+      "```rust", `fn main() { let a_very_long_line = ${"\"the kiln fires at cone six for twelve hours\", ".repeat(6)}; }`, "```", "",
+      `| ${cols.join(" | ")} |`, `|${cols.map(() => "---").join("|")}|`, `| ${cols.map((c) => `${c} holds a value`).join(" | ")} |`, "",
+      `![a wide picture](media:${stored.hash})`, "",
+      "- a list item that holds `" + word + "` in code", "",
+      "> a quote with " + word, "",
+      `<m-input id="fits" kind="text"><m-question>Does it fit, ${word}?</m-question></m-input>`, "",
+    ].join("\n")));
+    const shots = process.env.FITS_SHOTS;
+    /** Every overflow on the page as it stands: the page wider than the window, or an element past its column. */
+    const overflows = (page) => page.evaluate(() => {
+      const out = [];
+      const doc = document.documentElement;
+      if (doc.scrollWidth > innerWidth) out.push(`the page scrolls sideways: ${doc.scrollWidth} > ${innerWidth}`);
+      const name = (e) => e.nodeType === 3 ? `text "${e.textContent.trim().slice(0, 40)}" in ${name(e.parentElement)}` : `${e.tagName.toLowerCase()}${e.className && typeof e.className === "string" ? "." + e.className.trim().split(/\s+/).join(".") : ""}${[...e.attributes].filter((a) => a.name.startsWith("data-")).map((a) => `[${a.name}${a.value ? "=" + a.value.slice(0, 20) : ""}]`).join("")}`;
+      const tp = document.querySelector("[data-surface=ticket-page] .tp");
+      if (!tp) return ["no .tp"];
+      const pad = getComputedStyle(tp);
+      const tpBox = tp.getBoundingClientRect();
+      const inner = { left: tpBox.left + parseFloat(pad.paddingLeft), right: tpBox.right - parseFloat(pad.paddingRight) };
+      if (inner.right > innerWidth + 0.5) out.push(`the page's column ends at ${inner.right} past the window's ${innerWidth}`);
+      for (const cell of tp.querySelectorAll(":scope > .cell")) {
+        // On a phone with the details open the main cell is `display: contents`: its column is the page's.
+        const box = getComputedStyle(cell).display === "contents" ? inner : cell.getBoundingClientRect();
+        const right = Math.min(box.right, innerWidth);
+        // Inside a scroller or a clip below the cell an element may run past: it is seen through it (the
+        // scroller or the clip is measured itself).
+        const clipped = (e) => { for (let a = e.parentElement; a && a !== cell; a = a.parentElement) if (getComputedStyle(a).overflowX !== "visible") return true; return false; };
+        const walker = document.createTreeWalker(cell, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+        for (let e = walker.nextNode(); e; e = walker.nextNode()) {
+          if (e.nodeType === 3 && !e.textContent.trim()) continue;
+          if (clipped(e)) continue;
+          const st = getComputedStyle(e.nodeType === 3 ? e.parentElement : e);
+          if (st.position === "fixed" || st.visibility === "hidden") continue;
+          let r;
+          if (e.nodeType === 3) { const range = document.createRange(); range.selectNodeContents(e); r = range.getBoundingClientRect(); }
+          else r = e.getBoundingClientRect();
+          if (!r.width && !r.height) continue;
+          if (r.right > right + 1) out.push(`${name(e)} ends at ${Math.round(r.right)}, past its column's ${Math.round(right)} (${cell.className})`);
+        }
+      }
+      return out;
+    });
+    const all = [];
+    /** The page in one browser, at each width, with the details as they open and toggled. */
+    async function measure(browser, page) {
+      // The family shows two of each until asked for more: every row out, the longest among them.
+      for (const group of ["Siblings", "Children"]) {
+        const more = page.locator(`[data-family-group=${group}] button`, { hasText: "Show more" });
+        await more.waitFor({ timeout: 10_000 });
+        await more.click();
+      }
+      for (const [width, height] of [[390, 844], [440, 956], [1440, 900]]) {
+        await page.setViewportSize({ width, height });
+        const drawn = () => page.evaluate(() => ({
+          children: document.querySelectorAll("[data-ticket-family] [data-family-group=Children] a").length,
+          image: [...document.querySelectorAll("[data-surface=ticket-body] img")].map((i) => i.complete && i.naturalWidth).join(","),
+        }));
+        await eventually(`${browser} ${width}: the family's children and the body's image drawn`, async () => {
+          const d = await drawn();
+          return d.children === 3 && d.image === "1600";
+        }, 10_000).catch(async (e) => { throw new Error(`${e.message}: ${JSON.stringify(await drawn())}`); });
+        for (const details of ["as opened", "toggled"]) {
+          if (details === "toggled") await page.locator("[data-side-hide]").click();
+          await sleep(300);
+          if (shots) await page.screenshot({ path: path.join(shots, `ticket-page-${browser}-${width}-${details.replace(" ", "-")}.png`), fullPage: true });
+          all.push(...(await overflows(page)).slice(0, 30).map((f) => `${browser} ${width}px, details ${details}: ${f}`));
+          // With the details out, a revision's diff opened wide fits too.
+          if (await page.locator("[data-side-hide]").getAttribute("aria-expanded") !== "true") continue;
+          const r = page.locator("[data-surface=ticket-revisions]");
+          await r.locator("li[data-id]").first().click({ timeout: 5000 });
+          await eventually(`${browser} ${width}: the diff is open`, async () => (await r.getAttribute("data-open")) === "true");
+          await sleep(300);
+          if (shots) await page.screenshot({ path: path.join(shots, `ticket-page-${browser}-${width}-diff.png`), fullPage: true });
+          all.push(...(await overflows(page)).slice(0, 30).map((f) => `${browser} ${width}px, a revision open: ${f}`));
+          await r.locator("[data-close]").click({ timeout: 2000 });
+          await eventually(`${browser} ${width}: the diff closed`, async () => (await r.getAttribute("data-open")) === "false");
+        }
+        await page.locator("[data-side-hide]").click();
+      }
+    }
+    // Chromium, the runner's; and Firefox, which sizes a grid's implicit column to what a row holds unbroken
+    // (as Safari does on the owner's phone) — where the family's rows ran past.
+    const chrome = await open(me.id);
+    try { await measure("chromium", chrome.page); } finally { await chrome.context.close(); }
+    const fox = await (await playwright()).firefox.launch();
+    try {
+      const context = await fox.newContext({ viewport: { width: 1440, height: 900 } });
+      await context.addCookies((await browserSession(server.origin, "owner")).cookies);
+      const page = await context.newPage();
+      await page.goto(`${server.origin}/app/${ROUTE}${me.id}`);
+      await eventually(`firefox: #/ticket/${me.id} draws its head`, async () => (await text(page.locator("[data-surface=ticket-head] [data-field=title]"))).length > 0, 20_000);
+      await measure("firefox", page);
+    } finally { await fox.close(); }
+    assert(all.length === 0, `${all.length} overflow:\n  ${all.join("\n  ")}`);
   });
 
   await test("a_missing_ticket_says_so", async () => {

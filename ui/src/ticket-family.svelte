@@ -90,7 +90,9 @@
 <style>
   .family { display:grid; gap:6px; margin:12px 0 0; padding:10px 0 0; border-top:1px solid var(--line); color:var(--ink); font:12px/1.45 var(--sans); }
   .line { display:grid; grid-template-columns:8ch minmax(0,1fr); align-items:baseline; gap:8px; }
-  .items { display:grid; gap:3px; min-width:0; }
+  /* One column held to the line's width: an implicit `auto` one grows to a row's unbroken title in
+     Safari and Firefox, and every row ran past the page (the owner's phone, note 540tjd3a). */
+  .items { display:grid; grid-template-columns:minmax(0,1fr); gap:3px; min-width:0; }
   .label,.empty { color:var(--muted); }
   .line a { display:flex; align-items:baseline; min-width:0; gap:7px; width:fit-content; max-width:100%; color:inherit; text-decoration:none; }
   .line a b { flex:none; font:500 11px/1.4 var(--font-text); color:var(--accent); }
