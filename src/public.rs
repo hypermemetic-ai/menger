@@ -12,7 +12,8 @@
 //!   not public or is not there, goes to the sign-in page: one answer.
 //! - Its files are under its own address (`…/media/<hash>`), each request
 //!   asking all of it again: the thing is public, the file is attached to
-//!   it, its words name the file. A browser asks before it uses its copy.
+//!   it, its words name the file — or, a note's, its slot's props do (what
+//!   the slot's component draws). A browser asks before it uses its copy.
 //! - A link's preview is a picture of the slot ([`crate::preview`]); on the page the
 //!   slot is live, and the page answers its calls for its own note alone.
 //! - With no script, markdown is drawn by [`render`]: no HTML of the writer's, no address but
@@ -123,7 +124,7 @@ async fn page(s: PublicServe, kind: Kind, id: String, app: String, query: HashMa
         Kind::Note => format!("/n/{id}"),
         Kind::Ticket => format!("/t/{id}"),
     };
-    let files = files(&s, kind, &id, &read).await;
+    let files = files(&s, kind, &read, slot_props(&s, kind, &id).await.as_deref()).await;
     let picture = match kind {
         Kind::Note => current_picture(&s, &id).await.map(|p| format!("{base}/picture.png?v={}", p.key)),
         Kind::Ticket => None,
@@ -191,17 +192,18 @@ fn without_login(html: &str) -> String {
 async fn data(s: PublicServe, kind: Kind, id: String, headers: HeaderMap) -> Response {
     let id = id.to_ascii_lowercase();
     let Some((_, read)) = shared(&s, kind, &id).await else { return gone() };
-    let files: std::collections::BTreeMap<String, serde_json::Value> = files(&s, kind, &id, &read)
+    let fill = match kind {
+        Kind::Note => s.seam.read_slot(&id).await.ok().flatten(),
+        Kind::Ticket => None,
+    };
+    let files: std::collections::BTreeMap<String, serde_json::Value> = files(&s, kind, &read, fill.as_ref().map(|(_, props)| props.as_str()))
         .await
         .into_iter()
         .map(|(h, i)| (h.clone(), serde_json::json!({ "type": "info", "hash": h, "mime": i.mime, "bytes": i.bytes, "width": i.width, "height": i.height, "kind": i.kind, "name": i.name })))
         .collect();
-    let slot = match kind {
-        Kind::Note => s.seam.read_slot(&id).await.ok().flatten().map(|(f, props)| {
-            serde_json::json!({ "component": f.component, "version": f.version, "props": serde_json::from_str::<serde_json::Value>(&props).unwrap_or_default() })
-        }),
-        Kind::Ticket => None,
-    };
+    let slot = fill.map(|(f, props)| {
+        serde_json::json!({ "component": f.component, "version": f.version, "props": serde_json::from_str::<serde_json::Value>(&props).unwrap_or_default() })
+    });
     // Asked once more, last: one made private while this was read is not answered.
     if !matches!(s.shares.get(kind, &id), Ok(Some(_))) {
         return gone();
@@ -266,7 +268,8 @@ async fn ticket_media(State(s): State<PublicServe>, Path((uid, hash)): Path<(Str
 async fn file(s: PublicServe, kind: Kind, id: String, hash: String, method: Method, headers: HeaderMap) -> Response {
     let (id, hash) = (id.to_ascii_lowercase(), hash.to_ascii_lowercase());
     let Some((share, read)) = shared(&s, kind, &id).await else { return gone() };
-    let Some(info) = attached(&s, kind, &read, &hash).await else { return gone() };
+    let names = names(&read.body, slot_props(&s, kind, &id).await.as_deref());
+    let Some(info) = attached(&s, kind, &read, &names, &hash).await else { return gone() };
     let tag = format!("\"{hash}\"");
     if headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()).is_some_and(|v| v.split(',').any(|t| t.trim().trim_start_matches("W/") == tag)) {
         return (StatusCode::NOT_MODIFIED, [(header::ETAG, tag.as_str()), (header::CACHE_CONTROL, ASK_AGAIN)]).into_response();
@@ -282,9 +285,9 @@ async fn file(s: PublicServe, kind: Kind, id: String, hash: String, method: Meth
 /// A copy may be kept by the browser alone, and is asked about before each use.
 const ASK_AGAIN: &str = "private, no-cache";
 
-/// The file, when the thing's words name it and it is attached to the thing.
-async fn attached(s: &PublicServe, kind: Kind, read: &Read, hash: &str) -> Option<MediaInfo> {
-    if !named(&read.body).contains(hash) {
+/// The file, when the thing names it ([`names`]) and it is attached to the thing.
+async fn attached(s: &PublicServe, kind: Kind, read: &Read, names: &BTreeSet<String>, hash: &str) -> Option<MediaInfo> {
+    if !names.contains(hash) {
         return None;
     }
     let kept = s.media.store.kept(hash).await.ok()?;
@@ -304,12 +307,43 @@ async fn attached(s: &PublicServe, kind: Kind, read: &Read, hash: &str) -> Optio
     None
 }
 
-async fn files(s: &PublicServe, kind: Kind, _id: &str, read: &Read) -> HashMap<String, MediaInfo> {
+async fn files(s: &PublicServe, kind: Kind, read: &Read, props: Option<&str>) -> HashMap<String, MediaInfo> {
     let mut out = HashMap::new();
-    for hash in named(&read.body) {
-        if let Some(info) = attached(s, kind, read, &hash).await {
-            out.insert(hash, info);
+    let names = names(&read.body, props);
+    for hash in &names {
+        if let Some(info) = attached(s, kind, read, &names, hash).await {
+            out.insert(hash.clone(), info);
         }
+    }
+    out
+}
+
+/// A note's slot's props, as JSON text; a ticket has no slot.
+async fn slot_props(s: &PublicServe, kind: Kind, id: &str) -> Option<String> {
+    match kind {
+        Kind::Note => s.seam.read_slot(id).await.ok().flatten().map(|(_, props)| props),
+        Kind::Ticket => None,
+    }
+}
+
+/// What a thing names: its words' files, and (NOTES-24) its slot's props' — every string in them that is a
+/// hash (64 hex) or names one as words do. Naming is not enough: a file is served only when it is attached
+/// to the thing too ([`attached`]).
+pub fn names(body: &str, props: Option<&str>) -> BTreeSet<String> {
+    fn walk(v: &serde_json::Value, out: &mut BTreeSet<String>) {
+        match v {
+            serde_json::Value::String(t) if t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                out.insert(t.to_ascii_lowercase());
+            }
+            serde_json::Value::String(t) => out.extend(named(t)),
+            serde_json::Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            serde_json::Value::Object(o) => o.values().for_each(|x| walk(x, out)),
+            _ => {}
+        }
+    }
+    let mut out = named(body);
+    if let Some(v) = props.and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok()) {
+        walk(&v, &mut out);
     }
     out
 }
@@ -576,6 +610,16 @@ mod tests {
         assert!(h.contains("alt=\"x&quot; onerror=&quot;y() a") && !h.contains("\" onerror"), "{h}");
         assert_eq!(named(&body).len(), 3);
         assert!(named("media:é media:12").is_empty());
+    }
+
+    #[test]
+    fn a_notes_slot_props_name_its_files_too() {
+        let (a, b, c, d) = ("a".repeat(64), "B".repeat(64), "c".repeat(64), "d".repeat(64));
+        let props = format!(r#"{{"items":[{{"hash":"{a}","n":1}},{{"hash":"{b}"}}],"note":"see ![x](media:{c})","short":"{}","long":["{d}x"]}}"#, &d[..63]);
+        let n = names(&format!("![w](media:{d})"), Some(&props));
+        assert_eq!(n, BTreeSet::from([a.clone(), b.to_ascii_lowercase(), c.clone(), d.clone()]));
+        assert_eq!(names("words", Some(&props)).len(), 3, "one hex short of a hash, or one past, is none");
+        assert!(names("words", Some("not json")).is_empty() && names("words", None).is_empty());
     }
 
     #[test]
