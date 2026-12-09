@@ -256,6 +256,10 @@
   .grip.se::after { content:""; position:absolute; right:5px; bottom:5px; width:6px; height:6px; border-right:2px solid var(--muted); border-bottom:2px solid var(--muted); }
   .chat footer { flex:none; display:flex; align-items:flex-end; gap:6px; padding:8px 10px; border-top:1px solid var(--line); }
   .chat[data-phone] footer { padding-bottom:max(8px, env(safe-area-inset-bottom)); }
+  /* In a phone's window (a phone on its side is wider than 760 px, so the pill's own phone rule misses it) the
+     field and its buttons are a thumb's size, 44 px, as they were before the shared composer. */
+  .chat[data-phone] footer :global([data-comment-composer] :is(.file, .post)) { width:44px; height:44px; }
+  .chat[data-phone] footer :global([data-comment-composer] textarea) { min-height:44px; padding-block:10px; font-size:16px; }
   .chat .media { flex:none; margin:0; padding:6px 12px; font:12px/1.4 var(--font-text); color:var(--muted); border-top:1px solid var(--line); overflow-wrap:anywhere; }
   .chat .media[data-chat-unsent] { color:var(--ink); }
   .chat .media .bar { display:block; height:2px; margin-top:4px; background:var(--ink); animation:chat-sending var(--m-page) var(--e-move) infinite alternate; transform-origin:left; }
