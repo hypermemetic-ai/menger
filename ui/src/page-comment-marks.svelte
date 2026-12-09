@@ -15,9 +15,11 @@
 </script>
 <script>
   import Source from "./comment-source.svelte";
-  import {bus,markdown} from "plexus-ui/host";
-  import {mediaLinks} from "./body-blocks.svelte";
-  import Files,{commentUploads,fileEvents,appendFile} from "./comment-files.svelte";
+  import {bus} from "plexus-ui/host";
+  import {commentUploads,fileEvents,appendFile} from "./comment-files.svelte";
+  import Composer from "./comment-composer.svelte";
+  import Words from "./comment-words.svelte";
+  import PillTable from "./ticket-pills.svelte";
   import {threadPage,passageKey,dragPin,headerOrigin,pinMotion,frameMotion} from "./comment-pin.svelte";
   let {enabled=true}=$props();
   const b=bus();
@@ -121,6 +123,17 @@
       revision++;
     }catch(e){issue=e.message;}
   }
+  // The conversation reads from its newest message, and a reader who scrolled up is left there.
+  function followNewest(list){
+    let following=true;
+    const bottom=()=>{if(following)list.scrollTop=list.scrollHeight;};
+    const onScroll=()=>{following=list.scrollHeight-list.clientHeight-list.scrollTop<24;};
+    const layout=new ResizeObserver(bottom);
+    for(const n of [list,...list.children])layout.observe(n);
+    list.addEventListener("scroll",onScroll);bottom();
+    return {update(){following=true;requestAnimationFrame(()=>{for(const n of list.children)layout.observe(n);bottom();});},
+      destroy(){layout.disconnect();list.removeEventListener("scroll",onScroll);}};
+  }
   function panelDrag(node){
     function position(p){if(p)panelAt=p;}
     return dragPin(node,{
@@ -171,31 +184,45 @@
 </div>
 {#if discussion}
   {#key discussion}
-  <section class="discussion" data-floating={panelAt ? "" : undefined} in:pinMotion|global={origin} out:frameMotion|global
+  <PillTable/>
+  <section class="discussion" data-floating={panelAt ? "" : undefined} in:pinMotion|global={origin} out:frameMotion|global use:fileEvents={addFiles}
     style:--x={(panelAt?.x ?? origin?.x ?? innerWidth-372)+"px"} style:--y={(panelAt?.y ?? origin?.y ?? 12)+"px"} role="dialog" aria-label="Comment thread" data-page-thread>
-    <header use:panelDrag tabindex="0" role="group" aria-label="Move comment thread with Alt and arrow keys"><strong>Comment thread</strong><a class="thread-link" href={threadPage(selection?.note ? passageKey(selection.note,selection.thread) : discussion)}>Open in Threads</a><button type="button" onclick={close} aria-label="Close thread">×</button></header>
+    <header use:panelDrag tabindex="0" role="group" aria-label="Move comment thread with Alt and arrow keys"><strong>Comment thread</strong><a class="thread-link" href={threadPage(selection?.note ? passageKey(selection.note,selection.thread) : discussion)}>Open in Threads</a>{#if current}<button type="button" class="word" disabled={busy} onclick={()=>send(true)}>Resolve</button>{/if}<button type="button" onclick={close} aria-label="Close thread">×</button></header>
+    <div class="talk" data-thread-talk use:followNewest={messages.length+":"+!!current}>
+      {#if current}
+        <div class="source"><Source anchor={current.anchor} quote={current.quote ?? ""}/></div>
+        <article><small>{current.by}</small><Words text={current.text}/></article>
+        {#each messages as m}<article><small>{m.by}</small><Words text={m.text}/></article>{/each}
+      {/if}
+      {#if issue}<p role="alert">{issue}</p>{/if}
+    </div>
     {#if current}
-      <Source anchor={current.anchor} quote={current.quote ?? ""}/>
-      <article><small>{current.by}</small><div>{@html markdown(mediaLinks(current.text))}</div></article>
-      {#each messages as m}<article><small>{m.by}</small><div>{@html markdown(mediaLinks(m.text))}</div></article>{/each}
-      <form use:fileEvents={addFiles} onsubmit={e=>{e.preventDefault();send();}}>
-        <textarea bind:value={writing} rows="2" aria-label="Reply"></textarea><Files choose={addFiles}/>
-        <button disabled={busy || uploads.sending.has(discussion) || !writing.trim()}>Reply</button>
-        <button type="button" disabled={busy} onclick={()=>send(true)}>Resolve</button>
-      </form>
-      {#if uploads.errors.has(discussion)}<p role="alert">{uploads.errors.get(discussion)}</p>{/if}
+      <footer>
+        <Composer autofocus={false} fieldLabel="Reply" submitLabel="Send reply" placeholder="Reply, then Enter"
+          value={writing} edit={text=>writing=text} send={()=>send()} choose={addFiles}
+          disabled={busy} sending={uploads.sending.get(discussion) ?? ""} issue={uploads.errors.get(discussion) ?? ""}/>
+      </footer>
     {/if}
-    {#if issue}<p role="alert">{issue}</p>{/if}
   </section>
   {/key}
 {:else if issue}<p class="pin-error" role="alert">{issue}</p>
 {/if}
 <style>
-  .discussion { --x:8px;--y:8px;position:fixed;z-index:55;left:clamp(8px,var(--x),calc(100vw - var(--w) - 8px));top:clamp(8px,var(--y),calc(100dvh - var(--h) - 8px));--w:min(360px,calc(100vw - 16px));--h:min(420px,75dvh);width:var(--w);height:var(--h);box-sizing:border-box;overflow:auto;overflow-wrap:anywhere;padding:12px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 4px 18px var(--shadow); }
-  header,form {display:flex;align-items:center;gap:6px;} header {justify-content:space-between;cursor:grab;touch-action:none;user-select:none;} form {flex-wrap:wrap;}
-  textarea {box-sizing:border-box;width:100%;} article {padding:8px 0;} article :global(img){max-width:100%;height:auto;}
+  /* A header, the conversation scrolling under it, and the reply field at its foot: the field and the
+     header stay in view however long the conversation or its source is (threads qbd4fcw9, bqpvd312). */
+  .discussion { --x:8px;--y:8px;position:fixed;z-index:55;left:clamp(8px,var(--x),calc(100vw - var(--w) - 8px));top:clamp(8px,var(--y),calc(100dvh - var(--h) - 8px));--w:min(380px,calc(100vw - 16px));--h:min(520px,80dvh);width:var(--w);height:var(--h);box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;white-space:normal;text-align:start;font:14px/1.45 var(--font-text);background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 4px 18px var(--shadow); }
+  header {flex:none;display:flex;align-items:center;gap:6px;padding:8px 8px 8px 12px;border-bottom:1px solid var(--line);cursor:grab;touch-action:none;user-select:none;}
+  header strong {flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+  header button {flex:none;min-width:28px;height:28px;padding:0 6px;font:15px/1 var(--font-text);color:var(--muted);background:none;border:1px solid transparent;border-radius:var(--radius-sm);cursor:pointer;}
+  header button.word {font-size:12px;}
+  header button:hover, header button:global([data-sheet~=hover]) {border-color:var(--line);color:var(--ink);}
+  .talk {flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:10px 12px;overflow-wrap:anywhere;}
+  .source {margin-bottom:6px;}
+  article {padding:8px 0;min-width:0;border-top:1px solid var(--line);} article:first-of-type {border-top:0;padding-top:0;}
+  article small {display:block;font:11px/1.4 var(--mono);color:var(--muted);margin-bottom:2px;}
+  footer {flex:none;padding:8px 10px;padding-bottom:max(8px,env(safe-area-inset-bottom));border-top:1px solid var(--line);}
 
-  .thread-link {font-size:13px;color:var(--accent);margin-left:auto;}
+  .thread-link {flex:none;font-size:13px;color:var(--accent);}
   [data-page-comment-mark] { position:fixed;z-index:45;width:26px;height:26px;touch-action:none;user-select:none;transform:translate(-50%,-50%);display:grid;place-items:center;border-radius:50%; }
   [data-page-comment-mark]::after { content:"";width:11px;height:9px;border-radius:5px 5px 5px 1px;background:var(--accent);border:2px solid var(--card);box-shadow:0 0 0 1px var(--ink); }
   a:focus-visible, a:global([data-sheet~=focus]) { outline:2px solid var(--focus); }
@@ -203,7 +230,9 @@
   @media (hover:hover) {[data-page-comment-mark]:hover::after, [data-page-comment-mark]:global([data-sheet~=hover])::after {transform:scale(1.17);}}
   @media (prefers-reduced-motion:reduce) {[data-page-comment-mark]::after {transition:none;}}
   @media (max-width:760px), (max-height:520px) {
-    .discussion:not([data-floating]) {inset:0;width:100%;height:100dvh;}
+    .discussion:not([data-floating]) {inset:0;width:100%;height:100dvh;border:0;border-radius:0;font-size:16px;}
+    .discussion:not([data-floating]) header {padding-top:max(8px,env(safe-area-inset-top));}
+    header button {min-width:44px;height:44px;font-size:20px;} header button.word {font-size:13px;}
     .discussion[data-floating] {--w:min(390px,84vw);--h:min(640px,75dvh);}
   }
   .pin-error {position:fixed;z-index:56;bottom:8px;left:8px;background:var(--card);color:var(--ink);padding:6px;}

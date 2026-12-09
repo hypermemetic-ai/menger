@@ -351,8 +351,17 @@ export default async (ctx) => {
       await field.press("Enter");
       assert(await page.evaluate(()=>window.commentHeld.every(([,d])=>!d.includes('"threads.create"'))),"upload-in-flight Enter posts nothing");
       await page.evaluate(()=>releaseComment("media.put"));
-      await eventually("pasted image is in the draft",async()=>/!\[paste\]\(media:[0-9a-f]{64}\)/.test(await field.inputValue()));
-      const text=(await field.inputValue()).trim();
+      // The owner (thread qbd4fcw9): the pasted picture is a preview above the field, and its media: text is not shown.
+      const attached=composer.locator("[data-comment-attached]");
+      await eventually("pasted image is previewed above the field",async()=>(await attached.count())===1);
+      assert(await field.inputValue()==="First line\nSecond line","the field shows the words alone, no media: link");
+      const hash=await attached.getAttribute("data-comment-attached");
+      assert((await attached.boundingBox()).y+(await attached.boundingBox()).height<=(await field.boundingBox()).y+1,"the preview is above the field");
+      assert(await attached.locator("img").evaluate(img=>img.complete && img.naturalWidth>0),"the preview draws the stored picture");
+      const text="First line\nSecond line\n\n![paste](media:"+hash+")";
+      await field.press("Control+Enter");
+      assert(await field.inputValue()==="First line\nSecond line\n","Ctrl+Enter makes a new line and sends nothing");
+      await field.press("Backspace");
       if(width===390)await post.click();else await field.press("Enter");
       await eventually("post request held",()=>page.evaluate(()=>commentHeld.some(([,d])=>d.includes('"threads.create"'))));
       assert(await post.isDisabled(),"a pending send disables the pointer action");
@@ -405,7 +414,7 @@ export default async (ctx) => {
       await pin.click();
       const dialog=page.getByRole("dialog",{name:"Comment thread"});await dialog.getByText(text,{exact:true}).waitFor();
       await dialog.getByRole("textbox",{name:"Reply"}).fill("Returned to this thread");
-      await dialog.getByRole("button",{name:"Reply",exact:true}).click();
+      await dialog.getByRole("button",{name:"Send reply",exact:true}).click();
       await dialog.getByText("Returned to this thread",{exact:true}).waitFor();
       const threadId=href.split("discussion=")[1];
       assert(sy("threads","get","--id",threadId).some(e=>e.message?.text==="Returned to this thread"),"a reply persists under the same server thread");
