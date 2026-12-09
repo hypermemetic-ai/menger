@@ -1,5 +1,8 @@
 // The directory reads the same thread opened on its source page.
-export default async ({ test, assert, eventually, sy, openPage }) => {
+import { makeKey, writeSession } from "../../scripts/throwaway-login.mjs";
+import { synapse } from "../../scripts/ui-throwaway.mjs";
+
+export default async ({ test, assert, eventually, sy, openPage, server, path, fs }) => {
   const make = (text) => sy("threads","create","--anchor.route","#/board?directory=check","--anchor.path","body",
     "--anchor.fx","0.2","--anchor.fy","0.2","--text",text).find(e=>e.thread).thread;
   await test("page_pin_moves_independently_and_opens_in_place",async()=>{
@@ -239,5 +242,74 @@ export default async ({ test, assert, eventually, sy, openPage }) => {
       assert(fieldBox.y+fieldBox.height<=box.y+box.height,"the field is inside the panel after sending");
       if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/discussion-sent-"+width+".png"});
     } finally {sy("threads","resolve","--id",thread.id);await context.close();}
+  });
+  // The owner, 2026-12-08 (canvas chat ff5b9bdb on note 540tjd3a): "threads should be organized by last response,
+  // and should have a marker when there is a message the user hasn't read". Ordered by each conversation's newest
+  // message; unread is kept per browser and principal, from the first time Threads is opened there.
+  await test("threads_are_ordered_by_their_last_message_and_mark_what_the_reader_has_not_seen",async()=>{
+    const otherKey=path.join(server.work,"threads-other.key"), otherSession=path.join(server.work,"threads-other.session");
+    sy("members","grant","--principal",makeKey(otherKey),"--scope","*","--role","editor");
+    await writeSession(`ws://127.0.0.1:${server.ws}`,otherKey,otherSession,"scribe");
+    const other=(...a)=>synapse(server,otherSession,...a);
+    const older=make("Order fixture: the older page thread");
+    const note=sy("notes","create","--title","Order fixture note","--body","A note with a canvas comment.").find(e=>e.note).note.id;
+    sy("notes","props","--id",note,"--patch",JSON.stringify({"menger.canvas":{frames:[]}}));
+    const pin="order-check";
+    const canvasPatch=(value)=>{const file=path.join(server.work,"threads-order.json");fs.writeFileSync(file,JSON.stringify(value));sy("threads","canvas","--id",note,"--patch","@"+file);};
+    canvasPatch({["menger.comment."+pin]:{x:40,y:40,text:"Order fixture: the canvas comment",by:"Reviewer",at:Date.now()}});
+    const {context,page}=await openPage("#/threads",{signedIn:true});
+    try {
+      const directory=page.locator("[data-surface=threads-page]");
+      await directory.getByRole("searchbox").fill("Order fixture");
+      const ids=()=>directory.locator("li[data-thread-id]").evaluateAll(els=>els.map(e=>e.dataset.threadId));
+      const canvasId=async()=>(await ids()).find(id=>id.includes(pin));
+      const unread=id=>directory.locator(`li[data-thread-id="${id}"][data-unread]`);
+      await eventually("both fixtures listed",async()=>(await ids()).length===2);
+      const cid=await canvasId();
+      assert(cid && cid.startsWith(note),"the canvas comment's row: "+JSON.stringify(await ids()));
+      assert(JSON.stringify(await ids())===JSON.stringify([cid,older.id]),"newest first before any response: "+JSON.stringify(await ids()));
+      assert(await directory.locator("li[data-unread]").count()===0,"what was there before this browser opened Threads is not marked");
+      // Another reader answers the older thread: it rises to the top and is marked unread.
+      await page.waitForTimeout(20);
+      assert(other("threads","reply","--id",older.id,"--text","Order fixture: an answer from someone else").some(e=>e.type==="message"),"the other reader's reply");
+      await eventually("the answered thread is first",async()=>(await ids())[0]===older.id);
+      await unread(older.id).waitFor();
+      assert(await unread(older.id).locator("[data-unread-marker]").isVisible(),"the marker is drawn");
+      assert(/^last reply \S/.test(await unread(older.id).locator("[data-last-by]").innerText()),"the row says who answered last");
+      assert((await directory.locator(".count").innerText()).includes("1 unread"),"the count says how many are unread");
+      // A response in the canvas comment, from someone else: that one is first now, and unread too.
+      canvasPatch({["menger.reply."+pin+".r1"]:{text:"Order fixture: a canvas answer",by:"Reviewer",at:Date.now()+5}});
+      await eventually("the canvas comment rises",async()=>(await ids())[0]===cid);
+      await unread(cid).waitFor();
+      if(process.env.SHOTS_DIR)for(const width of [1440,390]){await page.setViewportSize({width,height:844});await page.waitForTimeout(500);await page.screenshot({path:process.env.SHOTS_DIR+"/threads-unread-"+width+".png"});}
+      await page.setViewportSize({width:1440,height:900});
+      // Opening one reads it; the other stays unread, through a reload.
+      await directory.locator(`li[data-thread-id="${cid}"] a`).click();
+      await page.locator("[data-thread-conversation] article").getByText("Order fixture: a canvas answer").waitFor();
+      await page.getByRole("button",{name:"Back to Threads"}).click();
+      await directory.locator(`li[data-thread-id="${cid}"]`).waitFor();
+      assert(await unread(cid).count()===0 && await unread(older.id).count()===1,"opened is read; the other is still unread");
+      await page.reload();
+      await directory.getByRole("searchbox").fill("Order fixture");
+      await eventually("after a reload the order holds",async()=>JSON.stringify(await ids())===JSON.stringify([cid,older.id]));
+      await unread(older.id).waitFor();
+      assert(await unread(cid).count()===0,"what was read stays read after a reload");
+      // The reader's own response neither marks it nor leaves it marked.
+      await directory.locator(`li[data-thread-id="${older.id}"] a`).click();
+      const conversation=page.locator("[data-thread-conversation]");
+      await conversation.getByRole("textbox",{name:"Reply"}).fill("Order fixture: my own answer");
+      await conversation.getByRole("textbox",{name:"Reply"}).press("Enter");
+      await conversation.locator("article").getByText("Order fixture: my own answer").waitFor();
+      await conversation.getByRole("button",{name:"Back to Threads"}).click();
+      await eventually("my answer puts it first, unmarked",async()=>(await ids())[0]===older.id && await unread(older.id).count()===0);
+      const stored=await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith("menger.threads.seen.")));
+      assert(stored.length===1,"read state is kept per principal in this browser: "+JSON.stringify(stored));
+      // Keeping what was read never loops (an earlier draft wrote it on every run of its own effect).
+      assert(await page.locator("[data-failure]").count()===0,"the page raised no fault");
+    } finally {
+      sy("threads","resolve","--id",older.id);
+      sy("notes","delete","--id",note);
+      await context.close();
+    }
   });
 };

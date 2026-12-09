@@ -1,6 +1,31 @@
-<!-- Conversations stay in Threads. Each transcript links back to its original source. -->
+<!-- Conversations stay in Threads. Each transcript links back to its original source.
+     The owner, 2026-12-08 (canvas chat ff5b9bdb on note 540tjd3a): "threads should be organized by last
+     response, and should have a marker when there is a message the user hasn't read". The list is ordered by
+     each conversation's newest message, newest first. What this reader has seen is kept in this browser
+     (localStorage, per signed-in principal and thread: the server keeps no read state yet), from the first
+     time this browser opens Threads; a conversation whose newest message is later than that, and not the
+     reader's own, is marked unread until it is opened. -->
 <script module>
-  export const uses = ["threads.list", "threads.watch", "notes.list", "notes.watch", "notes.threads", "notes.slot"];
+  export const uses = ["threads.list", "threads.watch", "threads.get", "notes.list", "notes.watch", "notes.threads", "notes.slot", "members.mine"];
+  const SEEN = "menger.threads.seen.";
+  /** What this browser has seen of a principal's threads: `since`, when it began keeping, and per thread the newest
+   *  message's time when it was last open. */
+  export function readSeen(principal) {
+    try {
+      const kept = JSON.parse(localStorage.getItem(SEEN+principal));
+      if (Number.isFinite(kept?.since) && kept.seen && typeof kept.seen === "object") return kept;
+    } catch { /* Storage can be unavailable. */ }
+    return null;
+  }
+  export function writeSeen(principal, kept) {
+    try { localStorage.setItem(SEEN+principal, JSON.stringify(kept)); } catch { /* Private storage. */ }
+  }
+  /** Whether a conversation's newest message is one this reader has not seen. */
+  export function unread(kept, me, id, last) {
+    if (!kept || !last?.at) return false;
+    if ((last.principal && last.principal === me.principal) || (last.by && last.by === me.name)) return false;
+    return last.at > Math.max(kept.since, kept.seen[id] ?? 0);
+  }
   function place(thread) {
     const route = thread.anchor.route.split("?")[0];
     if (route === "#/") return "Notes";
@@ -18,6 +43,8 @@
   import Conversation from "./thread-conversation.svelte";
   import { listFlow } from "./motion-watch.svelte";
   import { noteDiscussionIndex, rowsOf, discussionHref } from "./note-discussion-index.svelte";
+  import { untrack } from "svelte";
+  import { SvelteMap } from "svelte/reactivity";
   const b=bus();
   const getSelection=()=>new URLSearchParams(location.hash.split("?")[1]??"").get("thread")??"";
   let selected=$state(getSelection()),railHidden=$state(true),listPane=$state(),returnFocus="";
@@ -90,7 +117,61 @@
   let rows=$state.raw([]), loading=$state(true), issue=$state(""), query=$state("");
   let revision=$state(0);
   const notes=noteDiscussionIndex(b);
-  const all=$derived([...rows,...notes.rows.map(t=>({id:t.key,by:t.by,text:t.question,at:t.time,place:t.place,href:t.href,kind:t.kind}))].sort((a,b)=>(b.at??0)-(a.at??0) || a.id.localeCompare(b.id)));
+  // The newest message of each page discussion (threads.list carries only the opening one): read with
+  // threads.get once per thread, and again when threads.watch says it changed.
+  const latest=new SvelteMap(), stale=new Set(), asking=new Set();
+  function readLatest(){
+    for(const t of rows){
+      if(asking.size>=4)break;
+      if(asking.has(t.id) || (latest.has(t.id) && !stale.has(t.id)))continue;
+      const id=t.id;asking.add(id);stale.delete(id);
+      b.call("threads.get",{id}).then(rowsOf).then(events=>{
+        const last=events.filter(e=>e.type==="message").map(e=>e.message).at(-1);
+        latest.set(id,last ? {at:last.at,by:last.by} : null);
+      }).catch(()=>{}).finally(()=>{asking.delete(id);readLatest();});
+    }
+  }
+  $effect(()=>{void rows;untrack(readLatest);});
+  const all=$derived([...rows.map(t=>({...t,last:latest.get(t.id) ?? {at:t.at,by:t.by}})),
+    ...notes.rows.map(t=>({id:t.key,by:t.by,text:t.question,at:t.time,last:t.last ?? {at:t.time,by:t.by},place:t.place,href:t.href,kind:t.kind}))]
+    .sort((a,b)=>(b.last.at??0)-(a.last.at??0) || a.id.localeCompare(b.id)));
+  // Who reads, and what this browser has seen of it (see the head of this file).
+  let me=$state({name:"",principal:""}), kept=$state.raw(null);
+  $effect(()=>{
+    let active=true;
+    b.call("members.mine",{}).then(answer=>{
+      if(!active)return;
+      const mine=rowsOf(answer).find(e=>e.admin_everywhere!=null || e.principal);
+      if(!mine?.principal)return;
+      me={name:mine.name || "",principal:mine.principal};
+      kept=readSeen(mine.principal);
+      if(!kept){kept={since:Date.now(),seen:{}};writeSeen(mine.principal,kept);}
+    }).catch(()=>{});
+    return ()=>{active=false;};
+  });
+  $effect(()=>{
+    const principal=me.principal;
+    if(!principal)return;
+    const other=e=>{if(e.key===SEEN+principal)kept=readSeen(principal) ?? kept;};
+    window.addEventListener("storage",other);
+    return ()=>window.removeEventListener("storage",other);
+  });
+  // Opened is read: the open conversation's newest message is seen, and stays seen as more arrive in it.
+  $effect(()=>{
+    const id=selected, at=all.find(t=>t.id===id)?.last?.at, principal=me.principal;
+    if(!id || !at || !principal)return;
+    untrack(()=>{
+      if(!kept)return;
+      // Another tab may have written since: build on what is stored. Nothing is written (and `kept` is left
+      // alone, so this effect does not run again) when it is already seen.
+      const fresh=readSeen(principal) ?? kept;
+      if((fresh.seen[id] ?? 0)>=at)return;
+      kept={...fresh,seen:{...fresh.seen,[id]:at}};
+      writeSeen(me.principal,kept);
+    });
+  });
+  const isUnread=t=>t.id!==selected && unread(kept,me,t.id,t.last);
+  const unreadCount=$derived(all.filter(isUnread).length);
   const pending=$derived(loading || notes.loading);
   const problem=$derived(issue || notes.issue);
   const found=$derived(all.filter(t=>{
@@ -137,6 +218,8 @@
     }
     function reload(){requested++;refresh();}
     const sub=b.stream("threads.watch",{},({content:e})=>{
+      if(e?.type==="ready")for(const id of latest.keys())stale.add(id);
+      if(e?.type==="changed" && e.id)stale.add(e.id);
       if(e?.type==="ready" || e?.type==="changed")reload();
     });
     sub.done.then(end=>{
@@ -160,7 +243,7 @@
       <a class="queue" href="#/queue">View queue <span aria-hidden="true">↗</span></a>
     </header>
     <div class="toolbar">
-      <p class="count" aria-live="polite">{pending ? "Loading…" : problem ? "Unavailable" : found.length === all.length ? all.length + " open " + (all.length===1?"thread":"threads") : found.length+" of "+all.length+" threads"}</p>
+      <p class="count" aria-live="polite">{pending ? "Loading…" : problem ? "Unavailable" : (found.length === all.length ? all.length + " open " + (all.length===1?"thread":"threads") : found.length+" of "+all.length+" threads")+(unreadCount ? " · "+unreadCount+" unread" : "")}</p>
       <label class="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
         <input type="search" placeholder="Find a thread" aria-label="Find a thread" bind:value={query}/>
@@ -174,11 +257,12 @@
     {:else}
       <ul aria-label="Open conversations" data-still="rows have explicit in-flow transitions">
         {#each found as t (t.id)}
-          <li transition:listFlow data-thread-id={t.id}>
-            <a href={address(t.id)} class="thread" aria-current={selected===t.id?"page":undefined} onclick={e=>openThread(e,t.id)}>
+          {@const fresh=isUnread(t)}
+          <li transition:listFlow data-thread-id={t.id} data-unread={fresh ? "" : undefined} data-last-at={t.last.at ?? 0}>
+            <a href={address(t.id)} class="thread" class:fresh aria-current={selected===t.id?"page":undefined} onclick={e=>openThread(e,t.id)}>
               <span class="avatar" aria-hidden="true">{(t.by || "?").slice(0,1).toUpperCase()}</span>
               <span class="conversation">
-                <span class="meta"><strong>{t.by || "Unknown author"}</strong><time datetime={new Date(t.at??0).toISOString()}>{t.at ? localTime(t.at) : ""}</time></span>
+                <span class="meta">{#if fresh}<span class="dot" data-unread-marker title="Unread"></span><span class="sr">Unread:</span>{/if}<strong>{t.by || "Unknown author"}</strong><time datetime={new Date(t.last.at??0).toISOString()}>{t.last.at ? localTime(t.last.at) : ""}</time>{#if t.last.at!==t.at && t.last.by}<span class="last" data-last-by>last reply {t.last.by}</span>{/if}</span>
                 <span class="text">{t.text}</span>
                 <span class="source"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg>{t.place ?? place(t)}{#if t.kind} · {t.kind}{/if}</span>
               </span>
@@ -216,6 +300,11 @@
   .conversation { display:grid; gap:6px; min-width:0; flex:1; overflow-wrap:anywhere; }
   .meta { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; font-size:13px; }
   .meta strong { font-weight:var(--weight-strong); }
+  .dot { align-self:center; flex:none; width:8px; height:8px; border-radius:50%; background:var(--accent); }
+  .fresh .text { font-weight:var(--weight-strong); }
+  .fresh time { color:var(--ink); }
+  .last { color:var(--muted); font-size:12px; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   time { color:var(--muted); font-size:12px; }
   .text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; white-space:pre-wrap; }
   .source { color:var(--muted); display:flex; align-items:center; gap:5px; font-size:12px; }

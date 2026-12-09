@@ -41,17 +41,23 @@
           b.call("notes.threads",{id}).then(rowsOf),b.call("notes.slot",{id}).then(rowsOf)
         ]);
         const base="#/note/"+id, out=[], props=slotEvents.find(e=>e.slot)?.slot?.props??{};
+        // `last`: the newest message of each conversation, its opening one when nothing answered it (Threads
+        // orders by it and marks what the reader has not seen; owner, 2026-12-08, canvas chat ff5b9bdb).
         for(const {thread:t} of threadEvents)if(t && !t.resolved &&
             (!reader || !t.to_whom || reader.includes(t.to_whom))){
+          const r=t.replies?.length ? t.replies[t.replies.length-1] : t;
           out.push({key:passageKey(id,t.thread), note:id, thread:t.thread, place:title,
             question:t.question, by:t.by, kind:t.to_whom?"note thread":"note comment", time:t.at,
-            href:base+"?thread="+encodeURIComponent(t.thread)});
+            last:{at:r.at,by:r.by,principal:r.principal}, href:base+"?thread="+encodeURIComponent(t.thread)});
         }
         for(const [key,c] of Object.entries(props))if(key.startsWith("menger.comment.") && c?.text){
           const pin=key.slice("menger.comment.".length);
           if(!props["menger.resolved."+pin]){
+            let last={at:c.at,by:c.by};
+            for(const [k,r] of Object.entries(props))if(k.startsWith("menger.reply."+pin+".") && typeof r?.text==="string" &&
+                Number.isFinite(r.at) && !(r.at<=(last.at??0)))last={at:r.at,by:r.by};
             out.push({key:canvasKey(id,pin),note:id,place:title,question:c.text,by:c.by,
-              kind:"canvas comment",time:c.at,href:base+"?comment="+encodeURIComponent(pin)});
+              kind:"canvas comment",time:c.at,last,href:base+"?comment="+encodeURIComponent(pin)});
           }
         }
         if(legacyNotes && title?.startsWith("Comment on ") && !Object.keys(props).some(k=>k.startsWith("menger.page-comment."))){
