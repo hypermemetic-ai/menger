@@ -37,6 +37,19 @@
   const draft=$derived(splitDraft(value));
   const blocked=$derived(disabled || !!sending || !value.trim());
   const focusNow=node=>{if(autofocus)node.focus({preventScroll:true});};
+  // One line: the +, the words and the send in a row. Past one line the words take the whole width and
+  // the two buttons sit under them, the field's corners as they were (the owner's reference, thread
+  // bdk5yypv, 2026-12-09). It goes tall when the words first need a second line, and back only once
+  // they are clearly shorter than that, so the wider field of the tall shape cannot flip it each letter.
+  let tall=$state(false), wrapAt=0;
+  $effect(()=>{
+    const words=draft.words;
+    if(!input)return;
+    if(!tall){
+      const line=parseFloat(getComputedStyle(input).lineHeight) || 22;
+      if(input.scrollHeight>line*1.8+8){ wrapAt=words.includes("\n") ? 0 : words.length; tall=true; }
+    }else if(!words.includes("\n") && words.length<Math.max(1,wrapAt-3)) tall=false;
+  });
   function submit(e) {
     e.preventDefault();
     if(!blocked)send();
@@ -73,7 +86,7 @@
       {/each}
     </ul>
   {/if}
-  <div class="entry" class:roomy>
+  <div class="entry" class:roomy class:tall data-composer-shape={tall ? "tall" : "row"}>
     <Files {choose}/>
     <textarea bind:this={input} rows="1" aria-label={fieldLabel || label || "Comment"} {placeholder} value={draft.words}
       enterkeyhint="send" oninput={e=>edit(joinDraft(e.currentTarget.value,draft.files))} onkeydown={key} use:focusNow></textarea>
@@ -90,11 +103,16 @@
 <style>
   .composer { box-sizing:border-box; white-space:normal; display:grid; gap:6px; width:100%; min-width:0; max-width:100%; margin:0; font:inherit; color:var(--ink); }
   /* The pill: a round + at its start, the words, a round send at its end (the owner's reference, note thread b8hqasyz). */
-  .entry { box-sizing:border-box; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:end; gap:8px; --round:34px; --pad:5px; padding:var(--pad); min-width:0; border:1px solid var(--line); border-radius:calc(var(--round) / 2 + var(--pad) + 1px); background:var(--card); box-shadow:inset 0 0 0 1px var(--hover); transition:border-color var(--motion-fast) var(--ease); }
+  .entry { box-sizing:border-box; display:grid; grid-template-columns:auto minmax(0,1fr) auto; grid-template-areas:"file text post"; align-items:end; gap:8px; --round:34px; --pad:5px; padding:var(--pad); min-width:0; border:1px solid var(--line); border-radius:calc(var(--round) / 2 + var(--pad) + 1px); background:var(--card); box-shadow:inset 0 0 0 1px var(--hover); transition:border-color var(--motion-fast) var(--ease); }
   .entry:focus-within, .entry:global([data-sheet~=focus]) { border-color:var(--focus); }
   textarea { box-sizing:border-box; align-self:center; display:block; width:100%; min-width:0; min-height:24px; max-height:min(9em,25dvh); field-sizing:content; overflow:auto; overflow-wrap:anywhere; word-break:break-word; white-space:pre-wrap; resize:none; padding:4px 2px; font:inherit; line-height:1.45; color:var(--ink); background:transparent; border:0; outline:0; }
   textarea::placeholder { color:var(--muted); }
+  textarea { grid-area:text; } .entry :global(.file) { grid-area:file; } .post { grid-area:post; }
+  .entry.tall { grid-template-areas:"text text text" "file . post"; row-gap:4px; }
+  .entry.tall textarea { padding:6px 10px 2px; }
   .entry :global(.file),.post { box-sizing:border-box; display:grid; place-items:center; flex:none; width:var(--round); height:var(--round); min-width:var(--round); padding:0; background:var(--hover); color:var(--ink); border:0; border-radius:50%; font-size:20px; line-height:1; }
+  .entry :global(.file) { background:transparent; font-size:24px; font-weight:300; }
+  .entry :global(.file:hover) { background:var(--hover); }
   .post { background:var(--ink); color:var(--bg); cursor:pointer; }
   .post svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .post:disabled, .post:global([data-sheet~=disabled]) { color:var(--muted); background:var(--hover); cursor:default; }

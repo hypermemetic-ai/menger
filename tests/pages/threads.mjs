@@ -122,7 +122,22 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       await page.getByRole("listbox").waitFor();
       await page.keyboard.press("Escape");
       await page.getByRole("listbox").waitFor({state:"hidden"});
-      await conversation.getByRole("textbox",{name:"Reply"}).fill("Reply from the workspace");
+      // The field's two shapes (the owner's reference, thread bdk5yypv): a row while its words fit one line,
+      // and past that the words across the top with the + and the send under them.
+      const field=conversation.getByRole("textbox",{name:"Reply"}), entry=conversation.locator("[data-composer-shape]");
+      const plus=conversation.locator("[data-chat-file]").locator(".."), post=conversation.getByRole("button",{name:"Send reply"});
+      await field.fill("short");
+      assert(await entry.getAttribute("data-composer-shape")==="row","one line is a row");
+      
+      await field.fill("a field that is asked to hold more words than one line of a phone can show ".repeat(2));
+      await eventually("the field goes tall past one line",async()=>await entry.getAttribute("data-composer-shape")==="tall");
+      const f=await field.boundingBox(), pl=await plus.boundingBox(), po=await post.boundingBox(), en=await entry.boundingBox();
+      assert(pl.y>=f.y+f.height-1 && po.y>=f.y+f.height-1,"the + and the send sit under the words");
+      assert(f.width>en.width-40 && pl.x<en.x+20 && po.x+po.width>en.x+en.width-20,"the words take the width, the buttons the two ends");
+      
+      await field.fill("");
+      await eventually("emptied, it is a row again",async()=>await entry.getAttribute("data-composer-shape")==="row");
+      await field.fill("Reply from the workspace");
       await conversation.getByRole("button",{name:"Send reply"}).click();
       await conversation.locator("article").getByText("Reply from the workspace").waitFor();
       await page.reload();
