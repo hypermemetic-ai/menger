@@ -29,7 +29,7 @@
      `"confirm"` the first member opened with a removal asked, `"adding"` the first member opened
      with Add access open, `"granting"` the first waiting person's panel. -->
 <script module>
-  export const uses = ["members.directory", "members.public_key", "members.requests", "members.set_access", "orgs.list", "tickets.nav.groups", "tickets.find"];
+  export const uses = ["members.directory", "members.public_key", "members.requests", "members.set_access", "orgs.list", "tickets.nav.groups", "tickets.find", "quota.schema", "media.schema", "members.mine"];
 </script>
 
 <script>
@@ -38,9 +38,14 @@
   import { bus } from "plexus-ui/host";
   import { memberLabel, signIn, memberKind, providerWords } from "./member-words.svelte";
   import GrantEditor, { ROLES, setAccess } from "./grant-editor.svelte";
+  import { quotaAccess } from "./quota-usage.svelte";
+  import QuotaUsage from "plexus-ui:quota-usage";
+  import QuotaHistory from "plexus-ui:quota-history";
 
   let { sample = null, sheet = null } = $props();
   const b = bus();
+  // ACCESS-77: whether the reader is an admin of `*` (members.mine), who alone is shown a member's usage.
+  const usage = sample == null && sheet == null ? quotaAccess() : { admin: false };
 
   let entries = $state([]);
   let waiting = $state(null);
@@ -73,10 +78,13 @@
   const members = $derived.by(() => {
     const seen = new Map();
     for (const e of entries) {
-      if (!seen.has(e.member)) seen.set(e.member, { member: e.member, names: e.names ?? [], has_key: !!e.has_key, identity: e.identity ?? null, joinedAt:e.joined_at, grants: [] });
+      if (!seen.has(e.member)) seen.set(e.member, { member: e.member, names: e.names ?? [], has_key: !!e.has_key, identity: e.identity ?? null, joinedAt:e.joined_at, grants: [], own: null });
       const m = seen.get(e.member);
       if (!m.identity && e.identity) m.identity = e.identity;
-      if(e.type!=="registered")m.grants.push({ scope: e.scope, role: e.role, operator: !!e.operator });
+      if (!m.names.length && e.names?.length) m.names = e.names;
+      // ACCESS-77: their own organization is theirs, not a grant given: the panel says it apart.
+      if (e.personal) m.own = e.scope.replace(/:$/, "");
+      else if(e.type!=="registered")m.grants.push({ scope: e.scope, role: e.role, operator: !!e.operator });
     }
     const out = [...seen.values()].map((m) => ({ ...m, kind: memberKind(m), who: signIn(m) }));
     // Teams before everyone signed in, within their group.
@@ -345,6 +353,8 @@
   .u-said { margin: 10px 0 0; color: var(--muted); overflow-wrap: anywhere; }
   .u-edit { margin-top: 14px; min-width: 0; padding: 0 10px; border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--card); }
   .u-add { margin-top: 14px; }
+  .u-usage { margin-top: 6px; }
+  .u-usage :global(.quota-usage), .u-usage :global(.quota-history) { padding: 0; }
 
   @media (max-width: 720px) {
     .users-list { padding: 8px 12px 24px; }
@@ -471,6 +481,19 @@
             {/if}
           </div>
           {#if revealed[m.member]}<code class="u-key" data-field="public-key">{revealed[m.member]}</code>{/if}
+          <!-- ACCESS-77: their own organization (made at registration, sign-in or first grant; not access
+               given), and, for an admin of `*` alone, their usage in place — quota-usage and quota-history
+               asked by member id, so no principal enters the page — with the usage page a link away.
+               A sample draws no usage: it reaches no service. -->
+          {#if m.own}<p class="u-sub" data-field="own-org">Own organization: <b>{m.own}</b></p>{/if}
+          {#if sample == null && usage.admin && (m.kind === "person" || m.kind === "key")}
+            <section class="u-usage" data-surface="users-usage" aria-label={"Usage of " + memberLabel(m)}>
+              <h4>Usage</h4>
+              <QuotaUsage member={m.member}/>
+              <QuotaHistory member={m.member}/>
+              <a data-action="usage-page" href="#/usage">Open the usage page</a>
+            </section>
+          {/if}
           <h4>Holds</h4>
           <ul class="u-holds" data-field="panel-holds" aria-label={"Change what " + memberLabel(m) + " holds"}>
             {#each m.grants as g (g.scope + (g.operator ? " operator" : ""))}{@render grantLine(m, g)}{/each}

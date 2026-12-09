@@ -1114,3 +1114,45 @@ async fn a_granted_callers_sign_in_is_noted_and_a_waiting_ones_is_not() {
     assert_eq!(a.waiting()[0].principal, BOB);
     assert_eq!(s.member_identity(BOB), None, "someone waiting holds no grant: nothing is kept");
 }
+
+/// ACCESS-77 (owner, 2026-12-08: "Org on sign-up"): a person's first
+/// sign-in makes their own organization, named by the sign-in's email, and
+/// that is not acceptance — holding only it, they still wait (the list,
+/// `members.requests`, the gate's `own_held` for `auth.waiting`), may still
+/// leave the admins a note, and a real grant takes them off the list.
+#[tokio::test]
+async fn a_first_sign_in_makes_their_own_organization_and_they_still_wait() {
+    let a = login(vec![]);
+    let s = store().await;
+    a.attach(s.clone());
+    let me = ctx(json!({ "name": "Alice", "email": "alice@example.org", "provider": "workos" }));
+    a.notice(&me);
+    for _ in 0..200 {
+        if s.has_own_org(ALICE) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(s.has_own_org(ALICE), "made behind the upgrade");
+    assert_eq!(s.owner_of(&crate::address::OrgId::new("alice@example.org").unwrap()).as_deref(), Some(ALICE));
+    assert_eq!(a.own_org_at_sign_in(&me).await, None, "once");
+    let own = a.own_grants_of(ALICE);
+    assert_eq!(own.len(), 1);
+    assert_eq!((own[0].role, own[0].granted_by.clone()), (Role::Editor, crate::vocab::GrantedBy::Personal));
+    // Not acceptance: on the waiting list, and the gate's own word agrees.
+    let c = a.verify_call(Some(&me), &GateReach::everywhere()).unwrap();
+    assert_eq!(a.waiting().iter().map(|w| w.principal.as_str()).collect::<Vec<_>>(), [ALICE]);
+    assert!(a.book().own_held(&ALICE.parse().unwrap()).is_empty(), "auth.waiting decides as members.requests does");
+    assert!(a.leave_note(&c, Some("let me in".into())).await.is_ok(), "she may still leave a note");
+    assert_eq!(a.waiting_noted().len(), 1);
+    // A key signs in: no organization.
+    a.notice(&ctx_of(KEY_AGENT, json!({})));
+    assert_eq!(a.own_org_at_sign_in(&ctx_of(KEY_AGENT, json!({}))).await, None);
+    assert!(!s.has_own_org(KEY_AGENT));
+    // Her first grant an admin gives: off the list.
+    s.grant(SYS, grant(ALICE, "IDENTITY", Role::Viewer)).await.unwrap();
+    a.granted(ALICE);
+    a.verify_call(Some(&me), &GateReach::everywhere()).unwrap();
+    assert!(a.waiting().iter().all(|w| w.principal != ALICE));
+    assert_eq!(a.book().own_held(&ALICE.parse().unwrap()).len(), 1);
+}

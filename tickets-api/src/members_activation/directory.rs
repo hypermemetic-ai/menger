@@ -46,13 +46,23 @@ fn identity(store: &Store, subject: &Grantee) -> Option<crate::members::MemberId
 pub(super) fn entries(store: &Store, access: &Access, user: &VerifiedUser) -> Vec<DirectoryEvent> {
     let grants = visible(store, access, user);
     let registered = store.registrations.read().expect("registration lock");
-    let held: std::collections::HashSet<_> =
-        grants.iter().map(|g| g.principal.to_string()).collect();
+    // ACCESS-77: a registered person's own organization is not a grant
+    // given, so they are still listed as registered beside it.
+    let held: std::collections::HashSet<_> = grants
+        .iter()
+        .filter(|g| g.granted_by != GrantedBy::Personal)
+        .map(|g| g.principal.to_string())
+        .collect();
+    let waiting = access.waiting();
     let mut rows: Vec<_> = grants
         .into_iter()
         .map(|g| {
             let names = match &g.principal {
-                Grantee::Principal(p) => store.member_names(p.as_str()),
+                // ACCESS-77: one waiting with their own organization alone is named as they wait.
+                Grantee::Principal(p) => Some(store.member_names(p.as_str()))
+                    .filter(|n| !n.is_empty())
+                    .or_else(|| waiting.iter().find(|w| w.principal == p.as_str()).and_then(|w| w.name.clone()).map(|n| vec![n]))
+                    .unwrap_or_default(),
                 Grantee::Team(t) => vec![format!("Team {t}")],
                 Grantee::Everyone => vec!["Everyone signed in".into()],
             };
@@ -69,6 +79,7 @@ pub(super) fn entries(store: &Store, access: &Access, user: &VerifiedUser) -> Ve
                 scope: g.scope,
                 role: g.role,
                 operator: g.granted_by == GrantedBy::Operator,
+                personal: g.granted_by == GrantedBy::Personal,
             }
         })
         .collect();
@@ -133,6 +144,19 @@ pub(super) fn reveal(
         {
             DirectoryEvent::PublicKey { principal }
         }
+        _ => unavailable(),
+    }
+}
+
+/// ACCESS-77: the principal `member` stands for — what the quota service
+/// asks, as its caller, to read a member's usage from the users page. An
+/// admin of `*`'s alone (the method is `everywhere`; asked again here).
+pub(super) fn principal_of(store: &Store, access: &Access, user: &VerifiedUser, member: &MemberId) -> DirectoryEvent {
+    if !global_admin(store, user) {
+        return unavailable();
+    }
+    match find(store, access, user, member) {
+        Some(Grantee::Principal(principal)) => DirectoryEvent::Principal { principal },
         _ => unavailable(),
     }
 }
@@ -213,5 +237,43 @@ mod tests {
         assert!(access.stored().is_empty());
         store.set_registered_accounts(Default::default());
         assert!(find(&store, &access, &global, &id(&subject)).is_none());
+    }
+
+    /// ACCESS-77: a registered person's own organization is listed marked
+    /// `personal`, and they are still listed as registered beside it (no
+    /// grant given); `principal_of` answers their principal to an admin of
+    /// `*` alone.
+    #[tokio::test]
+    async fn an_own_organization_is_marked_and_leaves_a_registration_listed() {
+        let store = Arc::new(Store::new());
+        let access = Access::for_tests();
+        access.attach(store.clone());
+        let principal: Principal = "oidc:workos/user_ada".parse().unwrap();
+        let subject = Grantee::Principal(principal.clone());
+        let identity = crate::members::MemberIdentity {
+            username: Some("Ada".into()),
+            email: Some("ada@example.org".into()),
+            provider: Some("workos".into()),
+            method: None,
+        };
+        let made = store.keep_registered_accounts([(principal.clone(), crate::store::RegisteredAccount { identity, joined_at: None })].into_iter().collect()).await.unwrap();
+        assert_eq!(made.len(), 1);
+        let admin = |scope| VerifiedUser::for_tests(&access, "apikey:operator".parse().unwrap(), vec![(scope, Role::Admin)]);
+        let global = admin(Held::Everywhere);
+        let rows = entries(&store, &access, &global);
+        let mine: Vec<_> = rows
+            .iter()
+            .filter_map(|row| match row {
+                DirectoryEvent::Entry { member, scope, role, personal, .. } if *member == id(&subject) => Some((scope.text(), *role, *personal)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(mine, [("ada@example.org:".to_string(), Role::Editor, true)]);
+        assert!(rows.iter().any(|row| matches!(row, DirectoryEvent::Registered { member, .. } if *member == id(&subject))), "still registered, no grant given");
+        let json = serde_json::to_value(&rows).unwrap();
+        assert!(json.as_array().unwrap().iter().all(|r| r["type"] != "entry" || r.get("principal").is_none()), "no principal on the page");
+        assert!(matches!(principal_of(&store, &access, &global, &id(&subject)), DirectoryEvent::Principal { principal: p } if p == principal));
+        let scoped = admin(Held::Org("ada@example.org".parse().unwrap()));
+        assert!(matches!(principal_of(&store, &access, &scoped, &id(&subject)), DirectoryEvent::Error { .. }), "a scoped admin is told nothing");
     }
 }

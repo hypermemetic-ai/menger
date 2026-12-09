@@ -48,7 +48,16 @@ pub enum QuotaEvent {
     Credited { principal: String, source: String, used: u64 },
     /// `usage` and `table`: one principal's usage of every source.
     /// `bytes` is the sum of its byte sources counted for good (what it stores).
-    Usage { principal: String, exempt: bool, bytes: u64, sources: Vec<SourceUse> },
+    /// ACCESS-77: asked by `member`, it names the member and never the principal.
+    Usage {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        principal: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        member: Option<String>,
+        exempt: bool,
+        bytes: u64,
+        sources: Vec<SourceUse>,
+    },
     /// `table`, first: how full the data disk is against the plan's lines (state ok | warn | full | unknown).
     Box { used_percent: Option<f64>, warn_percent: f64, full_percent: f64, state: crate::disk::BoxState },
     /// `table`, last: the sum per source over every row, and how many rows.
@@ -66,7 +75,16 @@ pub enum QuotaEvent {
     Point { day: String, source: String, used: u64, estimate: bool },
     /// V2-70: `history`, last: whose (`principal`, or `everyone`: the
     /// system's sum), the first and last day, and how many days.
-    End { principal: Option<String>, everyone: bool, from: String, to: String, days: u32 },
+    /// ACCESS-77: asked by `member`, it names the member (`principal` null).
+    End {
+        principal: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        member: Option<String>,
+        everyone: bool,
+        from: String,
+        to: String,
+        days: u32,
+    },
     /// A refusal in words: nothing was changed.
     Error { message: String },
 }
@@ -233,6 +251,20 @@ text_type!(
     principal
 );
 
+fn member(t: &str) -> Result<String, String> {
+    let t = t.trim();
+    match t.len() == 64 && t.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        true => Ok(t.to_string()),
+        false => Err(format!("`{t}` is not a member id: 64 lower-case hex digits, as members.directory answers it")),
+    }
+}
+
+text_type!(
+    /// ACCESS-77: a member's opaque id (64 lower-case hex digits), as members.directory answers it.
+    MemberRef,
+    member
+);
+
 fn word(t: &str) -> Result<String, String> {
     let t = t.trim();
     let ok = !t.is_empty() && t.len() <= 64 && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.');
@@ -283,6 +315,8 @@ mod tests {
         assert!("abc".parse::<HoldTicket>().is_err());
         assert!("key:4b".parse::<PrincipalName>().is_ok());
         assert!("nobody".parse::<PrincipalName>().is_err());
+        assert!("ab".repeat(32).parse::<MemberRef>().is_ok());
+        assert!("AB".repeat(32).parse::<MemberRef>().is_err() && "key:4b".parse::<MemberRef>().is_err());
         assert!("tickets.bytes".parse::<SortKey>().is_ok() && "principal".parse::<SortKey>().is_ok());
         assert!("size".parse::<SortKey>().is_err());
         assert_eq!(serde_json::from_str::<HistoryDays>("90").unwrap().get(), 90);

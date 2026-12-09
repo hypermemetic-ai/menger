@@ -3,7 +3,8 @@
      (`members.note`: at most 1 KiB, the next replacing the one before; any signed-in caller's,
      refused in words to someone who holds a role of their own). `members.mine` says who they
      are and what they hold: a grant of their own, a team's, or admin on `*` and it draws
-     nothing; grants to everyone signed in alone leave them waiting, as the service decides.
+     nothing; grants to everyone signed in alone leave them waiting, as the service decides, and
+     so does (ACCESS-77) the editor on their own organization, made at sign-up.
      Its own note comes back on `mine` as `note { note, at }`. The admins read it on the users
      page, beside the way to grant access (users-list's Waiting). Placed by its bound mark in
      app-top, so it is under the bar of every page the person lands on; it says `access.waiting
@@ -20,7 +21,8 @@
     const me = events.find((e) => e.type === "me");
     if (!me || me.admin_everywhere) return false;
     if (events.some((e) => e.type === "team")) return false;
-    return !events.some((e) => e.type === "grant" && e.grant?.principal !== "everyone");
+    // ACCESS-77: their own organization (granted_by personal-org) is not access given: they still wait.
+    return !events.some((e) => e.type === "grant" && e.grant?.principal !== "everyone" && e.grant?.granted_by !== "personal-org");
   }
 </script>
 

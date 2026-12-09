@@ -321,6 +321,14 @@ impl Book {
         grants
     }
 
+    /// ACCESS-77: whether `principal` has been accepted — holds a grant of
+    /// its own ([`Book::own_grants_of`]) other than the editor on its own
+    /// organization ([`GrantedBy::Personal`]), which a person is given at
+    /// registration or sign-in and which leaves them waiting for an admin.
+    fn accepted(&self, principal: &str) -> bool {
+        self.own_grants_of(principal).iter().any(|g| g.granted_by != GrantedBy::Personal)
+    }
+
     fn granted(&self, principal: &str) {
         self.waiting.lock().unwrap().remove(principal);
         // ACCESS-73: and the note they left for the admins goes.
@@ -387,9 +395,12 @@ impl Memberships for Book {
     }
 
     /// ACCESS-58: without `everyone`'s, so `auth.waiting` and `auth.signup`
-    /// decide waiting as `members.requests` does.
+    /// decide waiting as `members.requests` does. ACCESS-77: and without
+    /// the editor on their own organization, which is not acceptance.
     fn own_held(&self, who: &Principal) -> Vec<Membership> {
-        memberships(who, self.own_grants_of(&who.to_string()))
+        let mut own = self.own_grants_of(&who.to_string());
+        own.retain(|g| g.granted_by != GrantedBy::Personal);
+        memberships(who, own)
     }
 }
 
@@ -723,8 +734,39 @@ impl Access {
             return;
         }
         let Some(principal) = ctx.principal().map(|p| p.to_string()) else { return };
-        if self.book.own_grants_of(&principal).is_empty() {
+        self.own_org_behind(&principal, ctx);
+        if !self.book.accepted(&principal) {
             self.book.wait(&principal, ctx.get_metadata_string("name"), ctx.get_metadata_string("provider"));
+        }
+    }
+
+    /// ACCESS-77: a person signing in given their own organization, behind
+    /// the upgrade, which does not wait — when they have none
+    /// ([`Access::own_org_at_sign_in`]).
+    fn own_org_behind(&self, principal: &str, ctx: &AuthContext) {
+        let Some(store) = self.book.store() else { return };
+        if !crate::store::is_person(principal) || store.has_own_org(principal) {
+            return;
+        }
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let (access, ctx) = (self.clone(), ctx.clone());
+            runtime.spawn(async move { access.own_org_at_sign_in(&ctx).await });
+        }
+    }
+
+    /// ACCESS-77: the person `ctx` signs in as given their own organization
+    /// when they have none, named by the email the sign-in carries — the
+    /// store's upkeep ([`Store::ensure_own_org`]). It is not acceptance:
+    /// holding only it, they still wait. The organization made, if one was.
+    pub async fn own_org_at_sign_in(&self, ctx: &AuthContext) -> Option<crate::address::OrgId> {
+        let principal = ctx.principal()?.to_string();
+        let store = self.book.store()?;
+        match store.ensure_own_org(&principal, ctx.get_metadata_string("email")).await {
+            Ok(made) => made,
+            Err(e) => {
+                tracing::warn!("ACCESS-77: an own organization could not be made at a sign-in: {e}");
+                None
+            }
         }
     }
 
@@ -769,7 +811,9 @@ impl Access {
         let principal: crate::vocab::Principal = p.to_string().parse().map_err(|_| Refusal::NoPrincipal)?;
         let reach = Reach::resolve(&self.book, &self.gate, principal.as_str(), ctx)?;
         let name = ctx.get_metadata_string("name");
-        if self.book.own_grants_of(principal.as_str()).is_empty() {
+        if !self.book.accepted(principal.as_str()) {
+            // ACCESS-77: one waiting has their own organization, however they reached here.
+            self.own_org_behind(principal.as_str(), ctx);
             self.book.wait(principal.as_str(), name.clone(), ctx.get_metadata_string("provider"));
         } else {
             self.book.granted(principal.as_str());

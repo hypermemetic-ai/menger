@@ -401,3 +401,61 @@ fn every_name_the_service_makes_is_plain() {
         assert!(personal_name(ADA, n).is_plain(), "{n}");
     }
 }
+
+// ACCESS-77 (owner, 2026-12-08: "Org on sign-up"): a person's own
+// organization is made when they are first registered, at their first
+// sign-in, and by the backfill over the registrations — not only at a first
+// grant. That it is not acceptance is the access layer's (access/tests.rs).
+
+fn registration(email: &str) -> RegisteredAccount {
+    RegisteredAccount { joined_at: None, identity: crate::members::MemberIdentity { username: None, email: Some(email.into()), provider: Some("workos".into()), method: None } }
+}
+
+fn personal_grant(s: &Store, p: &str) -> Option<Grant> {
+    s.grants(SYS).into_iter().find(|g| g.principal.to_string() == p && g.granted_by == GrantedBy::Personal)
+}
+
+#[tokio::test]
+async fn a_registration_makes_a_persons_own_organization_by_their_email_once() {
+    let (_dir, s) = store().await;
+    let accounts = [(ADA.parse::<Principal>().unwrap(), registration("Ada@Example.org"))].into_iter().collect();
+    let made = s.keep_registered_accounts(accounts).await.unwrap();
+    assert_eq!(made.iter().map(|o| o.to_string()).collect::<Vec<_>>(), vec!["ada@example.org".to_string()]);
+    assert_eq!(owned(&s, ADA), vec!["ada@example.org".to_string()]);
+    let g = personal_grant(&s, ADA).expect("editor in it, as their own");
+    assert_eq!((g.role, g.scope), (Role::Editor, Scope::Org(OrgId::new("ada@example.org").unwrap())));
+    assert_eq!(s.grants(SYS).iter().filter(|g| g.principal.to_string() == ADA).count(), 1, "nothing else is granted");
+    // The next poll of the same list makes none.
+    let again = [(ADA.parse::<Principal>().unwrap(), registration("ada@example.org"))].into_iter().collect();
+    assert!(s.keep_registered_accounts(again).await.unwrap().is_empty());
+    assert_eq!(owned(&s, ADA).len(), 1);
+}
+
+#[tokio::test]
+async fn a_first_sign_in_makes_a_persons_own_organization_and_a_key_none() {
+    let (_dir, s) = store().await;
+    let made = s.ensure_own_org(GRACE, Some("grace@example.org".into())).await.unwrap();
+    assert_eq!(made.map(|o| o.to_string()).as_deref(), Some("grace@example.org"));
+    assert!(s.has_own_org(GRACE));
+    assert_eq!(role_on(&s, GRACE, &Scope::Org(OrgId::new("grace@example.org").unwrap())), Some(Role::Editor));
+    assert!(s.ensure_own_org(GRACE, Some("grace@example.org".into())).await.unwrap().is_none(), "once");
+    // A sign-in that says no email: the name the service makes.
+    assert_eq!(s.ensure_own_org(LIN, None).await.unwrap(), Some(personal_name(LIN, 10)));
+    assert!(s.ensure_own_org(BUILDER, Some("builder@example.org".into())).await.unwrap().is_none(), "a key has none");
+    assert!(!s.has_own_org(BUILDER));
+}
+
+#[tokio::test]
+async fn the_backfill_gives_every_registered_person_theirs() {
+    let (_dir, s) = store().await;
+    let accounts = [
+        (ADA.parse::<Principal>().unwrap(), registration("ada@example.org")),
+        (GRACE.parse::<Principal>().unwrap(), registration("grace@example.org")),
+    ];
+    // As at a start: the list is there, nothing made of it yet.
+    s.set_registered_accounts(accounts.into_iter().collect());
+    let mut made: Vec<String> = s.ensure_personal_orgs(SYS, &[]).await.unwrap().iter().map(|o| o.to_string()).collect();
+    made.sort();
+    assert_eq!(made, vec!["ada@example.org".to_string(), "grace@example.org".to_string()]);
+    assert!(s.ensure_personal_orgs(SYS, &[]).await.unwrap().is_empty());
+}

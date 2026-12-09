@@ -915,8 +915,9 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `members list` | `[--scope]` | the grants on the scopes you administer |
 | `members grant` | `--scope --role [--principal] [--team] [--everyone]` | a role on a scope |
 | `members revoke` | `--scope [--principal] [--team] [--everyone]` | take it away |
-| `members directory` | — | manageable grants with display names and opaque member IDs, used by `#/permissions`; ACCESS-69: a person's entries carry `identity { username, email, provider, method }` — how their latest sign-in said they sign in (`method` is the login provider's word, `githuboauth`), each field only when the provider gave it, the whole field absent when nothing is kept (a key, a team, everyone, someone not seen since) |
+| `members directory` | — | manageable grants with display names and opaque member IDs, used by `#/permissions`; ACCESS-69: a person's entries carry `identity { username, email, provider, method }` — how their latest sign-in said they sign in (`method` is the login provider's word, `githuboauth`), each field only when the provider gave it, the whole field absent when nothing is kept (a key, a team, everyone, someone not seen since); ACCESS-77: a person's own organization is an entry marked `personal: true` — not a grant given, so a registered person who holds only it is still listed `registered` beside it |
 | `members public_key` | `--member` | explicitly reveal one visible member’s public key |
+| `members principal_of` | `--member` | ACCESS-77: `principal { principal }`, the principal a member id stands for — an admin of `*`'s alone (`everywhere`); what the quota service asks, as its caller, to read a member's usage from the users page |
 | `members set_access` | `--subject --scope [--role]` | set a grant by member ID or explicit new grantee, or revoke an existing member’s grant by omitting the role |
 | `members requests` | | who signed in holding nothing (admin of `*`); ACCESS-73: each with the note they left (`note`, `noted_at`), and after a restart those whose note outlived the in-memory list |
 | `members note` | `--note` | ACCESS-73: someone signed in who holds nothing leaves the admins a note (at most 1 KiB; the next replaces it; at most `WAITING_MAX`, 1,000, notes kept — a new writer at the bound puts the oldest written out, a replacement none) — any signed-in caller's, refused in words to one who holds a role of their own; `mine` answers it back as `note { note, at }` |
@@ -1277,10 +1278,10 @@ use that to measure and prevent them from exceeding their cap."
 
 | method | flags | who | what it does |
 |---|---|---|---|
-| `usage` | `[--principal]` | anyone signed in (their own); an admin of `*` names anyone | one `usage { principal, exempt, bytes, sources }`: per source its `unit`, `window`, `used`, `held` (reserved, in flight), `cap` (none: unlimited) and `from` (`own`, `team:<name>`, `default`, `exempt`); `bytes` is what they store |
+| `usage` | `[--principal \| --member]` | anyone signed in (their own); an admin of `*` names anyone — ACCESS-77: or a member by the users page's member id, the principal asked of `members.principal_of` through the seam as the caller | one `usage { principal, exempt, bytes, sources }`: per source its `unit`, `window`, `used`, `held` (reserved, in flight), `cap` (none: unlimited) and `from` (`own`, `team:<name>`, `default`, `exempt`); `bytes` is what they store. Asked by `--member`, it names `member` and no `principal` |
 | `table` | `[--org] [--sort bytes\|principal\|<source>]` | admin of `*` | the tabulation: `box { used_percent, warn_percent, full_percent, state }`, one `usage` per principal (with `org`, everyone granted a role in it), sorted, then `total { principals, bytes, sources }` |
 | `set` | `--principal \| --team \| --default true`, `--source --cap` | admin of `*` | an allowance: `unlimited`, a number, `2 GB` (powers of 1000; `GiB` of 1024), or `clear`: `allowance { holder, source, cap, cleared }`. A cap below usage blocks new writes and deletes nothing. For `media.uploads`, a whole number from 0 to 16 or `clear`. Lowering it lets uploads already open finish |
-| `history` | `[--principal] [--source] [--days] [--everyone true]` | anyone signed in (their own); an admin of `*` names anyone, or everyone | V2-70: consumption over time — one `point { day, source, used, estimate }` per source (or `--source`) per UTC day of the last `--days` (90; 1 to 730) to today, oldest first: a total at the day's end (today's: now), carried over days nothing moved; a day's counter its day's total; `everyone` the system's sum per day. Then `end { principal, everyone, from, to, days }` |
+| `history` | `[--principal \| --member \| --everyone true] [--source] [--days]` | anyone signed in (their own); an admin of `*` names anyone (ACCESS-77: or a member by member id, as `usage`), or everyone | V2-70: consumption over time — one `point { day, source, used, estimate }` per source (or `--source`) per UTC day of the last `--days` (90; 1 to 730) to today, oldest first: a total at the day's end (today's: now), carried over days nothing moved; a day's counter its day's total; `everyone` the system's sum per day. Then `end { principal, everyone, from, to, days }` (by `--member`: `member`, and `principal` null) |
 | `recount` | `[--principal]` | admin of `*` | usage rebuilt from the stores, each through its own read: `drift { principal, source, was, counted }` per total that moved, then `recounted { principals, drifted, sources, not_counted, backfilled }`; the server runs one nightly and logs the drift. V2-70: and the history backfilled — each store asked by day (`daily: true` on `tickets.revisions.usage`, `media.usage { everyone }`, `notes.usage`) |
 | `reserve` | `--principal --source --amount` | the server's own caller (admin of `*`) | the seam's first step: `reserved { ticket, remaining, expires }`, or `over_allowance { source, used, cap, asked }`, `too_many_at_once { source, open, max, from, expires }`, `box_full { used_percent, full_percent }` — nothing held |
 | `commit` | `--ticket [--amount]` | the server's | the write landed: `amount` (what was kept, at most what was held; none: all) counts — `committed { …, used }` |
@@ -1995,7 +1996,21 @@ role, refused where they do), and to a taken name refused without naming
 whose it is. The organizations page (`#/orgs`, `orgs-list`) offers it on the
 reader's own row and says the new name page-wide (`organization.renamed`), so
 the header's switcher draws it at once. So a person once accepted always holds a grant, and never
-waits again. It is named, never defaulted to: a `tickets create` of a new
+waits again.
+
+**Made at sign-up** (ACCESS-77; owner, 2026-12-08, asked whether to label
+people with no organization or make one at sign-up: "Org on sign-up"). A
+person the identity provider lists as registered (the WorkOS directory,
+`Store::keep_registered_accounts`, at each poll) and a person who signs in
+(`Access::notice`, at the upgrade, behind it) is given theirs when they have
+none, named by the email the registration or the sign-in carries, and every
+start's backfill takes the registrations too. **That grant is not
+acceptance**: what decides waiting — the waiting list, `members.requests`,
+`auth.waiting` (the gate's `own_held`), `members note`, the page's
+`waiting-note` — leaves the `personal-org` grant out, so a person holding
+only it still waits for an admin, and the users page shows it as their own
+organization (the panel's "Own organization: …"), with "No direct grants"
+under Holds. It is named, never defaulted to: a `tickets create` of a new
 shortcode or a `teams create` with no `--org` goes to the caller's one
 organization that is no person's own (`--epic u-3f9a02c1d4:NOTES` or `--org`
 files in theirs). Every start gives one to each person who holds a grant (or is an

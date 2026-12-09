@@ -114,7 +114,7 @@ fn usage_event(who: &Who, lines: Vec<Line>) -> QuotaEvent {
             from: l.from.to_string(),
         })
         .collect();
-    QuotaEvent::Usage { principal: who.principal.clone(), exempt: who.exempt, bytes, sources }
+    QuotaEvent::Usage { principal: Some(who.principal.clone()), member: None, exempt: who.exempt, bytes, sources }
 }
 
 async fn usage_of(act: &QuotaActivation, principal: &str) -> QuotaEvent {
@@ -131,7 +131,30 @@ fn admins_only(what: &str) -> QuotaEvent {
     QuotaEvent::Error { message: format!("{what} is an admin of *'s") }
 }
 
-pub(crate) async fn usage(act: QuotaActivation, user: Caller, principal: Option<String>) -> QuotaEvent {
+/// ACCESS-77: the principal a member id stands for, asked of the members
+/// service through the seam as the caller — an admin of `*`'s alone, here
+/// and there.
+async fn member_principal(act: &QuotaActivation, user: &Caller, member: &str) -> Result<String, QuotaEvent> {
+    if !act.seam.admin_everywhere(user.context()) {
+        return Err(admins_only("a member's usage"));
+    }
+    act.seam.principal_of(user.context(), member).await.map_err(|message| QuotaEvent::Error { message })
+}
+
+pub(crate) async fn usage(act: QuotaActivation, user: Caller, principal: Option<String>, member: Option<String>) -> QuotaEvent {
+    if let Some(member) = member {
+        if principal.is_some() {
+            return QuotaEvent::Error { message: "name a principal or a member, not both".into() };
+        }
+        let whose = match member_principal(&act, &user, &member).await {
+            Ok(p) => p,
+            Err(refused) => return refused,
+        };
+        return match usage_of(&act, &whose).await {
+            QuotaEvent::Usage { exempt, bytes, sources, .. } => QuotaEvent::Usage { principal: None, member: Some(member), exempt, bytes, sources },
+            other => other,
+        };
+    }
     let whose = principal.unwrap_or_else(|| user.principal().to_string());
     if whose != user.principal() && !act.seam.admin_everywhere(user.context()) {
         return admins_only("another principal's usage");
@@ -339,12 +362,23 @@ fn cumulative(rows: &[(String, i64, u64, u64)], pick: u8, only: Option<&str>) ->
 
 /// V2-70: `quota.history` — a point per source per day, then `end`; another
 /// principal's, or everyone's (the system's sum), an admin of `*`'s.
-pub(crate) fn history(act: QuotaActivation, user: Caller, (principal, everyone): (Option<String>, bool), source: Option<String>, days: u32) -> impl Stream<Item = QuotaEvent> + Send + 'static {
+pub(crate) fn history(act: QuotaActivation, user: Caller, (principal, member, everyone): (Option<String>, Option<String>, bool), source: Option<String>, days: u32) -> impl Stream<Item = QuotaEvent> + Send + 'static {
     async_stream::stream! {
-        if everyone && principal.is_some() {
-            yield QuotaEvent::Error { message: "name a principal or everyone: true, not both".into() };
+        if [principal.is_some(), member.is_some(), everyone].iter().filter(|x| **x).count() > 1 {
+            yield QuotaEvent::Error { message: "name one of a principal, a member or everyone: true".into() };
             return;
         }
+        // ACCESS-77: a member's, by the principal the members service says, answered as the member's.
+        let principal = match &member {
+            Some(m) => match member_principal(&act, &user, m).await {
+                Ok(p) => Some(p),
+                Err(refused) => {
+                    yield refused;
+                    return;
+                }
+            },
+            None => principal,
+        };
         let other = everyone || principal.as_deref().is_some_and(|p| p != user.principal());
         if other && !act.seam.admin_everywhere(user.context()) {
             yield admins_only("another principal's history, or everyone's,");
@@ -363,8 +397,8 @@ pub(crate) fn history(act: QuotaActivation, user: Caller, (principal, everyone):
                 }
                 let today = now.div_euclid(history::DAY);
                 let (from, to) = (history::date(from.unwrap_or(today)), history::date(to.unwrap_or(today)));
-                let principal = match whose { Whose::One(p) => Some(p), Whose::Everyone => None };
-                yield QuotaEvent::End { principal, everyone, from, to, days };
+                let principal = match whose { Whose::One(p) if member.is_none() => Some(p), _ => None };
+                yield QuotaEvent::End { principal, member, everyone, from, to, days };
             }
             Ok(Err(e)) => yield e.into(),
             Err(message) => yield QuotaEvent::Error { message },

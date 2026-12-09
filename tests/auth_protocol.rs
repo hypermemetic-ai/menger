@@ -310,6 +310,8 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     ("members.directory", Today::Admin, None),
     ("members.public_key", Today::Admin, None),
     ("members.set_access", Today::Admin, Some("scope")),
+    // ACCESS-77: the principal a member id stands for — an admin of `*`'s, for quota's seam.
+    ("members.principal_of", Today::Admin, None),
     ("members.grant", Today::Admin, Some("scope")),
     ("members.revoke", Today::Admin, Some("scope")),
     ("members.requests", Today::Admin, None),

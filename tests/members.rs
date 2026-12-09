@@ -1022,13 +1022,16 @@ async fn access_22_removing_someone_from_a_team_stops_their_watch_for_its_scopes
 /// in. Bob holds nothing of his own; everyone's viewer on IDENTITY lets him
 /// read IDENTITY and nothing else, `members.mine` says why, and he is still
 /// on the waiting list. An anonymous socket reads nothing of it.
+/// ACCESS-77 (owner, 2026-12-08: "Org on sign-up"): his sign-in made his own
+/// organization, editor in it, which `mine` and `auth.whoami` name too — not
+/// a grant given, so he still waits; it holds no ticket, so he reads none.
 #[tokio::test]
 async fn access_57_everyone_s_grant_reaches_a_principal_holding_nothing_of_their_own() {
     let w = start().await;
     let ada = as_(&w, ADA, "ada").await;
     tickets(&ada).await;
     let bob = as_(&w, BOB, "bob").await;
-    assert_eq!(call(&bob, "tickets.list", json!({})).await[0]["type"], "error", "nothing yet");
+    assert!(ids(&call(&bob, "tickets.list", json!({})).await).is_empty(), "nothing yet");
 
     let everyone = |scope: &str, role: &str| json!({ "everyone": true, "scope": scope, "role": role });
     let granted = call(&ada, "members.grant", everyone("IDENTITY", "viewer")).await;
@@ -1049,10 +1052,12 @@ async fn access_57_everyone_s_grant_reaches_a_principal_holding_nothing_of_their
     assert_eq!(call(&bob, "tickets.set_status", json!({ "id": "IDENTITY-2", "status": "Ready" })).await[0]["type"], "error");
     // members.mine says why; auth.whoami too.
     let mine = call(&bob, "members.mine", json!({})).await;
-    assert_eq!(mine.len(), 2, "{mine:?}");
-    assert_eq!((mine[1]["grant"]["principal"].clone(), mine[1]["grant"]["scope"].clone()), (json!("everyone"), json!("hypermemetic:IDENTITY")), "{mine:?}");
+    assert_eq!(mine.len(), 3, "{mine:?}");
+    assert_eq!((mine[1]["grant"]["granted_by"].clone(), mine[1]["grant"]["role"].clone()), (json!("personal-org"), json!("editor")), "his own: {mine:?}");
+    let own = mine[1]["grant"]["scope"].clone();
+    assert_eq!((mine[2]["grant"]["principal"].clone(), mine[2]["grant"]["scope"].clone()), (json!("everyone"), json!("hypermemetic:IDENTITY")), "{mine:?}");
     let who = call(&bob, "auth.whoami", json!({})).await;
-    assert_eq!(who[0]["memberships"], json!([{ "role": "viewer", "scope": "hypermemetic:IDENTITY" }]), "{who:?}");
+    assert_eq!(who[0]["memberships"], json!([{ "role": "editor", "scope": own }, { "role": "viewer", "scope": "hypermemetic:IDENTITY" }]), "{who:?}");
     // He holds nothing of his own: he still waits for an admin.
     let waiting = call(&ada, "members.requests", json!({})).await;
     assert!(waiting.iter().any(|e| e["type"] == "waiting" && e["principal"] == format!("idp:{BOB}")), "{waiting:?}");
@@ -1068,7 +1073,7 @@ async fn access_57_everyone_s_grant_reaches_a_principal_holding_nothing_of_their
     // A revoke takes it back from everyone at once.
     let gone = call(&ada, "members.revoke", json!({ "everyone": true, "scope": "IDENTITY" })).await;
     assert_eq!((gone[0]["type"].clone(), gone[0]["existed"].clone()), (json!("revoked"), json!(true)), "{gone:?}");
-    assert_eq!(call(&bob, "tickets.list", json!({})).await[0]["type"], "error", "nothing again");
+    assert!(ids(&call(&bob, "tickets.list", json!({})).await).is_empty(), "nothing again");
 }
 
 /// V2-41: a person accepted has an organization of their own — made with

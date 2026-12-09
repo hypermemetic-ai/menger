@@ -822,6 +822,44 @@ async fn history_is_a_point_a_day_yours_and_the_systems_an_admins() {
     assert_eq!(done["backfilled"].as_u64(), Some(0), "{done}");
 }
 
+/// ACCESS-77: the users page reads a member's usage by the member id it
+/// knows them by. `quota.usage` and `quota.history` take `member`, resolve
+/// it through the seam (`members.principal_of`, asked as the caller) and
+/// answer naming the member, never the principal; an admin of `*`'s alone —
+/// an editor and an admin of one organization are refused.
+#[tokio::test]
+async fn an_admin_of_everything_reads_a_members_usage_by_member_id() {
+    let (admin, editor, port) = with_editor(None).await;
+    let me = support::principal_of(&EDITOR);
+    assert_eq!(one(&editor, "tickets.create", json!({"epic": "Q", "title": "kept", "body": "z".repeat(300)})).await["type"], "created");
+    let rows = all(&admin, "members.directory", json!({})).await;
+    let member = rows.iter().find(|r| r["type"] == "entry" && r["role"] == "editor" && r["scope"].as_str().is_some_and(|s| s.ends_with("Q"))).expect("the editor's entry")["member"].clone();
+    let by_member = one(&admin, "quota.usage", json!({"member": member})).await;
+    let by_principal = one(&admin, "quota.usage", json!({"principal": me})).await;
+    assert_eq!((by_member["type"].as_str(), &by_member["member"], by_member.get("principal")), (Some("usage"), &member, None), "{by_member}");
+    assert_eq!((&by_member["sources"], &by_member["bytes"]), (&by_principal["sources"], &by_principal["bytes"]), "the same usage");
+    assert!(!by_member.to_string().contains(&me), "no principal: {by_member}");
+    let h = all(&admin, "quota.history", json!({"member": member, "days": 1, "source": "tickets.bytes"})).await;
+    let end = h.last().unwrap();
+    assert_eq!((end["type"].as_str(), &end["member"], &end["principal"]), (Some("end"), &member, &Value::Null), "{end}");
+    assert_eq!(h[0]["used"], source(&by_principal, "tickets.bytes")["used"]);
+    assert!(!json!(h).to_string().contains(&me), "no principal: {h:?}");
+    // Not both; and a member id is typed.
+    assert_eq!(one(&admin, "quota.usage", json!({"member": member, "principal": me})).await["type"], "error");
+    assert_eq!(one(&admin, "quota.history", json!({"member": member, "everyone": true})).await["type"], "error");
+    let bad = all(&admin, "quota.usage", json!({"member": "key:4b"})).await;
+    assert!(bad.last().unwrap().to_string().contains("member id"), "{bad:?}");
+    // An editor, and an admin of one organization, are refused; members.principal_of too.
+    assert_eq!(one(&admin, "orgs.create", json!({"name": "acme", "admin": support::principal_of(&ORG_ADMIN)})).await["type"], "created");
+    let org_admin = connect_key(&ORG_ADMIN, port).await;
+    for c in [&editor, &org_admin] {
+        assert_eq!(one(c, "quota.usage", json!({"member": member})).await["type"], "error");
+        assert_eq!(one(c, "quota.history", json!({"member": member})).await["type"], "error");
+        let asked = one(c, "members.principal_of", json!({"member": member})).await;
+        assert!(asked["type"] == "error" || asked["error_kind"] == "forbidden", "{asked}");
+    }
+}
+
 #[tokio::test]
 async fn upload_limits_are_set_by_the_admin_of_everything_and_take_counts_only() {
     let port = start(None).await;

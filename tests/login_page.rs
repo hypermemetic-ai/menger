@@ -495,10 +495,22 @@ async fn a_password_signs_in_and_the_session_opens_the_app_and_the_socket() {
 
     let ws = socket(&m, Some(&id), Some(&m.origin())).await.expect("the socket admits the session");
     assert_eq!(call(&ws, "session.whoami").await[0]["principal"], format!("idp:{ALICE}"));
-    // AUTH-7: Alice holds nothing yet — a typed refusal (health answered
-    // her a count of 0 before), and she waits for an admin.
-    let health = call(&ws, "tickets.health").await;
-    assert_eq!((health[0]["error_kind"].as_str(), health[0]["grant"].as_str()), (Some("forbidden"), Some("tickets.health")), "{health:?}");
+    // AUTH-7: Alice holds nothing an admin gave her, and she waits for one.
+    // ACCESS-77 (owner, 2026-12-08: "Org on sign-up"): her sign-in made her
+    // own organization, editor in it — so health answers her, its count
+    // hers (none), where it was a typed refusal before.
+    let health = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let h = call(&ws, "tickets.health").await;
+            if h[0]["type"] == "health" {
+                break h;
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    })
+    .await
+    .expect("her own organization, made behind the sign-in");
+    assert_eq!(health[0]["ticket_count"], 0, "{health:?}");
     assert_eq!(call(&ws, "members.mine").await[0]["principal"], format!("idp:{ALICE}"));
 }
 

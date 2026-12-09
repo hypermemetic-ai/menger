@@ -328,6 +328,43 @@ export default async (ctx) => {
     }
   });
 
+  // ACCESS-77: a member's panel says their own organization apart from what they were given ("Holds"
+  // reads no direct grants when it is all they hold), and draws their usage and history in place for
+  // an admin of `*` — asked by member id, so no principal is sent or drawn — with the usage page a link away.
+  await test("users_panel_shows_the_own_organization_and_the_usage_in_place", async () => {
+    const jo = await another("jo-users-usage", null);
+    const hers = await openAs(jo, "#/board");
+    const { page, context } = await openPage("#/users");
+    try {
+      let entry;
+      // Her first sign-in made it (she holds nothing else); found by asking whose each own organization is.
+      await eventually("the directory lists her own organization, marked", async () => {
+        entry = sy("members", "directory").filter((e) => e.type === "entry" && e.personal)
+          .find((e) => sy("members", "principal_of", "--member", e.member).some((r) => r.principal === jo.principal));
+        return !!entry;
+      });
+      assert(sy("members", "requests").some((w) => w.principal === jo.principal), "she is still waiting");
+      const list = page.locator("[data-surface=users-list]");
+      const row = list.locator(`[data-member="${entry.member}"]`);
+      await row.waitFor();
+      assert((await text(row.locator("[data-field=holds]"))).includes("No direct grants"), `her own organization is no grant given: ${await text(row.locator("[data-field=holds]"))}`);
+      const panel = await users.opened(page, entry.member);
+      const own = entry.scope.replace(/:$/, "");
+      assert((await text(panel.locator("[data-field=own-org]"))) === `Own organization: ${own}`, "her own organization said apart");
+      const usage = panel.locator("[data-surface=users-usage]");
+      await eventually("her usage drawn in place", async () => (await usage.locator("[data-surface=quota-usage][data-member] [data-field=stored]").count()) === 1);
+      await eventually("her history drawn in place", async () => (await usage.locator("[data-surface=quota-history][data-whose=member]").count()) === 1
+        && (await usage.locator("[data-surface=quota-history] [data-refused]").count()) === 0);
+      assert((await usage.locator("[data-action=usage-page]").getAttribute("href")) === "#/usage", "a link to the usage page");
+      const asked = (await sentCalls(page)).filter((c) => c.method === "quota.usage" || c.method === "quota.history");
+      assert(asked.some((c) => JSON.stringify(c).includes(entry.member)), "asked by her member id");
+      assert(!JSON.stringify(await sentCalls(page)).includes(jo.principal) && !(await page.content()).includes(jo.principal), "her principal neither sent nor drawn");
+    } finally {
+      await hers.context.close();
+      await context.close();
+    }
+  });
+
   await test("users_waiting_and_someone_who_administers_nothing", async () => {
     // Someone who signed in and holds nothing is waiting: the owner (an admin of `*`) sees them.
     const kit = await another("kit-waits");
