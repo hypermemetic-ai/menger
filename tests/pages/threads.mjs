@@ -90,7 +90,7 @@ export default async ({ test, assert, eventually, sy, openPage }) => {
       assert(page.url().includes("#/threads?thread="+first.id),"opens within Threads");
       for (const width of [1440,390]) {
         await page.setViewportSize({width,height:844});
-        await page.waitForTimeout(1200);await page.screenshot({path:"/tmp/tf/shots/threads-page-"+width+".png"});
+        if(process.env.SHOTS_DIR){await page.waitForTimeout(1200);await page.screenshot({path:process.env.SHOTS_DIR+"/threads-page-"+width+".png"});}
         const dock=await conversation.evaluate(async el=>{
           const form=el.querySelector("form"), pane=el.querySelector(".scroll");
           const gap=()=>el.closest(".workspace").getBoundingClientRect().bottom-form.getBoundingClientRect().bottom;
@@ -220,11 +220,9 @@ export default async ({ test, assert, eventually, sy, openPage }) => {
           panelScroll:el.scrollLeft+el.scrollTop, talkX:talk.scrollLeft, wide:talk.scrollWidth-talk.clientWidth,
           words:[...el.querySelectorAll("[data-comment-words]")].every(w=>w.scrollWidth<=w.clientWidth+1)};
       });
-      await page.screenshot({path:"/tmp/tf/shots/discussion-"+width+".png"});
-      if(fit.wide>1)console.log("overflow:",await dialog.evaluate(el=>{const t=el.querySelector("[data-thread-talk]");return [...t.querySelectorAll("*")].filter(n=>n.scrollWidth>t.clientWidth+1||n.getBoundingClientRect().right>t.getBoundingClientRect().right+1).slice(0,6).map(n=>n.tagName+"."+n.className+" "+getComputedStyle(n).overflowWrap+" "+Math.round(n.getBoundingClientRect().width)).join(" | ");}));
+      if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/discussion-"+width+".png"});
       assert(fit.head && fit.foot && fit.panelScroll===0 && fit.talkX===0,"the head and the field stay in the panel, nothing scrolled it: "+JSON.stringify(fit));
       assert(fit.wide<=1 && fit.words,"a long word wraps; nothing overflows the conversation: "+JSON.stringify(fit));
-      await page.screenshot({path:"/tmp/tf/shots/discussion-"+width+".png"});
       await field.click();
       await field.pressSequentially("First line");
       await field.press("Shift+Enter");
@@ -239,7 +237,7 @@ export default async ({ test, assert, eventually, sy, openPage }) => {
       assert(await dialog.locator("article").last().locator("[data-comment-words]").evaluate(el=>el.getClientRects()[0] && el.offsetHeight>2.5*parseFloat(getComputedStyle(el).lineHeight)),"the reply keeps its three lines");
       const fieldBox=await field.boundingBox(), box=await dialog.boundingBox();
       assert(fieldBox.y+fieldBox.height<=box.y+box.height,"the field is inside the panel after sending");
-      await page.screenshot({path:"/tmp/tf/shots/discussion-sent-"+width+".png"});
+      if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/discussion-sent-"+width+".png"});
     } finally {sy("threads","resolve","--id",thread.id);await context.close();}
   });
 };
