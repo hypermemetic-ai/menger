@@ -820,9 +820,12 @@ export default async (ctx) => {
               }
             } finally { await context.close(); }
           }
-        } finally { await (engine === "webkit" ? wk.close() : browser.close()); }
+        } finally { if (engine !== "webkit") await browser.close(); }
       }
     } finally {
+      // Every browser closed, WebKit's container stopped with it, however the sweep ended.
+      await wk.close?.();
+      for (const [, starting] of engines) await (await starting.catch(() => null))?.close().catch(() => {});
       if (thread) sy("threads", "resolve", "--id", thread.id);
     }
     const by = (engine) => measured.filter((m) => m.engine === engine);

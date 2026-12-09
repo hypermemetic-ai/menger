@@ -85,7 +85,9 @@ export async function webkit() {
     run("docker", ["run", "-d", "--rm", "--name", name, "--network", "host", "--security-opt", "label=disable", "--init", "--ipc=host",
       "-v", `${modules}:/pw/node_modules:ro`, "-w", "/pw", image,
       "node", "node_modules/playwright/cli.js", "run-server", "--port", String(port), "--host", "127.0.0.1"]);
+    // Stopped by close(), or when this process ends without it (a thrown case, ^C).
     const stop = () => spawnSync("docker", ["stop", "-t", "2", name], { stdio: "ignore" });
+    process.once("exit", stop);
     let last;
     for (let i = 0; i < 120; i++) {
       try {
