@@ -16,7 +16,7 @@
 // tickets' marks `[data-mark=X]` (carrying `data-id`) holding — or being — the bound mark
 // `[data-slot=X][data-component=X]` for ticket-edit, ticket-actions (SURFACE-4; the page's
 // wrapper around its ticket-edit mark, STUDIO-12) and work-blockers (SURFACE-7, ticket-relations' own).
-import { bundle, playwright, push, sentCalls } from "../../scripts/ui-throwaway.mjs";
+import { bundle, playwright, push, sentCalls, webkit } from "../../scripts/ui-throwaway.mjs";
 import { browserSession } from "../../scripts/throwaway-login.mjs";
 
 export default async (ctx) => {
@@ -560,9 +560,21 @@ export default async (ctx) => {
   });
 
   // The owner, of a phone's ticket page (note 540tjd3a): the family's rows ran past the column, and "make sure
-  // all elements in the tickets page fit the window". At 390 and 440 (the phone in the report) and 1440 the
-  // page is no wider than the window, and nothing inside a column of the page runs past that column — but
-  // what scrolls or clips inside itself (a code block, a table's own scroller, an ellipsized title).
+  // all elements in the tickets page fit the window"; then (2026-12-09): "the ticket page must fit view width on
+  // all devices". Every viewport below stands for a device: the small phones (320, 360, 375), the phones (390,
+  // 414, 440), the phones on their side (568×320, 844×390, 932×430: the app's landscape rule is max-height 520),
+  // a small tablet (600), the tablets (768, 820, 1024 on its side), the laptops and desktops (1280, 1440, 1920),
+  // and a pixel either side of each of the page's widths (720: the bottom bar; 760: the discussion and its
+  // composer; 960: the page's one column; 1360: the details collapsed by the page). At each, in Chromium,
+  // Firefox (which sizes a grid's implicit track to what it holds unbroken, as Safari does) and WebKit when it
+  // runs (scripts/ui-throwaway.mjs's webkit(): MENGER_WEBKIT=container): the page is no wider than the window;
+  // nothing inside a column of the page runs past that column, and nothing anywhere past the window's edges —
+  // but what scrolls or clips inside itself (a code block, a table's own scroller, an ellipsized title), which
+  // is measured itself. The states: the details as the page opens them and toggled, a revision's diff open,
+  // the family's "Show more" out, a question asked, a page discussion's mark and its panel open — and the
+  // ticket drawn alone (`#/alone/sv/ticket/:id`, the page with no app around it). Phone and tablet viewports
+  // are measured twice: as a desktop window, and with touch (`pointer: coarse`; a mobile viewport in Chromium
+  // and WebKit, whose engines have one). The case prints what it measured, and names an engine it could not.
   await test("every_element_of_the_ticket_page_fits_the_window", async () => {
     const zlib = await import("node:zlib");
     const png = (w, h) => {
@@ -583,9 +595,13 @@ export default async (ctx) => {
     sib(`the modules' interfaces, the order of the builds and where they wait for each other ${long}`);
     sib(word);
     const g = root();
-    const me = sy("tickets", "create", "--epic", top.id.split("-")[0], "--parent", top.id, "--title", `the sign-in page ends in a session ${long}`)[0].ticket;
+    const me = sy("tickets", "create", "--epic", top.id.split("-")[0], "--parent", top.id, "--title", `the sign-in page ends in a session ${word} ${long}`, "--severity", "High")[0].ticket;
     assert(me?.id, `the ticket: ${JSON.stringify(me)}`);
-    sy("tickets", "label", "--id", me.id, "--add", "needs-you", "--add", "a-rather-long-label-for-a-phone-screen", "--add", "another-label");
+    const labels = ["needs-you", "a-label-as-long-as-labels-can-be", "another-label", "sign-in", "sessions", "the-gate",
+      "browser", "cookies", "a-second-long-label-for-the-head", "layers", "security", "phone"];
+    const labelled = sy("tickets", "label", "--id", me.id, ...labels.flatMap((l) => ["--add", l]));
+    const held = sy("tickets", "get", "--id", me.id)[0]?.ticket?.labels ?? [];
+    assert(labels.every((l) => held.includes(l)), `the head's labels: ${JSON.stringify(labelled)} → ${JSON.stringify(held)}`);
     sib(`plexus-gate: a WebSocket upgrade served as whoever a resolver answers ${long}`);
     for (const t of [`${me.id}: ${long}`, word, `and a third child ${long}`])
       sy("tickets", "create", "--epic", top.id.split("-")[0], "--parent", me.id, "--title", t);
@@ -605,93 +621,223 @@ export default async (ctx) => {
       "> a quote with " + word, "",
       `<m-input id="fits" kind="text"><m-question>Does it fit, ${word}?</m-question></m-input>`, "",
     ].join("\n")));
+    sy("tickets", "inputs", "ask", "--ticket", me.id, "--question", `Which ${word} holds the session, and for how long — ${long}?`);
+
+    const VIEWPORTS = [
+      [320, 568], [360, 740], [375, 667], [390, 844], [414, 896], [440, 956],
+      [568, 320], [844, 390], [932, 430],
+      [600, 960], [719, 900], [721, 900], [759, 900], [761, 900], [768, 1024], [820, 1180], [959, 900], [961, 900], [1024, 768],
+      [1280, 800], [1359, 900], [1361, 900], [1440, 900], [1920, 1080],
+    ];
+    // FITS_VIEWPORTS=WxH,… narrows the sweep (to look again at one that failed); the run says so.
+    if (process.env.FITS_VIEWPORTS) VIEWPORTS.splice(0, Infinity, ...process.env.FITS_VIEWPORTS.split(",").map((v) => v.split("x").map(Number)));
+    const TOUCH = VIEWPORTS.filter(([w]) => w <= 1024);
     const shots = process.env.FITS_SHOTS;
-    /** Every overflow on the page as it stands: the page wider than the window, or an element past its column. */
-    const overflows = (page) => page.evaluate(() => {
+    /** Every overflow on the page as it stands: the page wider than the window, an element past its column
+     *  of the page, past the window's edges, or past the page discussion's panel. */
+    const overflows = (page, width) => page.evaluate((width) => {
       const out = [];
       const doc = document.documentElement;
-      if (doc.scrollWidth > innerWidth) out.push(`the page scrolls sideways: ${doc.scrollWidth} > ${innerWidth}`);
+      // On a phone's viewport (touch, below) a page wider than the device grows the layout viewport to fit
+      // it and draws it zoomed out: the device's width is the bound, never what the window grew to.
+      if (innerWidth > width) out.push(`the layout viewport grew to ${innerWidth}, past the device's ${width}: the page is drawn zoomed out`);
+      const win_ = width;
+      if (doc.scrollWidth > win_) out.push(`the page scrolls sideways: ${doc.scrollWidth} > ${win_}`);
       const name = (e) => e.nodeType === 3 ? `text "${e.textContent.trim().slice(0, 40)}" in ${name(e.parentElement)}` : `${e.tagName.toLowerCase()}${e.className && typeof e.className === "string" ? "." + e.className.trim().split(/\s+/).join(".") : ""}${[...e.attributes].filter((a) => a.name.startsWith("data-")).map((a) => `[${a.name}${a.value ? "=" + a.value.slice(0, 20) : ""}]`).join("")}`;
-      const tp = document.querySelector("[data-surface=ticket-page] .tp");
-      if (!tp) return ["no .tp"];
-      const pad = getComputedStyle(tp);
-      const tpBox = tp.getBoundingClientRect();
-      const inner = { left: tpBox.left + parseFloat(pad.paddingLeft), right: tpBox.right - parseFloat(pad.paddingRight) };
-      if (inner.right > innerWidth + 0.5) out.push(`the page's column ends at ${inner.right} past the window's ${innerWidth}`);
-      for (const cell of tp.querySelectorAll(":scope > .cell")) {
-        // On a phone with the details open the main cell is `display: contents`: its column is the page's.
-        const box = getComputedStyle(cell).display === "contents" ? inner : cell.getBoundingClientRect();
-        const right = Math.min(box.right, innerWidth);
-        // Inside a scroller or a clip below the cell an element may run past: it is seen through it (the
-        // scroller or the clip is measured itself).
-        const clipped = (e) => { for (let a = e.parentElement; a && a !== cell; a = a.parentElement) if (getComputedStyle(a).overflowX !== "visible") return true; return false; };
-        const walker = document.createTreeWalker(cell, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+      /** Each element and text drawn in `box`'s element `within`, and not seen through a scroller or a clip
+       *  below it, that ends past `box` (left and right); `fixed` too, when asked. */
+      const past = (within, box, where, { fixed = false } = {}) => {
+        const clipped = (e) => { for (let a = e.parentElement; a && a !== within; a = a.parentElement) if (getComputedStyle(a).overflowX !== "visible") return true; return false; };
+        const walker = document.createTreeWalker(within, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
         for (let e = walker.nextNode(); e; e = walker.nextNode()) {
           if (e.nodeType === 3 && !e.textContent.trim()) continue;
           if (clipped(e)) continue;
           const st = getComputedStyle(e.nodeType === 3 ? e.parentElement : e);
-          if (st.position === "fixed" || st.visibility === "hidden") continue;
+          if ((!fixed && st.position === "fixed") || st.visibility === "hidden") continue;
           let r;
           if (e.nodeType === 3) { const range = document.createRange(); range.selectNodeContents(e); r = range.getBoundingClientRect(); }
           else r = e.getBoundingClientRect();
           if (!r.width && !r.height) continue;
-          if (r.right > right + 1) out.push(`${name(e)} ends at ${Math.round(r.right)}, past its column's ${Math.round(right)} (${cell.className})`);
+          if (r.right > box.right + 1) out.push(`${name(e)} ends at ${Math.round(r.right)}, past ${where}'s ${Math.round(box.right)}`);
+          else if (r.left < box.left - 1) out.push(`${name(e)} begins at ${Math.round(r.left)}, before ${where}'s ${Math.round(box.left)}`);
         }
+      };
+      const win = { left: 0, right: win_ };
+      const tp = document.querySelector("[data-surface=ticket-page] .tp");
+      if (!tp) return [...out, "no .tp"];
+      const pad = getComputedStyle(tp);
+      const tpBox = tp.getBoundingClientRect();
+      const inner = { left: tpBox.left + parseFloat(pad.paddingLeft), right: tpBox.right - parseFloat(pad.paddingRight) };
+      if (inner.right > win_ + 0.5) out.push(`the page's column ends at ${inner.right} past the window's ${win_}`);
+      for (const cell of tp.querySelectorAll(":scope > .cell")) {
+        // On a phone with the details open the main cell is `display: contents`: its column is the page's.
+        const box = getComputedStyle(cell).display === "contents" ? inner : cell.getBoundingClientRect();
+        past(cell, { left: Math.max(box.left, 0), right: Math.min(box.right, win_) }, `its column (${cell.className})`);
+      }
+      // Everything else the window holds — the app's bars, the marks, what is fixed — within its edges.
+      past(document.body, win, "the window", { fixed: true });
+      // The page discussion's panel: inside the window, and what it holds inside it.
+      for (const panel of document.querySelectorAll("[data-page-thread]")) {
+        const r = panel.getBoundingClientRect();
+        if (r.left < -1 || r.right > win_ + 1) out.push(`the discussion's panel spans ${Math.round(r.left)}–${Math.round(r.right)}, outside the window's 0–${win_}`);
+        past(panel, r, "the discussion's panel", { fixed: true });
+        for (const talk of panel.querySelectorAll("[data-thread-talk], [data-comment-words]"))
+          if (talk.scrollWidth > talk.clientWidth + 1) out.push(`${name(talk)} scrolls sideways: ${talk.scrollWidth} > ${talk.clientWidth}`);
       }
       return out;
-    });
+    }, width);
     const all = [];
-    /** The page in one browser, at each width, with the details as they open and toggled. */
-    async function measure(browser, page) {
-      // The family shows two of each until asked for more: every row out, the longest among them.
+    const measured = [];
+    /** Two frames and a beat: the layout after a resize or a toggle has settled. */
+    const settle = async (page) => { await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); await sleep(150); };
+    /** The page measured in a state; `still`, when given, says the state held through the measuring (else
+     *  nothing is kept, and it answers false). */
+    async function record(engine, mode, page, [width, height], state, still = null) {
+      await settle(page);
+      const tag = `${engine} ${mode} ${width}×${height}, ${state}`;
+      if (shots) await page.screenshot({ path: path.join(shots, `fits-${engine}-${mode}-${width}x${height}-${state.replace(/[^a-z0-9]+/gi, "-")}.png`), fullPage: true });
+      const found = (await overflows(page, width)).slice(0, 30);
+      if (still && !(await still())) return false;
+      measured.push({ engine, mode, width, height, state, overflows: found.length });
+      all.push(...found.map((f) => `${tag}: ${f}`));
+      return true;
+    }
+    const drawn = (page) => page.evaluate(() => ({
+      head: !!document.querySelector("[data-surface=ticket-head] [data-field=title]")?.textContent.trim(),
+      children: document.querySelectorAll("[data-ticket-family] [data-family-group=Children] a").length,
+      image: [...document.querySelectorAll("[data-surface=ticket-body] img")].map((i) => i.complete && i.naturalWidth).join(","),
+      question: document.querySelectorAll("[data-surface=ticket-questions] [data-input]").length,
+    }));
+    /** The page's family shows two of each until asked for more: every row out, the longest among them. */
+    async function showMore(engine, page) {
       for (const group of ["Siblings", "Children"]) {
         const more = page.locator(`[data-family-group=${group}] button`, { hasText: "Show more" });
         await more.waitFor({ timeout: 10_000 });
         await more.click();
       }
-      for (const [width, height] of [[390, 844], [440, 956], [1440, 900]]) {
+      await eventually(`${engine}: the family's children, the body's image and the question drawn`, async () => {
+        const d = await drawn(page);
+        return d.head && d.children === 3 && d.image === "1600" && d.question >= 1;
+      }, 20_000).catch(async (e) => { throw new Error(`${e.message}: ${JSON.stringify(await drawn(page))}`); });
+    }
+    /** The page in one browser, at each viewport, in each state. */
+    async function sweep(engine, mode, page, viewports, { discussion = null, diff = true } = {}) {
+      for (const vp of viewports) {
+        const [width, height] = vp;
         await page.setViewportSize({ width, height });
-        const drawn = () => page.evaluate(() => ({
-          children: document.querySelectorAll("[data-ticket-family] [data-family-group=Children] a").length,
-          image: [...document.querySelectorAll("[data-surface=ticket-body] img")].map((i) => i.complete && i.naturalWidth).join(","),
-        }));
-        await eventually(`${browser} ${width}: the family's children and the body's image drawn`, async () => {
-          const d = await drawn();
-          return d.children === 3 && d.image === "1600";
-        }, 10_000).catch(async (e) => { throw new Error(`${e.message}: ${JSON.stringify(await drawn())}`); });
+        await eventually(`${engine} ${width}: still drawn`, async () => { const d = await drawn(page); return d.head && d.children === 3 && d.image === "1600"; }, 10_000);
+        const toggle = page.locator("[data-side-hide]");
         for (const details of ["as opened", "toggled"]) {
-          if (details === "toggled") await page.locator("[data-side-hide]").click();
-          await sleep(300);
-          if (shots) await page.screenshot({ path: path.join(shots, `ticket-page-${browser}-${width}-${details.replace(" ", "-")}.png`), fullPage: true });
-          all.push(...(await overflows(page)).slice(0, 30).map((f) => `${browser} ${width}px, details ${details}: ${f}`));
+          if (details === "toggled") await toggle.click();
+          const open = await toggle.getAttribute("aria-expanded") === "true";
+          await record(engine, mode, page, vp, `details ${details} (${open ? "open" : "closed"})`);
           // With the details out, a revision's diff opened wide fits too.
-          if (await page.locator("[data-side-hide]").getAttribute("aria-expanded") !== "true") continue;
+          if (!open || !diff) continue;
           const r = page.locator("[data-surface=ticket-revisions]");
-          await r.locator("li[data-id]").first().click({ timeout: 5000 });
-          await eventually(`${browser} ${width}: the diff is open`, async () => (await r.getAttribute("data-open")) === "true");
-          await sleep(300);
-          if (shots) await page.screenshot({ path: path.join(shots, `ticket-page-${browser}-${width}-diff.png`), fullPage: true });
-          all.push(...(await overflows(page)).slice(0, 30).map((f) => `${browser} ${width}px, a revision open: ${f}`));
-          await r.locator("[data-close]").click({ timeout: 2000 });
-          await eventually(`${browser} ${width}: the diff closed`, async () => (await r.getAttribute("data-open")) === "false");
+          // The diff open and drawn, and still open once measured: a diff opened as the page draws the
+          // details again closes with them (the discussion's source, just closed, is a second copy of the
+          // app in a frame), so it is opened and measured again.
+          const opened = async () => (await r.getAttribute("data-open")) === "true" && (await r.locator("[data-diff]").count()) > 0;
+          for (let attempt = 1; ; attempt++) {
+            await eventually(`${engine} ${width}: the diff is open and drawn`, async () => {
+              if (await opened()) return true;
+              await r.locator("li[data-id]").first().click({ timeout: 5000 });
+              return false;
+            }, 10_000);
+            if (await record(engine, mode, page, vp, "a revision's diff open", opened)) break;
+            assert(attempt < 3, `${engine} ${width}: the diff closed itself while it was measured, three times`);
+          }
+          await r.locator("[data-close]").click({ timeout: 5000 });
+          await eventually(`${engine} ${width}: the diff closed`, async () => (await r.getAttribute("data-open")) === "false");
         }
-        await page.locator("[data-side-hide]").click();
+        await toggle.click();
+        if (!discussion) continue;
+        // The page discussion: its mark on the head, and its panel opened from it.
+        const pin = page.locator(`[data-mark-id="${discussion}"]`), panel = page.locator("[data-page-thread]");
+        // A mark is drawn where its anchor is in view: the head, scrolled back to.
+        const h1 = page.locator("[data-surface=ticket-head] h1");
+        await h1.evaluate((h) => h.scrollIntoView({ block: "center" }));
+        try {
+          await pin.waitFor({ timeout: 10_000 });
+          await pin.click();
+          await panel.locator("[data-comment-words]").first().waitFor({ timeout: 10_000 });
+          await panel.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+          await record(engine, mode, page, vp, "the page discussion open");
+          await panel.getByRole("button", { name: "Close thread" }).click();
+          await panel.waitFor({ state: "detached", timeout: 5_000 });
+          await sleep(500);
+        } catch (e) {
+          const at = await h1.evaluate((h) => { const r = h.getBoundingClientRect(), x = r.left + r.width * 0.95, y = r.top + r.height / 2;
+            return { hash: location.hash, innerWidth, innerHeight, h1: [r.left, r.top, r.width, r.height].map(Math.round), hit: document.elementsFromPoint(x, y).slice(0, 3).map((n) => n.tagName + "." + n.className) }; });
+          all.push(`${engine} ${mode} ${width}×${height}, the page discussion: ${e.message.split("\n")[0]} ${JSON.stringify(at)}`);
+          await page.keyboard.press("Escape").catch(() => {});
+        }
       }
     }
-    // Chromium, the runner's; and Firefox, which sizes a grid's implicit column to what a row holds unbroken
-    // (as Safari does on the owner's phone) — where the family's rows ran past.
-    const chrome = await open(me.id);
-    try { await measure("chromium", chrome.page); } finally { await chrome.context.close(); }
-    const fox = await (await playwright()).firefox.launch();
+    // FITS_ENGINES narrows the engines (`webkit` alone, say, to run it in its container apart); the run says
+    // which it left out.
+    const wanted = (process.env.FITS_ENGINES ?? "chromium,firefox,webkit").split(",");
+    const pw = await playwright();
+    const wk = wanted.includes("webkit") ? await webkit() : { missing: "left out by FITS_ENGINES" };
+    const engines = [["chromium", "Chromium"], ["firefox", "Firefox"]].filter(([e]) => wanted.includes(e)).map(([e, label]) => [e, pw[e].launch(), label]);
+    const ran = [];
+    let thread = null;
     try {
-      const context = await fox.newContext({ viewport: { width: 1440, height: 900 } });
-      await context.addCookies((await browserSession(server.origin, "owner")).cookies);
-      const page = await context.newPage();
-      await page.goto(`${server.origin}/app/${ROUTE}${me.id}`);
-      await eventually(`firefox: #/ticket/${me.id} draws its head`, async () => (await text(page.locator("[data-surface=ticket-head] [data-field=title]"))).length > 0, 20_000);
-      await measure("firefox", page);
-    } finally { await fox.close(); }
-    assert(all.length === 0, `${all.length} overflow:\n  ${all.join("\n  ")}`);
+      for (const [engine, starting, label] of [...engines, ...(wk.browser ? [["webkit", Promise.resolve(wk.browser), wk.how]] : [])]) {
+        const browser = await starting;
+        ran.push(engine === "webkit" ? label : `${label} ${browser.version()}`);
+        try {
+          for (const mode of ["window", "touch"]) {
+            const viewports = mode === "touch" ? TOUCH : VIEWPORTS;
+            const [width, height] = viewports[0];
+            // Touch: `pointer: coarse` and, where the engine has one, a phone's viewport (Firefox has none).
+            const context = await browser.newContext({ viewport: { width, height }, ...(mode === "touch" ? { hasTouch: true, ...(engine === "firefox" ? {} : { isMobile: true, deviceScaleFactor: 3 }) } : {}) });
+            try {
+              await context.addCookies((await browserSession(server.origin, "owner")).cookies);
+              const page = await context.newPage();
+              // Once the discussion is there, the page is opened at its route: a mark is drawn on the route it
+              // is anchored to, and the name form becomes the uid form only once the page has drawn.
+              await page.goto(`${server.origin}/app/${thread ? thread.anchor.route : ROUTE + me.id}`);
+              await eventually(`${engine}: #/ticket/${me.id} draws its head`, async () => (await drawn(page)).head, 20_000);
+              if (!thread) {
+                // A discussion is anchored to the route the page settles on: the same for a second.
+                let route = null;
+                for (let was = ""; route !== was;) { was = route; await sleep(1000); route = await page.evaluate(() => location.hash); }
+                thread = sy("threads", "create", "--anchor.route", route, "--anchor.path", "[data-surface=ticket-head] h1", "--anchor.fx", "0.95", "--anchor.fy", "0.5",
+                  "--text", `See ${me.id} first. ${word} ${long}`).find((e) => e.thread)?.thread;
+                assert(thread?.id, `the discussion: ${JSON.stringify(thread)}`);
+                await page.reload();
+                await eventually(`${engine}: drawn again`, async () => (await drawn(page)).head, 20_000);
+              }
+              await showMore(engine, page);
+              await sweep(engine, mode, page, viewports, { discussion: thread.id });
+              if (mode === "window") {
+                // The ticket alone: the page with no app around it.
+                await page.goto(`${server.origin}/app/#/alone/sv/ticket/${me.id}`);
+                await eventually(`${engine}: alone, the head drawn`, async () => (await drawn(page)).head, 20_000);
+                await showMore(engine, page);
+                await sweep(engine, "alone", page, viewports, { diff: false });
+              }
+            } finally { await context.close(); }
+          }
+        } finally { if (engine !== "webkit") await browser.close(); }
+      }
+    } finally {
+      // Every browser closed, WebKit's container stopped with it, however the sweep ended.
+      await wk.close?.();
+      for (const [, starting] of engines) await (await starting.catch(() => null))?.close().catch(() => {});
+      if (thread) sy("threads", "resolve", "--id", thread.id);
+    }
+    const by = (engine) => measured.filter((m) => m.engine === engine);
+    for (const engine of ["chromium", "firefox", "webkit"]) {
+      const m = by(engine);
+      if (!m.length) { console.log(`     ${engine}: NOT MEASURED — ${engine === "webkit" ? wk.missing ?? "did not run" : wanted.includes(engine) ? "did not run" : "left out by FITS_ENGINES"}`); continue; }
+      const sizes = new Set(m.map((x) => `${x.width}×${x.height}`)).size;
+      console.log(`     ${engine}: ${m.length} measurements, ${sizes} viewports (window ${m.filter((x) => x.mode === "window").length}, touch ${m.filter((x) => x.mode === "touch").length}, alone ${m.filter((x) => x.mode === "alone").length}), ${m.reduce((s, x) => s + x.overflows, 0)} overflow`);
+    }
+    console.log(`     engines: ${ran.join("; ")}${process.env.FITS_VIEWPORTS ? ` — viewports narrowed by FITS_VIEWPORTS to ${process.env.FITS_VIEWPORTS}` : ""}`);
+    if (process.env.FITS_TABLE) fs.writeFileSync(process.env.FITS_TABLE, JSON.stringify(measured, null, 1));
+    assert(all.length === 0, `${all.length} overflow:\n  ${all.slice(0, 200).join("\n  ")}`);
   });
 
   await test("a_missing_ticket_says_so", async () => {
