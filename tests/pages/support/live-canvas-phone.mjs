@@ -142,6 +142,23 @@ export async function phoneCanvas(ctx, {make, patch, props, cell, shot}) {
       for(const words of ["Does the queue leave enough room for a thumb?","The last row clears the bottom menu."]) {
         await chat.locator("[data-surface=ticket-view]").filter({hasText:words}).waitFor();
       }
+      // The owner, 2026-12-08, from a phone (canvas chat ff5b9bdb on note 540tjd3a): "this comment box doesn't work
+      // on mobile, and it doesn't use the new component. it should". The field is comment-composer's pill; a
+      // finger's tap puts the caret in it, the words typed are kept by the Send a finger taps, and the field is
+      // inside the window, above its foot.
+      {
+        assert(await chat.locator("[data-comment-composer]").count()===1 && await chat.locator("textarea").count()===1,"the chat's field is comment-composer");
+        const field=chat.getByRole("textbox",{name:"Respond"}), box=await field.boundingBox();
+        assert(box.x>=0 && box.x+box.width<=390 && box.y+box.height<=height,"the field is in the window: "+JSON.stringify(box));
+        await p.touchscreen.tap(box.x+box.width/2,box.y+box.height/2);
+        await eventually("a tap puts the caret in the field",()=>field.evaluate(el=>document.activeElement===el));
+        await p.keyboard.type("Answered by touch "+height);
+        await chat.getByRole("button",{name:"Send response"}).tap();
+        await eventually("the tapped Send keeps the response",()=>Object.entries(props(id)).some(([k,v])=>k.startsWith("menger.reply.review.") && v?.text==="Answered by touch "+height));
+        await eventually("and empties the field",async()=>await field.inputValue()==="");
+        // The steps below move and close the chat with the keyboard down, as they were written.
+        await field.evaluate(el=>el.blur());
+      }
       if(height===844 && process.env.CANVAS_SHOTS) {
         // Chromium's native tap highlight fades after pointerup, outside the
         // document animation timeline. Photograph the conversation at rest.

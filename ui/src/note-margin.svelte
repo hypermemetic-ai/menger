@@ -429,6 +429,8 @@
   import { mediaLinks } from "./ticket-view.svelte";
   // EDITOR-20: a ticket id in a question or an answer is the same pill a body draws (ticket-pills).
   import PillTable, { drawPills } from "./ticket-pills.svelte";
+  import Composer from "./comment-composer.svelte";
+  import { commentUploads, appendFile } from "./comment-files.svelte";
 
   let { id, ydoc = null, view = () => null, tick = 0 } = $props();
   // Beside a surface (editor-body hands its view and the note's CRDT) the cards stand at their ranges;
@@ -540,32 +542,29 @@
 
   let drafts = $state({});
   let refused = $state({});
+  let replying = $state({});
   async function reply(t) {
     const body = (drafts[t.thread] ?? "").trim();
-    if (!body) return;
-    const r = await b.call("notes.reply", { id: doc_id, thread: t.thread, body });
-    if (r.ok && r.events?.some((e) => e.type === "replied")) { drafts[t.thread] = ""; refused[t.thread] = ""; }
-    else refused[t.thread] = String(r.message ?? r.events?.[0]?.message ?? r.events?.[0]?.type ?? "refused");
+    if (!body || replying[t.thread]) return;
+    replying[t.thread] = true;
+    try {
+      const r = await b.call("notes.reply", { id: doc_id, thread: t.thread, body });
+      if (r.ok && r.events?.some((e) => e.type === "replied")) { drafts[t.thread] = ""; refused[t.thread] = ""; }
+      else refused[t.thread] = String(r.message ?? r.events?.[0]?.message ?? r.events?.[0]?.type ?? "refused");
+    } finally { replying[t.thread] = false; }
   }
   async function resolve(t, again) {
     const r = await b.call("notes.resolve", { id: doc_id, thread: t.thread, open: again || undefined });
     if (!r.ok) refused[t.thread] = String(r.message ?? "refused");
   }
-  /** An image pasted into an answer goes to the note's media, and its link into the answer. */
-  async function pasted(ev, t) {
-    const file = [...(ev.clipboardData?.files ?? [])][0];
-    if (!file) return;
-    ev.preventDefault();
-    const data = await new Promise((done) => { const r = new FileReader(); r.onload = () => done(String(r.result).replace(/^data:[^,]*,/, "")); r.readAsDataURL(file); });
-    const r = await b.call("media.put", { note: doc_id, data, name: file.name || "image", mime: file.type || undefined });
-    const stored = r.events?.find((e) => e.type === "stored");
-    if (!stored) { refused[t.thread] = String(r.message ?? r.events?.[0]?.message ?? "refused"); return; }
-    const name = (file.name || "image").replace(/\.[a-z0-9]+$/i, "").replace(/[[\]\n]/g, " ");
-    drafts[t.thread] = `${drafts[t.thread] ?? ""}${file.type.startsWith("image/") ? "!" : ""}[${name}](media:${stored.hash})`;
+  // The owner, 2026-12-08 (canvas chat ff5b9bdb on note 540tjd3a): every comment field is the shared pill,
+  // comment-composer. A picture or file pasted, dropped or picked into an answer goes to the note's media and its
+  // link into the answer, shown as a preview above the field. Enter posts (EDITOR-13's ctrl/⌘+enter chord went:
+  // in the pill a modifier with Enter is a new line, as in every other comment field).
+  const uploads = commentUploads((params) => b.call("media.put", params));
+  function attach(t, files) {
+    uploads.add(t.thread, files, { note: doc_id }, (link) => { drafts[t.thread] = appendFile(drafts[t.thread], link); });
   }
-  // EDITOR-13: ctrl/⌘+enter in an answer sends it — the engine's chord, heard in the reply box it was pressed in.
-  const replyKey = (ev) => { const t = shown.find((x) => String(x.thread) === ev?.target?.data?.["reply-to"]); if (t) reply(t); };
-  b.keys({ "ctrl+enter": { to: replyKey, label: "Post reply" }, "meta+enter": { to: replyKey, label: "Post reply" } });
   const when = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   function reveal(node, id) {
     const requested = new URLSearchParams(location.hash.split("?")[1]).get("thread");
@@ -585,10 +584,13 @@
       {#if t.resolved}
         <p class="muted done">resolved by {t.resolved.by} · <button type="button" class="link" data-action="reopen" onclick={() => resolve(t, true)}>open again</button></p>
       {:else}
-        <textarea class="say" data-field="reply" rows="2" placeholder="Write a comment…" aria-label="Reply to thread" bind:value={drafts[t.thread]}
-                  data-reply-to={t.thread} onpaste={(ev) => pasted(ev, t)}></textarea>
+        <div class="say" data-field="reply" data-reply-to={t.thread}>
+          <Composer autofocus={false} fieldLabel="Reply to thread" submitLabel="Post reply" placeholder="Write a comment…"
+            value={drafts[t.thread] ?? ""} edit={(text) => (drafts[t.thread] = text)} choose={(files) => attach(t, files)}
+            send={() => reply(t)} disabled={!!replying[t.thread]}
+            sending={uploads.sending.get(t.thread) ?? ""} issue={uploads.errors.get(t.thread) ?? ""}/>
+        </div>
         <p class="acts">
-          <button type="button" class="pick" data-action="reply" disabled={!(drafts[t.thread] ?? "").trim()} onclick={() => reply(t)}>Post reply</button>
           <button type="button" class="pick" data-action="resolve" onclick={() => resolve(t, false)}>resolve</button>
         </p>
       {/if}
@@ -633,8 +635,7 @@
   .md :global(a.tpill[data-stage=doc]) { color: var(--st-doc-fg); background: var(--st-doc-bg); border-color: transparent; }
   .muted { color: var(--muted); font-size: 13px; }
   .done { margin: 6px 0 0; }
-  .say { box-sizing: border-box; width: 100%; margin-top: 6px; padding: 4px 6px; font: inherit; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius-sm); resize: vertical; }
-  .say:focus-visible, .say:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .say { margin-top: 6px; min-width: 0; }
   .acts { display: flex; gap: 6px; margin: 4px 0 0; }
   .pick { padding: 0 8px; font: inherit; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); cursor: pointer; }
   .pick:hover, .pick:global([data-sheet~=hover]) { background: var(--hover); }

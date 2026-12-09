@@ -11,7 +11,8 @@
 
 <script>
   import { bus } from "plexus-ui/host";
-  import Files, {commentUploads, appendFile, fileEvents} from "./comment-files.svelte";
+  import {commentUploads, appendFile} from "./comment-files.svelte";
+  import Composer from "./comment-composer.svelte";
   const b=bus();
   const uploads=commentUploads(params=>b.call("media.put",params));
   function files(chosen) {
@@ -201,13 +202,13 @@
 
 <div bind:this={menu} popover="manual" role="dialog" aria-label="Selection actions" class="fold-menu">
   {#if composing}
-    <form use:fileEvents={files} onsubmit={(ev) => { ev.preventDefault(); if (comment.trim() && !uploads.sending.has(actions)) request(comment.trim(), actions.comment); }}>
-      <label>Comment<textarea bind:this={commentBox} bind:value={comment} rows="3" required></textarea></label>
-      <Files choose={files}/>
-      {#if uploads.sending.has(actions)}<small role="status">Sending {uploads.sending.get(actions)}…</small>{/if}
-      {#if uploads.errors.has(actions)}<small role="alert">{uploads.errors.get(actions)}</small>{/if}
-      <button type="submit" disabled={busy || uploads.sending.has(actions) || !comment.trim()}>Post comment</button>
-    </form>
+    <!-- The owner, 2026-12-08 (canvas chat ff5b9bdb on note 540tjd3a): "Add comment still doesn't use the new
+         input component". The passage's comment is the shared pill: Enter posts, a modifier with Enter is a new
+         line, attachments are previews above it; Escape still closes the menu (the capture listener above). -->
+    <Composer bind:input={commentBox} autofocus={false} fieldLabel="Comment" submitLabel="Post comment"
+      value={comment} edit={text => (comment = text)} choose={files}
+      send={() => request(comment.trim(), actions.comment)} disabled={busy}
+      sending={uploads.sending.get(actions) ?? ""} issue={uploads.errors.get(actions) ?? ""}/>
   {:else}
   {#if actions?.collapse}<form onsubmit={save}>
     <label>Summary<input bind:this={input} bind:value={title} maxlength="240" autocomplete="off" required /></label>
@@ -302,9 +303,8 @@
   label { display:grid; gap:4px; color:var(--muted); }
   .fold-menu { max-height:calc(100dvh - 12px); overflow:auto; overflow-wrap:anywhere; }
   form, form label { min-width:0; max-width:100%; }
-  textarea { box-sizing:border-box; width:100%; max-width:100%; resize: vertical; max-height: 45vh; }
-  input, textarea { min-width:0; padding:6px; font:inherit; color:var(--ink); background:var(--bg); border:var(--border) solid var(--line); border-radius:var(--radius); }
+  input { min-width:0; padding:6px; font:inherit; color:var(--ink); background:var(--bg); border:var(--border) solid var(--line); border-radius:var(--radius); }
   button { display:block; margin-top:10px; padding:5px 9px; color:var(--ink); background:var(--sel); border:var(--border) solid var(--line); border-radius:var(--radius); cursor:pointer; font:inherit; }
-  button:focus-visible,input:focus-visible,textarea:focus-visible,button:global([data-sheet~=focus]),input:global([data-sheet~=focus]),textarea:global([data-sheet~=focus]) { outline:2px solid var(--focus); outline-offset:1px; }
+  button:focus-visible,input:focus-visible,button:global([data-sheet~=focus]),input:global([data-sheet~=focus]) { outline:2px solid var(--focus); outline-offset:1px; }
   p { margin:6px 0; color:var(--err-fg); }
 </style>
