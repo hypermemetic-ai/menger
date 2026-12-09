@@ -526,7 +526,7 @@ async fn router(cfg: ShellConfig, at: std::net::SocketAddr, hosts: &plexus_webap
     }));
     // V2-24: `/media/<hash>` from the media service, as the session —
     // inside the session check below, like the ui routes.
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "canvas-browser"))]
     { app = app.merge(crate::browser::routes(who.clone())); }
     if let Some(serve) = cfg.media.clone() {
         app = app.merge(Router::new().route(MEDIA_ROUTE, get(crate::media_route::get)).with_state((serve, who.clone())));

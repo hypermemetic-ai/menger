@@ -239,7 +239,7 @@
 <script>
   import CanvasContent from "./canvas-content.svelte";
   import {dragPin,watchMarkPreference} from "./comment-pin.svelte";
-  import { tick, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import ConfirmContent, { positionOf } from "./confirm-content.svelte";
   import { commentUploads, appendFile } from "./comment-files.svelte";
@@ -476,6 +476,14 @@
     tick().then(() => b.emit("canvas.view", { note }));
   });
   let itemKind=$state("page");
+  let browserAvailable = $state(false);
+  onMount(() => {
+    const controller = new AbortController();
+    fetch("/browser/status", {signal: controller.signal, redirect: "error"})
+      .then(response => { browserAvailable = response.status === 204; })
+      .catch(() => {});
+    return () => controller.abort();
+  });
   const frameLabel=f=>f.content?.kind==="browser" ? "Browser" : f.content?.name || (f.content ? "HTML element" : f.route);
   async function add(e) {
     e.preventDefault();
@@ -1160,7 +1168,7 @@
     {/if}
     {#if phone}<button type="button" aria-expanded={adding} onclick={()=>adding=!adding}>{adding ? "Cancel" : "Add page"}</button>{/if}
     {#if !phone || adding}<select aria-label="Canvas item type" bind:value={itemKind} onchange={()=>{route="";error="";}}>
-      <option value="page">App page</option><option value="browser">Browser</option><option value="component">Component</option><option value="html">HTML element</option>
+      <option value="page">App page</option>{#if browserAvailable}<option value="browser">Browser</option>{/if}<option value="component">Component</option><option value="html">HTML element</option>
     </select>
     {#if itemKind==="html"}<textarea aria-label="Element HTML" bind:value={route} rows="2"></textarea>
     {:else if itemKind!=="browser"}<label><span>{itemKind==="page" ? "Live pages" : "Component"}</span><input aria-label={itemKind==="page" ? "App route" : "Component name or name@version"} bind:value={route} placeholder={itemKind==="page" ? "#/queue" : "m-details"} /></label>{/if}

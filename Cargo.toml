@@ -109,6 +109,8 @@ default = ["jemalloc"]
 # Use --no-default-features for a dev build with the system allocator.
 jemalloc = ["dep:tikv-jemallocator"]
 login = []
+# APP-145: allow a configured local Firecracker worker to serve browser canvas items.
+canvas-browser = []
 # DIST-26: the tests' binary of the default build (`menger-open`, above).
 open-bin = []
 scale = ["menger-tickets-api/scale"]

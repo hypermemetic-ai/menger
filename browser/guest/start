@@ -1,12 +1,8 @@
 #!/bin/sh
-# Run as the guest's unprivileged user. The host connects to the display
-# through a Unix socket (local Podman) or vsock (Firecracker).
+# Run as the sandbox guest's unprivileged user. Only the host can reach
+# the VNC port over vsock. The guest has no external network interface.
 set -eu
-if [ "${1:-}" = --forward ]; then
-  exec socat STDIO "UNIX-LISTEN:/run/menger-display/route-$2-$$.sock,mode=0600"
-fi
 export HOME=/home/agent DISPLAY=:1 XDG_RUNTIME_DIR=/tmp/browser-runtime
-if [ "${1:-}" = --local ]; then export HOME=/tmp/home; fi
 umask 077
 mkdir -p "$XDG_RUNTIME_DIR" "$HOME/firefox"
 cat >"$HOME/firefox/user.js" <<'PREFS'
@@ -22,16 +18,10 @@ user_pref("browser.startup.homepage_override.mstone", "ignore");
 user_pref("browser.newtabpage.enabled", false);
 user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
 PREFS
-if [ "${1:-}" = --local ]; then
-  echo 'user_pref("network.proxy.type", 0);' >>"$HOME/firefox/user.js"
-  while read -r index address port; do
-    socat "TCP4-LISTEN:$port,bind=$address,reuseaddr,fork" "EXEC:/usr/local/bin/start-menger-browser --forward $index" &
-  done </run/menger-routes/ports
-fi
 export XAUTHORITY="$XDG_RUNTIME_DIR/Xauthority"
 touch "$XAUTHORITY"
 xauth add :1 . "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
-Xtigervnc :1 -nolisten tcp -auth "$XAUTHORITY" -rfbport 5901 -localhost yes -SecurityTypes None -geometry 1280x800 -depth 24 >"$XDG_RUNTIME_DIR/display.log" 2>&1 &
+Xtigervnc :1 -auth "$XAUTHORITY" -rfbport 5901 -localhost yes -SecurityTypes None -geometry 1280x800 -depth 24 >"$XDG_RUNTIME_DIR/display.log" 2>&1 &
 display_pid=$!
 trap 'kill "$display_pid" "${relay_pid:-$display_pid}" 2>/dev/null || true' EXIT
 for tick in $(seq 1 100); do
@@ -52,10 +42,6 @@ for tick in $(seq 1 300); do
 done
 [ -n "$window" ] || exit 1
 xdotool windowfocus --sync "$window"
-if [ "${1:-}" = --local ]; then
-  socat UNIX-LISTEN:/run/menger-display/rfb.sock,mode=0600,fork TCP4:127.0.0.1:5901 &
-else
-  socat VSOCK-LISTEN:5900,reuseaddr,fork TCP4:127.0.0.1:5901 &
-fi
+socat VSOCK-LISTEN:5900,reuseaddr,fork TCP4:127.0.0.1:5901 &
 relay_pid=$!
 wait "$browser_pid"

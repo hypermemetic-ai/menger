@@ -38,8 +38,8 @@ menger 0.13.0 — running
   stop:  menger stop
 ```
 
-A single-user Linux installation can also run an interactive Firefox browser on
-a note canvas. See the [local browser setup](browser/README.md#single-user-local-menger-on-linux).
+Local Linux installations with KVM can opt into Firefox on a note canvas with
+the `canvas-browser` Cargo feature. See the [Firecracker worker setup](browser/README.md).
 
 **`menger start` is the one way the binary starts a server** (DIST-29;
 owner, 2026-11-20: "update the menger cli to start menger in the bg by

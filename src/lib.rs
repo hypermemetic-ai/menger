@@ -57,7 +57,7 @@ pub mod wiring {
 }
 
 pub mod shell;
-#[cfg(unix)]
+#[cfg(all(unix, feature = "canvas-browser"))]
 mod browser;
 // V2-64: MCP discovery from a domain — the AI Catalog, the Server Card, llms.txt.
 pub mod discovery;
