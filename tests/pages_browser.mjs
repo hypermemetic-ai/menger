@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // UI-8's testing surface, in a browser: the first pages on a throwaway menger.
 //
-//   node tests/pages_browser.mjs [--seed N] [--debug] [--no-build] [--headed] [--keep] [--only NAME[,NAME]] [--board sv]
+//   node tests/pages_browser.mjs [--seed N] [--debug] [--no-build] [--headed] [--keep] [--only NAME[,NAME]] [--board sv] [--browser firefox]
 //
 // FRAME-14: every test of the board runs on the Svelte board (`#/board`, svelte/1,
 // named `NAME_sv`; SURFACE-2: the default since the owner's "I want svelte
@@ -303,8 +303,12 @@ async function main() {
       if (answer?.type !== "pushed" || answer.version !== b.version) throw new Error(`ui push of ${path.basename(b.tar)}: ${JSON.stringify(answer)}`);
     }
 
-    const { chromium } = await playwright();
-    browser = await chromium.launch({ headless: !flag("--headed") });
+    // `--browser firefox`: a group's cases in Playwright's Firefox (Chromium by default). A case that needs
+    // Chromium alone (CDP: touch contacts, performance metrics) fails there; run a group that does not.
+    const engines = await playwright();
+    const engine = opt("--browser", "chromium");
+    if (!["chromium", "firefox"].includes(engine)) throw new Error(`--browser ${engine}: chromium or firefox`);
+    browser = await engines[engine].launch({ headless: !flag("--headed") });
 
     /** A page (signed in unless `signedIn` is false), its console kept; the
      *  engine's frames counted from INIT. */
