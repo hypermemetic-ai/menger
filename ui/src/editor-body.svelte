@@ -59,7 +59,7 @@
      the bus, `note.mark.clicked { note, mark }` (note-margin's `markPressed`). -->
 <script module>
   export const uses = ["tickets.get", "tickets.watch", "tickets.amend", "tickets.revisions.list", "tickets.inputs.ask", "tickets.queue", "tickets.inputs.close",
-                       "notes.get", "notes.watch", "notes.state", "notes.update", "notes.rename", "notes.present", "notes.here", "notes.history", "notes.replay", "notes.ask"];
+                       "notes.get", "notes.watch", "notes.state", "notes.update", "notes.rename", "notes.present", "notes.here", "notes.history", "notes.replay", "notes.ask", "notes.mark"];
 
   /** V2-29: bytes ↔ standard base64, as the notes service carries a Yjs update. */
   export const toB64 = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
@@ -1257,6 +1257,39 @@
   // them as a group, drawn first in that menu; one that needs typing (a summary, a comment) then opens its
   // field alone, where the right click was (note-fold-menu).
   $effect(() => claimRightClick(foldSelection,"note editor"));
+  function componentPlacement(node) {
+    function offer(event) {
+      if (!isNote || !view || !synced || replaying) return;
+      const editor = view;
+      const pos = editor.posAtCoords({x:event.detail.clientX,y:event.detail.clientY}) ?? editor.state.selection.main.head;
+      const selection = editor.state.selection.main;
+      const range = !selection.empty && selection.from <= pos && pos <= selection.to ? selection : editor.state.doc.lineAt(pos);
+      const start = Y.createRelativePositionFromTypeIndex(ytext,range.from,0);
+      const end = Y.createRelativePositionFromTypeIndex(ytext,range.to,-1);
+      event.detail.place = async ({name,version}) => {
+        if (!/^[a-z][a-z0-9-]{0,95}$/.test(name) || !/^[0-9a-f]{64}$/.test(version)) throw new Error("Invalid component version.");
+        if (sending) await sending;
+        if (outbox.length) await send();
+        if (!node.isConnected || view !== editor) throw new Error("This note has closed.");
+        if (outbox.length || sending) throw new Error("The note is still saving. Try again.");
+        const a = Y.createAbsolutePositionFromRelativePosition(start,ydoc)?.index;
+        const z = Y.createAbsolutePositionFromRelativePosition(end,ydoc)?.index;
+        if (a == null || z == null) throw new Error("The passage has changed. Choose a new position.");
+        if (range.from === range.to) {
+          // A blank line has no characters for notes.mark to anchor to. Pin the same version in the body.
+          editor.dispatch({changes:{from:a,insert:'\n\n<canvas-content data-placed="'+name+'" data-pin="'+version+'"></canvas-content>\n\n'}});
+          return;
+        }
+        if (a >= z) throw new Error("The passage has been removed.");
+        const chars = offset => [...editor.state.sliceDoc(0,offset)].length;
+        const result = await b.call("notes.mark",{id:doc_id,from:chars(a),to:chars(z),component:name,version});
+        if (!result.ok || !result.events?.some(e => e.type === "marked"))
+          throw new Error(result.message || result.events?.[0]?.message || "Could not place this component.");
+      };
+    }
+    node.addEventListener("menger:place-component",offer);
+    return {destroy(){node.removeEventListener("menger:place-component",offer);}};
+  }
   function foldSelection(ev) {
     if (!view || ev.altKey || (ev.shiftKey && ev.button === 2) || !view.contentDOM.contains(ev.target)) return;
     const selected = view.state.selection.main;
@@ -1476,7 +1509,7 @@
   });
 </script>
 
-<PillTable/><section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isNote ? "note" : "ticket"} bind:this={wrap} use:markPreview={isNote ? { cards:placedCards, bus:b } : null} onmousedowncapture={isNote ? (ev) => markPressed(b, doc_id, ev) : undefined}>
+<PillTable/><section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isNote ? "note" : "ticket"} bind:this={wrap} use:componentPlacement use:markPreview={isNote ? { cards:placedCards, bus:b } : null} onmousedowncapture={isNote ? (ev) => markPressed(b, doc_id, ev) : undefined}>
   <NoteFoldMenu bind:this={foldMenu}/>
   {#if isNote && present.length}
     <p class="here" data-field="present" aria-label="who is here">

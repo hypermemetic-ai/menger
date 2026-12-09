@@ -487,14 +487,14 @@
       .catch(() => {});
     return () => controller.abort();
   });
-  const frameLabel=f=>f.content?.kind==="browser" ? "Browser in browser" : f.content?.kind==="iframe-browser" ? new URL(f.content.src).hostname : f.content?.name || (f.content ? "HTML element" : f.route);
+  const frameLabel=f=>f.content?.kind==="browser" ? "Wasm browser" : f.content?.kind==="iframe-browser" ? (f.content.src ? new URL(f.content.src).hostname : "Iframe browser") : f.content?.name || (f.content ? "HTML element" : f.route);
   async function add(e) {
     e.preventDefault();
     const raw = route.trim(), hash = raw.startsWith("#") ? raw : "#" + (raw.startsWith("/") ? raw : "/" + raw);
     let content=itemKind==="browser" ? {kind:"browser"} : null;
     if(itemKind==="iframe-browser"){
       content=contentOf({kind:"iframe-browser",src:raw});
-      if(!content){error="Enter an HTTPS website address without credentials.";return;}
+      if(!content?.src){error="Enter an HTTPS website address without credentials.";return;}
     }
     if(itemKind==="html")content=contentOf({kind:"html",html:raw});
     if(itemKind==="component"){
@@ -573,6 +573,27 @@
     return {frame:null, x:Math.round((p.x-view.x)/view.zoom), y:Math.round((p.y-view.y)/view.zoom)};
   }
   // The shared menu captures the spot on right click. The page or desk can scroll before Comment is chosen.
+  function offerPlacement(event) {
+    const point = local(event.detail);
+    const right = (bounds.width - 8 - view.x) / view.zoom;
+    const bottom = (bounds.height - 8 - view.y) / view.zoom;
+    const x = Math.max(-view.x/view.zoom, Math.min((point.x-view.x)/view.zoom, right-240));
+    const y = Math.max(-view.y/view.zoom, Math.min((point.y-view.y)/view.zoom, bottom-160));
+    const w = Math.min(640, Math.max(240, Math.floor(right-x)));
+    const h = Math.min(420, Math.max(160, Math.floor(bottom-y)));
+    const canvas = viewport, id = note;
+    event.detail.place = async row => {
+      if (!canvas.isConnected || note !== id) throw new Error("This canvas has closed.");
+      if (frames.length >= 24) throw new Error("Live pages hold up to 24 frames.");
+      let content = contentOf({kind:"component",name:row.name,version:row.version});
+      if (row.native && row.name === "wasm-browser") content = {kind:"browser"};
+      if (row.native && row.name === "iframe-browser") content = {kind:"iframe-browser",src:""};
+      if (!content) throw new Error("This component version is unavailable.");
+      const frame = crypto.randomUUID();
+      await write(frame,{id:frame,content,x,y,w,h});
+      if (error) throw new Error(error);
+    };
+  }
   function offerComment(event) {
     const { frame } = event.detail;
     const frameId = frame?.closest("article[data-frame-id]")?.dataset.frameId;
@@ -989,8 +1010,9 @@
     node.addEventListener("wheel",wheel,{passive:false});
     node.addEventListener("markerwheel",markerWheel);
     node.addEventListener("markerpinch",markerPinch);
+    node.addEventListener("menger:place-component", offerPlacement);
     node.addEventListener("menger:comment-at", offerComment);
-    return {destroy() { node.removeEventListener("wheel",wheel); node.removeEventListener("markerwheel",markerWheel); node.removeEventListener("markerpinch",markerPinch); node.removeEventListener("menger:comment-at",offerComment); }};
+    return {destroy() { node.removeEventListener("wheel",wheel); node.removeEventListener("markerwheel",markerWheel); node.removeEventListener("markerpinch",markerPinch); node.removeEventListener("menger:place-component",offerPlacement); node.removeEventListener("menger:comment-at",offerComment); }};
   }
 </script>
 <style>
@@ -1177,7 +1199,7 @@
     {/if}
     {#if phone}<button type="button" aria-expanded={adding} onclick={()=>adding=!adding}>{adding ? "Cancel" : "Add page"}</button>{/if}
     {#if !phone || adding}<select aria-label="Canvas item type" bind:value={itemKind} onchange={()=>{route="";error="";}}>
-      <option value="page">App page</option>{#if embedAvailable}<option value="iframe-browser">Iframe browser</option>{/if}{#if browserAvailable}<option value="browser">Browser in browser</option>{/if}<option value="component">Component</option><option value="html">HTML element</option>
+      <option value="page">App page</option>{#if embedAvailable}<option value="iframe-browser">Iframe browser</option>{/if}{#if browserAvailable}<option value="browser">Wasm browser</option>{/if}<option value="component">Component</option><option value="html">HTML element</option>
     </select>
     {#if itemKind==="html"}<textarea aria-label="Element HTML" bind:value={route} rows="2"></textarea>
     {:else if itemKind==="iframe-browser"}<label><span>Website</span><input aria-label="Website address" bind:value={route} placeholder="https://example.org" inputmode="url" /></label>

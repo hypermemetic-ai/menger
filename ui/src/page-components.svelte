@@ -1,6 +1,31 @@
 <script module>
   export const uses = ["ui.components", "ui.versions", "ui.history", "ui.watch"];
 
+  async function namedRows(b, name, manifests) {
+    const line = await b.call("ui.history", { bundle: name, limit: 1 });
+    if (!line.ok) throw new Error(line.message);
+    const version = line.events.find(r => r.type === "move")?.version;
+    if (!version) return [];
+    if (!manifests.has(version)) {
+      const res = await fetch("/app/" + version + "/manifest.json");
+      if (!res.ok) throw new Error("Could not read bundle " + name + " (" + res.status + ").");
+      manifests.set(version, (await res.json()).components ?? {});
+    }
+    return Object.entries(manifests.get(version)).map(([component, entry]) => ({
+      name: component, origin: "Bundle · " + name, version, profile: entry.profile ?? "rhx/1"
+    }));
+  }
+
+  export async function componentCatalogue(b, manifests = new Map()) {
+    const [resolved, versions] = await Promise.all([b.call("ui.components", {}), b.call("ui.versions", {})]);
+    if (!resolved.ok || !versions.ok) throw new Error(resolved.message || versions.message);
+    const names = new Set(versions.events.filter(v => v.name).map(v => v.name));
+    const bundles = await Promise.all([...names].map(name => namedRows(b, name, manifests)));
+    const items = resolved.events.filter(r => r.type === "component").map(r => ({
+      ...r, origin: r.native ? "Menger · ui/src" : "Author · " + (r.by || r.author)
+    }));
+    return [...items, ...bundles.flat()];
+  }
 </script>
 
 <script>
@@ -24,21 +49,6 @@
   let retry = $state(0);
   const manifests = new Map();
 
-  async function namedRows(name) {
-    const line = await b.call("ui.history", { bundle: name, limit: 1 });
-    if (!line.ok) throw new Error(line.message);
-    const version = line.events.find(r => r.type === "move")?.version;
-    if (!version) return [];
-    if (!manifests.has(version)) {
-      const res = await fetch("/app/" + version + "/manifest.json");
-      if (!res.ok) throw new Error("Could not read bundle " + name + " (" + res.status + ").");
-      manifests.set(version, (await res.json()).components ?? {});
-    }
-    return Object.entries(manifests.get(version)).map(([component, entry]) => ({
-      name: component, origin: "Bundle · " + name, version, profile: entry.profile ?? "rhx/1"
-    }));
-  }
-
   const moves = live({ snapshot: "ui.history", params: { limit: 1 }, changes: "ui.watch", key: "version",
     on: { live: "upsert:.", bundle_moved: "upsert:.", component: "upsert:." }, when: () => !sheet });
   $effect(() => {
@@ -51,15 +61,9 @@
       const request = ++generation;
       error = "";
       try {
-        const [resolved, versions] = await Promise.all([b.call("ui.components", {}), b.call("ui.versions", {})]);
-        if (!resolved.ok || !versions.ok) throw new Error(resolved.message || versions.message);
-        const names = new Set(versions.events.filter(v => v.name).map(v => v.name));
-        const bundles = await Promise.all([...names].map(namedRows));
-        const items = resolved.events.filter(r => r.type === "component").map(r => ({
-          ...r, origin: r.native ? "Menger · ui/src" : "Author · " + (r.by || r.author)
-        }));
+        const catalogue = await componentCatalogue(b, manifests);
         if (request !== generation) return;
-        rows = [...items, ...bundles.flat()].map(r => ({ ...r, path: r.from === "authored" ? r.author : sourcePath(r.name, r.profile) }))
+        rows = catalogue.map(r => ({ ...r, path: r.from === "authored" ? r.author : sourcePath(r.name, r.profile) }))
           .sort((a, b) => a.origin.localeCompare(b.origin) || a.path.localeCompare(b.path) || a.name.localeCompare(b.name));
       } catch (e) {
         if (request === generation) error = e.message || "Could not load components.";
