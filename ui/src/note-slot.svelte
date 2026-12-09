@@ -183,7 +183,7 @@
       <span class="name" data-field="component">{shown.component}</span>
       <span class="meta" data-field="which">v{shown.n} of {fills.length} · built {hm(shown.at)} by {shown.by}</span>
       {#if picked != null}<span class="pill" data-field="mine">this page only</span>{/if}
-    {:else if slotOf.status !== "pending"}
+    {:else if slotOf.status !== "pending" && !handed}
       <span class="meta">empty</span>
     {/if}
     {#if building}
@@ -222,7 +222,9 @@
         </div>
       {/if}
     </div>
-  {:else if slotOf.status !== "pending"}
+  {:else if slotOf.status !== "pending" && !handed}
+    <!-- APP-149: the empty slot's words are the author's (an agent, the note's id to hand it); handed, a visitor is
+         told none of them (editor-screen draws no slot for a visitor with nothing in it). -->
     <div class="empty" data-empty>
       {#if building?.failed}<p class="refusal-line" data-field="refusal" role="alert">{building.say ?? "the build failed"}</p>{/if}
       <p class="lead">Nothing is built here yet.</p>

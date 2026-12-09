@@ -142,6 +142,17 @@
   const route = $derived(thing?.kind === "ticket" ? "#/t/" + thing.id : "#/note/" + (thing?.id ?? ""));
   const only = $derived(thing?.kind === "ticket" ? ["#/board"] : ["#/"]);
   const signin = "/login?next=" + encodeURIComponent(location.pathname);
+  // The sidebar folds as the app's does (app-top): this browser's `menger.side`, worn on the root as `thin`, which
+  // the page's frame reads for every width (`--side`, index.html). Navigation's own fold marks its header alone,
+  // and the column kept its width: a press did nothing. In the sheet the tile is the navigation's (`embedded`).
+  let thin = $state(false);
+  try { thin = !sheet && localStorage.getItem("menger.side") === "thin"; } catch { /* kept for this page */ }
+  $effect(() => {
+    if (sheet) return;
+    document.documentElement.classList.toggle("thin", thin);
+    return () => document.documentElement.classList.remove("thin");
+  });
+  function fold() { thin = !thin; try { localStorage.setItem("menger.side", thin ? "thin" : "wide"); } catch { /* this page only */ } }
 
   // ── anywhere else is the app ──
   function click(e) {
@@ -172,7 +183,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="shared" data-surface="shared-thing" data-kind={thing?.kind} data-state={mode} onclick={click}>
   <!-- The app's sidebar: the place this is, and the sign-in. In the sheet it stands in its tile (`embedded`). -->
-  <Navigation {route} here={note ? "editor" : "ticket"} {only} {signin} embedded={!!sheet} onnotes={() => {}} ontickets={() => {}}/>
+  <Navigation {route} here={note ? "editor" : "ticket"} {only} {signin} embedded={!!sheet} {thin} onfold={sheet ? undefined : fold} onnotes={() => {}} ontickets={() => {}}/>
   {#if late}<p class="late" role="status">reconnecting…</p>{/if}
   {#if mode === "gone"}
     <div class="gone" data-empty><p class="lead">This is no longer public.</p></div>
