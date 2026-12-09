@@ -1,6 +1,8 @@
 <script module>
+  import {website} from "./iframe-browser.svelte";
   export const uses=[];
   export function contentOf(value){
+    if(value?.kind==="iframe-browser" && website(value.src))return {kind:"iframe-browser",src:website(value.src)};
     if(value?.kind==="browser")return {kind:"browser"};
     if(value?.kind==="html" && typeof value.html==="string" && value.html.length<=48000)return {kind:"html",html:value.html};
     if(value?.kind==="component" && /^[a-z][a-z0-9-]{0,95}$/.test(value.name) && /^[a-f0-9]{64}$/.test(value.version))
@@ -9,7 +11,8 @@
   }
 </script>
 <script>
-  import BrowserSession from "./browser-session.svelte";
+  import BrowserInBrowser from "./browser-in-browser.svelte";
+  import IframeBrowser from "./iframe-browser.svelte";
   import {bus} from "plexus-ui/host";
   let {content,note=""}=$props();
   const b=bus();
@@ -23,7 +26,7 @@
   }
 </script>
 {#key JSON.stringify([content,note])}
-  {#if content.kind==="browser"}<BrowserSession/>{:else}<div class="content" data-canvas-content={content.kind} use:render></div>{/if}
+  {#if content.kind==="browser"}<BrowserInBrowser/>{:else if content.kind==="iframe-browser"}<IframeBrowser src={content.src}/>{:else}<div class="content" data-canvas-content={content.kind} use:render></div>{/if}
 {/key}
 {#if problem}<p role="alert">{problem}</p>{/if}
 <style>

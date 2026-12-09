@@ -51,6 +51,8 @@ categories = ["web-programming::http-server", "development-tools"]
 include = [
     "/src/**",
     "/browser/client/viewer.html",
+    "/browser/client/embed.html",
+    "/browser/client/embed.js",
     # DIST-19: the UI the binary carries — build.rs includes embed/ui.tar
     # when scripts/embed-ui has put it there (never committed).
     "/build.rs",

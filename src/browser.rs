@@ -27,13 +27,24 @@ struct Browser {
 }
 
 pub(crate) fn routes(who: Who) -> Router {
+    let embeds = Router::new()
+        .route("/browser/embed/status", get(|| async { StatusCode::NO_CONTENT }))
+        .route("/browser/embed", get(|| async {
+            ([(header::CONTENT_TYPE, "text/html; charset=utf-8"),
+              (header::REFERRER_POLICY, "no-referrer"),
+              (header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-src https:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")],
+             include_str!("../browser/client/embed.html"))
+        }))
+        .route("/browser/embed.js", get(|| async {
+            ([(header::CONTENT_TYPE, "text/javascript")], include_str!("../browser/client/embed.js"))
+        }));
     let socket = std::env::var_os("MENGER_BROWSER_SOCKET");
     let viewer = std::env::var_os("MENGER_BROWSER_VIEWER_JS").and_then(|p| std::fs::read(p).ok());
     let origin = std::env::var("MENGER_BROWSER_ORIGIN")
         .ok()
         .and_then(|s| crate::shell::check_origin(&s).ok());
     let (Some(socket), Some(viewer), Some(origin)) = (socket, viewer, origin) else {
-        return Router::new().route(
+        return embeds.route(
             "/browser/status",
             get(|| async { StatusCode::SERVICE_UNAVAILABLE }),
         );
@@ -56,6 +67,7 @@ pub(crate) fn routes(who: Who) -> Router {
         }))
         .route("/browser/connect", get(connect))
         .with_state(browser)
+        .merge(embeds)
 }
 
 async fn connect(State(b): State<Browser>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {

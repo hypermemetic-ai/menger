@@ -476,19 +476,26 @@
     tick().then(() => b.emit("canvas.view", { note }));
   });
   let itemKind=$state("page");
-  let browserAvailable = $state(false);
+  let browserAvailable = $state(false), embedAvailable = $state(false);
   onMount(() => {
     const controller = new AbortController();
+    fetch("/browser/embed/status", {signal: controller.signal, redirect: "error"})
+      .then(response => { embedAvailable = response.status === 204; })
+      .catch(() => {});
     fetch("/browser/status", {signal: controller.signal, redirect: "error"})
       .then(response => { browserAvailable = response.status === 204; })
       .catch(() => {});
     return () => controller.abort();
   });
-  const frameLabel=f=>f.content?.kind==="browser" ? "Browser" : f.content?.name || (f.content ? "HTML element" : f.route);
+  const frameLabel=f=>f.content?.kind==="browser" ? "Browser in browser" : f.content?.kind==="iframe-browser" ? new URL(f.content.src).hostname : f.content?.name || (f.content ? "HTML element" : f.route);
   async function add(e) {
     e.preventDefault();
     const raw = route.trim(), hash = raw.startsWith("#") ? raw : "#" + (raw.startsWith("/") ? raw : "/" + raw);
     let content=itemKind==="browser" ? {kind:"browser"} : null;
+    if(itemKind==="iframe-browser"){
+      content=contentOf({kind:"iframe-browser",src:raw});
+      if(!content){error="Enter an HTTPS website address without credentials.";return;}
+    }
     if(itemKind==="html")content=contentOf({kind:"html",html:raw});
     if(itemKind==="component"){
       const [name,pinned]=raw.split("@");
@@ -499,7 +506,9 @@
     if (itemKind==="page" && (!raw || !validRoute(hash))) { error = "Enter an app route, such as #/queue."; return; }
     if (frames.length>=24) { error="Live pages hold up to 24 frames."; return; }
     const offset = 24 + frames.length % 5 * 24, id=crypto.randomUUID();
-    await write(id,{id, ...(content ? {content} : {route:hash}),x:(offset-view.x)/view.zoom,y:(58+offset-view.y)/view.zoom,w:itemKind==="browser"?900:390,h:itemKind==="browser"?620:844});
+    const browserItem = itemKind==="browser" || itemKind==="iframe-browser";
+    const width = browserItem && bounds?.width ? Math.max(240,Math.min(900,Math.floor((bounds.width-offset-12)/view.zoom))) : browserItem ? 900 : 390;
+    await write(id,{id, ...(content ? {content} : {route:hash}),x:(offset-view.x)/view.zoom,y:(58+offset-view.y)/view.zoom,w:width,h:browserItem?620:844});
     if(!error){route = ""; adding = false;}
   }
   function preset(f, value) {
@@ -1168,9 +1177,10 @@
     {/if}
     {#if phone}<button type="button" aria-expanded={adding} onclick={()=>adding=!adding}>{adding ? "Cancel" : "Add page"}</button>{/if}
     {#if !phone || adding}<select aria-label="Canvas item type" bind:value={itemKind} onchange={()=>{route="";error="";}}>
-      <option value="page">App page</option>{#if browserAvailable}<option value="browser">Browser</option>{/if}<option value="component">Component</option><option value="html">HTML element</option>
+      <option value="page">App page</option>{#if embedAvailable}<option value="iframe-browser">Iframe browser</option>{/if}{#if browserAvailable}<option value="browser">Browser in browser</option>{/if}<option value="component">Component</option><option value="html">HTML element</option>
     </select>
     {#if itemKind==="html"}<textarea aria-label="Element HTML" bind:value={route} rows="2"></textarea>
+    {:else if itemKind==="iframe-browser"}<label><span>Website</span><input aria-label="Website address" bind:value={route} placeholder="https://example.org" inputmode="url" /></label>
     {:else if itemKind!=="browser"}<label><span>{itemKind==="page" ? "Live pages" : "Component"}</span><input aria-label={itemKind==="page" ? "App route" : "Component name or name@version"} bind:value={route} placeholder={itemKind==="page" ? "#/queue" : "m-details"} /></label>{/if}
     <button type="submit">{phone ? "Add" : itemKind==="page" ? "Add page" : "Add element"}</button>{/if}
     <button type="button" aria-pressed={commenting} title="Comment (C): click a place on a page or on the desk, type, enter. Escape leaves." onclick={()=>setCommenting(!commenting)}>Comment <kbd>C</kbd></button>
