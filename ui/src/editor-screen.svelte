@@ -11,16 +11,15 @@
      2026-11-17: "I want the notes viewer not to render tickets. I want it to
      show only docs"): the list holds notes and nothing else — a ticket
      opened here is not kept among the recent, and one a browser kept before
-     is not listed. `+ new` makes a note
-     (`notes.create`) and opens it at `#/note/<id>`.
-     At `#/` that note's address, `#/note/<id>`, takes the place of `#/`.
+     is not listed. `#/` is an empty note with the list open (owner, 2026-12-09: "the page should open to an
+     empty thread and the side panel open (same for notes)"); it is made (`notes.create`) by the first keystroke,
+     and its address, `#/note/<id>`, takes the place of `#/`. `+ new` opens that empty note.
      `#/note/:note` opens a note on the surface (`#/doc/:doc`, its link before
      NOTES-3, the same), `#/edit/:id` a ticket, as before. Switching keeps
      autosave: the editor is keyed by what it edits, and the one left sends
-     what it holds as it goes. `#/` opens the note last opened in this browser
-     (`menger.editor.last`: `note:<id>` — `doc:<id>`, as a browser kept it
-     before NOTES-3, read the same; NOTES-9: a ticket's id kept there before
-     opens nothing, and a ticket opened at `#/edit/:id` is not remembered). Keys: the bar's *board*
+     what it holds as it goes. The note last opened in this browser is still
+     kept (`menger.editor.last`), and leads the list's recent; `#/` no longer
+     opens it. Keys: the bar's *board*
      goes to `#/board` (`escape` closes the notes drawer and goes nowhere: owner, 2026-12-06); `n` is *new*; `/` the
      search. NOTES-4: a note's page is the note on the left and its slot
      on the right (APP-122: a canvas note places its live pages and marker here, in the reader’s origin;
@@ -52,7 +51,7 @@
      no fill, a text-only note and a note of live pages keep the two tabs, the note first. The page's loading
      tile stays until the side is known, so the text is never shown first and taken away. -->
 <script module>
-  export const uses = ["tickets.get", "tickets.watch", "notes.list", "notes.watch", "notes.create", "notes.search", "notes.slot", "members.mine"];
+  export const uses = ["tickets.get", "tickets.watch", "notes.list", "notes.watch", "notes.create", "notes.save", "notes.rename", "notes.search", "notes.slot", "members.mine"];
   export const LAST = "menger.editor.last";
   export const RECENT = "menger.editor.recent";
   /** What `menger.editor.last` names: `note:<id>` a note (`doc:<id>` before NOTES-3), anything else a ticket's id. */
@@ -94,7 +93,6 @@
   // then the ticket by the key it answered, as `#/edit/<id>` is.
   const byUid = live({ snapshot: "tickets.get", params: () => ({ id: uid }), key: "id", when: () => !visiting && uid != null && id == null && note == null });
   const resolved = $derived(uid != null && id == null && note == null ? (byUid.rows.find((r) => r.id && r.title != null)?.id ?? null) : null);
-  const remembered = () => { try { return localStorage.getItem(LAST) || null; } catch { return null; } };
   const remember = (v) => { try { if (window.self === window.top) localStorage.setItem(LAST, v); } catch { /* a private window */ } };
   // NOTES-9: the recent are notes alone — a ticket a browser kept there before is left out.
   const readRecent = () => { try { const r = JSON.parse(localStorage.getItem(RECENT) || "[]"); return Array.isArray(r) ? r.filter((x) => x && typeof x.id === "string" && kindOf(x.kind) === "note") : []; } catch { return []; } };
@@ -102,14 +100,15 @@
                       on: { created: "upsert:note", updated: "upsert:note", renamed: "upsert:note", deleted: "remove:id" } });
   const belongs = (row) => !organization.name || row.org === organization.name;
   const theirs = $derived(notes.rows.filter((r) => r.id && r.title != null && belongs(r)).slice().sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0)));
-  // What is on screen: the route's (a note, or a ticket), else the last opened here.
-  let last = $state(remembered());
+  // What is on screen: the route's (a note, or a ticket). With none (`#/`) it is an empty note, not yet made, with
+  // the list open beside it (owner, 2026-12-09, page discussion bdk5yypv, of Threads: "there should be no threads
+  // page; the page should open to an empty thread and the side panel open (same for notes)"). It was the note last
+  // opened in this browser before (NOTES-9); that note is now the first of the list's recent. Nothing is made by
+  // opening it: the note is made by the first keystroke (`notes.create` with what was typed), and its address,
+  // `#/note/<id>`, takes the place of `#/`.
   const route = $derived(note ? { kind: "note", id: note } : id ? { kind: "ticket", id } : resolved ? { kind: "ticket", id: resolved } : null);
-  // NOTES-9: with no route, the note last opened here — never a ticket.
-  const lastNote = $derived.by(() => { const l = lastOf(last); return l?.kind === "note" ? l : null; });
-  const rememberedInOrg = $derived(lastNote && organization.name !== undefined &&
-    (!organization.name || theirs.some(n => n.id === lastNote.id)) ? lastNote : null);
-  const cur = $derived(route ?? (uid != null && id == null && note == null ? null : rememberedInOrg));
+  const cur = $derived(route);
+  const blank = $derived(note == null && id == null && uid == null);
   const current = $derived(cur?.id ?? null);
   const isNote = $derived(cur?.kind === "note");
   const slot = live({ snapshot: "notes.slot", params: () => ({ id: current }), changes: "notes.watch",
@@ -126,13 +125,7 @@
   // APP-131 (owner, 2026-12-04: "my name should be a commenter"): the reader's name as the server says it,
   // handed to both sections, which write it as `by` on what the reader pins, answers and resolves.
   const reader = $derived(me.rows.find((r) => typeof r.name === "string" && r.name)?.name ?? "");
-  $effect(() => { if (route?.kind === "note" && !visiting) { const v = "note:" + route.id; remember(v); last = v; } });
-  // The note `#/` opened has an address: `#/note/<id>` takes the place of `#/` (no new history entry).
-  // location.replace, not replaceState: the router and the top hear the hashchange.
-  $effect(() => {
-    if (sheet || note || id || uid || !isNote || !/^(#\/?)?$/.test(location.hash)) return;
-    location.replace("#/note/" + encodeURIComponent(current));
-  });
+  $effect(() => { if (route?.kind === "note" && !visiting) remember("note:" + route.id); });
 
   // A ticket on the surface: its kind for the bar (the editor holds the same get and watch).
   const ticket = live({ snapshot: "tickets.get", params: () => ({ id: current }), changes: "tickets.watch", key: "id", when: () => current != null && !isNote && !visiting,
@@ -194,7 +187,7 @@
     if (go?.matches?.("[data-hit]")) { e.preventDefault(); go.focus(); }
     else if (e.key === "ArrowUp") { e.preventDefault(); searchBox?.focus(); }
   }
-  let drawer = $state(false);
+  let drawer = $state(blank && !sheet);
   // NOTES-4: at 760 px or less the note and its slot are two tabs, the note first.
   let tab = $state("note");
   $effect(() => {
@@ -309,15 +302,88 @@
 
   let making = $state(false);
   let refused = $state("");
-  async function create() {
-    if (making || organization.name === undefined) return;
+  // ── the empty note at `#/` ───────────────────────────────────────────────
+  let blankTitle = $state(""), blankText = $state(""), wanted = $state(false), focusBlank = $state(false), handoff = $state(null);
+  let blankTitleEl = $state(null), blankBodyEl = $state(null);
+  // Arriving on it opens the list; leaving it lets go of what it held.
+  $effect(() => { const on = blank; untrack(() => { if (on) { if (!sheet && !(focusBlank && innerWidth < 1024)) drawer = true; } else { blankTitle = ""; blankText = ""; wanted = false; } }); });
+  $effect(() => { if (focusBlank && blankBodyEl) untrack(() => { focusBlank = false; blankBodyEl.focus(); }); });
+  function begin() { if (blankTitle.trim() || blankText.trim()) wanted = true; }
+  $effect(() => { if (wanted && blank && !making && organization.name !== undefined) untrack(make); });
+  const titleOf = () => blankTitle.trim().replace(/\s+/g, " ") || "Untitled";
+  /** The first keystroke makes the note with what is written; what is typed while it is made is saved after it. */
+  async function make() {
     making = true;
     refused = "";
-    const r = await b.call("notes.create", { title: "Untitled", org: organization.name || null });
-    making = false;
+    let title = titleOf(), body = blankText;
+    const r = await b.call("notes.create", { title, body, org: organization.name || null });
     const made = r.events?.find((e) => e.type === "created")?.note;
-    if (r.ok && made) { remember("note:" + made.id); drawer = false; b.navigate("#/note/" + made.id); }
-    else refused = String(r.message ?? r.events?.[0]?.message ?? "refused").replace(/^Invalid params: /, "");
+    if (!r.ok || !made) {
+      making = false; wanted = false;
+      refused = String(r.message ?? r.events?.[0]?.message ?? "refused").replace(/^Invalid params: /, "");
+      return;
+    }
+    // Nobody else has the new note yet: each body is saved whole, against what it holds now (no base).
+    while (blankText !== body || titleOf() !== title) {
+      if (blankText !== body) { body = blankText; await b.call("notes.save", { id: made.id, body }); }
+      if (titleOf() !== title) { title = titleOf(); await b.call("notes.rename", { id: made.id, title }); }
+    }
+    const focus = document.activeElement;
+    handoff = { id: made.id, where: focus === blankTitleEl ? "title" : focus === blankBodyEl ? "body" : null, at: blankBodyEl?.selectionStart ?? body.length };
+    if (handoff.where) holdKeys();
+    remember("note:" + made.id);
+    making = false; wanted = false;
+    // location.replace, not a new entry: the router and the top hear the hashchange, and Back leaves the note.
+    location.replace("#/note/" + encodeURIComponent(made.id));
+  }
+  /** The caret goes on where it was, in the note's own editor once it is drawn. */
+  // What is typed while the empty note gives way to the note's editor (no field has the focus for that moment) is
+  // held, and written where the caret goes on.
+  let held = "", holding = null;
+  function holdKeys() {
+    held = "";
+    holding = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      if (e.key.length === 1) held += e.key;
+      else if (e.key === "Enter") held += "\n";
+      else if (e.key === "Backspace") held = held.slice(0, -1);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener("keydown", holding, true);
+  }
+  function letGo() { if (holding) window.removeEventListener("keydown", holding, true); holding = null; const text = held; held = ""; return text; }
+  function carry(h) {
+    if (!h.where) return;
+    const placed = () => {
+      const root = document.querySelector(`[data-surface=editor-body][data-ticket="${CSS.escape(h.id)}"]`);
+      if (h.where === "title") {
+        const t = root?.querySelector('[aria-label="the title"]');
+        if (!t) return false;
+        t.focus(); const s = window.getSelection(); s?.selectAllChildren(t); s?.collapseToEnd();
+        const text = letGo().replace(/\s+/g, " ");
+        if (text) document.execCommand("insertText", false, text);
+        return true;
+      }
+      const v = root?.querySelector("[data-field=body]")?.editorView;
+      if (!v) return false;
+      const at = Math.min(h.at, v.state.doc.length), text = letGo();
+      v.focus();
+      v.dispatch(text ? { changes: { from: at, insert: text }, selection: { anchor: at + text.length } } : { selection: { anchor: at } });
+      return true;
+    };
+    if (placed()) return;
+    // Not drawn yet: tried again as the page draws, a few hundred changes at most.
+    let left = 400;
+    const watch = new MutationObserver(() => { if (placed()) watch.disconnect(); else if (--left <= 0) { watch.disconnect(); letGo(); } });
+    watch.observe(document.body, { childList: true, subtree: true });
+  }
+  /** `+ new note` and `n`: the empty note — made only once something is written in it. */
+  function create() {
+    if (typeof innerWidth === "number" && innerWidth < 1024) drawer = false;
+    focusBlank = true;
+    if (!blank) b.navigate("#/");
   }
   // UI-20: what is on the surface is drawn — nothing to open (the welcome), or the editor said
   // `editor.drawn` for it — said as `editor.ready { id }`, sticky, for the page's loading tile (page-editor).
@@ -325,6 +391,12 @@
   // The sidebar's Notes, pressed on a note, opens and closes the list.
   b.on("notes.list", () => (drawer = !drawer));
   b.on("editor.drawn", (d) => (drawnId = d?.id), { last: true });
+  $effect(() => {
+    const h = handoff;
+    if (h && drawnId === h.id && current === h.id) untrack(() => { handoff = null; tick().then(() => carry(h)); });
+    else if (h && current && current !== h.id) untrack(() => { handoff = null; letGo(); }); // gone elsewhere first
+  });
+  $effect(() => () => letGo());
   let readySaid = undefined;
   $effect(() => {
     const c = current;
@@ -341,9 +413,9 @@
   });
 </script>
 
-<div class="editor-screen" data-surface="editor-screen" data-ticket={current ?? undefined} data-kind={cur?.kind} data-drawer={drawer ? "open" : undefined} data-visiting={visiting ? "" : undefined}>
+<div class="editor-screen" data-surface="editor-screen" data-ticket={current ?? undefined} data-kind={blank ? "note" : cur?.kind} data-blank={blank ? "" : undefined} data-drawer={drawer ? "open" : undefined} data-visiting={visiting ? "" : undefined}>
   {#if refused}<p class="refused" data-refused role="alert">{refused}</p>{/if}
-  {#if !(current && isNote)}
+  {#if !(current && isNote) && !blank}
   <div class="bar">
     <button type="button" class="btn notes" data-action="notes" aria-expanded={drawer} onclick={() => (drawer = !drawer)}>notes</button>
     {#if current && isNote}
@@ -363,7 +435,7 @@
   <div class="main">
     {#if !visiting}
     <nav class="list" data-field="notes" aria-label="notes" bind:this={listBox}>
-      <button type="button" class="btn primary new" data-action="new" disabled={making || organization.name === undefined || sheet === "loading"} onclick={create}>+ new note <kbd>n</kbd></button>
+      <button type="button" class="btn primary new" data-action="new" disabled={making || sheet === "loading"} onclick={create}>+ new note <kbd>n</kbd></button>
       <input class="find" data-field="find" type="search" placeholder="search titles and text…" aria-label="find a note" autocomplete="off" spellcheck="false" bind:value={q} bind:this={searchBox} onkeydown={findKey}/>
       {#if q.trim()}
         <p class="head">found{#if hits.length} · {hits.length}{/if}{#if found.status === "pending"}<span class="finding" data-finding> · searching the text…</span>{/if}</p>
@@ -437,11 +509,13 @@
           {#key `${cur.kind}:${current}`}<Editor id={current} kind={cur.kind} {sheet}/>{/key}
           {#key current}<Questions id={current}/>{/key}
         </div>
-      {:else}
-        <div class="welcome" data-welcome>
-          <p class="lead">Write a note here. It saves as you type.</p>
-          <p class="muted">Open one from the list, or make a new one.</p>
-          <button type="button" class="btn primary" data-action="new" disabled={making || organization.name === undefined} onclick={create}>+ new note <kbd>n</kbd></button>
+      {:else if blank}
+        <div class="sheet blank" data-blank-note>
+          <input class="blank-title" data-field="blank-title" aria-label="the title" placeholder="Untitled" autocomplete="off" spellcheck="false"
+                 bind:value={blankTitle} bind:this={blankTitleEl} oninput={begin} onkeydown={(e) => { if (e.key === "Enter") { e.preventDefault(); blankBodyEl?.focus(); } }}/>
+          <textarea class="blank-body" data-field="blank-body" aria-label="the body" placeholder="Write here — # a heading, - a list, **bold**; it saves as you type"
+                    bind:value={blankText} bind:this={blankBodyEl} oninput={begin}></textarea>
+          <p class="blank-state" data-field="state" aria-live="polite">{making ? "saving…" : "a new note: made when you write in it"}</p>
         </div>
       {/if}
     </div>
@@ -495,9 +569,6 @@
   .scrim { display: none; }
   .page { min-width: 0; min-height: 0; overflow: auto; }
   .sheet { max-width: 760px; margin: 0 auto; padding: 24px 28px 64px; }
-  .welcome { padding: 40px 20px; text-align: center; }
-  .lead { margin: 0 0 6px; font: var(--weight-strong) 18px var(--font-display); }
-  .muted { margin: 0 0 14px; color: var(--muted); }
   .none { margin: 2px 6px; font-size: 13px; color: var(--muted); }
   kbd { display: inline-block; min-width: 16px; padding: 0 4px; font-family: var(--font-text); font-size: 13px; line-height: 15px; text-align: center; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-bottom-width: 2px; border-radius: var(--radius-sm); }
   @media (max-width: 1023px) {
@@ -521,6 +592,21 @@
   .editor-screen[data-kind=note] .list { position: absolute; z-index: 4; top: 0; bottom: 0; left: 0; width: min(280px, 82vw); transform: translateX(-100%); transition: transform var(--m-panel) var(--e-enter); box-shadow: none; border-right: var(--border) solid var(--line); }
   .editor-screen[data-kind=note][data-drawer=open] .list { transform: none; }
   .editor-screen[data-kind=note][data-drawer=open] .scrim { display: block; position: absolute; inset: 0; z-index: 3; padding: 0; background: transparent; border: 0; }
+  /* Wide enough for both, the open list is a column beside the note, not over it: the note it covered is written in. */
+  @media (min-width: 1024px) {
+    .editor-screen[data-kind=note][data-drawer=open] .main { grid-template-columns: 232px minmax(0, 1fr); }
+    .editor-screen[data-kind=note][data-drawer=open] .list { position: static; width: auto; transform: none; transition: none; }
+    .editor-screen[data-kind=note][data-drawer=open] .scrim { display: none; }
+  }
+  /* The empty note at `#/`: a note's page, its title and its text, written in before it is made. */
+  .sheet.blank { display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; min-height: 100%; max-width: 760px; margin: 0; padding: 34px 40px 90px clamp(20px, 5vw, 92px); font-size: 17px; line-height: 1.6; }
+  /* As the note's editor draws a title and its text (editor-body), so the page does not jump when it is made. */
+  .blank-title { box-sizing: border-box; width: 100%; margin: 28px 0 8px; padding: 0; font-family: var(--font-display); font-size: clamp(32px, 3.4vw, 52px); line-height: 1.04; font-stretch: var(--title-stretch); font-weight: var(--title-weight); letter-spacing: var(--title-track); color: var(--ink); background: none; border: 0; outline: 0; }
+  .blank-body { box-sizing: border-box; flex: 1; width: 100%; min-height: 50vh; padding: 0; font-family: var(--font-text); font-size: var(--text-size); line-height: 1.6; color: var(--ink); background: none; border: 0; outline: 0; resize: none; }
+  .blank-title::placeholder, .blank-body::placeholder { color: var(--muted); }
+  .blank-title:focus-visible, .blank-body:focus-visible, :is(.blank-title, .blank-body):global([data-sheet~=focus]) { box-shadow: inset 2px 0 var(--focus); }
+  .blank-state { margin: 0; font-size: 13px; color: var(--muted); }
+  @media (max-width: 760px) { .sheet.blank { padding: 18px 16px calc(48px + env(safe-area-inset-bottom)); } .blank-title { margin-top: 8px; } .blank-body { font-size: 16px; } }
   .page[data-two] { display: grid; grid-template-columns: minmax(0, 42fr) minmax(0, 58fr); overflow: hidden; }
   .page[data-two] .col { min-width: 0; min-height: 0; overflow: auto; }
   .note-col { container: note-col / size; /* NOTES-11: its height too, a third of which caps a note's picture (editor-body) */ background: var(--bg); }
