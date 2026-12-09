@@ -2,7 +2,13 @@
      One dialog owns the exchange, draft and attachments. Its parent supplies JSON entry, replies and
      area through a bound mark. Actions go to its channel. A reply carries the page's reader name;
      the parent persists it and acknowledges the request on channel.saved. Keeping the component
-     mounted with a null entry preserves each thread's draft across close and reopen. -->
+     mounted with a null entry preserves each thread's draft across close and reopen.
+     The owner, 2026-12-09, of the Studio's comment box on a phone: "even that one should be the actual mobile
+     thread ui too." So a page's thread (page-comment-marks) is drawn by this component on a phone too: `can`
+     names the header's actions its service has (a page thread is resolved, never reopened or deleted),
+     `threads` its link in Threads, `owner` (JSON) what keeps an attached file; an entry with `draft: true` is a
+     comment not yet written, in the same window, its first message sent as a `reply` the parent creates the
+     thread with. Each file kept is said on the channel as `attached`, with its hash. -->
 <script module>
   export const uses = ["media.put"];
   const CHAT_W = 390, CHAT_H = 640;
@@ -33,10 +39,13 @@
   import { SvelteMap } from "svelte/reactivity";
   import { bus } from "plexus-ui/host";
 
-  let { channel, artifacts = "boxed", resume = "null", entry = "null", replies = "[]", area = "null", access = "read", reader = "", note = "", ticket = "" } = $props();
+  let { channel, artifacts = "boxed", resume = "null", entry = "null", replies = "[]", area = "null", access = "read", reader = "", note = "", ticket = "",
+    can = "resolve,reopen,delete", threads = "", owner = "" } = $props();
   const b = bus();
   const c = $derived(JSON.parse(entry)), said = $derived(JSON.parse(replies));
   const bounds = $derived(JSON.parse(area)), chat = $derived(c?.id);
+  const may = $derived(new Set(String(can).split(",").map(x => x.trim())));
+  const keeper = $derived(owner ? JSON.parse(owner) : note ? {note} : ticket ? {ticket} : {});
   const act = (action, detail = {}) => b.emit(channel, {action, id:chat, ...detail});
   const answerChannel = "body.answers."+crypto.randomUUID();
   function answerStore(message, key) {
@@ -94,7 +103,10 @@
   const uploads = commentUploads(params=>b.call("media.put",params));
   const {sending, errors:unsent} = uploads;
   function attach(c, files) {
-    if (c) uploads.add(c.id, files, note ? {note} : {ticket}, link => drafts.set(c.id, appendFile(drafts.get(c.id),link)));
+    if (c) uploads.add(c.id, files, keeper, (link, hash) => {
+      drafts.set(c.id, appendFile(drafts.get(c.id),link));
+      act("attached", {id:c.id, hash});
+    });
   }
   // A phone dialog can be opened from a clipped or hidden slot. Move the
   // component element with it: the engine observes this element for bound marks.
@@ -242,6 +254,8 @@
   .chat .who em { font:11px/1.4 var(--mono); font-style:normal; color:var(--muted); }
   .chat small { font:11px/1.4 var(--mono); color:var(--muted); }
   .message { min-width:0; max-width:100%; overflow-x:clip; overflow-wrap:anywhere; }
+  /* A new line written with a modifier and Enter stays a new line, as comment-words keeps it. */
+  .message :global(:is(p,li)) { white-space:pre-line; }
   .chat[data-phone] .message :global(:is(button,input:not([type=checkbox]),select,textarea)) { min-width:44px; min-height:44px; }
   .grip { position:absolute; z-index:1; touch-action:none; }
   .grip.n, .grip.s { left:8px; right:8px; height:8px; cursor:ns-resize; }
@@ -260,6 +274,7 @@
      field and its buttons are a thumb's size, 44 px, as they were before the shared composer. */
   .chat[data-phone] footer :global([data-comment-composer] :is(.file, .post)) { width:44px; height:44px; }
   .chat[data-phone] footer :global([data-comment-composer] textarea) { min-height:44px; padding-block:10px; font-size:16px; }
+  .chat .hint { margin:0; color:var(--muted); }
   .chat .media { flex:none; margin:0; padding:6px 12px; font:12px/1.4 var(--font-text); color:var(--muted); border-top:1px solid var(--line); overflow-wrap:anywhere; }
   .chat .media[data-chat-unsent] { color:var(--ink); }
   .chat .media .bar { display:block; height:2px; margin-top:4px; background:var(--ink); animation:chat-sending var(--m-page) var(--e-move) infinite alternate; transform-origin:left; }
@@ -289,20 +304,22 @@
     style:width={phone ? (floating ? floating.w+"px" : undefined) : (chatAt?.w ?? CHAT_W)+'px'} style:height={phone ? (tall ? (floating?.h ?? tall.h)+'px' : undefined) : (chatAt?.h ?? CHAT_H)+'px'} style:visibility={phone || chatAt ? undefined : 'hidden'}>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <header data-chat-head use:dragHeader tabindex="0" role="group" aria-label="Move comment with Alt and arrow keys">
-      <b>{c.number}</b>
-      <span class="about">{#if c.about}<span data-comment-on>{c.about}</span>{/if}{#if c.missing}<span data-comment-lost> {c.missing}</span>{/if}{#if r}<span data-comment-resolved>resolved{r.by ? " by "+r.by : ""}{r.say ? ": "+r.say : ""}</span>{/if}</span>
-      {#if note}<a class="thread-link" href={threadPage(canvasKey(note,c.id))}>Open in Threads</a>{/if}
+      {#if c.number}<b>{c.number}</b>{/if}
+      <span class="about">{#if c.draft}<span data-comment-new>{"New comment "}</span>{/if}{#if c.about}<span data-comment-on>{c.about}</span>{/if}{#if c.missing}<span data-comment-lost> {c.missing}</span>{/if}{#if r}<span data-comment-resolved>resolved{r.by ? " by "+r.by : ""}{r.say ? ": "+r.say : ""}</span>{/if}</span>
+      {#if threads || (note && !c.draft)}<a class="thread-link" href={threads || threadPage(canvasKey(note,c.id))}>Open in Threads</a>{/if}
       {#if earlier}<button type="button" class="word" aria-label="Read earlier messages" title="Read from the opening comment" onclick={() => { talk.scrollTop = 0; }}>↑ Earlier</button>{/if}
       {#if !phone}<button type="button" title={size === "full" ? "Phone size" : "Fill canvas"} aria-label={size === "full" ? "Phone size" : "Fill canvas"} onclick={toggleSize}>{size === "full" ? "↙" : "⛶"}</button>{/if}
-      {#if r}<button type="button" title="Open again" aria-label="Open comment again" onclick={()=>act("reopen")}>↺</button>
-      {:else}<button type="button" title="Resolve comment" aria-label="Resolve comment" onclick={()=>act("resolve")}>✓</button>{/if}
-      <button type="button" title="Delete comment" class="word" aria-label="Delete comment" onclick={e=>deleting={at:positionOf(e.currentTarget), id:c.id}}>Delete</button>
+      {#if c.draft}
+      {:else if r}{#if may.has("reopen")}<button type="button" title="Open again" aria-label="Open comment again" onclick={()=>act("reopen")}>↺</button>{/if}
+      {:else if may.has("resolve")}<button type="button" title="Resolve comment" aria-label="Resolve comment" onclick={()=>act("resolve")}>✓</button>{/if}
+      {#if may.has("delete") && !c.draft}<button type="button" title="Delete comment" class="word" aria-label="Delete comment" onclick={e=>deleting={at:positionOf(e.currentTarget), id:c.id}}>Delete</button>{/if}
       <button type="button" class="close" title="Close (Escape)" aria-label="Close comment" onclick={()=>act("close")}>×</button>
     </header>
     <div class="talk" data-chat-talk bind:this={talk} use:followNewest={c.id+":"+said.length}>
       <div>
-        <Source content={c.content} {note} anchor={c.el}/>
-        {@render turn(c, true)}
+        <Source content={c.content} {note} anchor={c.el} quote={c.quote ?? ""}/>
+        {#if c.draft}<p class="hint" data-comment-hint>{c.about ? "Comment "+c.about+"." : "Write a comment."}</p>
+        {:else}{@render turn(c, true)}{/if}
         {#each said as reply (reply.id)}{@render turn(reply, false)}{/each}
       </div>
     </div>
@@ -314,7 +331,8 @@
         cancel={()=>deleting=null} accept={()=>{ act("delete"); deleting=null; }}/>
     {/if}
     <footer>
-      <Composer autofocus={false} fieldLabel="Respond" submitLabel="Send response" placeholder={phone ? "Respond" : "Respond, then enter"}
+      <Composer autofocus={!!c.draft} fieldLabel={c.draft ? "Comment" : "Respond"} submitLabel={c.draft ? "Post comment" : "Send response"}
+        placeholder={c.draft ? (phone ? "Comment" : "Comment, then enter") : phone ? "Respond" : "Respond, then enter"}
         value={drafts.get(c.id) ?? ""} edit={text=>drafts.set(c.id,text)} choose={files=>attach(c,files)}
         send={()=>saveReply(c)} disabled={!!sending.get(c.id) || !!pending.get(c.id)}/>
     </footer>
