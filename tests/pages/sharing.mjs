@@ -114,6 +114,8 @@ export default async (ctx) => {
     const page = await context.newPage();
     const asked = [], frames = [];
     page.on("request", (r) => asked.push(new URL(r.url()).pathname));
+    page.on("console", (m) => process.env.SHARING_DEBUG && console.log("console", m.type(), m.text().slice(0, 300)));
+    page.on("pageerror", (e) => process.env.SHARING_DEBUG && console.log("pageerror", String(e).slice(0, 300)));
     page.on("websocket", (w) => w.on("framesent", (f) => frames.push(String(f.payload))));
     await page.goto(server.origin + path);
     return { context, page, asked, frames };
@@ -129,7 +131,8 @@ export default async (ctx) => {
 
   await test("sharing_a_visitor_gets_the_real_page_with_its_live_slot", async () => {
     const secret = note("Secret", "hidden words");
-    const id = note("Seen", "Read **me**.\n\n[the board](#/board)");
+    // A body that opens with its own title as a heading: the visitor's page says it once.
+    const id = note("Seen", "# Seen\n\nRead **me**.\n\n[the board](#/board)");
     const version = author("visit-check", `<script module>
   export const uses = ["notes.get", "notes.slot", "notes.watch", "notes.list", "notes.save", "tickets.list"];
 </script>
@@ -166,6 +169,16 @@ export default async (ctx) => {
       const slot = page.frameLocator("[data-field=fill] iframe");
       const button = slot.locator("button");
       await eventually("the live slot", async () => (await button.count()) === 1, 15_000);
+      // The notes page's own slot (note-slot), handed the slot: no versions to open, no list of fills.
+      assert((await root.locator("[data-slot=note-slot] [data-field=slot]").count()) === 1, "drawn by note-slot");
+      assert((await root.locator("[data-field=capsule], [data-field=fills]").count()) === 0, "no versions to open");
+      const said = await root.locator("[data-field=words]").evaluate((w) => [...w.querySelectorAll("h1, h2, h3")].filter((h) => h.textContent.trim() === "Seen").length);
+      assert(said === 1, `the title said once: ${said}`);
+      // The frame's own boot script is never drawn as text (the fill layout makes every body child a box).
+      const scripts = await slot.locator("body > script").evaluateAll((all) => all.map((s) => ({ display: getComputedStyle(s).display, h: s.getBoundingClientRect().height })));
+      assert(scripts.length > 0 && scripts.every((s) => s.display === "none" && s.h === 0), `no script shown in the frame: ${JSON.stringify(scripts)}`);
+      const shown = await slot.locator("body").evaluate((b) => b.innerText);
+      assert(!/plexus|postMessage|function|=>/.test(shown), `no code as text in the frame: ${shown.slice(0, 200)}`);
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
         if (width === 390) await root.getByRole("tab", { name: "slot" }).click();

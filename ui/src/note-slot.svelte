@@ -61,11 +61,15 @@
   import { tick, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
 
-  let { note, whole = "" } = $props();
+  // NOTES-24: `given` is the slot whole, as JSON text, from a page that may call nothing (a shared note's visitor,
+  // shared-thing): then nothing is asked or followed, and the slot is its component alone, with no versions to open
+  // and no list of fills. Whether it is given is fixed at mount; its value follows the mark's attribute.
+  let { note, whole = "", given = null } = $props();
   const b = bus();
-  const slotOf = live({ snapshot: "notes.slot", params: () => ({ id: note }), changes: "notes.watch", changes_params: () => ({ id: note }), key: "id",
+  const handed = given != null;
+  const slotOf = handed ? { rows: [], status: "ready" } : live({ snapshot: "notes.slot", params: () => ({ id: note }), changes: "notes.watch", changes_params: () => ({ id: note }), key: "id",
                         on: { slot_changed: "upsert:slot", building_changed: "upsert:slot", props_changed: "upsert:slot" } });
-  const slot = $derived(slotOf.rows.find((r) => r.id === note && Array.isArray(r.fills)) ?? null);
+  const slot = $derived(handed ? JSON.parse(given) : (slotOf.rows.find((r) => r.id === note && Array.isArray(r.fills)) ?? null));
   const fills = $derived(slot?.fills ?? []);
   const building = $derived(slot?.building ?? null);
   // An earlier fill picked on this page alone; a new fill takes the page to it.
@@ -160,7 +164,7 @@
 </script>
 
 <section class="note-slot" data-field="slot" data-note={note} data-text-only={slot?.props?.["menger.noteLayout"] === "text" ? "" : undefined} data-app={shown ? "" : undefined} data-whole={bare ? "" : undefined} data-state={building?.failed ? "failed" : building ? "building" : shown ? "filled" : slotOf.status === "pending" ? "pending" : "empty"} aria-label="the note's slot">
-  {#if shown}
+  {#if shown && !handed}
     <div class="capsule" data-field="capsule" role="group" aria-label="this slot">
       <button type="button" class="cap" data-action="versions" aria-pressed={details} title={which}
               aria-label={`${shown.component}, ${which}${building ? (building.failed ? `; v${next} did not compile` : `; building v${next}`) : ""}: ${details ? "hide" : "show"} its versions`}
@@ -220,7 +224,7 @@
     </div>
   {/if}
 
-  {#if fills.length || building}
+  {#if (fills.length || building) && !handed}
     <div class="list" data-field="fills">
       {#if shown}<ComponentInventory component={shown.component} version={shown.version}/>{/if}
       <p class="list-head"><b>built here</b> {shown?.component ?? building?.component} · {fills.length} {fills.length === 1 ? "version" : "versions"}{fills.length > 1 ? " · pick one to draw it" : ""}</p>
