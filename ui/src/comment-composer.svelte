@@ -112,7 +112,7 @@
   .entry.tall textarea { padding:6px 10px 2px; }
   .entry :global(.file),.post { box-sizing:border-box; display:grid; place-items:center; flex:none; width:var(--round); height:var(--round); min-width:var(--round); padding:0; background:var(--hover); color:var(--ink); border:0; border-radius:50%; font-size:20px; line-height:1; }
   .entry :global(.file) { background:transparent; font-size:24px; font-weight:300; }
-  .entry :global(.file:hover) { background:var(--hover); }
+  .entry :global(.file:hover), .entry :global(.file[data-sheet~=hover]) { background:var(--hover); }
   .post { background:var(--ink); color:var(--bg); cursor:pointer; }
   .post svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .post:disabled, .post:global([data-sheet~=disabled]) { color:var(--muted); background:var(--hover); cursor:default; }
