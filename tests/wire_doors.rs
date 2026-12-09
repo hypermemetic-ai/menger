@@ -150,6 +150,11 @@ fn everywhere() -> Vec<(&'static str, Value)> {
         ("quota.table", json!({})),
         ("quota.set", json!({ "default": true, "source": "notes.bytes", "cap": "1 GB" })),
         ("quota.recount", json!({})),
+        // ACCESS-77: a member's principal, a view as a member, the views of a member, everyone's calls.
+        ("members.principal_of", json!({ "member": "0000000000000000000000000000000000000000000000000000000000000000" })),
+        ("session.view_as", json!({ "member": "0000000000000000000000000000000000000000000000000000000000000000" })),
+        ("views.of", json!({ "member": "0000000000000000000000000000000000000000000000000000000000000000" })),
+        ("audit.list", json!({})),
     ]
 }
 
@@ -157,7 +162,7 @@ fn everywhere() -> Vec<(&'static str, Value)> {
 async fn marked(admin: &WsClient) -> Vec<String> {
     let paths = [
         "tickets", "tickets.commits", "tickets.filters", "tickets.inputs", "tickets.nav", "tickets.revisions", "tickets.subtasks", "tickets.work",
-        "members", "members.teams", "members.access", "orgs", "session", "media", "notes", "quota", "code", "logs", "shares",
+        "members", "members.teams", "members.access", "orgs", "session", "media", "notes", "quota", "code", "logs", "shares", "views", "audit",
     ];
     let mut all = Vec::new();
     for path in paths {
