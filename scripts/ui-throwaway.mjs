@@ -14,6 +14,8 @@
 //   synapse(server, session, …)    synapse against it, `-j`'s data contents (the error item last)
 //   push(server, session, signer, tar)   signed with plexus-ui sign, pushed through `ui push`
 //   playwright()                   Chromium from perf/node_modules (this checkout's, else the main one's)
+//   webkit()                       WebKit: here, or in Playwright's image (MENGER_WEBKIT=container), or a
+//                                  server's (MENGER_WEBKIT_WS); `{ missing }` saying why when none of them
 //
 // Never removes anything: the caller removes the work directory. Below
 // /tmp/claude-UID/ the caller removes it by `scripts/cleanup-gate.sh --path
@@ -36,18 +38,73 @@ export const TARGET = process.env.CARGO_TARGET_DIR || path.join(REPO, "target");
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function playwright() {
-  // This checkout's, the main checkout's beside it (`menger-X` beside `menger`), or — PKG-7 — the main
-  // checkout's from a worktree hyperforge made (`wt-X/menger`, a directory further in).
+/** Where Playwright's package is: this checkout's perf/, the main checkout's beside it (`menger-X` beside
+ *  `menger`), or — PKG-7 — the main checkout's from a worktree hyperforge made (`wt-X/menger`, a directory
+ *  further in). */
+function playwrightPackage() {
   for (const dir of [path.join(REPO, "perf"), path.join(REPO, "..", "menger", "perf"), path.join(REPO, "..", "..", "menger", "perf")]) {
     try {
-      const at = createRequire(path.join(dir, "package.json")).resolve("playwright");
-      return await import(pathToFileURL(at.replace(/index\.js$/, "index.mjs")).href);
+      return createRequire(path.join(dir, "package.json")).resolve("playwright");
     } catch {
       /* the next */
     }
   }
   throw new Error("no Playwright: `npm ci` in perf/ (or the main checkout's perf/)");
+}
+
+export async function playwright() {
+  return await import(pathToFileURL(playwrightPackage().replace(/index\.js$/, "index.mjs")).href);
+}
+
+/** WebKit, the engine of Safari, three ways, for a case that measures every engine:
+ *    MENGER_WEBKIT_WS=ws://…   a Playwright server already running WebKit (`playwright run-server`)
+ *    MENGER_WEBKIT=container   Playwright's own image, `mcr.microsoft.com/playwright:v<version>-noble` at
+ *                              the version of perf/'s Playwright, started here and stopped by `close()`:
+ *                              its `run-server` on a free loopback port, `--network host` so its browser
+ *                              reaches the throwaway on 127.0.0.1, perf/'s node_modules mounted read-only
+ *                              (`--security-opt label=disable`: SELinux enforcing)
+ *    neither                   Playwright's WebKit on this machine — which needs Ubuntu's libraries
+ *                              (libicu 74, libjxl 0.8, libjpeg 8, …) and does not start on Fedora
+ *  It answers `{ browser, how, close }`, or `{ missing }` saying why it did not start; with
+ *  MENGER_WEBKIT or MENGER_WEBKIT_WS set, a WebKit that does not start throws: asked for, it is never skipped.
+ *  Playwright's WebKit is WebKit's own build (WPE), not Safari on an iPhone. */
+export async function webkit() {
+  const pw = await playwright();
+  const ws = process.env.MENGER_WEBKIT_WS;
+  if (ws) {
+    const browser = await pw.webkit.connect(ws);
+    return { browser, how: `a Playwright server at ${ws}, WebKit ${browser.version()}`, close: () => browser.close() };
+  }
+  if (process.env.MENGER_WEBKIT === "container") {
+    const pkg = playwrightPackage();
+    const modules = path.dirname(path.dirname(pkg));
+    const version = JSON.parse(fs.readFileSync(path.join(path.dirname(pkg), "package.json"), "utf8")).version;
+    const image = `mcr.microsoft.com/playwright:v${version}-noble`;
+    const port = await freePort();
+    const name = `menger-webkit-${process.pid}-${port}`;
+    run("docker", ["run", "-d", "--rm", "--name", name, "--network", "host", "--security-opt", "label=disable", "--init", "--ipc=host",
+      "-v", `${modules}:/pw/node_modules:ro`, "-w", "/pw", image,
+      "node", "node_modules/playwright/cli.js", "run-server", "--port", String(port), "--host", "127.0.0.1"]);
+    const stop = () => spawnSync("docker", ["stop", "-t", "2", name], { stdio: "ignore" });
+    let last;
+    for (let i = 0; i < 120; i++) {
+      try {
+        const browser = await pw.webkit.connect(`ws://127.0.0.1:${port}/`);
+        return { browser, how: `${image}, WebKit ${browser.version()}`, close: async () => { await browser.close().catch(() => {}); stop(); } };
+      } catch (e) { last = e; await sleep(500); }
+    }
+    const logs = spawnSync("docker", ["logs", name], { encoding: "utf8" });
+    stop();
+    throw new Error(`MENGER_WEBKIT=container: WebKit in ${image} did not answer on ${port}: ${last?.message}\n${logs.stdout}${logs.stderr}`);
+  }
+  try {
+    const browser = await pw.webkit.launch();
+    return { browser, how: `Playwright's WebKit ${browser.version()} on this machine`, close: () => browser.close() };
+  } catch (e) {
+    const why = String(e.message).match(/error while loading shared libraries: [^\n]*/)?.[0] ?? String(e.message).split("\n")[0];
+    if (process.env.MENGER_WEBKIT) throw new Error(`MENGER_WEBKIT=${process.env.MENGER_WEBKIT}: WebKit did not start: ${why}`);
+    return { missing: `Playwright's WebKit does not start on this machine (${why}); MENGER_WEBKIT=container measures it in Playwright's image` };
+  }
 }
 
 export function freePort() {
