@@ -27,7 +27,7 @@
   .words :global(a:not(.tpill)) { color:var(--accent); }
   .words :global(a.tpill[data-pill]) { display:inline-flex; align-items:baseline; max-width:100%; padding:0 7px; font-family:var(--font-text); font-size:.92em; line-height:1.45; white-space:nowrap; color:var(--chip-fg); text-decoration:none; background:var(--chip-bg); border:var(--border) solid var(--chip-line); border-radius:var(--radius-pill); }
   .words :global(a.tpill[data-pill]:hover), .words :global(a.tpill[data-pill][data-sheet~=hover]) { border-color:var(--line); }
-  .words :global(a.tpill[data-pill]:focus-visible) { outline:2px solid var(--focus); outline-offset:1px; }
+  .words :global(a.tpill[data-pill]:focus-visible), .words :global(a.tpill[data-pill][data-sheet~=focus]) { outline:2px solid var(--focus); outline-offset:1px; }
   .words :global(a.tpill[data-stage=draft]) { color:var(--st-draft-fg); background:var(--st-draft-bg); border-color:transparent; }
   .words :global(a.tpill[data-stage=pending]) { color:var(--st-pending-fg); background:var(--st-pending-bg); border-color:transparent; }
   .words :global(a.tpill[data-stage=ready]) { color:var(--st-ready-fg); background:var(--st-ready-bg); border-color:transparent; }
