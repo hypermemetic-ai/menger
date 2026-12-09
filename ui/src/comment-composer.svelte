@@ -8,7 +8,10 @@
      Cmd or Alt with Enter makes a new line; an IME's Enter commits its text. -->
 <script module>
   export const uses = [];
-  const LINK = /(?:\n\n)?(!?)\[([^\]\n]*)\]\(media:([0-9a-f]{64})\)\n?/g;
+  // What `joinDraft` writes around a link and nothing more: the blank line before it, and the one newline that ends
+  // the draft. The newline after a link that another link follows is that link's own blank line, left for it — taken
+  // here, the second link kept half of its separator and every letter typed after two attachments began a new line.
+  const LINK = /(?:\n\n)?(!?)\[([^\]\n]*)\]\(media:([0-9a-f]{64})\)(?:\n(?!\n))?/g;
   /** A draft as the field shows it: its words, and its attachments' links in order. */
   export function splitDraft(value) {
     const files = [];
