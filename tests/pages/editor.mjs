@@ -647,8 +647,9 @@ graph TD
       await caretAt(page, 25);
       await eventually("underlined in the caret's block", async () => (await ed.locator(`.dm-range[data-thread="${thread}"]`).innerText().catch(() => "")) === "twice a week", 5_000);
       // Answered here too, then resolved: it folds, counted.
-      await card.locator("[data-field=reply]").fill("Thanks.");
-      await card.locator("[data-action=reply]").click();
+      // The answer's field is comment-composer (owner, 2026-12-08): its textbox and its send.
+      await card.getByRole("textbox", { name: "Reply to thread" }).fill("Thanks.");
+      await card.getByRole("button", { name: "Post reply" }).click();
       await eventually("two answers", async () => (await card.locator("[data-reply]").count()) === 2, 5_000);
       await shoot(page, "editor-note-margin");
       await card.locator("[data-action=resolve]").click();

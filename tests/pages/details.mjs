@@ -404,13 +404,34 @@ After the folds.
       await pick(page, "Add comment").click();
       const post = menu.getByRole("button", { name: "Post comment" });
       assert(await post.isDisabled(), "empty comments cannot be posted");
-      await menu.getByRole("textbox", { name: "Comment" }).fill("Which version?");
-      await post.click();
+      // The owner, 2026-12-08: "Add comment still doesn't use the new input component". It is the shared pill,
+      // focused, with the + and the send inside it, and nothing else to type in.
+      const field = menu.getByRole("textbox", { name: "Comment" });
+      assert(await menu.locator("[data-comment-composer]").count() === 1 && await menu.locator("textarea").count() === 1, "the menu's comment field is comment-composer");
+      await eventually("the field is focused", () => field.evaluate(el => document.activeElement === el));
+      const pill = await menu.locator("[data-comment-composer] .entry").boundingBox(), box = await menu.boundingBox();
+      for (const part of [menu.locator("[data-comment-composer] .file"), post]) {
+        const r = await part.boundingBox();
+        assert(r.x >= pill.x && r.x + r.width <= pill.x + pill.width + .5 && r.y >= pill.y - .5 && r.y + r.height <= pill.y + pill.height + .5, "the + and the send are inside the pill");
+      }
+      assert(pill.x >= box.x && pill.x + pill.width <= box.x + box.width + .5, "the pill fits the menu");
+      if (process.env.SHOTS_DIR) { await sleep(600); await page.screenshot({ path: path.join(process.env.SHOTS_DIR, "fold-comment-1440.png") }); }
+      await field.fill("Which version?");
+      await field.press("Shift+Enter");
+      assert(await field.inputValue() === "Which version?\n", "Shift+Enter is a new line, not a post");
+      await field.press("Backspace");
+      await field.press("Enter");
+      await menu.waitFor({ state: "hidden" });
       const discussion = note.locator("article[data-thread]").filter({ hasText: "Which version?" });
-      for (const text of ["Could we pin it?", "Yes, the tested revision."]) {
-        await discussion.getByRole("textbox", { name: "Reply to thread" }).fill(text);
-        await discussion.getByRole("button", { name: "Post reply" }).click();
+      await discussion.waitFor();
+      for (const [text, how] of [["Could we pin it?", "click"], ["Yes, the tested revision.", "Enter"]]) {
+        const reply = discussion.getByRole("textbox", { name: "Reply to thread" });
+        assert(await discussion.locator("[data-comment-composer]").count() === 1, "a thread's answer is comment-composer too");
+        await reply.fill(text);
+        if (how === "Enter") await reply.press("Enter");
+        else await discussion.getByRole("button", { name: "Post reply" }).click();
         await discussion.getByText(text, { exact: true }).waitFor();
+        await eventually("the answer's field is emptied", async () => await reply.inputValue() === "");
       }
       await note.locator("[data-field=body]").evaluate(el => {
         const view = el.editorView, start = view.state.doc.toString().indexOf("version");
@@ -421,6 +442,12 @@ After the folds.
       await pick(page, "Add comment").click();
       await menu.getByRole("textbox", { name: "Comment" }).fill("The tested revision.");
       await post.click();
+      await menu.waitFor({ state: "hidden" });
+      // Escape still closes the comment without posting it.
+      await note.getByText("Done.", { exact: true }).click({ button: "right" });
+      await pick(page, "Add comment").click();
+      await menu.getByRole("textbox", { name: "Comment" }).fill("Never posted");
+      await page.keyboard.press("Escape");
       await menu.waitFor({ state: "hidden" });
       await page.reload();
       await note.locator("article[data-thread]").getByText("The tested revision.", { exact: true }).waitFor();
