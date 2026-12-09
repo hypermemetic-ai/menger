@@ -228,11 +228,15 @@
   $effect(()=>{
     const all=marks.filter(m=>m.route===source);
     if(!enabled || !all.length){points=[];return;}
-    let frame;
+    // Each mark's element, found again when the page's elements change; and where they all were at the last
+    // placing. A page moves its rows with no element arriving or leaving, and with no scroll: a row opening its
+    // space over a third of a second, a picture loading, a panel's width. So every frame asks where the elements
+    // are, and the marks are placed again when one has moved (APP-151: placed once, at the first frame of such a
+    // move, a mark was left beside its row until the next scroll).
+    let frame, found=null, seen=null;
     function position(){
       const next=[];
-      for(const m of all){
-        let el;try{el=document.querySelector(m.path);}catch{}
+      for(const [m,el] of found){
         if(!el) continue;
         const r=el.getBoundingClientRect(),x=r.left+r.width*m.fx,y=r.top+r.height*m.fy;
         if(r.width && r.height && x>=0 && x<innerWidth && y>=0 && y<innerHeight){
@@ -242,10 +246,25 @@
       }
       points=next;
     }
-    const schedule=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(position);};
+    function watch(){
+      frame=requestAnimationFrame(watch);
+      if(!found || found.some(([,el])=>el && !el.isConnected)){
+        found=all.map(m=>{let el=null;try{el=document.querySelector(m.path);}catch{}return [m,el];});
+        seen=null;
+      }
+      let now=innerWidth+"x"+innerHeight;
+      for(const [,el] of found){
+        if(!el){now+=";";continue;}
+        const r=el.getBoundingClientRect();
+        now+=";"+r.left+","+r.top+","+r.width+","+r.height;
+      }
+      if(now!==seen){seen=now;position();}
+    }
+    // What covers a mark's place, and what element a path finds, change with the page's elements.
+    const schedule=()=>{found=null;};
     const observer=new MutationObserver(records=>{if(records.some(r=>!r.target.closest?.("[data-comment-overlay]")))schedule();});
     observer.observe(document.body,{childList:true,subtree:true});
-    document.addEventListener("scroll",schedule,true);window.addEventListener("resize",schedule);schedule();
+    document.addEventListener("scroll",schedule,true);window.addEventListener("resize",schedule);frame=requestAnimationFrame(watch);
     return ()=>{observer.disconnect();cancelAnimationFrame(frame);document.removeEventListener("scroll",schedule,true);window.removeEventListener("resize",schedule);};
   });
 </script>

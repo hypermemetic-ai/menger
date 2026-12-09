@@ -298,6 +298,109 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       await eventually("it is sent with its words first and its three pictures",()=>sy("threads","get","--id",thread.id).some(e=>e.type==="message" && e.message.text.startsWith("typed after three\n\n![") && (e.message.text.match(/\(media:/g)||[]).length===3));
     } finally {sy("threads","resolve","--id",thread.id);await context.close();}
   });
+  // The owner, 2026-12-09 (APP-151): "comments still slide around the threads page. they don't stay pinned to
+  // where they were left". A mark is on the row it was left on, wherever that row is drawn and however wide the
+  // window is; a row that is not drawn has no mark; a comment kept on the page's whole section is still drawn.
+  await test("a_comment_left_on_a_threads_row_stays_on_that_row",async()=>{
+    const otherKey=path.join(server.work,"threads-pinned.key"), otherSession=path.join(server.work,"threads-pinned.session");
+    sy("members","grant","--principal",makeKey(otherKey),"--scope","*","--role","editor");
+    await writeSession(`ws://127.0.0.1:${server.ws}`,otherKey,otherSession,"pinner");
+    const other=(...a)=>synapse(server,otherSession,...a);
+    const rises=make("Pinned fixture: the row that rises");
+    const fillers=[1,2,3].map(i=>make("Pinned fixture: a row between "+i));
+    const kept=make("Pinned fixture: the row commented on");
+    const old=sy("threads","create","--anchor.route","#/threads","--anchor.path","page-threads > section","--anchor.fx","0.5","--anchor.fy","0.5",
+      "--text","Whole page fixture: kept before rows named themselves").find(e=>e.thread).thread;
+    const text="Row mark "+Date.now();
+    let left=null, whole=null, arrives=null;
+    const {context,page}=await openPage("#/threads",{signedIn:true});
+    try {
+      await page.setViewportSize({width:1440,height:900});
+      const directory=page.locator("[data-surface=threads-page]"), menu=page.locator("[data-ticket-menu]");
+      const ids=()=>directory.locator("li[data-thread-id]").evaluateAll(els=>els.map(e=>e.dataset.threadId));
+      const row=id=>directory.locator(`li[data-thread-id="${id}"]`);
+      await row(kept.id).waitFor();await row(rises.id).waitFor();
+      await eventually("the rows have settled",async()=>row(kept.id).evaluate(el=>!el.getAnimations().length));
+      // Left on the words of the row, a third of the way along.
+      const words=await row(kept.id).locator(".text").boundingBox();
+      await page.mouse.click(words.x+words.width/3,words.y+words.height/2,{button:"right"});
+      await menu.getByRole("menuitem",{name:"Add comment…"}).click();
+      await menu.getByRole("textbox").fill(text);
+      await menu.getByRole("button",{name:"Post comment"}).click();
+      await eventually("the comment was posted",async()=>(left=sy("threads","list","--route","#/threads").find(e=>e.thread?.text===text)?.thread ?? null)!==null);
+      const mark=page.locator('[data-mark-id="'+left.id+'"]'), oldMark=page.locator('[data-mark-id="'+old.id+'"]');
+      // Where the mark is inside the row it was left on, in pixels from the row's corner; null when it is not on it.
+      const inRow=()=>page.evaluate(([mid,rid])=>{
+        const m=document.querySelector('[data-mark-id="'+mid+'"]')?.getBoundingClientRect(), r=document.querySelector('li[data-thread-id="'+rid+'"]')?.getBoundingClientRect();
+        if(!m || !r)return null;
+        const x=m.left+m.width/2, y=m.top+m.height/2;
+        const t=document.querySelector('li[data-thread-id="'+rid+'"] .text').getBoundingClientRect();
+        return x>=r.left && x<=r.right && y>=r.top && y<=r.bottom ? {x:x-r.left,y:y-r.top,fx:(x-t.left)/t.width,fy:(y-t.top)/t.height} : null;
+      },[left.id,kept.id]);
+      const settled=async()=>{
+        await eventually("the list is still",async()=>directory.evaluate(el=>!el.getAnimations({subtree:true}).length));
+        await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(done)))));
+      };
+      const said=()=>" (anchor "+JSON.stringify(left.anchor)+")";
+      await eventually("the mark is drawn on its row"+said(),async()=>await inRow()!==null);
+      // The comment's own row opens above; the mark is read once the list is still.
+      await row(left.id).waitFor();await settled();
+      const first=await inRow();
+      assert(first && Math.abs(first.x-words.width/3-(words.x-(await row(kept.id).boundingBox()).x))<2,"the mark is where the comment was left"+said()+": "+JSON.stringify(first));
+      // A thread arrives: its row opens its space at the top over a third of a second, and every row below goes
+      // down with it. The mark goes with its row (it was placed once, as the new row began to open, and left there).
+      arrives=make("Pinned fixture: a thread that arrives");
+      await row(arrives.id).waitFor();await settled();
+      const pushed=await inRow();
+      assert(pushed && Math.abs(pushed.x-first.x)<2 && Math.abs(pushed.y-first.y)<2,"a row arriving above leaves the mark on its row, at the same place inside it"+said()+": "+JSON.stringify([first,pushed]));
+      // Then another reader answers a thread below, which moves above.
+      await page.waitForTimeout(20);
+      assert(other("threads","reply","--id",rises.id,"--text","Pinned fixture: an answer that reorders the list").some(e=>e.type==="message"),"the other reader's reply");
+      await eventually("the answered thread is above the commented one",async()=>{const now=await ids();return now.indexOf(rises.id)>=0 && now.indexOf(rises.id)<now.indexOf(kept.id);});
+      await settled();
+      await eventually("after the reorder the mark is on the same row, at the same place inside it"+said(),async()=>{const at=await inRow();return !!at && Math.abs(at.x-first.x)<2 && Math.abs(at.y-first.y)<2;});
+      await page.reload();await row(kept.id).waitFor();
+      await eventually("on the next visit the mark is on the same row"+said(),async()=>{const at=await inRow();return !!at && Math.abs(at.x-first.x)<2 && Math.abs(at.y-first.y)<2;});
+      // A comment kept on the page's whole section is still drawn, on that section.
+      await oldMark.waitFor();
+      assert(await oldMark.evaluate(el=>{const m=el.getBoundingClientRect(), r=document.querySelector("page-threads > section").getBoundingClientRect();
+        const x=m.left+m.width/2, y=m.top+m.height/2;return x>=r.left && x<=r.right && y>=r.top && y<=r.bottom;}),"the earlier comment keeps its place on the page");
+      // Narrowed to a phone's width: the same row, the same share of it.
+      await page.setViewportSize({width:390,height:844});
+      await eventually("at 390 wide the mark is on the same row"+said(),async()=>{const at=await inRow();return !!at && Math.abs(at.fx-first.fx)<0.02 && Math.abs(at.fy-first.fy)<0.1;});
+      if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-pinned-390.png"});
+      await page.setViewportSize({width:1440,height:900});
+      await eventually("wide again, the mark is where it was"+said(),async()=>{const at=await inRow();return !!at && Math.abs(at.x-first.x)<2 && Math.abs(at.y-first.y)<2;});
+      if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-pinned-1440.png"});
+      // The row filtered out: no mark at a guessed place, and the comment is still a thread in the list.
+      await directory.getByRole("searchbox").fill("Row mark");
+      await row(left.id).waitFor();await row(kept.id).waitFor({state:"detached"});
+      await settled();
+      assert(await mark.count()===0,"no mark is drawn for a row that is not on the page");
+      assert((await ids()).includes(left.id),"the comment is still listed in Threads");
+      await directory.getByRole("searchbox").fill("");
+      await eventually("the row back, the mark is on it again"+said(),async()=>{const at=await inRow();return !!at && Math.abs(at.x-first.x)<2;});
+      // The whole page picked to comment on: the comment is on the row drawn under its middle, never a share of
+      // a list that grows.
+      await row(kept.id).locator(".text").click({button:"right"});
+      await menu.getByRole("menuitem",{name:"Pick an element to comment on…"}).click();
+      const picker=page.locator("[data-element-picker]");
+      for(let i=0;i<12 && !(await picker.locator("span").first().innerText()).includes("· Threads");i++)await page.keyboard.press("ArrowUp");
+      assert((await picker.locator("span").first().innerText()).includes("· Threads"),"the picker reached the page's section");
+      const under=await page.evaluate(()=>{const r=document.querySelector("page-threads > section").getBoundingClientRect();
+        return document.elementsFromPoint(r.left+r.width/2,r.top+r.height/2).find(n=>!n.closest("[data-element-picker],[data-comment-overlay]"))?.closest("li[data-thread-id]")?.dataset.threadId ?? null;});
+      await page.keyboard.press("Enter");
+      const pageText="Page mark "+Date.now();
+      await menu.getByRole("textbox").fill(pageText);
+      await menu.getByRole("button",{name:"Post comment"}).click();
+      await eventually("the page's comment was posted",async()=>(whole=sy("threads","list","--route","#/threads").find(e=>e.thread?.text===pageText)?.thread ?? null)!==null);
+      assert(under ? whole.anchor.path.includes(under) : whole.anchor.path==="page-threads > section","a comment on the whole page is on the row under it ("+under+"): "+JSON.stringify(whole.anchor));
+      assert(await page.locator("[data-failure]").count()===0,"the page raised no fault");
+    } finally {
+      for(const t of [rises,...fillers,kept,old,left,whole,arrives])if(t)sy("threads","resolve","--id",t.id);
+      await context.close();
+    }
+  });
   // The owner, 2026-12-08 (canvas chat ff5b9bdb on note 540tjd3a): "threads should be organized by last response,
   // and should have a marker when there is a message the user hasn't read". Ordered by each conversation's newest
   // message; unread is kept per browser and principal, from the first time Threads is opened there.
