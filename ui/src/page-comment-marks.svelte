@@ -266,7 +266,7 @@
   {#key discussion}
   <PillTable/>
   <section class="discussion" data-floating={panelAt ? "" : undefined} in:pinMotion|global={origin} out:frameMotion|global use:fileEvents={addFiles}
-    style:--x={(panelAt?.x ?? origin?.x ?? innerWidth-372)+"px"} style:--y={(panelAt?.y ?? origin?.y ?? 12)+"px"} role="dialog" aria-label="Comment thread" data-page-thread>
+    style:--x={(panelAt?.x ?? origin?.x ?? innerWidth-372)+"px"} style:--y={(panelAt?.y ?? origin?.y ?? 12)+"px"} role="dialog" aria-label="Comment thread" data-page-thread data-menu-thread={threadPage(selection?.note ? passageKey(selection.note,selection.thread) : discussion)}>
     <header use:panelDrag tabindex="0" role="group" aria-label="Move comment thread with Alt and arrow keys"><strong>Comment thread</strong><a class="thread-link" href={threadPage(selection?.note ? passageKey(selection.note,selection.thread) : discussion)}>Open in Threads</a>{#if current}<button type="button" class="word" disabled={busy} onclick={()=>send(true)}>Resolve</button>{/if}<button type="button" onclick={close} aria-label="Close thread">×</button></header>
     <div class="talk" data-thread-talk use:followNewest={messages.length+":"+!!current}>
       {#if current}
