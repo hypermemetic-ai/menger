@@ -14,6 +14,10 @@
 //!   asking all of it again: the thing is public, the file is attached to
 //!   it, its words name the file — or, a note's, its slot's props do (what
 //!   the slot's component draws). A browser asks before it uses its copy.
+//! - NOTES-26: a slot's props are read here only as a visitor may be sent
+//!   them (`menger_shares::for_visitor`, applied in `Seam::read_slot`): none of
+//!   the app's own `menger.` props — comments, replies, answers, ink — and no
+//!   `by`; so the data, the files it serves and the picture all go without.
 //! - A link's preview is a picture of the slot ([`crate::preview`]); on the page the
 //!   slot is live, and the page answers its calls for its own note alone.
 //! - With no script, markdown is drawn by [`render`]: no HTML of the writer's, no address but

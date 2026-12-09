@@ -112,15 +112,19 @@ impl Seam {
         Ok(None)
     }
 
-    /// What fills a note's slot now, and its props as JSON text.
+    /// What fills a note's slot now, and its props as JSON text — **as a
+    /// visitor may be sent them** ([`for_visitor`]): every reader of this
+    /// (the public data, the files it may serve, the link's picture) is one
+    /// that answers someone signed out, so the filter is here and no caller
+    /// can forget it (NOTES-26). The fill names no one either.
     pub async fn read_slot(&self, id: &str) -> Result<Option<(Fill, String)>, String> {
         let (service, system) = self.service()?;
         let notes = NotesClient::new(HubTransport::as_(service, system));
         let events = notes.slot(id.parse()?).try_collect::<Vec<_>>().await.map_err(|e| format!("notes.slot: {e}"))?;
         Ok(events.into_iter().find_map(|e| match e {
             NotesEvent::Slot { slot } => {
-                let props = serde_json::to_string(&slot.props).unwrap_or_else(|_| "{}".into());
-                slot.fill.map(|f| (f, props))
+                let props = serde_json::to_string(&for_visitor(slot.props)).unwrap_or_else(|_| "{}".into());
+                slot.fill.map(|f| (Fill { say: None, by: String::new(), principal: String::new(), ..f }, props))
             }
             _ => None,
         }))
@@ -142,5 +146,68 @@ impl Seam {
             }
         }
         Ok(None)
+    }
+}
+
+/// The app's own props a visitor's page reads (`editor-screen`, `note-slot`:
+/// whether the note opens on its words, `"text"`). A layout word, no one's.
+pub const VISITOR_PROPS: &[&str] = &["menger.noteLayout"];
+
+/// NOTES-26: a slot's props as a visitor may be sent them. The app keeps its
+/// own on a slot under `menger.` (comments, replies, answers, ink, a canvas's
+/// pages, who resolved what): each is left out but [`VISITOR_PROPS`]; and no
+/// `by`, at any depth, is in what stays — no one's name is sent.
+pub fn for_visitor(props: serde_json::Map<String, serde_json::Value>) -> serde_json::Map<String, serde_json::Value> {
+    fn unnamed(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::Object(o) => {
+                o.remove("by");
+                o.values_mut().for_each(unnamed);
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(unnamed),
+            _ => {}
+        }
+    }
+    props
+        .into_iter()
+        .filter(|(k, _)| !k.starts_with("menger.") || VISITOR_PROPS.contains(&k.as_str()))
+        .filter(|(k, _)| k != "by")
+        .map(|(k, mut v)| {
+            unnamed(&mut v);
+            (k, v)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_visitor_is_sent_no_comment_mark_or_name() {
+        let hash = "a".repeat(64);
+        let props = json!({
+            "nodes": 6,
+            "items": [{"label": "x", "by": "builder", "deep": {"by": "owner", "keep": 1}}],
+            "by": "owner",
+            "menger.comment.lf-1": {"text": "nice", "by": "builder"},
+            "menger.reply.lf-1.r1": {"text": "the owner's words", "by": "owner"},
+            "menger.answer.q1": {"value": "yes"},
+            "menger.ink.p1": {"stroke": [1, 2]},
+            "menger.resolved.lf-1": true,
+            "menger.canvas": {"frames": [{"id": "f", "by": "builder"}]},
+            "menger.file": hash,
+            "menger.noteLayout": "text",
+            "mengerish": 1,
+        });
+        let serde_json::Value::Object(props) = props else { unreachable!() };
+        let out = serde_json::Value::Object(for_visitor(props));
+        assert_eq!(
+            out,
+            json!({"nodes": 6, "items": [{"label": "x", "deep": {"keep": 1}}], "menger.noteLayout": "text", "mengerish": 1}),
+        );
+        let text = out.to_string();
+        assert!(!text.contains("\"by\"") && !text.contains(&hash) && !text.contains("builder"), "{text}");
     }
 }

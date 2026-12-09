@@ -16,7 +16,7 @@ mod store;
 
 pub use activation::{SharesActivation, SharesClient, SharesEvent};
 pub use caller::{Caller, SharesRequest};
-pub use seam::{Answer, Read, Seam};
+pub use seam::{for_visitor, Answer, Read, Seam, VISITOR_PROPS};
 pub use store::{Kind, Picture, Share, SharesStore};
 
 /// The service's file when `--shares-db-path` names none.
