@@ -253,6 +253,36 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/discussion-sent-"+width+".png"});
     } finally {sy("threads","resolve","--id",thread.id);await context.close();}
   });
+  // The owner, 2026-12-09, typing in a comment with four pictures attached: "I believe is vertial! what the heck and
+  // the height is increaseing whith each leatter". With two or more attachments the field split its draft unevenly,
+  // so each letter typed came back with a line break before it.
+  await test("typing_after_two_attachments_stays_on_one_line",async()=>{
+    const thread=sy("threads","create","--anchor.route","#/board?attach-check=1","--anchor.path",".board-head",
+      "--anchor.fx","0.5","--anchor.fy","0.5","--text","A thread to attach to").find(e=>e.thread).thread;
+    const {context,page}=await openPage(thread.anchor.route,{signedIn:true});
+    try {
+      await page.setViewportSize({width:1280,height:844});
+      const pin=page.locator('[data-mark-id="'+thread.id+'"]'), dialog=page.locator("[data-page-thread]");
+      await pin.waitFor();await pin.click();
+      const field=dialog.getByRole("textbox",{name:"Reply"});
+      await field.waitFor();
+      const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==","base64");
+      const picker=dialog.locator("input[type=file]");
+      for(let i=1;i<=3;i++){
+        // A different picture each time: the store keeps one by its hash.
+        await picker.setInputFiles({name:"shot-"+i+".png",mimeType:"image/png",buffer:Buffer.concat([png,Buffer.from([i])])});
+        await eventually("attachment "+i+" is a preview",async()=>await dialog.locator("[data-comment-attached]").count()===i,15_000);
+      }
+      await field.click();
+      const one=(await field.boundingBox()).height;
+      await field.pressSequentially("typed after three");
+      assert(await field.inputValue()==="typed after three","the words are as typed, on one line: "+JSON.stringify(await field.inputValue()));
+      assert((await field.boundingBox()).height<=one+2,"the field did not grow with each letter");
+      assert(await dialog.locator("[data-comment-attached]").count()===3,"the three attachments are still there");
+      await field.press("Enter");
+      await eventually("it is sent with its words first and its three pictures",()=>sy("threads","get","--id",thread.id).some(e=>e.type==="message" && e.message.text.startsWith("typed after three\n\n![") && (e.message.text.match(/\(media:/g)||[]).length===3));
+    } finally {sy("threads","resolve","--id",thread.id);await context.close();}
+  });
   // The owner, 2026-12-08 (canvas chat ff5b9bdb on note 540tjd3a): "threads should be organized by last response,
   // and should have a marker when there is a message the user hasn't read". Ordered by each conversation's newest
   // message; unread is kept per browser and principal, from the first time Threads is opened there.
