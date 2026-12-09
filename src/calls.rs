@@ -29,6 +29,11 @@
 //!   too_many_writes` with `retry_after_ms`, recoverable; nothing is
 //!   written.
 //!
+//! - **The record** (ACCESS-77, [`crate::audit_calls`]): every call is put
+//!   on the record of calls before it runs — a write's, and every call of a
+//!   view as a member, written first or the call refused (`error_kind:
+//!   audit_unavailable`); a read's queued, never waited for.
+//!
 //! What it cannot see is the transport's (PERF-20, plexus-transport's own
 //! socket loop): a connection that never makes a call is closed by the
 //! transport's idle limit, which `--idle-timeout-secs` sets too (RPC-5); a
@@ -132,12 +137,15 @@ pub fn rpc_module_as(service: Arc<DynamicHub>, limits: CallLimits, unproved: Opt
     let rate = f64::from(limits.writes_per_second);
     let buckets = Arc::new(menger_quota::Buckets::new(rate, rate * 2.0));
     let writes: Arc<OnceLock<HashSet<String>>> = Arc::new(OnceLock::new());
+    // ACCESS-77: how the record tells a write and a refusal (read from the
+    // service's schemas at the first call: the service is whole by then).
+    let judge: Arc<OnceLock<crate::audit_calls::Judge>> = Arc::new(OnceLock::new());
     if let Some(idle) = limits.idle {
         Open::sweep(Arc::downgrade(&open), idle);
     }
     module
         .register_subscription(call, call, unsub, move |params, pending, _ctx, ext| {
-            let (service, open, buckets, writes, unproved) = (service.clone(), open.clone(), buckets.clone(), writes.clone(), unproved.clone());
+            let (service, open, buckets, writes, unproved, judge) = (service.clone(), open.clone(), buckets.clone(), writes.clone(), unproved.clone(), judge.clone());
             async move {
                 let place = match ext.get::<Arc<Connection>>() {
                     Some(conn) => match open.admit(conn) {
@@ -179,11 +187,36 @@ pub fn rpc_module_as(service: Arc<DynamicHub>, limits: CallLimits, unproved: Opt
                         }
                     }
                 }
+                // ACCESS-77: every call on the record before it runs — a write's
+                // (and a view's every call) written first or the call refused;
+                // a read's queued (crate::audit_calls).
+                let judged = judge.get_or_init(|| crate::audit_calls::Judge::of(&service));
+                let begun = match crate::audit_calls::begin(&service, judged, "socket", auth, ext.get::<Arc<Connection>>().map(|c| c.peer().ip()), p.method.strip_prefix(&format!("{ns}.")).unwrap_or(&p.method), p.params.as_ref().unwrap_or(&Value::Null)).await {
+                    Ok(b) => b,
+                    Err(message) => {
+                        let sink = pending.accept().await?;
+                        sink.send(serde_json::value::to_raw_value(&crate::audit_calls::unrecorded(ns, message))?).await?;
+                        drop(place);
+                        return Ok(());
+                    }
+                };
+                // ACCESS-77: a view as a member reads: the signed-in methods the
+                // gate admits whatever its ceiling, but those that read or end
+                // the view, are refused it, and nothing runs.
+                if auth.is_some_and(|a| menger_tickets_api::access::view_as_refuses(a, &p.method, &crate::builder::SIGNED_IN_GRANTS)) {
+                    let sink = pending.accept().await?;
+                    sink.send(serde_json::value::to_raw_value(&viewing(ns, &p.method))?).await?;
+                    drop(place);
+                    return Ok(());
+                }
                 // V2-31: a write past the principal's rate is answered, not run.
                 if let Some(principal) = auth.and_then(|a| a.principal()).map(|p| p.to_string()) {
                     if writes.get_or_init(|| writes_of(&service)).contains(&p.method) {
                         let exempt = || auth.is_some_and(|a| admin_everywhere(&service, a));
                         if let Err(wait) = buckets.take(&principal, Instant::now()).or_else(|w| if exempt() { Ok(()) } else { Err(w) }) {
+                            if let Some(b) = begun {
+                                b.end(menger_tickets_api::audit::outcome::REFUSED, Some(TOO_MANY_WRITES.into()));
+                            }
                             let sink = pending.accept().await?;
                             sink.send(serde_json::value::to_raw_value(&too_fast(ns, wait, buckets.rate()))?).await?;
                             drop(place);
@@ -200,6 +233,10 @@ pub fn rpc_module_as(service: Arc<DynamicHub>, limits: CallLimits, unproved: Opt
                 }
                 let piped = service.serve_call(params, pending, ext, ns).await;
                 drop(place);
+                if let Some(b) = begun {
+                    use menger_tickets_api::audit::outcome::{ANSWERED, FAILED};
+                    b.end(if piped.is_ok() { ANSWERED } else { FAILED }, None);
+                }
                 piped
             }
         })
@@ -224,6 +261,9 @@ pub fn caller<'a>(service: &DynamicHub, proved: Option<&'a AuthContext>, anonymo
 #[derive(serde::Deserialize)]
 struct CallParams {
     method: String,
+    /// ACCESS-77: read for what the call named (the record of calls).
+    #[serde(default)]
+    params: Option<Value>,
 }
 
 /// The refusal past the limit: an error item, typed.
@@ -242,6 +282,25 @@ fn too_many(ns: &str, max: usize) -> Value {
     if let Some(o) = v.as_object_mut() {
         o.insert("error_kind".into(), TOO_MANY_CALLS.into());
         o.insert("max".into(), max.into());
+    }
+    v
+}
+
+/// ACCESS-77: the refusal a view as a member gets for a method that writes:
+/// an error item, typed `forbidden`, as the gate's own refusal is.
+fn viewing(ns: &str, method: &str) -> Value {
+    let message = format!("{method}: a view as a member is read-only — exit the view to write");
+    let item = PlexusStreamItem::Error {
+        metadata: StreamMetadata::new(vec![ns.into()], PlexusContext::hash()),
+        message: message.clone(),
+        code: Some("forbidden".into()),
+        recoverable: false,
+        error: other_error("forbidden", "method", method.into()),
+        fields: Default::default(),
+    };
+    let mut v = serde_json::to_value(&item).unwrap_or(Value::Null);
+    if let Some(o) = v.as_object_mut() {
+        o.insert("error_kind".into(), "forbidden".into());
     }
     v
 }

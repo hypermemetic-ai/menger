@@ -211,6 +211,10 @@ serde_json = "1"
 
 tokio = { version = "1", features = ["full"] }
 futures = "0.3"
+# ACCESS-77: `/mcp`'s recorded transport (src/audit_calls.rs).
+async-stream = "0.3"
+# ACCESS-77: the time on a gate record (plexus-auth-core's `AuditRecord.timestamp`).
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 # Day-one web shell (static page over the Plexus WebSocket). MFE-2 adds
 # the /app serving; ACCESS-33 removed its /rest reverse proxy, and with it

@@ -41,6 +41,10 @@
   import { quotaAccess } from "./quota-usage.svelte";
   import QuotaUsage from "plexus-ui:quota-usage";
   import QuotaHistory from "plexus-ui:quota-history";
+  // ACCESS-77: View as — its own component (its own `uses`), for an admin of `*` (who reads `requests`).
+  import ViewAs from "plexus-ui:view-as";
+  // ACCESS-77: the views of a member, and their calls on the record — an admin of everything's.
+  import MemberViews from "plexus-ui:member-views";
 
   let { sample = null, sheet = null } = $props();
   const b = bus();
@@ -479,6 +483,7 @@
             {#if m.kind === "key"}
               <button disabled={busy} aria-expanded={!!revealed[m.member]} onclick={() => reveal(m)}>{revealed[m.member] ? "Hide public key" : "Show public key"}</button>
             {/if}
+            {#if waiting !== null && (m.kind === "person" || m.kind === "key")}{#if sample == null}<ViewAs member={m.member} name={memberLabel(m)}/>{:else}<ViewAs member={m.member} name={memberLabel(m)} sample="1"/>{/if}{/if}
           </div>
           {#if revealed[m.member]}<code class="u-key" data-field="public-key">{revealed[m.member]}</code>{/if}
           <!-- ACCESS-77: their own organization (made at registration, sign-in or first grant; not access
@@ -494,6 +499,7 @@
               <a data-action="usage-page" href="#/usage">Open the usage page</a>
             </section>
           {/if}
+          {#if waiting !== null && (m.kind === "person" || m.kind === "key")}{#if sample == null}<MemberViews member={m.member}/>{:else}<MemberViews member={m.member} sample={'{"views":[]}'}/>{/if}{/if}
           <h4>Holds</h4>
           <ul class="u-holds" data-field="panel-holds" aria-label={"Change what " + memberLabel(m) + " holds"}>
             {#each m.grants as g (g.scope + (g.operator ? " operator" : ""))}{@render grantLine(m, g)}{/each}

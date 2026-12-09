@@ -48,6 +48,8 @@ mod streams;
 #[cfg(feature = "server")]
 mod directory;
 #[cfg(feature = "server")]
+pub(crate) use directory::{id as member_id, viewable};
+#[cfg(feature = "server")]
 use streams::*;
 mod teams;
 pub use teams::TeamsClient;

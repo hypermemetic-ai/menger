@@ -65,6 +65,9 @@ pub use following::{Closed, Followed, Following};
 pub mod request;
 /// ACCESS-73: the note someone who holds nothing leaves for the admins.
 mod notes;
+// ACCESS-77: an admin of `*` views the app as a member, read-only.
+pub mod view_as;
+pub use view_as::{is_view_as, view_as_refuses, view_as_until, view_id, VIEW_AS_COOKIE, VIEW_AS_KEY, VIEW_AS_SIGNED_IN, VIEW_AS_TTL_SECS, VIEW_ID_KEY};
 pub use request::MengerRequest;
 pub use crate::store::System;
 pub use reach::{GrantsReach, Held, Reach, ReachKey};
@@ -476,6 +479,10 @@ pub struct Access {
     /// a write reserves its bytes and count against; every reserve allowed
     /// until then (a test's).
     meter: menger_quota::MeterSlot,
+    /// ACCESS-77: whether this menger's socket takes a view-as tab's cookie
+    /// (`session.view_as`): with login on, it does; the build without login,
+    /// whose every tab is the local admin, opens no view.
+    views_as: bool,
 }
 
 impl Access {
@@ -486,7 +493,7 @@ impl Access {
     pub fn with_login(sessions: Arc<dyn SessionCheck>, admins: Vec<String>) -> Self {
         let book = Arc::new(Book::new(admins));
         let gate = Gate::new(book.clone(), book.clone(), book.clone());
-        Self { sessions, minter: None, book, gate, ended: Arc::new(tokio::sync::watch::channel(0).0), meter: menger_quota::MeterSlot::default() }
+        Self { sessions, minter: None, book, gate, ended: Arc::new(tokio::sync::watch::channel(0).0), meter: menger_quota::MeterSlot::default(), views_as: true }
     }
 
     /// ACCESS-10: for a test in another module (compiled out of the
@@ -811,21 +818,31 @@ impl Access {
         let principal: crate::vocab::Principal = p.to_string().parse().map_err(|_| Refusal::NoPrincipal)?;
         let reach = Reach::resolve(&self.book, &self.gate, principal.as_str(), ctx)?;
         let name = ctx.get_metadata_string("name");
-        if !self.book.accepted(principal.as_str()) {
-            // ACCESS-77: one waiting has their own organization, however they reached here.
-            self.own_org_behind(principal.as_str(), ctx);
-            self.book.wait(principal.as_str(), name.clone(), ctx.get_metadata_string("provider"));
-        } else {
-            self.book.granted(principal.as_str());
-            if let (Some(store), Some(name)) = (self.book.store(), name.as_deref()) {
-                store.observe_member_name(principal.as_str(), name);
-            }
-            // ACCESS-69: and how it signed in, for the permissions page.
-            if let Some(store) = self.book.store() {
-                store.observe_member_identity(principal.as_str(), || signed_in_as(ctx));
-            }
+        // ACCESS-77: a view as a member notices nothing of theirs.
+        if !is_view_as(ctx) {
+            self.notice_verified(principal.as_str(), name.as_deref(), ctx);
         }
         Ok(VerifiedUser::verified(principal, name, reach, ctx.clone()))
+    }
+
+    /// A signed-in user verified: one holding nothing of its own joins the
+    /// waiting list; one holding a grant is noticed, its name and (ACCESS-69)
+    /// how it signed in kept for the permissions page.
+    fn notice_verified(&self, principal: &str, name: Option<&str>, ctx: &AuthContext) {
+        if !self.book.accepted(principal) {
+            // ACCESS-77: one waiting has their own organization, however they reached here.
+            self.own_org_behind(principal, ctx);
+            self.book.wait(principal, name.map(str::to_string), ctx.get_metadata_string("provider"));
+            return;
+        }
+        self.book.granted(principal);
+        if let Some(store) = self.book.store() {
+            if let Some(name) = name {
+                store.observe_member_name(principal, name);
+            }
+            // ACCESS-69: and how it signed in, for the permissions page.
+            store.observe_member_identity(principal, || signed_in_as(ctx));
+        }
     }
 
     /// [`Access::verify`] for a method's call: `auth` as the method got it
@@ -933,6 +950,10 @@ impl Access {
             return Err("sign in first: only a signed-in caller can log in a session".into());
         };
         self.alive(ctx)?;
+        // ACCESS-77: a view as a member is half an hour, and mints no longer one.
+        if is_view_as(ctx) {
+            return Err("a view as a member mints no session".into());
+        }
         let layers: Vec<Vec<String>> = GateCeiling::layers_of(ctx).map_err(|e| e.to_string())?.iter().map(|l| l.text()).collect();
         let principal = ctx.principal().map(|p| p.to_string()).ok_or_else(|| Refusal::NoPrincipal.to_string())?;
         let ttl = ttl_secs.unwrap_or(MINT_TTL_DEFAULT_SECS);

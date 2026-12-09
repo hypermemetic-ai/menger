@@ -322,6 +322,18 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     ("session.login", Today::SignedIn, None),
     ("session.logout", Today::SignedIn, None),
     ("session.providers", Today::Anyone, None),
+    // ACCESS-77: a view as a member — an admin of `*`'s alone (`everywhere`).
+    ("session.view_as", Today::Admin, None),
+    // ACCESS-77: the record of every call — your own a signed-in caller's,
+    // everyone's the admin's; the views of you read and acknowledged by you,
+    // a member's listed by the admin.
+    ("audit.mine", Today::SignedIn, None),
+    ("audit.list", Today::Admin, None),
+    ("views.mine", Today::SignedIn, None),
+    ("views.get", Today::SignedIn, None),
+    ("views.acknowledge", Today::SignedIn, None),
+    ("views.watch", Today::SignedIn, None),
+    ("views.of", Today::Admin, None),
     // V2-24: the media service — a viewer reads an image, an editor puts
     // one; no target: whose a ticket is, is the tickets service's word
     // (`tickets.may` over the seam), so a stranger's put is `not_found`.
@@ -464,7 +476,7 @@ async fn the_roles_are_what_identity_21_asked_method_by_method() {
         .map(|(path, s)| (format!("tickets.{path}"), s));
     let top = service.list_plugin_schemas().into_iter().map(|s| (s.namespace.clone(), s));
     for (path, schema) in top.chain(children) {
-        if !["tickets", "members", "session", "media", "notes", "quota", "code", "logs", "shares"].contains(&schema.namespace.as_str()) && !path.starts_with("tickets.") {
+        if !["tickets", "members", "session", "media", "notes", "quota", "code", "logs", "shares", "audit", "views"].contains(&schema.namespace.as_str()) && !path.starts_with("tickets.") {
             continue;
         }
         for m in &schema.methods {
@@ -575,6 +587,9 @@ async fn a_caller_s_view_lists_only_what_it_holds_and_refusals_are_typed() {
             ("members".to_string(), names(&["mine", "access", "note"])),
             ("quota".to_string(), names(&["usage", "history"])),
             ("session".to_string(), names(&["whoami", "login", "logout", "providers"])),
+            // ACCESS-77: your own calls, and the views of you.
+            ("audit".to_string(), names(&["mine"])),
+            ("views".to_string(), names(&["mine", "get", "acknowledge", "watch"])),
         ])
     );
     let asks = one(&agent, "members.access.schema", json!({})).await;

@@ -134,6 +134,23 @@ pub use menger_tickets_client::epics;
 pub use epics::{Epic, EpicArchived, EpicChange, EpicMove, EpicsEvent};
 
 pub use menger_tickets_client::session;
+/// ACCESS-77: the record of every call (server-side: its file and queue).
+#[cfg(feature = "server")]
+pub mod audit;
+/// ACCESS-77: the `audit` activation: the record read.
+pub mod audit_activation;
+pub use audit_activation::AuditClient;
+#[cfg(feature = "server")]
+pub use audit_activation::AuditActivation;
+pub use menger_tickets_client::views::AuditEvent;
+/// ACCESS-77: the record of each view as a member — [`ViewsEvent`].
+pub use menger_tickets_client::views;
+pub use views::ViewsEvent;
+/// ACCESS-77: the `views` activation: the server's and `ViewsClient`.
+pub mod views_activation;
+pub use views_activation::ViewsClient;
+#[cfg(feature = "server")]
+pub use views_activation::ViewsActivation;
 pub use session::{ProviderKind, ProviderOffer, SessionEvent};
 /// IDENTITY-14: the `session` activation, declared once: the server's
 /// [`Session`] and the browser's [`SessionClient`].

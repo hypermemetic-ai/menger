@@ -25,7 +25,7 @@
 
 use crate::session::SessionEvent;
 // ACCESS-8: every parameter a type (MACRO-12's `typed_params` holds it).
-use crate::vocab::Ceiling;
+use crate::vocab::{Ceiling, MemberId};
 #[cfg(feature = "server")]
 use crate::session::ProviderOffer;
 #[cfg(feature = "server")]
@@ -36,6 +36,11 @@ use futures::Stream;
 use plexus_rpc::core::plexus::AuthContext;
 #[cfg(feature = "server")]
 use crate::access::{Access, MengerRequest, VerifiedUser};
+#[cfg(feature = "server")]
+use crate::store::Store;
+// ACCESS-77: `view_as`'s logic, beside the activation.
+#[cfg(feature = "server")]
+mod view_as;
 
 /// The activation. Server-only, like the others; it holds the providers it
 /// offers and the rule its callers are verified by.
@@ -46,6 +51,8 @@ pub struct SessionActivation {
     /// IDENTITY-37 / ACCESS-19: the rule `whoami`, `login` and `logout`'s
     /// callers are verified by.
     access: Access,
+    /// ACCESS-77: the members `view_as` opens the app as (none: it opens no view).
+    store: Option<Arc<Store>>,
 }
 
 #[cfg(feature = "server")]
@@ -61,7 +68,13 @@ impl SessionActivation {
     /// rule as every other method — a connection whose session was signed
     /// out, or whose credential expired, proves no one.
     pub fn offering(offers: Vec<ProviderOffer>, access: Access) -> Self {
-        Self { offers: Arc::new(offers), access }
+        Self { offers: Arc::new(offers), access, store: None }
+    }
+
+    /// ACCESS-77: over the store whose members `view_as` finds.
+    pub fn over(mut self, store: Arc<Store>) -> Self {
+        self.store = Some(store);
+        self
     }
 
     /// The same session behind another rule.
@@ -85,6 +98,7 @@ pub fn identity(proved: Option<&AuthContext>) -> SessionEvent {
         roles: ctx.roles.clone(),
         tenant: ctx.tenant_id().map(|t| t.as_str().to_string()),
         provider: ctx.get_metadata_string("provider"),
+        view_as_until: crate::access::view_as_until(ctx),
     }
 }
 
@@ -152,11 +166,25 @@ impl SessionActivation {
     /// no session.
     #[plexus_macros::method(group = "you")]
     pub async fn logout(&self, #[from_auth(self.access.verify)] user: VerifiedUser) -> impl Stream<Item = SessionEvent> + Send + 'static {
-        let event = match self.access.logout(user.context()) {
-            Ok(()) => SessionEvent::LoggedOut,
-            Err(message) => SessionEvent::Error { message },
-        };
-        futures::stream::once(std::future::ready(event))
+        futures::stream::once(view_as::logout(self.store.clone(), self.access.clone(), user))
+    }
+
+    /// View the app as a member, read-only: view_as { token, name, expires_at }.
+    ///
+    /// ACCESS-77: an admin of `*` alone (`everywhere`), for a member of the
+    /// users page (`members.directory`'s opaque id) who is a person or a key.
+    /// A session for them held to `viewer@*` for 30 minutes, logged with the
+    /// admin and the member; its token opens a socket only as the
+    /// `menger_view_as` cookie (README "Viewing as a member"). In band:
+    /// `error` for a team, everyone, or a member the caller cannot see.
+    #[plexus_macros::method(group = "admin", everywhere)]
+    pub async fn view_as(
+        &self,
+        #[from_auth(self.access.verify)] user: VerifiedUser,
+        /// The member to view as, by the users page's opaque id.
+        member: MemberId,
+    ) -> impl Stream<Item = SessionEvent> + Send + 'static {
+        futures::stream::once(view_as::view_as(self.store.clone(), self.access.clone(), user, member))
     }
 
     /// The providers this menger admits callers through: provider { name, kind, issuer, audience }.

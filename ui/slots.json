@@ -65,6 +65,12 @@
   "page-usage": {
     "palette": "jump-palette-sv"
   },
+  "page-views": {
+    "palette": "jump-palette-sv"
+  },
+  "page-audit": {
+    "palette": "jump-palette-sv"
+  },
   "page-quota": {
     "palette": "jump-palette-sv"
   },

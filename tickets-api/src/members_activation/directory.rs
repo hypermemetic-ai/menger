@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 
 /// ACCESS-65: a grantee's opaque member id. ACCESS-66: also how an admin's
 /// rows of `members.access` name a requester and a decider.
-pub(super) fn id(subject: &Grantee) -> MemberId {
+pub(crate) fn id(subject: &Grantee) -> MemberId {
     MemberId::stored(format!(
         "{:x}",
         Sha256::digest(format!("menger/member/{}", subject))
@@ -121,6 +121,27 @@ fn find(store: &Store, access: &Access, user: &VerifiedUser, member: &MemberId) 
                 .map(|p| Grantee::Principal(p.clone()))
                 .find(|subject| id(subject) == *member)
         })
+}
+
+/// ACCESS-77: who `session.view_as` opens the app as — `member`'s principal
+/// and the name the users page heads them with — for an admin of `*` alone,
+/// and only a person or a key: a team and everyone signed in are no one.
+pub(crate) fn viewable(store: &Store, access: &Access, user: &VerifiedUser, member: &MemberId) -> Result<(String, String), String> {
+    if !global_admin(store, user) {
+        return Err("Only an admin of everything views the app as a member.".into());
+    }
+    match find(store, access, user, member) {
+        Some(Grantee::Principal(p)) => {
+            let seen = identity(store, &Grantee::Principal(p.clone()))
+                .or_else(|| store.registrations.read().expect("registration lock").get(&p).map(|a| a.identity.clone()));
+            let name = store.member_names(p.as_str()).into_iter().next()
+                .or_else(|| seen.as_ref().and_then(|s| s.username.clone().or_else(|| s.email.clone())))
+                .unwrap_or_else(|| if is_key(&Grantee::Principal(p.clone())) { "Unnamed key".into() } else { "Unnamed member".into() });
+            Ok((p.as_str().to_string(), name))
+        }
+        Some(_) => Err("A team or everyone signed in is no one to view as: pick a person or a key.".into()),
+        None => Err("Member unavailable on the scopes you administer.".into()),
+    }
 }
 
 fn unavailable() -> DirectoryEvent {
