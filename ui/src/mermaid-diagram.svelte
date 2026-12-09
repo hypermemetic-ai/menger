@@ -16,7 +16,12 @@
 <script>
   import { mount as draw } from "pele";
 
-  let { source = "" } = $props();
+  // font: a CSS font-family for the diagram's words (none: the theme's --sans). size: their size in px as drawn
+  // at full width. least: the smallest they may be drawn; a diagram too wide for that scrolls sideways in its figure
+  // instead of shrinking past reading.
+  let { source = "", font = "", size = 16, least = 13 } = $props();
+  const px = $derived(Math.min(40, Math.max(8, Number(size) || 16)));
+  const floor = $derived(Math.min(px, Math.max(6, Number(least) || 13)));
   let host = $state(null);
   let said = $state(null); // { message, line } when Pele refused it
   let drawn = $state(false);
@@ -24,17 +29,21 @@
   $effect(() => {
     if (!host) return;
     const text = String(source ?? "");
+    const fontSize = px, keep = floor / px, family = font; // read here, so a change draws it again
+    void family;
+    const fit = (r) => { const svg = host.querySelector("svg"); if (svg && r?.width) svg.style.minWidth = `${Math.ceil(r.width * keep)}px`; };
     said = null;
     drawn = false;
     let m;
     try {
       m = draw(host, text, {
         zoom: false,
-        onRender: () => { drawn = true; said = null; },
+        fontSize,
+        onRender: (r) => { fit(r); drawn = true; said = null; },
         onError: (e) => { drawn = false; said = { message: String(e?.message ?? e), line: e?.line || null }; },
       });
       if (m.error) said = { message: String(m.error?.message ?? m.error), line: m.error?.line || null };
-      else if (m.result) drawn = true;
+      else if (m.result) { fit(m.result); drawn = true; }
     } catch (e) {
       said = { message: String(e?.message ?? e), line: e?.line || null };
     }
@@ -43,20 +52,20 @@
 </script>
 
 <figure class="mermaid-diagram" data-surface="mermaid-diagram" data-state={said ? "refused" : drawn ? "drawn" : "drawing"}>
-  <div class="svg" bind:this={host} hidden={!!said} aria-label="a diagram"></div>
+  <div class="svg" bind:this={host} hidden={!!said} aria-label="a diagram" style:font-family={font || null} style:--pele-font={font || null}></div>
   {#if said}<figcaption class="no" data-refused>mermaid{said.line ? ` · line ${said.line}` : ""} · Pele refused it: {said.message}</figcaption>{/if}
 </figure>
 
 <style>
   .mermaid-diagram { margin: 0; color: var(--ink); }
   .svg {
-    --pele-bg: transparent;
+    --pele-bg: var(--bg);
     --pele-fg: var(--ink);
     --pele-muted: var(--muted);
     --pele-line: var(--muted);
-    --pele-surface: var(--panel);
+    --pele-surface: var(--card);
     --pele-surface-alt: var(--hover);
-    --pele-border: var(--line);
+    --pele-border: var(--muted);
     --pele-accent: var(--accent);
     --pele-font: var(--sans);
     --pele-radius: var(--radius);

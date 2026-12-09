@@ -1245,6 +1245,43 @@ graph TD
     }
   });
 
+  // The owner, 2026-12-09, of a wide diagram in a doc: "Add more contrast here pls", "bigger font", "zooming should also
+  // zoom the font size". A box's edge stands off the page (3:1, light and dark), and a diagram too wide for its column
+  // keeps its words at 13 px and scrolls sideways in its own figure; the page does not.
+  await test("a_wide_diagram_keeps_its_words_readable_and_its_boxes_stand_off_the_page", async () => {
+    const names = ["chatting", "reporting", "planning", "building", "showing", "theming", "surface", "asking", "writing-components", "margin-design", "reaching", "video-editing"];
+    const wide = "flowchart LR\n" + names.slice(1).map((n, i) => `  n${i}[${names[i]}] --> n${i + 1}[${n}]`).join("\n");
+    const id = make("a wide diagram", "```mermaid\n" + wide + "\n```\n");
+    const { context, page, ed } = await open(id);
+    try {
+      const svg = ed.locator(".blk [data-surface=mermaid-diagram][data-state=drawn] svg");
+      await eventually("Pele drew it", async () => (await svg.count()) === 1, 10_000);
+      for (const scheme of ["light", "dark"]) {
+        await page.evaluate((th) => (document.documentElement.dataset.theme = th), scheme);
+        await sleep(300);
+        const m = await svg.evaluate((svg) => {
+          const lum = (c) => { const [r, g, b] = c.match(/[\d.]+/g).slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+          const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+          let bg = "rgb(255, 255, 255)";
+          for (let e = svg; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (!/rgba\(.*, 0\)|transparent/.test(c)) { bg = c; break; } }
+          const boxes = [...svg.querySelectorAll("rect")].map((r) => getComputedStyle(r)).filter((c) => c.stroke && c.stroke !== "none" && parseFloat(c.strokeWidth) > 0);
+          const t = svg.querySelector("text"), unit = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+          const host = svg.parentElement;
+          return { boxes: boxes.length, edge: Math.min(...boxes.map((c) => ratio(c.stroke, bg))), words: ratio(getComputedStyle(t).fill, bg),
+                   px: parseFloat(getComputedStyle(t).fontSize) * unit, host: [host.scrollWidth, host.clientWidth],
+                   page: [document.scrollingElement.scrollWidth, document.scrollingElement.clientWidth] };
+        });
+        assert(m.boxes >= 12 && m.edge >= 3, `${scheme}: every box's edge stands 3:1 off the page (${m.boxes} boxes, least ${m.edge.toFixed(2)})`);
+        assert(m.words >= 4.5, `${scheme}: its words 4.5:1 (${m.words.toFixed(2)})`);
+        assert(m.px >= 12.9, `${scheme}: its words are drawn at 13 px or more (${m.px.toFixed(1)})`);
+        assert(m.host[0] > m.host[1] + 1 && m.page[0] <= m.page[1] + 1, `${scheme}: the figure scrolls sideways, the page does not (figure ${m.host}, page ${m.page})`);
+      }
+      if (shots) await page.screenshot({ path: path.join(shots, "diagram-wide-dark.png") });
+    } finally {
+      await context.close();
+    }
+  });
+
   await test("mermaid_is_drawn_by_pele_and_a_refusal_shows_its_source", async () => {
     const id = make("diagrams", "```mermaid\nflowchart TD\n  A[one] --> B[two]\n```\n\n```mermaid\nflowchart TD\n  A[one --> \n```\n");
     const { context, page, ed, } = await open(id);
