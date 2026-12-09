@@ -5,13 +5,17 @@
      a heading says it once), its slot live on the right drawn by the notes page's own note-slot (the owner,
      2026-12-08: "I want to use the same exact component we use on the actual notes page"), handed the slot whole
      (`given`) so that it calls nothing; a ticket as its page draws its body. Read-only. The frame's calls never reach
-     the socket: this page answers `notes.get`, `notes.slot` and `notes.watch` of its own note, and refuses the
+     the socket: this page answers `notes.get`, `notes.slot` and `notes.watch` of its own note, `media.get` and
+     `media.info` of its own files (those `/data` lists, read from `/n/<id>/media/<hash>`), and refuses the
      rest. A link to anywhere else of the app opens the app (its sign-in). 404: the page ends, holding nothing.
      Marks: `[data-surface=shared-thing]` (`data-kind`, `data-state` loading | shown | gone), `[data-field=fill]`. -->
 <script module>
   export const uses = [];
   const EVERY = 3000;
-  const REFUSED = "signed out: a visitor reads this note alone";</script>
+  const REFUSED = "signed out: a visitor reads this note alone";
+  /** As `media.get`: a file past it is read by range, never in one answer. */
+  const MEDIA_MAX = 7 * 1024 * 1024;
+</script>
 
 <script>
   import { bus } from "plexus-ui/host";
@@ -88,6 +92,17 @@
     was = now;
     wasSlot = nowSlot;
   }
+  /** A file's bytes from the note's own address, standard base64; null when it is not served. */
+  async function bytesOf(hash) {
+    try {
+      const r = await fetch(`${base}/media/${hash}`, { credentials: "omit", cache: "no-cache" });
+      if (!r.ok) return null;
+      const u = new Uint8Array(await r.arrayBuffer());
+      let s = "";
+      for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+      return btoa(s);
+    } catch { return null; }
+  }
   function bridge(e) {
     const d = e.data;
     const f = [...document.querySelectorAll("[data-field=fill] iframe, [data-field=words] iframe")].find((x) => x.contentWindow === e.source);
@@ -97,7 +112,20 @@
     const post = (m) => f.isConnected && f.contentWindow?.postMessage(JSON.parse(JSON.stringify({ ...m, channel: d.channel })), "*");
     const key = d.channel + " " + d.id;
     if (d.type === "plexus:stop") return void watches.delete(key);
-    const mine = !!f.closest("[data-field=fill]") && thing && d.params?.id === thing.id;
+    const fill = !!f.closest("[data-field=fill]");
+    // A file of its own (one its words or its slot's props name, and the server lists): read from its address.
+    const hash = typeof d.params?.hash === "string" ? d.params.hash.toLowerCase() : "";
+    if (fill && thing && (d.method === "media.get" || d.method === "media.info")) {
+      const answer = (events) => d.type === "plexus:call"
+        ? post({ type: "plexus:answer", id: d.id, ok: true, events, message: null })
+        : (events.forEach((content) => post({ type: "plexus:item", id: d.id, item: { type: "data", content } })), post({ type: "plexus:item", id: d.id, item: { type: "done" } }));
+      const info = thing.files[hash];
+      if (!info) return answer([{ type: "not_found", hash }]);
+      if (d.method === "media.info") return answer([info]);
+      if (info.bytes > MEDIA_MAX) return answer([{ type: "refused", reason: "too_large", message: "past 7 MiB", bytes: info.bytes }]);
+      return void bytesOf(hash).then((data) => answer([data == null ? { type: "not_found", hash } : { ...info, type: "media", data }]));
+    }
+    const mine = fill && thing && d.params?.id === thing.id;
     const one = mine && d.method === "notes.get" ? { type: "note", note: noteNow() } : mine && d.method === "notes.slot" ? { type: "slot", slot: slotNow() } : null;
     if (d.type === "plexus:call") return post(one ? { type: "plexus:answer", id: d.id, ok: true, events: [one], message: null } : { type: "plexus:answer", id: d.id, ok: false, events: [], message: REFUSED, refused: true });
     const say = (item) => post({ type: "plexus:item", id: d.id, item });

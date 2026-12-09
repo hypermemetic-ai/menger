@@ -234,6 +234,49 @@ export default async (ctx) => {
     try { assert((await plain.page.locator("main h1").textContent()) === "Files for all", "the words with no script"); } finally { await plain.context.close(); }
   });
 
+  // NOTES-24: the slot's component draws files its props name, not its words; a visitor gets the note's own alone.
+  await test("sharing_a_visitors_slot_reads_the_files_its_props_name", async () => {
+    const id = note("Pictures", "words with no file in them");
+    const elsewhere = note("Not shared", "words");
+    const dot = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR42mP8z8DwnwEJMAIAKQgD/2zM2wkAAAAASUVORK5CYII=", "base64");
+    const put = (bytes, name, on) => sy("media", "put", "--data", bytes.toString("base64"), "--name", name, "--note", on).find((e) => e.hash).hash;
+    const mine = put(dot, "dot.png", id);
+    const theirs = put(Buffer.concat([dot, Buffer.from([0])]), "other.png", elsewhere);
+    const version = author("props-files", `<script module>
+  export const uses = ["media.get"];
+</script>
+
+<script>
+  import { bus } from "plexus-ui/host";
+  let { props } = $props();
+  const b = bus();
+  let out = $state({});
+  for (const it of JSON.parse(props).items ?? []) {
+    b.stream("media.get", { hash: it.hash }, (i) => { const c = i?.content; if (c?.type) out[it.name] = c.type === "media" ? "media " + c.data.length : c.type; });
+  }
+</script>
+
+<pre data-field="out">{JSON.stringify(out)}</pre>
+`);
+    sy("notes", "fill", "--id", id, "--component", "props-files", "--version", version);
+    sy("notes", "props", "--id", id, "--patch", JSON.stringify({ items: [{ name: "mine", hash: mine }, { name: "theirs", hash: theirs }] }));
+    sy("shares", "publish", "--note", id);
+    const data = await (await fetch(`${server.origin}/n/${id}/data`)).json();
+    assert(data.files[mine] && !data.files[theirs], `its own file listed alone: ${Object.keys(data.files)}`);
+    assert((await fetch(`${server.origin}/n/${id}/media/${mine}`)).status === 200, "its own file served");
+    assert((await fetch(`${server.origin}/n/${id}/media/${theirs}`)).status === 404, "another note's file is not, though the props name it");
+    const { context, page, frames } = await visitor(`/n/${id}`);
+    try {
+      const out = page.frameLocator("[data-field=fill] iframe").locator("[data-field=out]");
+      const read = async () => JSON.parse((await out.textContent().catch(() => "{}")) || "{}");
+      await eventually("both answered", async () => Object.keys(await read()).length === 2, 15_000).catch(async (e) => { throw new Error(e.message + " " + JSON.stringify(await read())); });
+      const o = await read();
+      assert(o.mine === "media " + dot.toString("base64").length && o.theirs === "not_found", JSON.stringify(o));
+      assert(!frames.some((f) => /media\./.test(f)), "nothing of the frame's went to the socket");
+      if (process.env.SHARING_SHOT) await page.screenshot({ path: process.env.SHARING_SHOT + ".props-files.png" });
+    } finally { await context.close(); }
+  });
+
   await test("sharing_a_visitor_gets_a_tickets_real_page", async () => {
     sy("tickets", "create", "--epic", "SHR", "--title", "Shared ticket", "--kind", "scope", "--body", "Ticket **words**.");
     const uid = sy("tickets", "get", "--id", "SHR-1").find((e) => e.type === "ticket").ticket.uid;
