@@ -143,6 +143,89 @@ async fn a_public_note_shows_its_words_and_files_until_it_is_private_again() {
     assert_eq!((private.status(), private.text().await.unwrap()), (none.status(), none.text().await.unwrap()), "private and missing look alike");
 }
 
+/// A version of the bundle `notes` holding `component`, kept in the server's
+/// own ui file as a `--no-live` push keeps one: its hash (as `wire_notes` does).
+fn keep_notes_version(dir: &std::path::Path, component: &str) -> String {
+    use plexus_ui_service::{Keep, NewVersion, UiStore};
+    let js = format!("export function mount(target) {{ target.textContent = \"{component}\"; return {{}}; }}\n");
+    let manifest = json!({ "abi": "engine/1", "name": "notes", "contract": "unknown", "routes": {}, "slots": {},
+        "components": { component: { "profile": "svelte/1", "module": support::sha_hex(js.as_bytes()), "uses": [] } } })
+    .to_string();
+    let mut b = tar::Builder::new(Vec::new());
+    for (path, body) in [("manifest.json".to_string(), manifest.clone()), (format!("components/{component}.js"), js)] {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(body.len() as u64);
+        h.set_mode(0o644);
+        h.set_cksum();
+        b.append_data(&mut h, path, body.as_bytes()).unwrap();
+    }
+    let bundle = b.into_inner().unwrap();
+    let hash = support::sha_hex(&bundle);
+    let store = UiStore::open(&dir.join("ui.db")).unwrap();
+    let v = NewVersion { bundle, manifest, commit: None, pushed_by: "test".into(), pushed_at: 1 };
+    store.push_kept(v, &hash, &Keep { live: false, aside_moves_name: true, ..Keep::default() }).unwrap().version
+}
+
+/// NOTES-26: a public note whose filled slot has been commented on sends a
+/// visitor its component's own props and none of the app's (`menger.`), no
+/// `by` anywhere, and serves no file that only a dropped prop names.
+#[tokio::test]
+async fn a_public_notes_slot_sends_no_comment_and_no_name() {
+    let m = start().await;
+    let admin = connect(m.ws).await;
+    let made = one(&admin, "notes.create", json!({"title": "The map", "body": "Words."})).await;
+    let id = made["note"]["id"].as_str().unwrap_or_else(|| panic!("{made}")).to_string();
+    let mut hashes = Vec::new();
+    for word in ["named by the body", "named by a component prop", "named by a comment"] {
+        let put = one(&admin, "media.put", json!({"data": base64_of(word), "name": "f.txt"})).await;
+        let hash = put["hash"].as_str().unwrap_or_else(|| panic!("{put}")).to_string();
+        let attached = one(&admin, "media.attach", json!({"hash": hash, "note": id})).await;
+        assert_eq!(attached["type"], "stored", "{attached}");
+        hashes.push(hash);
+    }
+    let [body_file, kept_file, dropped_file] = [&hashes[0], &hashes[1], &hashes[2]];
+    assert_eq!(one(&admin, "notes.save", json!({"id": id, "body": format!("Words. [f](media:{body_file})")})).await["type"], "saved");
+    let version = keep_notes_version(m._dir.path(), "graph-nodes");
+    let props = json!({
+        "nodes": 6,
+        "picture": kept_file,
+        "items": [{"label": "ring", "by": "builder", "deep": {"by": "owner", "keep": true}}],
+        "menger.comment.x": {"text": "a secret comment", "by": "builder"},
+        "menger.reply.x.y": {"text": "the owner's review words", "by": "owner"},
+        "menger.answer.x": {"value": "an answer"},
+        "menger.ink.x": {"file": format!("media:{dropped_file}")},
+    });
+    let filled = one(&admin, "notes.fill", json!({"id": id, "component": "graph-nodes", "version": version, "say": "a ring", "props": props})).await;
+    assert_eq!(filled["type"], "filled", "{filled}");
+    assert_eq!(one(&admin, "shares.publish", json!({"note": id})).await["public"], json!(true));
+
+    let got: Value = m.get(&format!("/n/{id}/data"), None).await.json().await.unwrap();
+    let text = got.to_string();
+    assert_eq!(
+        got["slot"],
+        json!({"component": "graph-nodes", "version": version, "props": {"nodes": 6, "picture": kept_file, "items": [{"label": "ring", "deep": {"keep": true}}]}}),
+        "{got}"
+    );
+    for gone in ["menger.", "\"by\"", "builder", "owner", "a secret comment", "review words", "an answer", "a ring", dropped_file.as_str()] {
+        assert!(!text.contains(gone), "{gone} in {text}");
+    }
+    let mut listed: Vec<&str> = got["files"].as_object().unwrap().keys().map(String::as_str).collect();
+    listed.sort();
+    let mut want = vec![body_file.as_str(), kept_file.as_str()];
+    want.sort();
+    assert_eq!(listed, want, "{got}");
+    for (hash, status) in [(body_file, 200), (kept_file, 200), (dropped_file, 404)] {
+        assert_eq!(m.get(&format!("/n/{id}/media/{hash}"), None).await.status().as_u16(), status, "{hash}");
+    }
+    let html = m.get(&format!("/n/{id}"), None).await.text().await.unwrap();
+    assert!(!html.contains("a secret comment") && !html.contains(dropped_file.as_str()), "{html}");
+}
+
+fn base64_of(s: &str) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(s)
+}
+
 #[tokio::test]
 async fn a_public_ticket_shows_itself_alone_and_an_admin_alone_shares_it() {
     let m = start().await;
