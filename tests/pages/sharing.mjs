@@ -234,7 +234,8 @@ export default async (ctx) => {
     sy("shares", "publish", "--note", id);
     const watch = (page) => {
       const bad = [];
-      page.on("console", (m) => { if (m.type() === "error") bad.push("console: " + m.text().slice(0, 200)); });
+      // (Firefox says of the page's own embedded faces, on every page of the app, "downloadable font: … Table discarded": not this page's.)
+      page.on("console", (m) => { if (m.type() === "error" && !/downloadable font:/.test(m.text())) bad.push("console: " + m.text().slice(0, 200)); });
       page.on("pageerror", (e) => bad.push("pageerror: " + String(e).slice(0, 200)));
       page.on("requestfailed", (r) => bad.push("failed: " + r.url()));
       page.on("response", (r) => { if (r.status() >= 400) bad.push(r.status() + ": " + r.url()); });
@@ -313,7 +314,8 @@ export default async (ctx) => {
   await test("sharing_a_visitors_links_files_and_phone", async () => {
     const id = note("Files for all", "words");
     const png = ctx.path.join(server.work, "dot.png");
-    ctx.fs.writeFileSync(png, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR42mP8z8DwnwEJMAIAKQgD/2zM2wkAAAAASUVORK5CYII=", "base64"));
+    // A whole PNG: the one before carried a broken zlib stream, which Firefox draws or not as its decode happens to run.
+    ctx.fs.writeFileSync(png, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGNgYGD4DwIADvoE/EWwHYsAAAAASUVORK5CYII=", "base64"));
     const put = sy("media", "put", "--data", ctx.fs.readFileSync(png).toString("base64"), "--name", "dot.png", "--note", id).find((e) => e.hash);
     sy("notes", "save", "--id", id, "--body", `![dot](media:${put.hash})\n\n[the board](#/board)`);
     sy("shares", "publish", "--note", id);
