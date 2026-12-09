@@ -311,6 +311,101 @@ export default async (ctx) => {
     } finally { await guest.context.close(); }
   });
 
+  // APP-149, the owner, 2026-12-09, of the visitor's page: "the menger sidebar doesn't actually close". Its fold is
+  // the app's: the same widths open and folded, kept in this browser as the app keeps it, a key press as a click.
+  // A shot in the dark theme (SHARING_SHOT), the light one put back after.
+  const darkShot = async (page, file) => {
+    await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: file });
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+  };
+  await test("sharing_a_visitors_sidebar_folds_as_the_apps", async () => {
+    const id = note("Folding", "# Folding\n\nWords under a sidebar that folds.");
+    sy("shares", "publish", "--note", id);
+    const owner = await openPage(`#/note/${id}`);
+    const guest = await visitor(`/n/${id}`, { viewport: { width: 1440, height: 900 } });
+    await owner.page.setViewportSize({ width: 1440, height: 900 });
+    const widths = (page) => page.evaluate(() => {
+      const w = (sel) => { const el = document.querySelector(sel); return el ? Math.round(el.getBoundingClientRect().width) : null; };
+      const x = (sel) => { const el = document.querySelector(sel); return el ? Math.round(el.getBoundingClientRect().x) : null; };
+      return { side: w(".app-top"), page: x("[data-surface=editor-screen] .page"), open: document.querySelector(".side-fold")?.getAttribute("aria-expanded") };
+    });
+    // Measured once it has stopped moving (the width slides).
+    const settled = async (page, what, want) => {
+      let last = null, now = null;
+      await eventually(what, async () => { last = now; now = await widths(page); return want(now) && JSON.stringify(last) === JSON.stringify(now); }, 8_000)
+        .catch(() => { throw new Error(`${what}: ${JSON.stringify(now)}`); });
+      return now;
+    };
+    try {
+      for (const p of [owner.page, guest.page]) await eventually("the sidebar", async () => (await p.locator(".app-top .side-fold").count()) === 1 && (await p.locator("[data-col=note]").count()) === 1, 20_000);
+      const openA = await settled(owner.page, "the app open", (m) => m.side > 100), openB = await settled(guest.page, "the visitor's open", (m) => m.side > 100);
+      assert(openA.side === openB.side && openA.page === openB.page && openB.open === "true", `open: the app ${JSON.stringify(openA)}, the visitor's ${JSON.stringify(openB)}`);
+      if (process.env.SHARING_SHOT) await darkShot(guest.page, `${process.env.SHARING_SHOT}.fold-open.png`);
+      await owner.page.locator(".app-top .side-fold").click();
+      await guest.page.locator(".app-top .side-fold").click();
+      const thinA = await settled(owner.page, "the app folded", (m) => m.side < 100), thinB = await settled(guest.page, "the visitor's folded", (m) => m.side < 100);
+      assert(thinA.side === thinB.side && thinA.page === thinB.page && thinB.open === "false", `folded: the app ${JSON.stringify(thinA)}, the visitor's ${JSON.stringify(thinB)}`);
+      assert(thinB.page < openB.page, `the page takes the width given back: ${openB.page} → ${thinB.page}`);
+      if (process.env.SHARING_SHOT) await darkShot(guest.page, `${process.env.SHARING_SHOT}.fold-thin.png`);
+      // Kept in this browser, as the app keeps it: a reload opens folded.
+      await guest.page.reload();
+      await eventually("the visitor's page again", async () => (await guest.page.locator("[data-col=note]").count()) === 1, 20_000);
+      await settled(guest.page, "still folded after a reload", (m) => m.side === thinA.side && m.open === "false");
+      // The keyboard: the button is a button.
+      await guest.page.locator(".app-top .side-fold").focus();
+      await guest.page.keyboard.press("Enter");
+      const again = await settled(guest.page, "open again by a key", (m) => m.side > 100);
+      assert(again.side === openA.side && again.page === openA.page && again.open === "true", `open again: ${JSON.stringify(again)}, the app's ${JSON.stringify(openA)}`);
+      // A phone has no fold on either page: the sidebar is the bar at the foot.
+      for (const p of [owner.page, guest.page]) await p.setViewportSize({ width: 390, height: 844 });
+      for (const p of [owner.page, guest.page]) await eventually("no fold at 390", async () => (await p.locator(".app-top .side-fold").isVisible()) === false, 5_000);
+    } finally { await owner.context.close(); await guest.context.close(); }
+  });
+
+  // APP-149, the same page: a note whose slot a visitor cannot be shown (none filled, or a canvas of live pages, which
+  // the public address does not carry) said "slot empty · Nothing is built here yet …" and offered "copy for an
+  // agent": the author's words. A visitor gets no slot column, and the note the width a text-only note has.
+  await test("sharing_a_visitor_is_shown_no_empty_slot", async () => {
+    const plain = note("No slot", "# No slot\n\nWords alone.");
+    const canvas = note("Live pages", "# Live pages\n\nPages on a desk beside these words.");
+    sy("notes", "props", "--id", canvas, "--patch", JSON.stringify({ "menger.canvas": { frames: [] } }));
+    const text = note("Text only", "# Text only\n\nWords alone.");
+    sy("notes", "props", "--id", text, "--patch", JSON.stringify({ "menger.noteLayout": "text" }));
+    for (const id of [plain, canvas]) sy("shares", "publish", "--note", id);
+    const author = ["Nothing is built here yet", "An agent that listens", "copy for an agent", `note ${plain}`, `note ${canvas}`];
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      // The notes page's own width for a note with its slot closed.
+      const owner = await openPage(`#/note/${text}`);
+      await owner.page.setViewportSize({ width, height });
+      const box = (page, sel) => page.evaluate((s) => { const el = [...document.querySelectorAll(s)].find((e) => e.getBoundingClientRect().height > 0); if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.round(r.x), w: Math.round(r.width) }; }, sel);
+      let want = null;
+      try {
+        await eventually(`the text-only note at ${width}`, async () => (await owner.page.locator("[data-surface=editor-body] .blk-in h1").count()) > 0 && (await owner.page.locator("[data-field=slot][data-text-only]").count()) === 1, 20_000);
+        await owner.page.waitForTimeout(600);
+        want = await box(owner.page, "[data-col=note]");
+      } finally { await owner.context.close(); }
+      for (const id of [plain, canvas]) {
+        const guest = await visitor(`/n/${id}`, { viewport: { width, height } });
+        const bad = [];
+        guest.page.on("console", (m) => { if (m.type() === "error" && !/downloadable font:|Failed to load resource: the server responded with a status of 404/.test(m.text())) bad.push("console: " + m.text().slice(0, 200)); });
+        guest.page.on("pageerror", (e) => bad.push("pageerror: " + String(e).slice(0, 200)));
+        try {
+          await eventually(`the visitor's words at ${width}`, async () => (await guest.page.locator("[data-surface=editor-body] .blk-in h1").count()) > 0, 20_000);
+          await guest.page.waitForTimeout(800);
+          const words = await guest.page.locator("body").innerText();
+          for (const w of author) assert(!words.includes(w), `${id} at ${width}: the visitor is shown "${w}"`);
+          assert((await guest.page.locator("[data-col=slot], [data-slot=note-slot], [data-field=divider], [data-surface=editor-screen] .tabs, [data-action=copy], [data-field=note-id]").count()) === 0, `${id} at ${width}: no slot column`);
+          const got = await box(guest.page, "[data-col=note]");
+          assert(want && got && Math.abs(want.x - got.x) <= 1 && Math.abs(want.w - got.w) <= 1, `${id} at ${width}: the note ${JSON.stringify(got)}, a text-only note's ${JSON.stringify(want)}`);
+          assert(bad.length === 0, `${id} at ${width}: ${bad.join(" | ")}`);
+          if (process.env.SHARING_SHOT && id === canvas) await darkShot(guest.page, `${process.env.SHARING_SHOT}.no-slot-${width}.png`);
+        } finally { await guest.context.close(); }
+      }
+    }
+  });
+
   await test("sharing_a_visitors_links_files_and_phone", async () => {
     const id = note("Files for all", "words");
     const png = ctx.path.join(server.work, "dot.png");
