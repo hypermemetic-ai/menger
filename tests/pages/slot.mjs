@@ -784,7 +784,7 @@ export default async (ctx) => {
     await eventually("the component, drawn", async () => (await graph(page).count()) === 1 && (await graph(page).isVisible()), 15_000);
     let x = await whole(page);
     assert(isWhole(x), `the component from the page's top to the app's bar, the full width, nothing over it: ${JSON.stringify(x)}`);
-    assert(near(x.screen.y, 0, 0.5) && near(x.bar.b, x.view.h - 6, 1), `the page starts at the top of the window and the bar, 6 px off its foot, ends it: ${JSON.stringify(x)}`);
+    assert(near(x.screen.y, 0, 0.5) && near(x.bar.b, x.view.h, 1), `the page starts at the top of the window and the bar, at its foot, ends it: ${JSON.stringify(x)}`);
     assert(!(await seen(tabs(page))) && !(await seen(toSlot(page))), "no tab row and no row over it");
     assert(x.capsule && x.capsule.y >= x.slot.y && x.capsule.b <= x.slot.y + 48 && x.capsule.x + x.capsule.w <= x.view.w && x.capsule.x > x.view.w - 130, `the capsule in its top right corner: ${JSON.stringify(x.capsule)}`);
     assert(!x.sideways, "nothing scrolls sideways");
