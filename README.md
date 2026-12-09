@@ -38,6 +38,9 @@ menger 0.13.0 — running
   stop:  menger stop
 ```
 
+A single-user Linux installation can also run an interactive Firefox browser on
+a note canvas. See the [local browser setup](browser/README.md#single-user-local-menger-on-linux).
+
 **`menger start` is the one way the binary starts a server** (DIST-29;
 owner, 2026-11-20: "update the menger cli to start menger in the bg by
 default", and "just `menger` is equal to `menger --help` and to start

@@ -1,4 +1,4 @@
-//! An authenticated framebuffer bridge. The browser and its network run in the worker's microVM.
+//! An authenticated framebuffer bridge. The worker provides an isolated browser session.
 //! Only framebuffer traffic crosses the private Unix socket.
 use crate::shell::Who;
 use axum::{
