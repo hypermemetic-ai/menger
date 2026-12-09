@@ -524,7 +524,7 @@
       ["studio-open", StudioOpen, F, [], {}],
       ["page-studio", PageStudio, () => ({ sheet: "loading" }), [], {}, true],
       ["page-releases", PageReleases, F, [], {}, true],
-      ["shared-thing", SharedThing, (t) => ({ sheet: "loading" }), ["focus"], {}, false, { focus: [".in"] }],
+      ["shared-thing", SharedThing, (t) => ({ sheet: "loading" }), ["focus"], {}, false, { focus: ["[data-action=sign-in]"] }],
       ["page-shared", PageShared, () => ({ sheet: "loading" }), [], {}, true],
       ["page-media", PageMedia, F, [], { loading: { sheet: "loading" } }, true],
       ["page-code", PageCode, () => ({ owner: "hypermemetic-ai", name: "kiln", sheet: "sample" }), [], { loading: { sheet: "loading" } }, true],

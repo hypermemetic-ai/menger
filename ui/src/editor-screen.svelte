@@ -78,19 +78,27 @@
   import NoteSlot from "plexus-ui:note-slot";
   import ShareControl from "plexus-ui:share-control";
 
-  let { id = null, note = null, uid = null, sheet = null } = $props();
+  let { id = null, note = null, uid = null, sheet = null, given = null } = $props();
   const b = bus();
+  // The owner, 2026-12-09 (thread bdk5yypv): "the share page … should be EXACTLY the same" as the notes page. `given`
+  // is a shared note as its public address answers it (`{ id, title, body, files, slot }`, JSON text; shared-thing
+  // hands it to a visitor, signed out): this page, its note on the left drawn by editor-body and its slot on the
+  // right by note-slot, each handed its part, read-only. Nothing is asked or written (no `live`, no call, no keys),
+  // and nothing a visitor cannot use is drawn: no list of notes, no share, no versions. Fixed at mount.
+  const visiting = untrack(() => given != null);
+  const seen = $derived(visiting && given ? JSON.parse(given) : null);
+  const handedWords = $derived(seen ? JSON.stringify({ title: seen.title, body: seen.body, files: seen.files ?? {} }) : null);
   const organization = activeOrg(b);
   // V2-42: `#/t/<uid>/<ID>-<slug>/edit` names the ticket by its uid — `get`
   // takes it and answers the ticket whatever its id is now; the surface is
   // then the ticket by the key it answered, as `#/edit/<id>` is.
-  const byUid = live({ snapshot: "tickets.get", params: () => ({ id: uid }), key: "id", when: () => uid != null && id == null && note == null });
+  const byUid = live({ snapshot: "tickets.get", params: () => ({ id: uid }), key: "id", when: () => !visiting && uid != null && id == null && note == null });
   const resolved = $derived(uid != null && id == null && note == null ? (byUid.rows.find((r) => r.id && r.title != null)?.id ?? null) : null);
   const remembered = () => { try { return localStorage.getItem(LAST) || null; } catch { return null; } };
   const remember = (v) => { try { if (window.self === window.top) localStorage.setItem(LAST, v); } catch { /* a private window */ } };
   // NOTES-9: the recent are notes alone — a ticket a browser kept there before is left out.
   const readRecent = () => { try { const r = JSON.parse(localStorage.getItem(RECENT) || "[]"); return Array.isArray(r) ? r.filter((x) => x && typeof x.id === "string" && kindOf(x.kind) === "note") : []; } catch { return []; } };
-  const notes = live({ snapshot: "notes.list", params: { limit: 200 }, changes: "notes.watch", changes_params: {}, key: "id",
+  const notes = live({ snapshot: "notes.list", params: { limit: 200 }, changes: "notes.watch", changes_params: {}, key: "id", when: () => !visiting,
                       on: { created: "upsert:note", updated: "upsert:note", renamed: "upsert:note", deleted: "remove:id" } });
   const belongs = (row) => !organization.name || row.org === organization.name;
   const theirs = $derived(notes.rows.filter((r) => r.id && r.title != null && belongs(r)).slice().sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0)));
@@ -105,20 +113,20 @@
   const current = $derived(cur?.id ?? null);
   const isNote = $derived(cur?.kind === "note");
   const slot = live({ snapshot: "notes.slot", params: () => ({ id: current }), changes: "notes.watch",
-    changes_params: () => ({ id: current }), key: "id", when: () => !!current && isNote,
+    changes_params: () => ({ id: current }), key: "id", when: () => !!current && isNote && !visiting,
     on: { slot_changed: "upsert:slot", props_changed: "upsert:slot" } });
-  const slotRow = $derived(slot.rows.find(r => r.id === current) ?? null);
+  const slotRow = $derived(visiting ? (seen?.slot ?? null) : (slot.rows.find(r => r.id === current) ?? null));
   const slotProps = $derived(slotRow?.props ?? {});
   const canvas = $derived(slotProps["menger.canvas"]);
   const nested = window.self !== window.top;
   // How many pages a reader may have loaded: the server holds a person to four sockets unless they are an
   // admin of `*`. Read here and handed to the section, so live-canvas itself calls nothing but notes.props.
-  const me = live({ snapshot: "members.mine", key: "principal", when: () => !!canvas });
+  const me = live({ snapshot: "members.mine", key: "principal", when: () => !!canvas && !visiting });
   const seats = $derived(me.rows.some((r) => r.admin_everywhere) ? 24 : 3);
   // APP-131 (owner, 2026-12-04: "my name should be a commenter"): the reader's name as the server says it,
   // handed to both sections, which write it as `by` on what the reader pins, answers and resolves.
   const reader = $derived(me.rows.find((r) => typeof r.name === "string" && r.name)?.name ?? "");
-  $effect(() => { if (route?.kind === "note") { const v = "note:" + route.id; remember(v); last = v; } });
+  $effect(() => { if (route?.kind === "note" && !visiting) { const v = "note:" + route.id; remember(v); last = v; } });
   // The note `#/` opened has an address: `#/note/<id>` takes the place of `#/` (no new history entry).
   // location.replace, not replaceState: the router and the top hear the hashchange.
   $effect(() => {
@@ -127,7 +135,7 @@
   });
 
   // A ticket on the surface: its kind for the bar (the editor holds the same get and watch).
-  const ticket = live({ snapshot: "tickets.get", params: () => ({ id: current }), changes: "tickets.watch", key: "id", when: () => current != null && !isNote,
+  const ticket = live({ snapshot: "tickets.get", params: () => ({ id: current }), changes: "tickets.watch", key: "id", when: () => current != null && !isNote && !visiting,
                         on: { amended: "upsert:ticket", kind_changed: "upsert:ticket", updated: "upsert:ticket", deleted: "upsert:." } });
   const t = $derived(isNote ? null : ticket.rows.find((r) => r.id === current && r.title != null));
   // V2-42: `#/edit/<id>` becomes `#/t/<uid>/<ID>-<slug>/edit` in place (`#/` stays `#/`).
@@ -149,7 +157,7 @@
   });
   let q = $state("");
   const found = live({ snapshot: "notes.search", params: () => ({ query: q.trim(), org: organization.name || null, limit: 20 }),
-                       on: { search_hit: "upsert:." }, key: "id", when: () => q.trim().length > 0, debounce_ms: 150 });
+                       on: { search_hit: "upsert:." }, key: "id", when: () => !visiting && q.trim().length > 0, debounce_ms: 150 });
   // The search is live and reads the notes' words: the titles you read that hold every word show at
   // once, and `notes.search`'s hits (title and body, best first) replace them as it answers, each with
   // the passage it matched and the words found marked in it.
@@ -205,7 +213,7 @@
   // a note, when its slot is first known; a fill that arrives later moves nobody.
   const fill = $derived(slotRow?.fill ?? null);
   const textOnly = $derived(slotProps["menger.noteLayout"] === "text");
-  const slotKnown = $derived(!!slotRow || ["error", "refused", "closed"].includes(slot.status));
+  const slotKnown = $derived(visiting ? !!seen : (!!slotRow || ["error", "refused", "closed"].includes(slot.status)));
   const sides = () => { try { const v = JSON.parse(sessionStorage.getItem(SIDES) || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } };
   let sideOf = $state(null);
   $effect(() => {
@@ -324,7 +332,7 @@
     const sided = c == null || !isNote || !narrow || !!sheet || sideOf === c;
     if ((c == null || drawnId === c) && sided && readySaid !== c) { readySaid = c; untrack(() => b.emit("editor.ready", { id: c }, { sticky: true })); }
   });
-  b.keys({
+  if (!visiting) b.keys({
     // Escape closes the notes drawer and goes nowhere (owner, 2026-12-06: "need to remove the esc taking us
     // back to the tickets page").
     escape: { to: () => { if (drawer) drawer = false; }, label: "close the notes" },
@@ -333,7 +341,7 @@
   });
 </script>
 
-<div class="editor-screen" data-surface="editor-screen" data-ticket={current ?? undefined} data-kind={cur?.kind} data-drawer={drawer ? "open" : undefined}>
+<div class="editor-screen" data-surface="editor-screen" data-ticket={current ?? undefined} data-kind={cur?.kind} data-drawer={drawer ? "open" : undefined} data-visiting={visiting ? "" : undefined}>
   {#if refused}<p class="refused" data-refused role="alert">{refused}</p>{/if}
   {#if !(current && isNote)}
   <div class="bar">
@@ -353,6 +361,7 @@
   </div>
   {/if}
   <div class="main">
+    {#if !visiting}
     <nav class="list" data-field="notes" aria-label="notes" bind:this={listBox}>
       <button type="button" class="btn primary new" data-action="new" disabled={making || organization.name === undefined || sheet === "loading"} onclick={create}>+ new note <kbd>n</kbd></button>
       <input class="find" data-field="find" type="search" placeholder="search titles and text…" aria-label="find a note" autocomplete="off" spellcheck="false" bind:value={q} bind:this={searchBox} onkeydown={findKey}/>
@@ -382,13 +391,15 @@
       {/if}
     </nav>
     <button type="button" class="scrim" aria-label="close the notes" tabindex="-1" onclick={() => (drawer = false)}></button>
+    {/if}
     <div class="page" data-two={current && isNote ? "" : undefined} data-tab={current && isNote ? showing : undefined} data-whole={whole ? "" : undefined} data-dragging={dragW != null ? "" : undefined} style:grid-template-columns={cols} bind:contentRect={pageBox}>
       {#if current && isNote}
         {#if whole}
           {#if showing === "note"}
-            <button type="button" class="to-slot" data-action="to-slot" aria-label={`${fill.component}, v${fill.n} of ${slotRow.fills?.length ?? fill.n}, built ${hm(fill.at)} by ${fill.by}: show it`} onclick={() => side("slot")}>
+            <button type="button" class="to-slot" data-action="to-slot" aria-label={visiting ? `${fill.component}: show it` : `${fill.component}, v${fill.n} of ${slotRow.fills?.length ?? fill.n}, built ${hm(fill.at)} by ${fill.by}: show it`} onclick={() => side("slot")}>
               <span class="ts-name" data-field="component">{fill.component}</span>
-              <span class="ts-meta" data-field="which">v{fill.n} of {slotRow.fills?.length ?? fill.n} · {hm(fill.at)} · {fill.by}</span>
+              <!-- A visitor is told no version, time or hand: the public address names none. -->
+              {#if !visiting}<span class="ts-meta" data-field="which">v{fill.n} of {slotRow.fills?.length ?? fill.n} · {hm(fill.at)} · {fill.by}</span>{:else}<span class="ts-meta"></span>{/if}
               <span class="ts-go" aria-hidden="true">›</span>
             </button>
           {/if}
@@ -399,18 +410,19 @@
         </div>
         {/if}
         <div class="col note-col" data-col="note">
-          <div class="sheet">
-            {#if sheet == null}<div class="note-share">{#key current}<ShareControl note={current}/>{/key}</div>{/if}
-            {#key `${cur.kind}:${current}`}<Editor id={current} kind={cur.kind} {sheet}/>{/key}</div>
+          <div class="sheet" data-field={visiting ? "words" : undefined}>
+            {#if sheet == null && !visiting}<div class="note-share">{#key current}<ShareControl note={current}/>{/key}</div>{/if}
+            {#key `${cur.kind}:${current}`}{#if visiting}<Editor id={current} kind="note" given={handedWords}/>{:else}<Editor id={current} kind={cur.kind} {sheet}/>{/if}{/key}</div>
         </div>
         <div class="col slot-col" data-col="slot" data-canvas={canvas ? "" : undefined}>
           {#key current}
-            {#if canvas && nested}<p class="canvas-message">Pages are not drawn inside a page.</p>
+            {#if visiting}<NoteSlot note={current} whole={whole ? "phone" : ""} given={JSON.stringify(slotRow ?? { id: current, fills: [], props: {} })}/>
+            {:else if canvas && nested}<p class="canvas-message">Pages are not drawn inside a page.</p>
             {:else if canvas}<div data-slot="live-canvas" data-note={current} data-seats={seats} data-reader={reader} data-config={JSON.stringify(Object.fromEntries(Object.entries(slotProps).filter(([key]) => key === "menger.canvas" || key.startsWith("menger.canvas.frame."))))}></div>
             {:else}<NoteSlot note={current} whole={whole ? "phone" : ""}/>{/if}
           {/key}
         </div>
-        {#if canvas && !nested}
+        {#if canvas && !nested && !visiting}
           {#key current}<div data-slot="note-marker" data-note={current} data-reader={reader} data-props={JSON.stringify(slotProps)}></div>{/key}
         {/if}
         {#if sideBySide && pageW > 0}

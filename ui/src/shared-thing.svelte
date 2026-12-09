@@ -1,14 +1,18 @@
 <!-- NOTES-24: a shared note or ticket as a visitor sees it, signed out (the owner, 2026-12-03: "I would like
      the actual page to load"). Served by the shell at `/n/<id>` and `/t/<uid>` while the thing is public; the
      thing is what the address's `/data` answers, asked again every 3 s (no method is called: a visitor holds
-     none). The note on the left as the editor draws it unfocused (ticket-view; a body that opens with its title as
-     a heading says it once), its slot live on the right drawn by the notes page's own note-slot (the owner,
-     2026-12-08: "I want to use the same exact component we use on the actual notes page"), handed the slot whole
-     (`given`) so that it calls nothing; a ticket as its page draws its body. Read-only. The frame's calls never reach
-     the socket: this page answers `notes.get`, `notes.slot` and `notes.watch` of its own note, `media.get` and
-     `media.info` of its own files (those `/data` lists, read from `/n/<id>/media/<hash>`), and refuses the
-     rest. A link to anywhere else of the app opens the app (its sign-in). 404: the page ends, holding nothing.
-     Marks: `[data-surface=shared-thing]` (`data-kind`, `data-state` loading | shown | gone), `[data-field=fill]`. -->
+     none). The owner, 2026-12-08: "I want to use the same exact component we use on the actual notes page"; and
+     2026-12-09 (thread bdk5yypv): "the share page … should be EXACTLY the same. Only difference is the side bar only
+     has the open tab that we are in (the note in this case but could extend later) and the ability to log in". So a
+     note is the notes page itself: app-navigation (the app's sidebar, its bar on a phone) holding the one place this
+     is (`only`) and a sign-in (`signin`: `/login?next=` this address, which leaves a reader who may read the note in
+     the app), and editor-screen handed the thing whole (`given`), which draws the note with editor-body and the slot
+     with note-slot, read-only, in page-editor's box. A ticket keeps its body under the same sidebar. The frame's
+     calls never reach the socket: this page answers `notes.get`, `notes.slot` and `notes.watch` of its own note,
+     `media.get` and `media.info` of its own files (those `/data` lists, read from `/n/<id>/media/<hash>`), and
+     refuses the rest. A link to anywhere else of the app opens the app (its sign-in). 404: the page ends, holding
+     nothing. Marks: `[data-surface=shared-thing]` (`data-kind`, `data-state` loading | shown | gone),
+     `[data-field=words]` (the words: editor-screen's note column, or the ticket's), `[data-field=fill]`. -->
 <script module>
   export const uses = [];
   const EVERY = 3000;
@@ -18,26 +22,22 @@
 </script>
 
 <script>
-  import { bus } from "plexus-ui/host";
   import { tick } from "svelte";
   import TicketView, { blocks, refDefs } from "./ticket-view.svelte";
   import { drawAll } from "./media-draw.svelte";
-  import NoteSlot from "plexus-ui:note-slot";
+  import Navigation from "./app-navigation.svelte";
+  import EditorScreen from "plexus-ui:editor-screen";
 
   let { sheet = null } = $props();
-  const b = bus();
   const base = location.pathname.replace(/\/+$/, "").split("/").slice(0, 3).join("/");
   let thing = $state(null);
   let mode = $state("loading");
   let late = $state(false);
-  let tab = $state("note");
-  let share = $state(0.42), box = $state(null), width = $derived(box?.width ?? 0);
   const note = $derived(thing?.kind === "note");
   const slot = $derived(thing?.slot ?? null);
-  const textOnly = $derived(note && (!slot || slot.props?.["menger.noteLayout"] === "text"));
   // Its own files by its own address; any other stays what it says and draws nothing.
   const body = $derived((thing?.body ?? "").replace(/^---\n[\s\S]*?\n---\n/, "").replace(/\]\(\s*media:([0-9a-fA-F]{64})\s*\)/g, (all, h) => (thing.files[h.toLowerCase()] ? `](${location.origin}${base}/media/${h.toLowerCase()})` : "](#)")));
-  // A body that opens with its own title as a heading says it once.
+  // A ticket's body that opens with its own title as a heading says it once.
   const title = $derived(/^#\s+(.*)$/.exec(body.trimStart().split("\n", 1)[0])?.[1].trim() === thing?.title?.trim() ? null : thing?.title);
   const files = { call: async (method, p) => ({ events: method === "media.info" && thing?.files[p?.hash] ? [thing.files[p.hash]] : [] }) };
   function media(node) {
@@ -135,11 +135,13 @@
     say({ type: "data", content: { type: "watching", id: thing.id } });
     if (d.params.text === true) say({ type: "data", content: text() });
   }
-  // The slot is the notes page's own component (note-slot), handed what `/data` answered: a visitor calls nothing.
-  // No `whole`: handed, it would only hide the frame's scrollbar on a phone, and that theme change made alone
-  // leaves plexus-ui 0.4.8's frame deaf to every props change after it (`bus.frame`'s update keeps the frame's
-  // spec only when props change), so a resize across 760 px would stop the slot's props reaching it.
-  const given = $derived(slot ? JSON.stringify(slotNow()) : null);
+  // The notes page, handed what `/data` answered (its words with their files by this address, and its slot as
+  // note-slot reads one): a visitor calls nothing.
+  const given = $derived(note ? JSON.stringify({ id: thing.id, title: thing.title, body, files: thing.files ?? {}, slot: slot ? slotNow() : null }) : null);
+  // The place this is, as the app's sidebar names it (another kind of shared thing names its own), and the way in.
+  const route = $derived(thing?.kind === "ticket" ? "#/t/" + thing.id : "#/note/" + (thing?.id ?? ""));
+  const only = $derived(thing?.kind === "ticket" ? ["#/board"] : ["#/"]);
+  const signin = "/login?next=" + encodeURIComponent(location.pathname);
 
   // ── anywhere else is the app ──
   function click(e) {
@@ -149,21 +151,6 @@
     else if (href === "#") e.preventDefault();
   }
   const moved = () => { if (/^#\//.test(location.hash) && location.hash !== "#/shared") location.replace("/app/" + location.hash); };
-  function grab(e) {
-    if (e.button !== 0 || !width) return;
-    const el = e.currentTarget, x0 = e.clientX, s0 = share;
-    el.setPointerCapture(e.pointerId);
-    e.preventDefault();
-    const move = (m) => (share = Math.min(0.8, Math.max(0.2, s0 + (m.clientX - x0) / width)));
-    const done = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", done); el.removeEventListener("pointercancel", done); };
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", done);
-    el.addEventListener("pointercancel", done);
-  }
-  function nudge(e) {
-    const by = { ArrowLeft: -0.02, ArrowRight: 0.02 }[e.key];
-    if (by) { e.preventDefault(); share = Math.min(0.8, Math.max(0.2, share + by)); }
-  }
   $effect(() => {
     if (sheet) return;
     // Hears a frame's message before the engine's own listener does (capture).
@@ -184,67 +171,39 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="shared" data-surface="shared-thing" data-kind={thing?.kind} data-state={mode} onclick={click}>
-  <header class="top"><a class="brand" href="/app/">menger</a>{#if thing}<span class="kind">{note ? "note" : (thing.ticket_kind ?? "ticket")}</span><span class="id">{thing.id}</span>{#if thing.status}<span class="status">{thing.status}</span>{/if}{/if}
-    <span class="right">{#if late}<span>reconnecting…</span>{/if}<a class="in" href="/app/">sign in</a></span></header>
+  <!-- The app's sidebar: the place this is, and the sign-in. In the sheet it stands in its tile (`embedded`). -->
+  <Navigation {route} here={note ? "editor" : "ticket"} {only} {signin} embedded={!!sheet} onnotes={() => {}} ontickets={() => {}}/>
+  {#if late}<p class="late" role="status">reconnecting…</p>{/if}
   {#if mode === "gone"}
     <div class="gone" data-empty><p class="lead">This is no longer public.</p></div>
   {:else if !thing}
     <div class="gone"></div>
   {:else if note}
-    <div class="page" class:one={textOnly} data-tab={tab} style:grid-template-columns={textOnly ? "minmax(0, 1fr)" : `minmax(0, ${share}fr) minmax(0, ${1 - share}fr)`} bind:contentRect={box}>
-      {#if !textOnly}
-        <div class="tabs" role="tablist" aria-label="the note and its slot">
-          <button type="button" role="tab" class="tab" aria-selected={tab === "note"} onclick={() => (tab = "note")}>note</button>
-          <button type="button" role="tab" class="tab" aria-selected={tab === "slot"} onclick={() => (tab = "slot")}>slot</button>
-        </div>
-      {/if}
-      <div class="col note-col"><div class="sheet" data-field="words" use:media={body}><TicketView {body} fragments={blocks(body)} defs={refDefs(body)} {title}/></div></div>
-      {#if !textOnly}
-        <div class="col slot-col">
-          <NoteSlot note={thing.id} {given}/>
-        </div>
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-        <div class="divider" role="separator" aria-orientation="vertical" aria-label="the note and its slot" aria-valuenow={Math.round(share * 100)} tabindex="0" style:left={`calc(${share * 100}% - 5px)`} onpointerdown={grab} onkeydown={nudge}></div>
-      {/if}
-    </div>
+    <!-- page-editor's box with editor-screen in it: the notes page. -->
+    <section class="page-note"><EditorScreen note={thing.id} {given}/></section>
   {:else}
-    <div class="scroll"><div class="sheet" data-field="words" use:media={body}><TicketView {body} fragments={blocks(body)} defs={refDefs(body)} {title}/></div></div>
+    <div class="scroll"><div class="sheet" data-field="words" use:media={body}>
+      <p class="tline"><span class="kind">{thing.ticket_kind ?? "ticket"}</span><span class="id">{thing.id}</span>{#if thing.status}<span class="status">{thing.status}</span>{/if}</p>
+      <TicketView {body} fragments={blocks(body)} defs={refDefs(body)} {title}/>
+    </div></div>
   {/if}
 </div>
 
 <style>
-  .shared { display: flex; flex-direction: column; height: 100vh; height: 100dvh; color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
-  .top { display: flex; flex: none; gap: 10px; align-items: center; min-height: 40px; padding: 4px 14px; font-size: 12px; color: var(--muted); background: var(--panel); border-bottom: var(--border) solid var(--line); }
-  .brand { font: var(--weight-strong) 15px var(--font-display); color: var(--ink); text-decoration: none; }
+  .shared { display: flex; flex-direction: column; height: 100vh; height: calc(100dvh - var(--foot, 0px)); color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
+  /* page-editor's own box: a full-height column, the screen filling it. */
+  .page-note { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+  .page-note > :global([data-slot=editor-screen]) { flex: 1; min-height: 0; min-width: 0; display: flex; }
+  .page-note > :global([data-slot=editor-screen]) > :global(*) { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .late { position: fixed; right: 12px; bottom: calc(var(--foot, 0px) + 8px); z-index: 30; margin: 0; padding: 2px 8px; font-size: 13px; color: var(--muted); background: var(--panel); border: var(--border) solid var(--line); }
+  .tline { display: flex; gap: 10px; margin: 0 0 12px; font-size: 13px; color: var(--muted); }
   .id { font-family: var(--mono); }
-  .right { display: flex; gap: 12px; margin-left: auto; }
-  .in { color: var(--accent); }
-  .page { position: relative; flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
-  .col { min-width: 0; min-height: 0; overflow: auto; }
-  .note-col { container: note-col / size; background: var(--panel); border-right: var(--border) solid var(--line); }
-  .one .note-col { border-right: 0; }
   .sheet :global(.title[data-field=title]) { font-size: 20px; line-height: 1.3; }
   .scroll { flex: 1; min-height: 0; overflow: auto; background: var(--panel); }
   .sheet { max-width: 720px; margin: 0 auto; padding: 24px 28px 64px; overflow-wrap: anywhere; }
-  .slot-col { display: flex; background: var(--bg); }
-  .slot-col > :global([data-slot=note-slot]) { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 100%; }
-  .slot-col > :global([data-slot=note-slot] > note-slot) { display: flex; flex: 1; flex-direction: column; }
   .gone { display: flex; flex: 1; align-items: center; justify-content: center; }
   .lead { font: var(--weight-strong) 18px var(--font-display); }
-  .divider { position: absolute; top: 0; bottom: 0; z-index: 2; width: 9px; cursor: col-resize; touch-action: none; outline: 0; }
-  .divider::before { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--line); }
-  .divider:hover::before, .divider:global([data-sheet~=hover])::before { background: var(--muted); }
-  .divider:focus-visible::before, .divider:global([data-sheet~=focus])::before { left: 3px; width: 3px; background: var(--focus); }
-  .tabs { display: none; }
-  a:focus-visible, .tab:focus-visible, .in:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   @media (max-width: 759px) {
-    .page { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: auto minmax(0, 1fr); }
-    .page.one { grid-template-rows: minmax(0, 1fr); }
-    .tabs { display: flex; margin: 8px 12px; padding: 2px; background: var(--panel); border: var(--border) solid var(--line); border-radius: var(--radius); }
-    .tab { flex: 1; padding: 3px 0; font: inherit; color: var(--muted); background: none; border: 0; border-radius: var(--radius-sm); }
-    .tab[aria-selected=true], .tab:global([data-sheet~=selected]) { color: var(--ink); background: var(--bg); }
-    .page[data-tab=note] .slot-col, .page[data-tab=slot] .note-col, .divider { display: none; }
     .sheet { padding: 16px 12px 48px; }
-    .note-col { border-right: 0; }
   }
 </style>

@@ -129,6 +129,10 @@
     return {
       update(next) {
         const layoutChanged = next.hideScrollbar !== l.hideScrollbar;
+        // Nothing the frame holds changed (the page crossed 760 px, a capsule came): it is told nothing. plexus-ui
+        // 0.4.8's `bus.frame` update with the same props keeps a new spec its frames do not, and every props change
+        // after it is then lost.
+        if (!layoutChanged && next.props === l.props) { l = next; return; }
         l = next;
         f?.update({ props: given(l), ...(layoutChanged ? { theme: themed() } : {}) });
       },
@@ -164,11 +168,12 @@
 </script>
 
 <section class="note-slot" data-field="slot" data-note={note} data-text-only={slot?.props?.["menger.noteLayout"] === "text" ? "" : undefined} data-app={shown ? "" : undefined} data-whole={bare ? "" : undefined} data-state={building?.failed ? "failed" : building ? "building" : shown ? "filled" : slotOf.status === "pending" ? "pending" : "empty"} aria-label="the note's slot">
-  {#if shown && !handed}
+  <!-- Handed (a visitor), there are no versions to open: on a phone the capsule keeps its `note` alone. -->
+  {#if shown && (!handed || phone)}
     <div class="capsule" data-field="capsule" role="group" aria-label="this slot">
-      <button type="button" class="cap" data-action="versions" aria-pressed={details} title={which}
+      {#if !handed}<button type="button" class="cap" data-action="versions" aria-pressed={details} title={which}
               aria-label={`${shown.component}, ${which}${building ? (building.failed ? `; v${next} did not compile` : `; building v${next}`) : ""}: ${details ? "hide" : "show"} its versions`}
-              onclick={() => (details = !details)}>{#if building}<i class="dot" data-failed={building.failed ? "" : undefined} aria-hidden="true"></i>{/if}v{shown.n}{picked != null ? ` of ${fills.length}` : ""}</button>
+              onclick={() => (details = !details)}>{#if building}<i class="dot" data-failed={building.failed ? "" : undefined} aria-hidden="true"></i>{/if}v{shown.n}{picked != null ? ` of ${fills.length}` : ""}</button>{/if}
       {#if phone}<button type="button" class="cap" data-action="to-note" aria-label="the note's text" onclick={() => b.emit("note.side", { note, side: "note" })}>note</button>{/if}
     </div>
   {/if}
@@ -201,11 +206,13 @@
     </ol>
   {/if}
 
+  <!-- Handed, the frame's theme never changes with the width: plexus-ui 0.4.8's frame, given a theme change alone,
+       hears no props change after it (`bus.frame`'s update), and a visitor's slot follows its props. -->
   {#if shown}
     <div class="card" data-field="component-card">
       <div class="stack" data-field="fill-stack">
         {#each layers as l (l.key)}
-          <div class="fill" class:coming={l.key === coming?.key} data-field="fill" data-fill-component={l.component} data-fill-version={l.version} use:framed={{ ...l, props, hideScrollbar: phone && bare }}></div>
+          <div class="fill" class:coming={l.key === coming?.key} data-field="fill" data-fill-component={l.component} data-fill-version={l.version} use:framed={{ ...l, props, hideScrollbar: phone && bare && !handed }}></div>
         {/each}
       </div>
       {#if building?.failed}

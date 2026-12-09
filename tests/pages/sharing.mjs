@@ -172,7 +172,7 @@ export default async (ctx) => {
       // The notes page's own slot (note-slot), handed the slot: no versions to open, no list of fills.
       assert((await root.locator("[data-slot=note-slot] [data-field=slot]").count()) === 1, "drawn by note-slot");
       assert((await root.locator("[data-field=capsule], [data-field=fills]").count()) === 0, "no versions to open");
-      const said = await root.locator("[data-field=words]").evaluate((w) => [...w.querySelectorAll("h1, h2, h3")].filter((h) => h.textContent.trim() === "Seen").length);
+      const said = await root.locator("[data-field=words]").evaluate((w) => [...w.querySelectorAll("h1, h2, h3")].filter((h) => h.textContent.trim() === "Seen" && h.getBoundingClientRect().height > 0).length);
       assert(said === 1, `the title said once: ${said}`);
       // The frame's own boot script is never drawn as text (the fill layout makes every body child a box).
       const scripts = await slot.locator("body > script").evaluateAll((all) => all.map((s) => ({ display: getComputedStyle(s).display, h: s.getBoundingClientRect().height })));
@@ -181,11 +181,16 @@ export default async (ctx) => {
       assert(!/plexus|postMessage|function|=>/.test(shown), `no code as text in the frame: ${shown.slice(0, 200)}`);
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-        if (width === 390) await root.getByRole("tab", { name: "slot" }).click();
-        const column = await root.locator(".slot-col").boundingBox();
-        const frame = await root.locator("[data-field=fill] iframe").boundingBox();
-        assert(column && frame && ["x", "y", "width", "height"].every(k => Math.abs(column[k] - frame[k]) <= 0.5),
-          `the shared frame fills its column at ${width}: ${JSON.stringify({ column, frame })}`);
+        // On a phone a filled note opens on its slot, as the notes page does (APP-125).
+        // (Once the page has heard the width: the notes page moves to one column on `matchMedia`'s change.)
+        let column = null, frame = null;
+        const fills = () => column && frame && ["x", "y", "width", "height"].every(k => Math.abs(column[k] - frame[k]) <= 0.5);
+        await eventually(`the shared frame fills its column at ${width}`, async () => {
+          column = await root.locator(".slot-col").boundingBox();
+          frame = await root.locator("[data-field=fill] iframe").boundingBox();
+          return fills();
+        }, 5_000).catch(() => {});
+        assert(fills(), `the shared frame fills its column at ${width}: ${JSON.stringify({ column, frame })}`);
       }
       await page.setViewportSize({ width: 1440, height: 900 });
       await button.click();
@@ -212,6 +217,97 @@ export default async (ctx) => {
       await page.reload();
       assert(new URL(page.url()).pathname === "/login", page.url());
     } finally { await context.close(); }
+  });
+
+  // The owner, 2026-12-09 (thread bdk5yypv): "the share page … should be EXACTLY the same [as the notes page]. Only
+  // difference is the side bar only has the open tab that we are in … and the ability to log in". The two pages of
+  // one note, measured against each other at a desk's width and a phone's.
+  await test("sharing_a_visitors_page_is_the_notes_page", async () => {
+    const id = note("Twin", "# Twin\n\nThe same **words** on both pages.\n\n## A part\n\nMore words, enough of them to wrap a line of the page or two at a phone's width.");
+    const version = author("twin-check", `<script module>
+  export const uses = [];
+</script>
+
+<h1 style="margin:0;padding:24px">the slot</h1>
+`);
+    sy("notes", "fill", "--id", id, "--component", "twin-check", "--version", version);
+    sy("shares", "publish", "--note", id);
+    const watch = (page) => {
+      const bad = [];
+      page.on("console", (m) => { if (m.type() === "error") bad.push("console: " + m.text().slice(0, 200)); });
+      page.on("pageerror", (e) => bad.push("pageerror: " + String(e).slice(0, 200)));
+      page.on("requestfailed", (r) => bad.push("failed: " + r.url()));
+      page.on("response", (r) => { if (r.status() >= 400) bad.push(r.status() + ": " + r.url()); });
+      return bad;
+    };
+    const measure = (page) => page.evaluate(() => {
+      const box = (sel) => { const el = [...document.querySelectorAll(sel)].find((e) => e.getBoundingClientRect().height > 0); if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; };
+      const here = document.querySelector("[data-surface=editor-body] [data-field=present]");
+      const font = (sel) => { const el = document.querySelector(sel); if (!el) return null; const c = getComputedStyle(el); return [c.fontFamily, c.fontSize, c.fontWeight, c.lineHeight].join(" "); };
+      return {
+        // "who is here": the signed-in page names its reader above the words, a visitor is nobody's to name.
+        present: here ? Math.round(here.getBoundingClientRect().height + parseFloat(getComputedStyle(here).marginBottom)) : 0,
+        sidebar: box(".app-top"), page: box("[data-surface=editor-screen] .page"), note: box("[data-col=note]"), slot: box("[data-col=slot]"),
+        divider: box("[data-field=divider]"), fill: box("[data-field=fill]"), toSlot: box("[data-action=to-slot]"), tabs: box("[data-surface=editor-screen] .tabs"),
+        title: box("[data-surface=editor-body] .blk-in h1"), words: box("[data-surface=editor-body] .blk-in p"),
+        titleFont: font("[data-surface=editor-body] .blk-in h1"), wordsFont: font("[data-surface=editor-body] .blk-in p"),
+        showing: document.querySelector("[data-surface=editor-screen] .page")?.dataset.tab ?? null,
+        links: [...document.querySelectorAll(".app-top .side-main .side-link")].filter((a) => a.getBoundingClientRect().width > 0).map((a) => a.getAttribute("href") + (a.getAttribute("aria-current") === "page" ? " (here)" : "")),
+      };
+    });
+    const shots = process.env.SHARING_SHOT;
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      const owner = await openPage(`#/note/${id}`);
+      const ownerBad = watch(owner.page);
+      await owner.page.setViewportSize({ width, height });
+      const guest = await visitor(`/n/${id}`, { viewport: { width, height } });
+      const guestBad = watch(guest.page);
+      try {
+        for (const p of [owner.page, guest.page]) {
+          await eventually(`the note's words at ${width}`, async () => (await p.locator("[data-surface=editor-body] .blk-in h1").count()) > 0 || (await p.locator("[data-action=to-slot]").count()) > 0, 20_000);
+          await eventually(`the slot drawn at ${width}`, async () => (await p.locator("[data-field=fill][data-frame=drawn]").count()) === 1, 20_000);
+        }
+        await owner.page.waitForTimeout(600);
+        await guest.page.waitForTimeout(600);
+        const a = await measure(owner.page), b = await measure(guest.page);
+        const near = (p, q, k) => (p == null && q == null) || (p && q && Math.abs(p[k] - q[k]) <= 1);
+        const same = (name, keys = ["x", "y", "w", "h"]) => assert(keys.every((k) => near(a[name], b[name], k)), `${name} at ${width}: the notes page ${JSON.stringify(a[name])}, the shared ${JSON.stringify(b[name])}`);
+        for (const n of ["sidebar", "page", "note", "slot", "divider", "fill", "toSlot", "tabs"]) same(n);
+        assert(a.showing === b.showing, `the side shown first at ${width}: ${a.showing} and ${b.showing}`);
+        if (width === 1440) {
+          // The words: where they are, at the visitor's lower by nothing but the reader's own name above them.
+          for (const n of ["title", "words"]) {
+            assert(near(a[n], b[n], "x") && near(a[n], b[n], "w") && near(a[n], b[n], "h"), `${n} at ${width}: ${JSON.stringify(a[n])} and ${JSON.stringify(b[n])}`);
+            assert(Math.abs(a[n].y - a.present - b[n].y) <= 1, `${n}'s top at ${width}: ${a[n].y} (less ${a.present}) and ${b[n].y}`);
+          }
+          assert(a.titleFont === b.titleFont && a.wordsFont === b.wordsFont, `the same type: ${a.titleFont} / ${a.wordsFont} and ${b.titleFont} / ${b.wordsFont}`);
+        }
+        // The sidebar holds the one place the visitor is, and a way to sign in.
+        assert(JSON.stringify(b.links) === JSON.stringify(["#/ (here)", `/login?next=${encodeURIComponent("/n/" + id)}`]), `the visitor's sidebar at ${width}: ${JSON.stringify(b.links)}`);
+        assert(a.links.length > 2, `the app's sidebar: ${JSON.stringify(a.links)}`);
+        // Nothing of the writer's: no list of notes, no share, no line of state, no search.
+        assert((await guest.page.locator("[data-field=notes], [data-surface=share-control], [data-field=write-state], .top-search, [data-pages]").count()) === 0, "nothing a visitor cannot use");
+        if (shots) {
+          await owner.page.screenshot({ path: `${shots}.twin-${width}.notes.png` });
+          await guest.page.screenshot({ path: `${shots}.twin-${width}.shared.png` });
+        }
+        // Known, the server's (src/public.rs, the page's head as index.html has it): two of its preloads,
+        // `/app/<version>/engine.wasm` and `components.json`, are refused a visitor (404) and the page boots without
+        // them. Named here, so that any other failure is still one.
+        const known = (l) => /^404: .*\/app\/[0-9a-f]{64}\/(engine\.wasm|components\.json)$/.test(l) || l === "console: Failed to load resource: the server responded with a status of 404 (Not Found)";
+        const preloads = guestBad.filter((l) => l.startsWith("404: ") && known(l)).length;
+        assert(guestBad.filter((l) => !known(l)).length === 0 && guestBad.filter((l) => l.startsWith("console: Failed to load")).length <= preloads, `the visitor's page at ${width}: ${guestBad.join(" | ")}`);
+        assert(!guest.frames.some((f) => /notes\.|tickets\.|members\.|media\./.test(f)), "nothing asked on the socket");
+      } finally { await owner.context.close(); await guest.context.close(); }
+    }
+    // Sign in: the sign-in page, coming back to this address.
+    const guest = await visitor(`/n/${id}`);
+    try {
+      const signin = guest.page.locator(".app-top [data-action=sign-in]");
+      await eventually("the sign-in", async () => (await signin.count()) === 1, 15_000);
+      await signin.click();
+      await eventually("the app's sign-in", async () => new URL(guest.page.url()).pathname === "/login", 10_000);
+    } finally { await guest.context.close(); }
   });
 
   await test("sharing_a_visitors_links_files_and_phone", async () => {
