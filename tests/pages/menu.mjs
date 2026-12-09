@@ -312,13 +312,17 @@ export default async (ctx) => {
       await page.setViewportSize({width,height:844});
       await page.locator(".board-head").first().click({button:"right"});
       await menu(page).getByRole("menuitem",{name:"Add comment…"}).click();
-      const composer=menu(page).locator("[data-comment-composer]");
+      // On a phone the comment is written in the thread's own window, comment-thread, the canvas chat's (owner,
+      // 2026-12-09: "even that one should be the actual mobile thread ui too"); at 1440 in the menu.
+      const phone=width===390, box=phone ? page.locator("[data-comment-chat]") : menu(page);
+      if(phone){await menu(page).waitFor({state:"detached"});await box.waitFor();}
+      const composer=box.locator("[data-comment-composer]");
       const field=composer.locator("textarea"), post=composer.getByRole("button",{name:"Post comment"});
       const from=(await sentCalls(page)).length;
       assert(await post.isDisabled(),"blank disabled");
       await field.press("Enter");
       assert((await setCalls(page,from,"threads.create")).length===0,"blank Enter posts nothing");
-      assert(await field.evaluate(el=>document.activeElement===el),"the draft gets focus");
+      await eventually("the draft gets focus",()=>field.evaluate(el=>document.activeElement===el),2_000);
       await field.fill("First line");
       await field.press("Shift+Enter");
       await field.pressSequentially("Second line");
@@ -329,7 +333,8 @@ export default async (ctx) => {
         const a=el.querySelector("[data-chat-file]").getBoundingClientRect(), b=el.querySelector("[data-comment-post]").getBoundingClientRect();
         return {sameLine:Math.abs((a.top+a.bottom)-(b.top+b.bottom))<4, fits:el.scrollWidth<=el.clientWidth};
       });
-      assert(positions.sameLine && positions.fits && await inside(page),"attachment and Post share a line inside the menu");
+      const within=phone ? await composer.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight;}) : await inside(page);
+      assert(positions.sameLine && positions.fits && within,"attachment and Post share a line inside the "+(phone ? "window" : "menu"));
       await page.evaluate(()=>{
         const send=WebSocket.prototype.send, held=[];
         WebSocket.prototype.send=function(data){
@@ -346,7 +351,7 @@ export default async (ctx) => {
         files.items.add(new File([png],"paste.png",{type:"image/png"}));
         el.dispatchEvent(new ClipboardEvent("paste",{clipboardData:files,bubbles:true,cancelable:true}));
       });
-      await composer.getByRole("status").waitFor();
+      await (phone ? box.locator("[data-chat-sending]") : composer.getByRole("status")).waitFor();
       assert(await post.isDisabled(),"an upload blocks Post");
       await field.press("Enter");
       assert(await page.evaluate(()=>window.commentHeld.every(([,d])=>!d.includes('"threads.create"'))),"upload-in-flight Enter posts nothing");
@@ -371,6 +376,12 @@ export default async (ctx) => {
       await menu(page).waitFor({state:"detached"});
       const writes=await setCalls(page,from,"threads.create");
       assert(writes.length===1 && writes[0].params.text===text,"first message and attachment are written once");
+      if(phone){
+        // The same window then holds the thread, and the picture is attached to it.
+        await eventually("the window holds the new thread",async()=>await box.locator("[data-comment-new]").count()===0 && await box.locator("[data-chat-words]").count()===1);
+        await eventually("the picture is attached to the thread",async()=>(await setCalls(page,from,"media.attach")).some(c=>c.params.hash===hash));
+        await box.getByRole("button",{name:"Close comment"}).click();
+      }
       const thread=sy("threads","list","--route",writes[0].params.anchor.route).find(e=>e.thread?.text===text)?.thread;
       assert(thread,"the same text is stored");
       sy("threads","resolve","--id",thread.id);

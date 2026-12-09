@@ -56,9 +56,12 @@
 <span style="display:contents" data-slot="agent-follow" data-component="agent-follow"></span>
 
 <style>
-  .studio-page { display: flex; flex-direction: column; height: var(--page-height, calc(100dvh - var(--foot, 0px))); background: var(--bg); }
+  /* The Studio's screens are wider than a phone (its top row and its palette, canvas and inspector side by side,
+     about 620 px). Held to the window, they scroll inside it: a phone's page never grows wider than its window,
+     which put the bottom navigation off its edge and the comment box out of reach. */
+  .studio-page { display: flex; flex-direction: column; min-width: 0; max-width: 100%; height: var(--page-height, calc(100dvh - var(--foot, 0px))); overflow: hidden; background: var(--bg); }
   .studio-page > p { margin: 2rem; }
-  .workspace { flex: 1; min-height: 0; }
+  .workspace { flex: 1; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; }
   .workspace :global(.app) { height: 100%; }
   .workspace > :global(*) { display: block; height: 100%; }
   .studio-page a { color: var(--accent); }

@@ -50,7 +50,7 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       const cdp=await context.newCDPSession(page);
       await cdp.send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
       const touch=(type,x,y)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd" ? [] : [{x,y,id:1}]});
-      const pin=page.locator('[data-mark-id="'+thread.id+'"]'), dialog=page.locator("[data-page-thread]");
+      const pin=page.locator('[data-mark-id="'+thread.id+'"]'), dialog=page.locator("[data-comment-chat]"); // on a phone the thread is comment-thread, the canvas chat's window (owner, 2026-12-09)
       await pin.waitFor();const anchor=await pin.boundingBox(), route=page.url();
       const tap=async()=>{await touch("touchStart",anchor.x+anchor.width/2,anchor.y+anchor.height/2);await touch("touchEnd");};
       await tap();await dialog.getByText(thread.text,{exact:true}).waitFor();
@@ -63,7 +63,7 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       const frame=await dialog.boundingBox();
       assert(frame.x>0 && frame.y>0 && frame.width<390 && frame.height<844 && frame.x+frame.width<=390 && frame.y+frame.height<=844,"dragged frame fits");
       assert(page.url()===route && (await pin.boundingBox()).x===anchor.x,"dragging the discussion keeps its page and mark");
-      await dialog.getByRole("button",{name:"Close thread"}).click();await dialog.waitFor({state:"detached"});
+      await dialog.getByRole("button",{name:"Close comment"}).click();await dialog.waitFor({state:"detached"});
       await tap();await dialog.waitFor();await dialog.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
       assert((await dialog.boundingBox()).width===390,"the next tap reopens the same conversation full screen");
     }finally{sy("threads","resolve","--id",thread.id);await context.close();}
@@ -205,24 +205,28 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
     const {context,page}=await openPage(thread.anchor.route,{signedIn:true});
     try {
       await page.setViewportSize({width,height:844});
-      const pin=page.locator('[data-mark-id="'+thread.id+'"]'), dialog=page.locator("[data-page-thread]");
+      // On a phone the thread is comment-thread, the canvas chat's window (owner, 2026-12-09: "even that one should
+      // be the actual mobile thread ui too"): its marks, its field "Respond".
+      const S=width===390 ? {dialog:"[data-comment-chat]",talk:"[data-chat-talk]",words:"[data-chat-words],[data-reply-text]",reply:"[data-reply-text]",field:"Respond"}
+        : {dialog:"[data-page-thread]",talk:"[data-thread-talk]",words:"[data-comment-words]",reply:"article",field:"Reply"};
+      const pin=page.locator('[data-mark-id="'+thread.id+'"]'), dialog=page.locator(S.dialog);
       await pin.waitFor();await pin.click();
-      await dialog.locator("[data-comment-words]").first().waitFor();
+      await dialog.locator(S.words).first().waitFor();
       await dialog.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
       const pill=dialog.locator('a.tpill[data-pill="'+target.id+'"]');
       await eventually("the ticket named in the thread is a link to it",async()=>await pill.count()===1);
       assert((await pill.getAttribute("href")).includes(target.id),"the pill links to the ticket");
-      const talk=dialog.locator("[data-thread-talk]"), field=dialog.getByRole("textbox",{name:"Reply"});
+      const talk=dialog.locator(S.talk), field=dialog.getByRole("textbox",{name:S.field});
       // The source preview draws in a frame of the page; it must not scroll the panel that holds it.
       await eventually("the source drew",async()=>dialog.locator("[data-comment-source=element] iframe").evaluate(f=>!!f.contentDocument?.querySelector(".board-head")).catch(()=>false),15_000);
       await page.waitForTimeout(400);
-      const fit=await dialog.evaluate(el=>{
-        const box=el.getBoundingClientRect(), head=el.querySelector("header").getBoundingClientRect(), talk=el.querySelector("[data-thread-talk]");
+      const fit=await dialog.evaluate((el,S)=>{
+        const box=el.getBoundingClientRect(), head=el.querySelector("header").getBoundingClientRect(), talk=el.querySelector(S.talk);
         const foot=el.querySelector("footer").getBoundingClientRect();
         return {head:head.top>=box.top-1 && head.bottom<=box.bottom, foot:foot.bottom<=box.bottom+1 && foot.top>=box.top,
           panelScroll:el.scrollLeft+el.scrollTop, talkX:talk.scrollLeft, wide:talk.scrollWidth-talk.clientWidth,
-          words:[...el.querySelectorAll("[data-comment-words]")].every(w=>w.scrollWidth<=w.clientWidth+1)};
-      });
+          words:[...el.querySelectorAll(S.words)].every(w=>w.scrollWidth<=w.clientWidth+1)};
+      },S);
       if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/discussion-"+width+".png"});
       assert(fit.head && fit.foot && fit.panelScroll===0 && fit.talkX===0,"the head and the field stay in the panel, nothing scrolled it: "+JSON.stringify(fit));
       assert(fit.wide<=1 && fit.words,"a long word wraps; nothing overflows the conversation: "+JSON.stringify(fit));
@@ -236,8 +240,8 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       assert(sy("threads","get","--id",thread.id).filter(e=>e.type==="message").length===0,"nothing is sent yet");
       await field.press("Enter");
       await eventually("Enter sends the reply",()=>sy("threads","get","--id",thread.id).some(e=>e.type==="message" && e.message.text==="First line\nsecond\nthird"));
-      await eventually("the field is cleared and the reply drawn",async()=>await field.inputValue()==="" && await dialog.locator("article").count()===2);
-      assert(await dialog.locator("article").last().locator("[data-comment-words]").evaluate(el=>el.getClientRects()[0] && el.offsetHeight>2.5*parseFloat(getComputedStyle(el).lineHeight)),"the reply keeps its three lines");
+      await eventually("the field is cleared and the reply drawn",async()=>await field.inputValue()==="" && await dialog.locator(width===390 ? S.words : "article").count()===2);
+      assert(await (width===390 ? dialog.locator(S.reply).last() : dialog.locator("article").last().locator("[data-comment-words]")).evaluate(el=>el.getClientRects()[0] && el.offsetHeight>2.5*parseFloat(getComputedStyle(el).lineHeight)),"the reply keeps its three lines");
       const fieldBox=await field.boundingBox(), box=await dialog.boundingBox();
       assert(fieldBox.y+fieldBox.height<=box.y+box.height,"the field is inside the panel after sending");
       if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/discussion-sent-"+width+".png"});

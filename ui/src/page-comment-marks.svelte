@@ -1,5 +1,7 @@
 <script module>
-  export const uses=["threads.list","threads.watch","threads.get","threads.reply","threads.resolve","threads.move","notes.props","notes.reply","notes.resolve","media.put","media.attach","notes.slot","notes.threads"];
+  export const uses=["threads.list","threads.watch","threads.get","threads.create","threads.reply","threads.resolve","threads.move","notes.props","notes.reply","notes.resolve","media.put","media.attach","notes.slot","notes.threads"];
+  // A phone's window: comment-thread's own measure, so the two agree on when a thread is the whole window.
+  export const PHONE="(max-width: 760px), (max-height: 520px)";
   import {pageAnchor,sourceRoute} from "./comment-pin.svelte";
   export {pageAnchor,sourceRoute,readMarkPreference,setMarkPreference,watchMarkPreference,pathOf} from "./comment-pin.svelte";
   export function discussionLink(thread){
@@ -16,16 +18,29 @@
 <script>
   import Source from "./comment-source.svelte";
   import {bus} from "plexus-ui/host";
+  import {untrack} from "svelte";
   import {commentUploads,fileEvents,appendFile} from "./comment-files.svelte";
   import Composer from "./comment-composer.svelte";
   import Words from "./comment-words.svelte";
   import PillTable from "./ticket-pills.svelte";
+  import Thread from "plexus-ui:comment-thread";
   import {threadPage,passageKey,dragPin,headerOrigin,pinMotion,frameMotion} from "./comment-pin.svelte";
-  let {enabled=true}=$props();
+  // `compose`: a comment begun on a phone (ticket-menu's Add comment): `{anchor, ticket, note, org, about}`,
+  // `org` a function answering the organization once it is known; `composed()` says it is done with.
+  let {enabled=true,compose=null,composed=()=>{}}=$props();
   const b=bus();
+  const phoneQuery=typeof matchMedia==="function" ? matchMedia(PHONE) : null;
+  let phone=$state(phoneQuery?.matches ?? false);
+  $effect(()=>{
+    if(!phoneQuery)return;
+    const on=e=>{phone=e.matches;};
+    phoneQuery.addEventListener("change",on);
+    return ()=>phoneQuery.removeEventListener("change",on);
+  });
   let marks=$state.raw([]), route=$state(location.hash || "#/"), points=$state.raw([]);
   $effect(()=>{
-    const change=()=>{selection=null;origin=null;panelAt=null;route=location.hash || "#/";};
+    // A comment begun on the page before is the old page's: it goes with the route.
+    const change=()=>{selection=null;origin=null;panelAt=null;route=location.hash || "#/";if(compose)composed();};
     window.addEventListener("hashchange",change);
     return ()=>window.removeEventListener("hashchange",change);
   });
@@ -107,10 +122,10 @@
     selection=null;origin=null;panelAt=null;
     mark?.focus({preventScroll:true});
   }
-  $effect(()=>{if(discussion)return b.keys({escape:{to:close,in_inputs:true,only:true,label:"Close comment thread"}});});
+  $effect(()=>{if(discussion && !phone)return b.keys({escape:{to:close,in_inputs:true,only:true,label:"Close comment thread"}});});
   async function moveMark(m,p){
     const x=Math.max(1,Math.min(innerWidth-2,p.x)), y=Math.max(1,Math.min(innerHeight-2,p.y));
-    const el=document.elementsFromPoint(x,y).find(n=>!n.closest("[data-comment-overlay],[data-page-thread]"));
+    const el=document.elementsFromPoint(x,y).find(n=>!n.closest("[data-comment-overlay],[data-page-thread],[data-comment-chat]"));
     if(!el)return;
     const anchor=pageAnchor(el===document.documentElement ? document.body : el,window,x,y);
     try {
@@ -150,6 +165,66 @@
       revision++;
     }catch(e){issue=e.message}finally{busy=false}
   }
+
+  // On a phone the thread is comment-thread, the window the canvas's chat is (owner, 2026-12-09: "the mobile
+  // studio comment box I mean; even that one should be the actual mobile thread ui too"), and so is a comment
+  // begun there (`compose`): the same window, whose first Send creates the thread and then holds it.
+  const channel="page.thread."+crypto.randomUUID();
+  let made=$state(null), composeFiles=[];
+  $effect(()=>{if(compose)untrack(()=>{made=null;composeFiles=[];});});
+  // The created thread, once read, takes the new comment's place.
+  $effect(()=>{if(made && current?.id===made)untrack(()=>{made=null;composed();});});
+  const legacyOf=()=>selection?.note && {id:selection.note,thread:selection.thread};
+  async function create(text){
+    const org=compose.org?.();
+    if(!compose.note && org===undefined)return "Your organization is still loading. Send again in a moment.";
+    const args={anchor:compose.anchor,text,org:org || null};
+    if(compose.ticket)args.ticket=compose.ticket;
+    else if(compose.note)args.note=compose.note;
+    const thread=resultRows(await b.call("threads.create",args)).find(r=>r.type==="thread")?.thread;
+    if(!thread)return "The service did not return the new thread.";
+    for(const hash of composeFiles)resultRows(await b.call("media.attach",{thread:thread.id,hash}));
+    window.dispatchEvent(new CustomEvent("menger:page-comment",{detail:thread}));
+    made=thread.id;origin=null;panelAt=null;selection={id:thread.id,text:thread.text};
+    return "";
+  }
+  async function act(e){
+    const said=error=>b.emit(channel+".saved",{id:e.id,request:e.request,error});
+    const drafting=e.id==="new";
+    if(!drafting && (!current || e.id!==current.id)){
+      if(e.action==="reply" || e.action==="answer")said("The thread has closed.");
+      return;
+    }
+    try{
+      if(e.action==="close"){if(drafting)composed();else close();}
+      else if(e.action==="resolve" && !drafting)await send(true);
+      else if(e.action==="attached"){
+        if(drafting)composeFiles.push(e.hash);
+        else if(!legacyOf())resultRows(await b.call("media.attach",{thread:current.id,hash:e.hash}));
+      }
+      else if(e.action==="answer")said("A page thread keeps no answers.");
+      else if(e.action==="reply"){
+        if(drafting){said(await create(e.text));return;}
+        const legacy=legacyOf();
+        resultRows(legacy ? await b.call("notes.reply",{...legacy,body:e.text}) : await b.call("threads.reply",{id:current.id,text:e.text}));
+        revision++;said("");
+      }
+    }catch(err){if(e.action==="reply")said(err.message || "Could not send this.");else issue=err.message;}
+  }
+  $effect(()=>b.on(channel,act));
+  const marked=$derived(marks.findIndex(m=>m.id===discussion));
+  const entry=$derived(!phone ? null
+    : discussion && current ? {id:current.id,by:current.by,text:current.text,at:current.at,el:current.anchor ?? null,quote:current.quote ?? "",
+        number:marked<0 ? "" : marked+1,resolved:current.resolved ? {} : null,about:"on this page"}
+    : compose ? {id:"new",draft:true,el:compose.anchor,about:compose.about || "on this page"} : null);
+  // The window stays placed while it closes, so its closing motion plays as the canvas chat's does; then it goes.
+  let placed=$state(false);
+  $effect(()=>{
+    if(entry){placed=true;return;}
+    const t=setTimeout(()=>placed=false,400);
+    return ()=>clearTimeout(t);
+  });
+  const said=$derived(messages.map((m,i)=>({id:m.id ?? "m"+i,by:m.by,text:m.text,at:m.at})));
   $effect(()=>{
     const all=marks.filter(m=>m.route===source);
     if(!enabled || !all.length){points=[];return;}
@@ -161,7 +236,7 @@
         if(!el) continue;
         const r=el.getBoundingClientRect(),x=r.left+r.width*m.fx,y=r.top+r.height*m.fy;
         if(r.width && r.height && x>=0 && x<innerWidth && y>=0 && y<innerHeight){
-          const hit=document.elementsFromPoint(x,y).find(n=>!n.closest("[data-page-thread],[data-comment-overlay]"));
+          const hit=document.elementsFromPoint(x,y).find(n=>!n.closest("[data-page-thread],[data-comment-chat],[data-comment-overlay]"));
           if(el.contains(hit)) next.push({m,x,y});
         }
       }
@@ -182,7 +257,12 @@
       aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown" aria-label={"Open comment: "+p.m.text} title={p.m.text+" · Drag or Alt + arrow to move"} style:left={drag.x+"px"} style:top={drag.y+"px"}></a>
   {/each}
 </div>
-{#if discussion}
+{#if phone}
+  {#if entry || placed}<Thread {channel} can="resolve" entry={JSON.stringify(entry)} replies={JSON.stringify(said)}
+    threads={entry && !entry.draft ? threadPage(selection?.note ? passageKey(selection.note,selection.thread) : entry.id) : ""}
+    owner={JSON.stringify(entry?.draft ? (compose?.ticket ? {ticket:compose.ticket} : compose?.note ? {note:compose.note} : {}) : selection?.note ? {note:selection.note} : {})}/>{/if}
+  {#if issue}<p class="pin-error" role="alert">{issue}</p>{/if}
+{:else if discussion}
   {#key discussion}
   <PillTable/>
   <section class="discussion" data-floating={panelAt ? "" : undefined} in:pinMotion|global={origin} out:frameMotion|global use:fileEvents={addFiles}

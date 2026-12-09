@@ -339,7 +339,7 @@
 
 <script>
   import {threadPage,canvasKey} from "./comment-pin.svelte";
-  import PageMarks,{pageAnchor,watchMarkPreference,setMarkPreference} from "./page-comment-marks.svelte";
+  import PageMarks,{pageAnchor,watchMarkPreference,setMarkPreference,PHONE} from "./page-comment-marks.svelte";
   import {commentUploads, appendFile} from "./comment-files.svelte";
   import CommentComposer from "./comment-composer.svelte";
   import { appControls, onFrameFocus } from "./app-frame.svelte";
@@ -710,9 +710,19 @@
     if(e.key==="ArrowUp")highlight(chosen?.parentElement);
     if(e.key==="ArrowDown")highlight(chosen?.firstElementChild);
   }
+  // A comment begun on a phone: the whole window, as the canvas's chat is (owner, 2026-12-09, of the Studio's:
+  // "even that one should be the actual mobile thread ui too"), drawn by page-comment-marks with comment-thread.
+  let composing = $state.raw(null);
   async function startComment() {
     const canvas = at.page.comment?.canvas;
     if (canvas) { close(false); canvas(); return; }
+    if (matchMedia(PHONE).matches && primary) {
+      const entry = at.page.comment, ticket = at.ref ? (t?.id || at.ref) : null;
+      composing = { anchor: entry.anchor, ticket, note: ticket ? null : entry.noteId ?? null, org: () => organization.name,
+        about: ticket ? "on " + ticket : entry.noteId ? "on this note" : "on this page" };
+      close(false);
+      return;
+    }
     group = "comment";
     await tick();
     place();
@@ -874,7 +884,7 @@
     <span>Pick an element{pickBox ? " · "+pickBox.name : ""} <button type="button" onclick={e=>{e.stopPropagation();selectElement(null);}}>Cancel</button></span>
   </div>
 {/if}
-{#if primary}<PageMarks enabled={marksVisible}/>{/if}
+{#if primary}<PageMarks enabled={marksVisible} compose={composing} composed={() => (composing = null)}/>{/if}
 {#if at}
   <div class="ticket-menu" data-surface="ticket-menu" data-ticket-menu data-menu-handler={at.handler} data-menu-frame={at.frameName || undefined} data-for={id ?? undefined} data-keyboard={at.keyboard ? "" : undefined}
        data-sheet-open={sheet != null ? "" : undefined} role="menu" aria-label={id ? `${id}'s menu` : at.section ? "the section's menu" : "the page's menu"}
