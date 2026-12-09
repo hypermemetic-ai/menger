@@ -43,6 +43,7 @@
 <script>
   import { bus } from "plexus-ui/host";
   import Conversation from "./thread-conversation.svelte";
+  import Pins from "./comment-pin.svelte"; // the comments left on a row, drawn in the row (APP-153)
   import { listFlow } from "./motion-watch.svelte";
   import { noteDiscussionIndex, rowsOf, discussionHref } from "./note-discussion-index.svelte";
   import { untrack } from "svelte";
@@ -280,6 +281,7 @@
                 <span class="source"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg>{t.place ?? place(t)}{#if t.kind} · {t.kind}{/if}</span>
               </span>
             </a>
+            <Pins/>
           </li>
         {/each}
       </ul>
@@ -322,7 +324,8 @@
   svg { width:17px;height:17px; fill:none; stroke:currentColor; stroke-width:1.6; flex:none; }
   input { box-sizing:border-box; min-width:0; width:100%; height:40px; font:inherit; color:var(--ink); background:transparent; border:0; }
   ul { margin:0; padding:0; list-style:none; }
-  li { margin:0; }
+  li { margin:0; position:relative; }
+  li:has(> :global([data-comment-pins] > a)) .thread { padding-right:34px; }
   .thread { display:flex; padding:9px 10px; text-decoration:none; color:var(--ink); border-radius:var(--radius-sm); transition:background-color var(--motion-fast) var(--ease); }
   .thread[aria-current=page] { background:var(--row-sel); }
   .thread:hover, .thread:global([data-sheet~=hover]) { background:var(--hover); }

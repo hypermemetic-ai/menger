@@ -72,6 +72,7 @@
   import { tick, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import { ticketHref, settle, activeOrg } from "./ticket-links.svelte";
+  import Pins from "./comment-pin.svelte"; // the comments left on a row, drawn in the row (APP-153)
   import Editor from "plexus-ui:editor-body";
   import Questions from "plexus-ui:ticket-questions";
   import NoteSlot from "plexus-ui:note-slot";
@@ -447,6 +448,7 @@
           <button type="button" class="note hit" data-note={r.id} data-hit data-current={r.id === current ? "" : undefined} onclick={() => open({ kind: "note", id: r.id })} onkeydown={hitKey}>
             <span class="title">{#each marked(r.title, words) as p}{#if p.hit}<mark>{p.s}</mark>{:else}{p.s}{/if}{/each}</span>
             {#if plain(r.snippet)}<span class="snip" data-field="snippet">{#each marked(plain(r.snippet), words) as p}{#if p.hit}<mark>{p.s}</mark>{:else}{p.s}{/if}{/each}</span>{/if}
+            <Pins/>
           </button>
         {:else}
           <p class="none">{found.status === "pending" ? "finding…" : "nothing found"}</p>
@@ -455,12 +457,12 @@
         {#if visibleRecent.length}
           <p class="head">recent</p>
           {#each visibleRecent as r (r.id)}
-            <button type="button" class="note" data-note={r.id} data-recent data-current={r.id === current && isNote ? "" : undefined} onclick={() => open({ kind: "note", id: r.id })}>{r.title}</button>
+            <button type="button" class="note" data-note={r.id} data-recent data-current={r.id === current && isNote ? "" : undefined} onclick={() => open({ kind: "note", id: r.id })}>{r.title}<Pins/></button>
           {/each}
         {/if}
         <p class="head">notes</p>
         {#each theirs as r (r.id)}
-          <button type="button" class="note" data-note={r.id} data-current={r.id === current ? "" : undefined} onclick={() => open({ kind: "note", id: r.id })}>{r.title}</button>
+          <button type="button" class="note" data-note={r.id} data-current={r.id === current ? "" : undefined} onclick={() => open({ kind: "note", id: r.id })}>{r.title}<Pins/></button>
         {:else}
           <p class="none">{notes.status === "pending" ? "…" : "none yet"}</p>
         {/each}
@@ -561,6 +563,9 @@
   .find:focus-visible, .find:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 0; }
   .head { margin: 10px 4px 2px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
   .note { display: block; width: 100%; padding: 4px 6px; overflow: hidden; font: inherit; font-size: 13px; line-height: 1.35; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
+  .note { position: relative; }
+  .note > :global([data-comment-pins]) { right: 1px; }
+  .note:has(> :global([data-comment-pins] > a)) { padding-right: 28px; }
   .note:hover, .note:global([data-sheet~=hover]) { background: var(--hover); }
   .note:focus-visible, .note:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
   .note[data-current], .note:global([data-sheet~=selected]) { background: var(--row-sel); }

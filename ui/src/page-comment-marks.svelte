@@ -24,7 +24,7 @@
   import Words from "./comment-words.svelte";
   import PillTable from "./ticket-pills.svelte";
   import Thread from "plexus-ui:comment-thread";
-  import {threadPage,passageKey,dragPin,headerOrigin,pinMotion,frameMotion} from "./comment-pin.svelte";
+  import {threadPage,passageKey,dragPin,headerOrigin,pinMotion,frameMotion,PINS,pinsOf,givePins} from "./comment-pin.svelte";
   // `compose`: a comment begun on a phone (ticket-menu's Add comment): `{anchor, ticket, note, org, about}`,
   // `org` a function answering the organization once it is known; `composed()` says it is done with.
   let {enabled=true,compose=null,composed=()=>{}}=$props();
@@ -113,9 +113,26 @@
   function show(e,p){
     if(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)return;
     e.preventDefault();
-    if(discussion===p.m.id){close();return;}
-    origin={x:p.x,y:p.y};panelAt=null;selection=p.m;
+    open(p.m,p);
   }
+  function open(m,at){
+    if(discussion===m.id){close();return;}
+    origin={x:at.x,y:at.y};panelAt=null;selection=m;
+  }
+  // A mark a row draws itself (comment-pin's `<Pins/>`, APP-153) says what was done with it: the thread, its
+  // window on a phone and the move are the floating mark's.
+  $effect(()=>{
+    if(!enabled)return;
+    const said=e=>{
+      const d=e.detail, m=marks.find(m=>m.id===d?.id);
+      if(!m)return;
+      if(d.action==="open")open(m,d.at);
+      else if(d.action==="drag")preview=d.at ? {...d.at,id:m.id,row:true} : null;
+      else if(d.action==="drop")moveMark(m,d.at);
+    };
+    window.addEventListener("menger:row-comment",said);
+    return ()=>window.removeEventListener("menger:row-comment",said);
+  });
   function close(){
     const mark=document.querySelector('[data-mark-id="'+CSS.escape(discussion)+'"]');
     if(source!==route){history.replaceState(history.state,"",source);route=source;}
@@ -125,7 +142,7 @@
   $effect(()=>{if(discussion && !phone)return b.keys({escape:{to:close,in_inputs:true,only:true,label:"Close comment thread"}});});
   async function moveMark(m,p){
     const x=Math.max(1,Math.min(innerWidth-2,p.x)), y=Math.max(1,Math.min(innerHeight-2,p.y));
-    const el=document.elementsFromPoint(x,y).find(n=>!n.closest("[data-comment-overlay],[data-page-thread],[data-comment-chat]"));
+    const el=document.elementsFromPoint(x,y).find(n=>!n.closest("[data-comment-overlay],[data-page-thread],[data-comment-chat],"+PINS));
     if(!el)return;
     const anchor=pageAnchor(el===document.documentElement ? document.body : el,window,x,y);
     try {
@@ -233,11 +250,30 @@
     // space over a third of a second, a picture loading, a panel's width. So every frame asks where the elements
     // are, and the marks are placed again when one has moved (APP-151: placed once, at the first frame of such a
     // move, a mark was left beside its row until the next scroll).
+    // A comment on a row that draws its own (APP-153) is handed to that row and is none of this layer's: the
+    // browser scrolls and clips it with the row, and nothing here asks where it is.
     let frame, found=null, seen=null;
+    const given=new Map();
+    function find(){
+      const rows=new Map();
+      found=all.map(m=>{
+        let el=null;try{el=document.querySelector(m.path);}catch{}
+        const pins=el && pinsOf(el);
+        if(!pins)return [m,el];
+        rows.set(pins,[...(rows.get(pins) ?? []),{id:m.id,text:m.text ?? "",href:m.href,menu:threadPage(m.note ? passageKey(m.note,m.thread) : m.id)}]);
+        return [m,el,pins];
+      });
+      seen=null;
+      for(const [pins,list] of rows){
+        const now=JSON.stringify(list);
+        if(given.get(pins)!==now){given.set(pins,now);givePins(pins,list);}
+      }
+      for(const pins of [...given.keys()])if(!rows.has(pins)){given.delete(pins);givePins(pins,[]);}
+    }
     function position(){
       const next=[];
-      for(const [m,el] of found){
-        if(!el) continue;
+      for(const [m,el,pins] of found){
+        if(!el || pins) continue;
         const r=el.getBoundingClientRect(),x=r.left+r.width*m.fx,y=r.top+r.height*m.fy;
         if(r.width && r.height && x>=0 && x<innerWidth && y>=0 && y<innerHeight){
           const hit=document.elementsFromPoint(x,y).find(n=>!n.closest("[data-page-thread],[data-comment-chat],[data-comment-overlay]"));
@@ -248,33 +284,37 @@
     }
     function watch(){
       frame=requestAnimationFrame(watch);
-      if(!found || found.some(([,el])=>el && !el.isConnected)){
-        found=all.map(m=>{let el=null;try{el=document.querySelector(m.path);}catch{}return [m,el];});
-        seen=null;
-      }
+      if(!found || found.some(([,el])=>el && !el.isConnected))find();
       let now=innerWidth+"x"+innerHeight;
-      for(const [,el] of found){
-        if(!el){now+=";";continue;}
+      for(const [,el,pins] of found){
+        if(!el || pins){now+=";";continue;}
         const r=el.getBoundingClientRect();
         now+=";"+r.left+","+r.top+","+r.width+","+r.height;
       }
       if(now!==seen){seen=now;position();}
     }
     // What covers a mark's place, and what element a path finds, change with the page's elements.
+    // A row drawn or taken away is given its comments at once, before the page is painted with it.
     const schedule=()=>{found=null;};
-    const observer=new MutationObserver(records=>{if(records.some(r=>!r.target.closest?.("[data-comment-overlay]")))schedule();});
+    const observer=new MutationObserver(records=>{if(records.some(r=>!r.target.closest?.("[data-comment-overlay]")))find();});
     observer.observe(document.body,{childList:true,subtree:true});
     document.addEventListener("scroll",schedule,true);window.addEventListener("resize",schedule);frame=requestAnimationFrame(watch);
-    return ()=>{observer.disconnect();cancelAnimationFrame(frame);document.removeEventListener("scroll",schedule,true);window.removeEventListener("resize",schedule);};
+    // The rows have theirs now, in the pass that took the last reading's away: a row's mark never blinks.
+    find();
+    return ()=>{
+      observer.disconnect();cancelAnimationFrame(frame);document.removeEventListener("scroll",schedule,true);window.removeEventListener("resize",schedule);
+      for(const pins of given.keys())givePins(pins,[]);
+    };
   });
 </script>
 <div data-comment-overlay>
   {#each points as p (p.m.id)}
     {@const drag=preview?.id===p.m.id ? preview : p}
-    <a data-page-comment-mark data-mark-id={p.m.id} href={p.m.href} draggable="false" onclick={e=>show(e,p)}
+    <a data-page-comment-mark data-mark-id={p.m.id} data-menu-thread={threadPage(p.m.note ? passageKey(p.m.note,p.m.thread) : p.m.id)} href={p.m.href} draggable="false" onclick={e=>show(e,p)}
       use:dragPin={{origin:()=>({x:p.x,y:p.y}),preview:pos=>preview=pos ? {...pos,id:p.m.id} : null,drop:pos=>moveMark(p.m,pos)}}
       aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown" aria-label={"Open comment: "+p.m.text} title={p.m.text+" · Drag or Alt + arrow to move"} style:left={drag.x+"px"} style:top={drag.y+"px"}></a>
   {/each}
+  {#if preview?.row}<span data-page-comment-mark data-row-mark-moving style:left={preview.x+"px"} style:top={preview.y+"px"}></span>{/if}
 </div>
 {#if phone}
   {#if entry || placed}<Thread {channel} can="resolve" entry={JSON.stringify(entry)} replies={JSON.stringify(said)}
@@ -324,6 +364,7 @@
   .thread-link {flex:none;font-size:13px;color:var(--accent);}
   [data-page-comment-mark] { position:fixed;z-index:45;width:26px;height:26px;touch-action:none;user-select:none;transform:translate(-50%,-50%);display:grid;place-items:center;border-radius:50%; }
   [data-page-comment-mark]::after { content:"";width:11px;height:9px;border-radius:5px 5px 5px 1px;background:var(--accent);border:2px solid var(--card);box-shadow:0 0 0 1px var(--ink); }
+  [data-row-mark-moving] { pointer-events:none; }
   a:focus-visible, a:global([data-sheet~=focus]) { outline:2px solid var(--focus); }
   [data-page-comment-mark]::after {transition:transform 140ms ease-out;}
   @media (hover:hover) {[data-page-comment-mark]:hover::after, [data-page-comment-mark]:global([data-sheet~=hover])::after {transform:scale(1.17);}}

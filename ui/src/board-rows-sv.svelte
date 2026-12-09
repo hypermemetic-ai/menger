@@ -46,6 +46,7 @@
   import { tick, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import { ticketHref, inOrg, activeOrg } from "./ticket-links.svelte";
+  import Pins from "./comment-pin.svelte"; // the comments left on a row, drawn in the row (APP-153)
 
   let { filter: routed = null } = $props();
   const b = bus();
@@ -214,6 +215,7 @@
           {#if recent}<span class="row-when" data-field="changed" title={r.updated_unix ? new Date(r.updated_unix * 1000).toLocaleString() : ""}>{ago(r.updated_unix)}</span>{/if}
         </a>
         <button class="row-check" type="button" data-action="check" data-check={r.id} aria-label={"check " + r.id} onclick={() => clicked(r.id)}></button>
+        <Pins/>
         </div>
       {/each}
       </div>
@@ -234,6 +236,8 @@
   .board-checked { margin-left: 10px; color: var(--accent); }
   .board-checked b { font-weight: var(--weight-bold); }
   .board-line { position: relative; }
+  .board-line > :global([data-comment-pins]) { right: 8px; }
+  .board-line:has(> :global([data-comment-pins] > a)) .board-row { padding-right: 40px; }
   .row-check { position: absolute; z-index: 1; left: 14px; top: 15px; width: 14px; height: 14px; padding: 0; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-xs); cursor: pointer; transition: border-color var(--motion-fast) var(--ease); }
   .row-check:hover, .board-row:hover + .row-check, .row-check:global([data-sheet~=hover]), .board-row:global([data-sheet~=hover]) + .row-check { border-color: var(--muted); }
   .row-check:focus-visible, .row-check:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
