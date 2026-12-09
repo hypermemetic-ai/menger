@@ -1,8 +1,28 @@
 <!-- The initial comment field, whether opened in a page's menu or over the
      canvas. The caller owns the draft and its write; both paths share the
-     keyboard, attachment and submit controls. -->
+     keyboard, attachment and submit controls.
+     The owner, 2026-12-07 (thread qbd4fcw9): "I should see previews of the image above the input and the
+     media text should vanish"; "enter should send; standard key + enter should make it a new line". The
+     draft still carries each attachment as its `![name](media:<hash>)` link, after the words; the field shows
+     the words alone and each attachment is a preview above the field, removable. Enter sends; Shift, Ctrl,
+     Cmd or Alt with Enter makes a new line; an IME's Enter commits its text. -->
 <script module>
   export const uses = [];
+  const LINK = /(?:\n\n)?(!?)\[([^\]\n]*)\]\(media:([0-9a-f]{64})\)\n?/g;
+  /** A draft as the field shows it: its words, and its attachments' links in order. */
+  export function splitDraft(value) {
+    const files = [];
+    const words = String(value ?? "").replace(LINK, (link, bang, name, hash) => {
+      files.push({ link: link.replace(/^\n+|\n+$/g, ""), image: !!bang, name: name || "file", hash });
+      return "";
+    });
+    return { words: files.length ? words : String(value ?? ""), files };
+  }
+  /** The draft again from its words and the links of its attachments, as `appendFile` writes them. */
+  export function joinDraft(words, files) {
+    if (!files.length) return words;
+    return (words ? words + "\n\n" : "") + files.map(f => f.link).join("\n\n") + "\n";
+  }
 </script>
 <script>
   import Files, { fileEvents } from "./comment-files.svelte";
@@ -10,6 +30,7 @@
   let { value="", edit, send, choose, disabled=false, sending="", issue="", label="",
     placeholder="Comment, then Enter", about="", cancel=null, input=$bindable(),
     autofocus=true, fieldLabel="", submitLabel="Post comment", roomy=false }=$props();
+  const draft=$derived(splitDraft(value));
   const blocked=$derived(disabled || !!sending || !value.trim());
   const focusNow=node=>{if(autofocus)node.focus({preventScroll:true});};
   function submit(e) {
@@ -22,16 +43,36 @@
     if(e.key!=="Enter" || e.shiftKey || e.isComposing || e.keyCode===229)return;
     e.preventDefault();
     e.stopPropagation();
+    // Ctrl, Cmd or Alt with Enter: a new line where the caret is, kept in the field's undo.
+    if(e.ctrlKey || e.metaKey || e.altKey){
+      const field=e.currentTarget;
+      if(!document.execCommand?.("insertText",false,"\n")){
+        field.setRangeText("\n",field.selectionStart,field.selectionEnd,"end");
+        field.dispatchEvent(new Event("input",{bubbles:true}));
+      }
+      return;
+    }
     if(!blocked && !e.repeat)send();
   }
+  const drop=f=>edit(joinDraft(draft.words,draft.files.filter(x=>x!==f)));
 </script>
 
 <form class="composer" data-comment-composer use:fileEvents={choose} onsubmit={submit}>
   {#if label}<span>{label}</span>{/if}
+  {#if draft.files.length}
+    <ul class="attached" aria-label="Attached">
+      {#each draft.files as f, i (f.hash+":"+i)}
+        <li data-comment-attached={f.hash} class:image={f.image}>
+          {#if f.image}<img src={"/media/"+f.hash} alt={f.name}/>{:else}<span class="name">{f.name}</span>{/if}
+          <button type="button" class="drop" aria-label={"Remove "+f.name} title={"Remove "+f.name} onclick={()=>drop(f)}>×</button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
   <div class="entry" class:roomy>
     <Files {choose}/>
-    <textarea bind:this={input} rows="1" aria-label={fieldLabel || label || "Comment"} {placeholder} {value}
-      oninput={e=>edit(e.currentTarget.value)} onkeydown={key} use:focusNow></textarea>
+    <textarea bind:this={input} rows="1" aria-label={fieldLabel || label || "Comment"} {placeholder} value={draft.words}
+      enterkeyhint="send" oninput={e=>edit(joinDraft(e.currentTarget.value,draft.files))} onkeydown={key} use:focusNow></textarea>
     <button class="post" data-comment-post type="submit" aria-label={submitLabel} title={submitLabel} disabled={blocked}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
     </button>
@@ -43,22 +84,30 @@
 </form>
 
 <style>
-  .composer { box-sizing:border-box; display:grid; gap:4px; width:100%; min-width:0; max-width:100%; margin:0; font:inherit; color:var(--ink); }
-  .entry { box-sizing:border-box; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:end; gap:6px; padding:4px; min-width:0; border:1px solid var(--line); border-radius:28px; background:var(--card); transition:border-color var(--motion-fast) var(--ease); }
+  .composer { box-sizing:border-box; white-space:normal; display:grid; gap:6px; width:100%; min-width:0; max-width:100%; margin:0; font:inherit; color:var(--ink); }
+  /* The pill: a round + at its start, the words, a round send at its end (the owner's reference, note thread b8hqasyz). */
+  .entry { box-sizing:border-box; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:end; gap:8px; padding:5px; min-width:0; border:1px solid var(--line); border-radius:27px; background:var(--card); box-shadow:inset 0 0 0 1px var(--hover); transition:border-color var(--motion-fast) var(--ease); }
   .entry:focus-within, .entry:global([data-sheet~=focus]) { border-color:var(--focus); }
-  textarea { box-sizing:border-box; align-self:center; display:block; width:100%; min-width:0; min-height:24px; max-height:min(9em,25dvh); field-sizing:content; overflow:auto; resize:none; padding:2px 3px; font:inherit; color:var(--ink); background:transparent; border:0; outline:0; }
-  .entry :global(.file),.post { box-sizing:border-box; display:grid; place-items:center; width:32px; height:32px; padding:0; background:var(--hover); color:var(--ink); border:0; border-radius:50%; }
+  textarea { box-sizing:border-box; align-self:center; display:block; width:100%; min-width:0; min-height:24px; max-height:min(9em,25dvh); field-sizing:content; overflow:auto; overflow-wrap:anywhere; word-break:break-word; white-space:pre-wrap; resize:none; padding:4px 2px; font:inherit; line-height:1.45; color:var(--ink); background:transparent; border:0; outline:0; }
+  textarea::placeholder { color:var(--muted); }
+  .entry :global(.file),.post { box-sizing:border-box; display:grid; place-items:center; width:34px; height:34px; padding:0; background:var(--hover); color:var(--ink); border:0; border-radius:50%; font-size:20px; line-height:1; }
   .post { background:var(--ink); color:var(--bg); cursor:pointer; }
   .post svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .post:disabled, .post:global([data-sheet~=disabled]) { color:var(--muted); background:var(--hover); cursor:default; }
+  .attached { display:flex; flex-wrap:wrap; gap:6px; margin:0; padding:0 4px; list-style:none; min-width:0; }
+  .attached li { position:relative; display:grid; place-items:center; box-sizing:border-box; max-width:100%; min-width:0; height:56px; padding:0 30px 0 10px; border:1px solid var(--line); border-radius:var(--radius); background:var(--card); }
+  .attached li.image { width:56px; padding:0; overflow:hidden; }
+  .attached img { display:block; width:100%; height:100%; object-fit:cover; }
+  .attached .name { min-width:0; max-width:24ch; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:13px; }
+  .drop { position:absolute; top:3px; right:3px; display:grid; place-items:center; width:20px; height:20px; padding:0; font:14px/1 var(--font-text); color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:50%; cursor:pointer; }
   .cancel { justify-self:end; border:0; color:var(--muted); background:transparent; cursor:pointer; font:inherit; }
   button:focus-visible, button:global([data-sheet~=focus]) { outline:2px solid var(--focus); }
   small { color:var(--muted); overflow-wrap:anywhere; }
   small[role=alert] { color:var(--warn); }
   @media (min-width:761px) {
-    .entry.roomy { grid-template-columns:1fr auto; padding:10px; border-radius:16px; }
-    .roomy textarea { grid-column:1/-1; grid-row:1; min-height:46px; }
+    .entry.roomy { padding:7px; }
+    .roomy textarea { min-height:30px; }
   }
-  @media (pointer:coarse),(max-width:760px) { textarea { font-size:16px; } .entry :global(.file),.post { width:44px; height:44px; } }
+  @media (pointer:coarse),(max-width:760px) { textarea { font-size:16px; } .entry :global(.file),.post { width:44px; height:44px; } .drop { width:28px; height:28px; } }
   @media (prefers-reduced-motion:reduce) { .entry { transition:none; } }
 </style>

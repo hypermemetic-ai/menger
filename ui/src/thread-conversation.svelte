@@ -4,11 +4,12 @@
 </script>
 <script>
   import Source from "./comment-source.svelte";
-  import { bus, markdown } from "plexus-ui/host";
+  import { bus } from "plexus-ui/host";
   import { tick } from "svelte";
   import Composer from "./comment-composer.svelte";
   import {appendFile,commentUploads} from "./comment-files.svelte";
-  import {mediaLinks} from "./body-blocks.svelte";
+  import Words from "./comment-words.svelte";
+  import PillTable from "./ticket-pills.svelte";
   import {discussionHref,rowsOf} from "./note-discussion-index.svelte";
 
   let { threadKey="", label="", back, toggleRail, railHidden=false }=$props();
@@ -124,6 +125,7 @@
   function timestamp(at){return at?new Date(at).toLocaleString(undefined,{dateStyle:"short",timeStyle:"short"}):"";}
 </script>
 
+<PillTable/>
 <section class="chat" aria-label="Thread conversation" data-thread-conversation>
   <header>
     <button class="back" aria-label="Back to Threads" onclick={back}>‹ <span>Threads</span></button>
@@ -150,7 +152,7 @@
           {#each messages as m,i}
             <article class:own={!!(m.by && m.by===name || m.principal && m.principal===principal)} data-message={i}>
               <div class="meta"><strong>{m.by || "Unknown author"}</strong><time>{timestamp(m.at)}</time></div>
-              <div class="message">{@html markdown(mediaLinks(m.text??""))}</div>
+              <div class="message"><Words text={m.text ?? ""}/></div>
             </article>
           {/each}
         </div>
@@ -180,7 +182,7 @@
   .transcript{padding:20px 24px 40px;display:flex;flex-direction:column;gap:24px}article{max-width:100%;overflow-wrap:anywhere}
   article.own{align-self:flex-end;max-width:88%}.meta{display:flex;align-items:baseline;gap:8px;color:var(--muted);font-size:12px}.own .meta{justify-content:flex-end}
   .message{padding:2px 0}.own .message{padding:9px 14px;background:var(--hover);border-radius:var(--radius)}
-  .message :global(p){margin:5px 0}.message :global(img){max-width:100%;max-height:36vh;object-fit:contain}.message :global(pre){max-width:100%;overflow:auto}
+  .message{min-width:0}
   .reply { width:min(calc(100% - 24px),736px); flex:none; margin-bottom:max(12px,env(safe-area-inset-bottom)); }
   .details-reveal{flex:none;display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--m-small) var(--ease)}
   .details-reveal.expanded{grid-template-rows:1fr}

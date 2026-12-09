@@ -272,7 +272,7 @@
     </div>
     <div class="message" data-chat-words={first ? "" : undefined} data-reply-text={first ? undefined : ""}>
       {#key JSON.stringify([message.text,artifacts])}<BodyRenderer body={message.text} answers={answerStore(message, first ? "open" : message.id)}
-        attachments={{kind:"authenticated"}} bounds={{artifacts, height:chatHeight}}/>{/key}
+        attachments={{kind:"authenticated"}} pills={{kind:"tickets"}} bounds={{artifacts, height:chatHeight}}/>{/key}
     </div>
   </div>
 {/snippet}

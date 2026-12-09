@@ -161,7 +161,8 @@ export default async function(ctx) {
         files.items.add(new File([png],"first.png",{type:"image/png"}));
         field.dispatchEvent(new ClipboardEvent("paste",{clipboardData:files,bubbles:true,cancelable:true}));
       });
-      await eventually("the first comment accepts a clipboard image",async()=>/!\[first\]\(media:[0-9a-f]{64}\)/.test(await pageDraft.inputValue()));
+      await eventually("the first comment accepts a clipboard image, previewed above the field",async()=>await controls.locator("[data-comment-attached]").count()===1);
+      assert(await pageDraft.inputValue()==="Frame review","the field keeps the words alone; the media: link is not shown");
       await pageDraft.press("Enter");
       await eventually("the frame comment kept the page it was on", () =>
         Object.values(props(id)).some(c => c?.text?.startsWith("Frame review\n\n![first](media:") && c.frame === "phone"
@@ -1321,7 +1322,9 @@ export default async function(ctx) {
       // Pasted into the field, with words already written: the words stay, the picture's link is under them.
       await field.click(); await p.keyboard.type("Here it is");
       await give(p,"paste",png(0),"pasted.png");
-      await eventually("the pasted picture's link is under the words",async()=>/^Here it is\n\n!\[pasted\]\(media:[0-9a-f]{64}\)\n$/.test(await field.inputValue()));
+      const attached=chat.locator("[data-comment-attached]");
+      await eventually("the pasted picture is previewed above the field",async()=>await attached.count()===1);
+      assert(await field.inputValue()==="Here it is","the words stay and the picture's link is not shown in the field");
       assert(replies().length===0,"nothing is sent yet");
       await field.focus(); await p.keyboard.press("Enter");
       await eventually("the message is kept with the picture's address",()=>replies().length===1&&/^Here it is\n\n!\[pasted\]\(media:[0-9a-f]{64}\)$/.test(replies()[0].text));
@@ -1330,13 +1333,13 @@ export default async function(ctx) {
       await eventually("the chat shows the picture",async()=>await first.count()===1&&(await first.getAttribute("src")).endsWith("/media/"+hashes[0])&&await drawn(first)===1);
       // Picked with the field's own button.
       await chat.locator("[data-chat-file]").setInputFiles({name:"picked.png",mimeType:"image/png",buffer:Buffer.from(png(1),"base64")});
-      await eventually("the picked picture's link is in the field",async()=>LINK.test((await field.inputValue()).trim())&&(await field.inputValue()).includes("![picked]"));
+      await eventually("the picked picture is previewed",async()=>await attached.count()===1&&await field.inputValue()==="");
       await chat.getByRole("button",{name:"Send response"}).click();
       await eventually("and is sent",()=>replies().length===2&&LINK.test(replies()[1].text));
       hashes.push(LINK.exec(replies()[1].text)[2]);
       // Dropped on the chat.
       await give(p,"drop",png(2),"dropped.png");
-      await eventually("the dropped picture's link is in the field",async()=>(await field.inputValue()).includes("![dropped](media:"));
+      await eventually("the dropped picture is previewed",async()=>await attached.count()===1&&(await attached.locator("img").getAttribute("alt"))==="dropped");
       await field.focus(); await p.keyboard.press("Enter");
       await eventually("and is sent",()=>replies().length===3&&LINK.test(replies()[2].text));
       hashes.push(LINK.exec(replies()[2].text)[2]);
