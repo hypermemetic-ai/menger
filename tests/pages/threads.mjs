@@ -378,6 +378,101 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       await context.close();
     }
   });
+  // The owner, 2026-12-09 (APP-154, on #/threads): "we want to be able to close threads". The open thread's header
+  // closes it for everyone: it leaves the list on every open page and this page shows the empty thread, which offers
+  // it back. A closed thread read by its link says so and reopens from its header. The service lists no closed page
+  // threads (`threads.list` answers `resolved=0` alone), so the panel has no closed list.
+  for (const width of [1440,390]) await test("a_thread_is_closed_from_its_header_and_reopened_"+width,async()=>{
+    const thread=make("Close fixture "+width+" "+Date.now());
+    const {context,page}=await openPage("#/threads?thread="+thread.id,{signedIn:true});
+    const other=await context.newPage();
+    try {
+      await page.setViewportSize({width,height:844});await other.setViewportSize({width:1440,height:900});
+      await page.reload();
+      await other.goto(page.url().split("#")[0]+"#/threads");
+      const directory=page.locator("[data-surface=threads-page]"), conversation=page.locator("[data-thread-conversation]");
+      const row=(p)=>p.locator(`[data-surface=threads-page] [data-thread-id="${thread.id}"]`);
+      await conversation.locator("article").getByText(thread.text,{exact:true}).waitFor();
+      await row(other).waitFor();
+      const close=conversation.getByRole("button",{name:"Close thread"});
+      await close.waitFor();
+      const box=await close.boundingBox(), head=await conversation.locator("header").boundingBox();
+      assert(box.height>=(width<=760?44:36)-0.5 && box.x+box.width<=head.x+head.width+0.5,"the close control is in the header, a full target: "+JSON.stringify({box,head}));
+      const fits=()=>page.evaluate(()=>{const p=document.querySelector("[data-surface=threads-page]");return {doc:document.documentElement.scrollWidth-innerWidth,page:p.scrollWidth-p.clientWidth};});
+      let wide=await fits();assert(wide.doc<=0 && wide.page<=0,"nothing scrolls sideways: "+JSON.stringify(wide));
+      if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-close-control-"+width+".png"});
+      await close.click();
+      await conversation.locator("[data-new-thread]").waitFor();
+      assert(!new URL(page.url()).hash.includes("?"),"the empty thread takes its place: "+page.url());
+      assert(sy("threads","get","--id",thread.id).find(e=>e.thread).thread.resolved===true,"the service holds it closed");
+      await row(other).waitFor({state:"detached"});
+      if(width<=760)await conversation.getByRole("button",{name:"Show conversations"}).click();
+      await row(page).waitFor({state:"detached"});
+      if(width<=760){await directory.getByRole("button",{name:"Close conversations"}).click({position:{x:width-20,y:300}});await eventually("the drawer closes",async()=>await directory.getAttribute("data-panel")==="closed");}
+      const notice=conversation.locator("[data-closed-notice]");
+      assert((await notice.innerText()).includes(thread.text),"the empty thread says which thread was closed");
+      if(process.env.SHOTS_DIR){await page.waitForTimeout(800);}if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-closed-notice-"+width+".png"});
+      // Its link reads it as closed, with Reopen in the header and no field to answer it.
+      await page.goto(page.url().split("#")[0]+"#/threads?thread="+thread.id);
+      await conversation.locator("article").getByText(thread.text,{exact:true}).waitFor();
+      await conversation.locator("[data-thread-closed]").waitFor();
+      assert(await conversation.getByRole("textbox",{name:"Reply"}).count()===0,"a closed thread has no field");
+      const reopen=conversation.getByRole("button",{name:"Reopen"});
+      const rb=await reopen.boundingBox();assert(rb.height>=(width<=760?44:36)-0.5,"Reopen is a full target: "+JSON.stringify(rb));
+      if(process.env.SHOTS_DIR){await page.waitForTimeout(800);}if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-closed-thread-"+width+".png"});
+      await reopen.click();
+      await conversation.getByRole("textbox",{name:"Reply"}).waitFor();
+      await row(other).waitFor();
+      assert(sy("threads","get","--id",thread.id).find(e=>e.thread).thread.resolved===false,"the service holds it open again");
+      // Closed again, the empty thread's Reopen brings it straight back, open.
+      await conversation.getByRole("button",{name:"Close thread"}).click();
+      await row(other).waitFor({state:"detached"});
+      await conversation.locator("[data-closed-notice]").getByRole("button",{name:"Reopen"}).click();
+      await conversation.locator("article").getByText(thread.text,{exact:true}).waitFor();
+      await conversation.getByRole("textbox",{name:"Reply"}).waitFor();
+      assert(new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("thread")===thread.id,"reopened, it is the open thread again");
+      await row(other).waitFor();
+      wide=await fits();assert(wide.doc<=0 && wide.page<=0,"nothing scrolls sideways after: "+JSON.stringify(wide));
+      assert(await page.locator("[data-failure]").count()===0,"the page raised no fault");
+    } finally {
+      sy("threads","resolve","--id",thread.id);
+      await context.close();
+    }
+  });
+  // APP-154: a note's passage thread and a canvas comment close from the same header, each as its kind keeps it
+  // (`notes.resolve`; `menger.resolved.<pin>` and its marking through `threads.canvas`), and reopen.
+  await test("a_note_thread_and_a_canvas_comment_close_from_the_header",async()=>{
+    const note=sy("notes","create","--title","Close kinds fixture","--body","A note with a passage and a canvas.").find(e=>e.note).note.id;
+    const pin="close-kinds", mark="close-kinds-ink";
+    const canvasPatch=(value)=>{const file=path.join(server.work,"threads-close-kinds.json");fs.writeFileSync(file,JSON.stringify(value));sy("threads","canvas","--id",note,"--patch","@"+file);};
+    sy("notes","props","--id",note,"--patch",JSON.stringify({"menger.canvas":{frames:[]}}));
+    canvasPatch({["menger.ink."+mark]:{points:[[1,1],[2,2]]},["menger.comment."+pin]:{x:40,y:40,mark,text:"Close kinds: the canvas comment",by:"Reviewer",at:Date.now()}});
+    const passage=sy("notes","ask","--id",note,"--from","0","--to","6","--text","Close kinds: the passage thread?").find(e=>e.thread).thread.thread;
+    const {context,page}=await openPage("#/threads",{signedIn:true});
+    try {
+      await page.setViewportSize({width:1440,height:900});
+      const directory=page.locator("[data-surface=threads-page]"), conversation=page.locator("[data-thread-conversation]");
+      const props=()=>sy("notes","slot","--id",note).find(e=>e.slot).slot.props;
+      for (const [text,closed] of [["Close kinds: the passage thread?",()=>!!sy("notes","threads","--id",note).find(e=>e.thread?.thread===passage).thread.resolved],
+                                   ["Close kinds: the canvas comment",()=>!!props()["menger.resolved."+pin] && !!props()["menger.resolved."+mark]]]) {
+        const row=directory.getByRole("link",{name:new RegExp(text.replace(/[?:]/g,"."))});
+        await row.click();
+        await conversation.locator("article").getByText(text,{exact:true}).waitFor();
+        await conversation.getByRole("button",{name:"Close thread"}).click();
+        await conversation.locator("[data-new-thread]").waitFor();
+        await row.waitFor({state:"detached"});
+        assert(closed()===true,"the service holds it closed: "+text);
+        await conversation.locator("[data-closed-notice]").getByRole("button",{name:"Reopen"}).click();
+        await conversation.getByRole("textbox",{name:"Reply"}).waitFor();
+        await row.waitFor();
+        assert(closed()===false,"reopened: "+text);
+      }
+      assert(await page.locator("[data-failure]").count()===0,"the page raised no fault");
+    } finally {
+      sy("notes","delete","--id",note);
+      await context.close();
+    }
+  });
   // The owner, 2026-12-09 (APP-151): "comments still slide around the threads page. they don't stay pinned to
   // where they were left". A mark is on the row it was left on, wherever that row is drawn and however wide the
   // window is; a row that is not drawn has no mark; a comment kept on the page's whole section is still drawn.
