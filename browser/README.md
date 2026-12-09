@@ -67,7 +67,7 @@ MENGER_BROWSER_ORIGIN=http://127.0.0.1:4456 \
   target/debug/menger start
 ```
 
-Open that origin and choose **Browser in browser → Add element → Open browser** in a note
+Open that origin and choose **Wasm browser → Add element → Open browser** in a note
 canvas. In Firefox, `localhost` refers to the guest. The standard worker forwards
 only configured public HTTPS destinations.
 
@@ -84,7 +84,7 @@ directly. The address field represents the URL the reader supplied. The parent
 cannot read subsequent cross-origin navigation. A dedicated embed document
 keeps the app shell's frame policy intact.
 
-**Browser in browser** opens interactive Firefox through the configured
+**Wasm browser** opens interactive Firefox through the configured
 Firecracker worker. A closed item uses no guest. On touch devices,
 **Keyboard** lets the user compose text with the device keyboard and send it to
 the focused field in Firefox. **Enter** sends the Enter key into the guest.

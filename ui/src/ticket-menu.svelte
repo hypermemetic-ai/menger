@@ -60,7 +60,7 @@
 <script module>
   export const uses = ["tickets.get", "tickets.may", "auth.requires", "auth.whoami",
     "tickets.set_status", "tickets.set_kind", "tickets.label", "tickets.archive", "tickets.restore",
-    "ui.slots.list", "ui.slots.clear", "ui.history", "threads.create", "media.put", "media.attach"];
+    "ui.components", "ui.versions", "ui.slots.list", "ui.slots.clear", "ui.history", "threads.create", "media.put", "media.attach"];
 
   /** The statuses a ticket is set to (set_status's values; a doc's `Doc` is never set). No shared list
    *  is exported in ui/src: ticket-actions, ticket-head and bulk-bar keep their own. */
@@ -319,6 +319,20 @@
     }
   }
 
+  function placementAt(el, win, x, y) {
+    for (let target = el; target; ) {
+      const surface = target.closest('[data-canvas-view], [data-surface="editor-body"][data-kind="note"]');
+      const owner = target.ownerDocument.defaultView;
+      if (surface) {
+        const point = inTop(win, x, y, owner);
+        const detail = { clientX: point.x, clientY: point.y };
+        surface.dispatchEvent(new owner.CustomEvent("menger:place-component", { detail }));
+        if (detail.place) return detail.place;
+      }
+      if (owner === window) break;
+      target = owner.frameElement;
+    }
+  }
   /** A right click on a canvas page's cover (live-canvas's "click to use") is on the page beneath it:
    *  the element there, in the frame's own document, with its window. */
   function through(el, x, y) {
@@ -338,6 +352,7 @@
 </script>
 
 <script>
+  import {componentCatalogue} from "./page-components.svelte";
   import {threadPage,canvasKey} from "./comment-pin.svelte";
   import PageMarks,{pageAnchor,watchMarkPreference,setMarkPreference,PHONE} from "./page-comment-marks.svelte";
   import {commentUploads, appendFile} from "./comment-files.svelte";
@@ -476,6 +491,51 @@
     box.style.top = p.y + (at.y - r.top) + "px";
   }
 
+  let componentQuery = $state("");
+  let choices = $state.raw([]);
+  let choiceMessage = $state("");
+  let placing = $state(false);
+  let searchBox;
+  const matches = $derived(choices.filter(r => (r.name+" "+r.origin).toLowerCase().includes(componentQuery.trim().toLowerCase())));
+  async function chooseComponent() {
+    const current = seq;
+    group = "components";
+    componentQuery = "";
+    choices = [];
+    placing = false;
+    choiceMessage = "Loading components…";
+    await tick();
+    place();
+    searchBox?.focus();
+    try {
+      const catalogue = await componentCatalogue(b);
+      if (current !== seq) return;
+      const byVersion = new Map();
+      for (const row of catalogue) {
+        const key = row.name + "@" + row.version;
+        if (!byVersion.has(key)) byVersion.set(key, row);
+      }
+      choices = [...byVersion.values()].sort((a,b) => a.name.localeCompare(b.name));
+      choiceMessage = "";
+    } catch (e) {
+      if (current === seq) choiceMessage = e.message || "Could not load components.";
+    }
+    await tick();
+    place();
+  }
+  async function insertChoice(row) {
+    if (!row || placing) return;
+    const current = seq;
+    placing = true;
+    try {
+      await at.placeComponent(row);
+      if (seq === current) close(false);
+    } catch (e) {
+      if (seq === current) choiceMessage = e.message || "Could not place this component.";
+    } finally {
+      if (seq === current) placing = false;
+    }
+  }
   function close(refocus) {
     if (!at) return;
     seq++;
@@ -531,7 +591,8 @@
     const handler=e.mengerClaim || (alreadyHandled ? "previous handler" : "Menger");
     record(handler);
     const sourceNote=e.framePin && from.closest('[data-fill-component="live-canvas"]')?.closest("[data-note]")?.dataset.note;
-    const threadHref=sourceNote ? threadPage(canvasKey(sourceNote,e.framePin)) : null;
+    // A thread says its own link (`data-menu-thread`: a row of Threads, an open conversation, a comment's window).
+    const threadHref=sourceNote ? threadPage(canvasKey(sourceNote,e.framePin)) : from.closest?.("[data-menu-thread]")?.getAttribute("data-menu-thread") || null;
     let hasPassage=false;
     for(const group of offered) group.items=group.items.filter(it=>{
       if(it.id!=="comment" && !/^(add |leave )?comment(?:…|\.\.\.)?$/i.test(it.label)) return true;
@@ -544,7 +605,7 @@
     const comment = { canvas, hasPassage, noteId, hash: win.location.hash || "#/", files:[],
       anchor: pageAnchor(from,win,cx,cy), saved:null };
     show({ x, y, keyboard:keyboard || !!e.frameKeyboard, handler, frameName, threadHref, win: win === window ? null : win, ref: tk?.ref ?? null, section: section ? { layout: section.layout, slot: section.slot, el: section.el } : null,
-           page: { field: !!spot.field, text: !!spot.text, link: tk ? null : spot.link, image: spot.image, extra: offered, comment } });
+           placeComponent: placementAt(from, win, cx, cy), page: { field: !!spot.field, text: !!spot.text, link: tk ? null : spot.link, image: spot.image, extra: offered, comment } });
   }
 
   // ── What any spot offers ────────────────────────────────────────────────────────────────────
@@ -754,7 +815,7 @@
   }
 
   // The keys, the menu's alone while it is open.
-  const items = () => [...(box?.querySelectorAll("[role^=menuitem]:not([disabled]), input[data-label-add]") ?? [])];
+  const items = () => [...(box?.querySelectorAll("[role^=menuitem]:not([disabled]), input[data-label-add], input[type=search]") ?? [])];
   function step(d) {
     const all = items();
     if (!all.length) return;
@@ -889,7 +950,22 @@
   <div class="ticket-menu" data-surface="ticket-menu" data-ticket-menu data-menu-handler={at.handler} data-menu-frame={at.frameName || undefined} data-for={id ?? undefined} data-keyboard={at.keyboard ? "" : undefined}
        data-sheet-open={sheet != null ? "" : undefined} role="menu" aria-label={id ? `${id}'s menu` : at.section ? "the section's menu" : "the page's menu"}
        popover={sheet == null ? "manual" : undefined} bind:this={box}>
-    {#if at.threadHref}<a class="tm-item" role="menuitem" href={at.threadHref} onclick={()=>close(false)}>Open in Threads</a>{/if}
+    {#if at.placeComponent}
+      <button type="button" role="menuitem" class="tm-item" data-menu-item="add-component" aria-expanded={group === "components"} onclick={chooseComponent}>Add component…</button>
+      {#if group === "components"}
+        <div class="tm-components">
+          <input type="search" bind:this={searchBox} bind:value={componentQuery} aria-label="Search components" placeholder="Search components" onkeydown={e => { if(e.key === "Enter"){e.preventDefault();insertChoice(matches[0]);} }}/>
+          {#if choiceMessage}<p role="status">{choiceMessage}</p>{:else if !matches.length}<p role="status">No matching components</p>{/if}
+          <div class="tm-results">
+            {#each matches as row (row.name + "@" + row.version)}
+              <button class="tm-item" role="menuitem" type="button" disabled={placing} onclick={() => insertChoice(row)}>{row.name}<small>{row.origin}</small></button>
+            {/each}
+          </div>
+        </div>
+      {/if}
+    {/if}
+    {#if at.threadHref}<a class="tm-item" role="menuitem" href={at.threadHref} onclick={()=>close(false)}>Open in Threads</a>
+      <button type="button" class="tm-item" role="menuitem" data-menu-item="copy-thread-link" onclick={() => copy(new URL(at.threadHref, (spot?.win ?? window).location.href).href, "thread's link")}>Copy thread link</button>{/if}
     {#if at.handler && at.handler!=="Menger"}<small class="tm-origin">Handled by {at.handler}</small>{/if}
     {#each at.page?.extra ?? [] as g, gi (gi)}
       <div class="tm-grp" role="group" aria-label={g.label} data-menu-part="passage">
@@ -1023,6 +1099,12 @@
 {/if}
 
 <style>
+  .tm-components { padding:.25rem .4rem; }
+  .tm-components input { width:100%; box-sizing:border-box; padding:.4rem; color:var(--ink); background:var(--bg); border:1px solid var(--line); }
+  .tm-components p,.tm-results small { color:var(--muted); }
+  .tm-results { max-height:min(14rem,35dvh); overflow:auto; }
+  .tm-results button { display:flex; flex-direction:column; align-items:start; overflow-wrap:anywhere; }
+
   .ticket-menu { position: fixed; inset: auto; margin: 0; z-index: 60; box-sizing: border-box; display: flex; flex-direction: column; min-width: min(220px, calc(100vw - 8px)); max-width: min(340px, calc(100vw - 8px)); max-height: calc(100vh - 8px); overflow-y: auto; padding: 4px; color: var(--ink); background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 18px var(--shadow); font-size: 13px; }
   .ticket-menu[data-sheet-open] { position: relative; }
   .tm-head { display: flex; gap: 8px; align-items: baseline; min-width: 0; padding: 4px 8px 6px; font-size: 13px; color: var(--muted); }

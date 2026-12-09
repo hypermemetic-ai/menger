@@ -8,9 +8,10 @@
      Cmd or Alt with Enter makes a new line; an IME's Enter commits its text. -->
 <script module>
   export const uses = [];
-  // What `joinDraft` writes around a link and nothing more: the blank line before it, and the one newline that ends
-  // the draft. The newline after a link that another link follows is that link's own blank line, left for it — taken
-  // here, the second link kept half of its separator and every letter typed after two attachments began a new line.
+  // A link with the blank line before it, and the one newline that ends the draft after it. The newline
+  // after a link is left where another follows: it is half of that link's blank line, and taking it here
+  // left the other half in the words, a new line typed for every letter once two files were attached
+  // (the owner, 2026-12-09, thread bdk5yypv: "the height is increasing with each letter").
   const LINK = /(?:\n\n)?(!?)\[([^\]\n]*)\]\(media:([0-9a-f]{64})\)(?:\n(?!\n))?/g;
   /** A draft as the field shows it: its words, and its attachments' links in order. */
   export function splitDraft(value) {
@@ -89,11 +90,11 @@
 <style>
   .composer { box-sizing:border-box; white-space:normal; display:grid; gap:6px; width:100%; min-width:0; max-width:100%; margin:0; font:inherit; color:var(--ink); }
   /* The pill: a round + at its start, the words, a round send at its end (the owner's reference, note thread b8hqasyz). */
-  .entry { box-sizing:border-box; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:end; gap:8px; padding:5px; min-width:0; border:1px solid var(--line); border-radius:27px; background:var(--card); box-shadow:inset 0 0 0 1px var(--hover); transition:border-color var(--motion-fast) var(--ease); }
+  .entry { box-sizing:border-box; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:end; gap:8px; --round:34px; --pad:5px; padding:var(--pad); min-width:0; border:1px solid var(--line); border-radius:calc(var(--round) / 2 + var(--pad) + 1px); background:var(--card); box-shadow:inset 0 0 0 1px var(--hover); transition:border-color var(--motion-fast) var(--ease); }
   .entry:focus-within, .entry:global([data-sheet~=focus]) { border-color:var(--focus); }
   textarea { box-sizing:border-box; align-self:center; display:block; width:100%; min-width:0; min-height:24px; max-height:min(9em,25dvh); field-sizing:content; overflow:auto; overflow-wrap:anywhere; word-break:break-word; white-space:pre-wrap; resize:none; padding:4px 2px; font:inherit; line-height:1.45; color:var(--ink); background:transparent; border:0; outline:0; }
   textarea::placeholder { color:var(--muted); }
-  .entry :global(.file),.post { box-sizing:border-box; display:grid; place-items:center; width:34px; height:34px; padding:0; background:var(--hover); color:var(--ink); border:0; border-radius:50%; font-size:20px; line-height:1; }
+  .entry :global(.file),.post { box-sizing:border-box; display:grid; place-items:center; flex:none; width:var(--round); height:var(--round); min-width:var(--round); padding:0; background:var(--hover); color:var(--ink); border:0; border-radius:50%; font-size:20px; line-height:1; }
   .post { background:var(--ink); color:var(--bg); cursor:pointer; }
   .post svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .post:disabled, .post:global([data-sheet~=disabled]) { color:var(--muted); background:var(--hover); cursor:default; }
@@ -108,9 +109,9 @@
   small { color:var(--muted); overflow-wrap:anywhere; }
   small[role=alert] { color:var(--warn); }
   @media (min-width:761px) {
-    .entry.roomy { padding:7px; }
+    .entry.roomy { --pad:7px; }
     .roomy textarea { min-height:30px; }
   }
-  @media (pointer:coarse),(max-width:760px) { textarea { font-size:16px; } .entry :global(.file),.post { width:44px; height:44px; } .drop { width:28px; height:28px; } }
+  @media (pointer:coarse),(max-width:760px) { textarea { font-size:16px; } .entry { --round:44px; } .drop { width:28px; height:28px; } }
   @media (prefers-reduced-motion:reduce) { .entry { transition:none; } }
 </style>

@@ -188,7 +188,8 @@
   import NoteDiscussionIndex from "plexus-ui:note-discussion-index";
   import CommentPin from "plexus-ui:comment-pin";
   import IframeBrowser from "plexus-ui:iframe-browser";
-  import BrowserInBrowser from "plexus-ui:browser-in-browser";
+  import LegacyBrowser from "plexus-ui:browser-in-browser";
+  import WasmBrowser from "plexus-ui:wasm-browser";
   import BrowserSession from "plexus-ui:browser-session";
   import CanvasContent from "plexus-ui:canvas-content";
   import CommentSource from "plexus-ui:comment-source";
@@ -556,7 +557,8 @@
       ["note-discussion-index", NoteDiscussionIndex, F, [], {}],
       ["comment-pin", CommentPin, F, [], {}],
       ["iframe-browser", IframeBrowser, () => ({src:"https://example.org"}), ["focus","disabled"], {}, true],
-      ["browser-in-browser", BrowserInBrowser, F, ["focus","disabled"], {}, true],
+      ["wasm-browser", WasmBrowser, F, ["focus","disabled"], {}, true],
+      ["browser-in-browser", LegacyBrowser, F, ["focus","disabled"], {}, true],
       ["browser-session", BrowserSession, F, ["focus"], {}, true],
       ["canvas-content", CanvasContent, () => ({ content: { kind: "html", html: "<p>A canvas element</p>" } }), [], {}, true],
       ["comment-source", CommentSource, () => ({ quote: "A selection from the page" }), [], {}, true],

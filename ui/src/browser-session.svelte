@@ -2,6 +2,6 @@
   export const uses = [];
 </script>
 <script>
-  import BrowserInBrowser from "./browser-in-browser.svelte";
+  import WasmBrowser from "./wasm-browser.svelte";
 </script>
-<BrowserInBrowser/>
+<WasmBrowser/>

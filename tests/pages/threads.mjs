@@ -37,6 +37,12 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       await page.reload();await pin.waitFor();
       assert(Math.abs(center(await box()).x-saved.x)<2,"the saved anchor survives reload");
       await pin.focus();await page.keyboard.press("Enter");await dialog.getByText(thread.text,{exact:true}).waitFor();
+      // The owner, 2026-12-09: "the comment thread right click should allow me to copy the thread link".
+      await context.grantPermissions(["clipboard-read","clipboard-write"]).catch(()=>{});
+      await dialog.locator("header strong").click({button:"right"});
+      await page.locator('[data-menu-item="copy-thread-link"]').click();
+      const copied=await page.evaluate(()=>navigator.clipboard.readText()).catch(()=>null);
+      assert(copied===null || copied===new URL("#/threads?"+new URLSearchParams({thread:thread.id}),page.url()).href,"the menu copies the thread's link: "+copied);
       await dialog.getByRole("link",{name:"Open in Threads"}).click();
       await page.locator("[data-thread-conversation] article").getByText(thread.text,{exact:true}).waitFor();
       assert(new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("thread")===thread.id,"the comment opens its own thread");
