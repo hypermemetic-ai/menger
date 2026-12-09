@@ -15,6 +15,17 @@
   let rect=$state(null), state=$state("Loading source…");
   function crop(frame,path) {
     let observer, resize, pending, target;
+    // Centre the element inside the framed page alone. scrollIntoView also scrolls every box of this page
+    // that holds the frame (the clip, the conversation, the page), which cut the crop and pushed the thread
+    // out of its own panel (thread bqpvd312); each of those is put back where it was.
+    function centre(el){
+      const held=[];
+      for(let n=frame.parentElement;n;n=n.parentElement)held.push([n,n.scrollLeft,n.scrollTop]);
+      const page=document.scrollingElement;
+      if(page && !held.some(([n])=>n===page))held.push([page,page.scrollLeft,page.scrollTop]);
+      el.scrollIntoView({block:"center",inline:"center"});
+      for(const [n,x,y] of held)if(n.scrollLeft!==x || n.scrollTop!==y){n.scrollLeft=x;n.scrollTop=y;}
+    }
     function stop(){observer?.disconnect();resize?.disconnect();cancelAnimationFrame(pending);}
     function load(){
       stop();target=null;rect=null;
@@ -25,7 +36,7 @@
         let el;
         try{el=doc.querySelector(path);}catch{}
         if(!el){rect=null;state="Source element unavailable";return;}
-        if(target!==el){resize.unobserve(target ?? frame);target=el;el.scrollIntoView({block:"center",inline:"center"});resize.observe(el);}
+        if(target!==el){resize.unobserve(target ?? frame);target=el;centre(el);resize.observe(el);}
         const r=el.getBoundingClientRect();
         if(!r.width || !r.height){rect=null;state="Source element unavailable";return;}
         const scale=Math.min(1,(frame.parentElement.parentElement.clientWidth || 320)/r.width,300/r.height);

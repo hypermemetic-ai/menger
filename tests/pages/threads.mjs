@@ -90,6 +90,7 @@ export default async ({ test, assert, eventually, sy, openPage }) => {
       assert(page.url().includes("#/threads?thread="+first.id),"opens within Threads");
       for (const width of [1440,390]) {
         await page.setViewportSize({width,height:844});
+        if(process.env.SHOTS_DIR){await page.waitForTimeout(1200);await page.screenshot({path:process.env.SHOTS_DIR+"/threads-page-"+width+".png"});}
         const dock=await conversation.evaluate(async el=>{
           const form=el.querySelector("form"), pane=el.querySelector(".scroll");
           const gap=()=>el.closest(".workspace").getBoundingClientRect().bottom-form.getBoundingClientRect().bottom;
@@ -189,5 +190,54 @@ export default async ({ test, assert, eventually, sy, openPage }) => {
       sy("notes","delete","--id",note);
       await context.close();
     }
+  });
+  // The owner, on page discussion qbd4fcw9 and bqpvd312 (2026-12-07): Enter sends and a modifier with Enter
+  // makes a new line, text wraps and never overflows, ticket names are links, and the panel keeps its head
+  // and its field in view while the source of the comment draws.
+  for (const width of [1280,390]) await test("page_discussion_sends_on_enter_wraps_and_links_tickets_"+width,async()=>{
+    const target=sy("tickets","create","--epic",width===390 ? "PILLPHONE" : "PILLDESK","--kind","scope","--title","A ticket a thread names")[0].ticket;
+    const long="x".repeat(240);
+    const thread=sy("threads","create","--anchor.route","#/board?discussion-check="+width,"--anchor.path",".board-head",
+      "--anchor.fx","0.5","--anchor.fy","0.5","--text","See "+target.id+" first. "+long).find(e=>e.thread).thread;
+    const {context,page}=await openPage(thread.anchor.route,{signedIn:true});
+    try {
+      await page.setViewportSize({width,height:844});
+      const pin=page.locator('[data-mark-id="'+thread.id+'"]'), dialog=page.locator("[data-page-thread]");
+      await pin.waitFor();await pin.click();
+      await dialog.locator("[data-comment-words]").first().waitFor();
+      await dialog.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+      const pill=dialog.locator('a.tpill[data-pill="'+target.id+'"]');
+      await eventually("the ticket named in the thread is a link to it",async()=>await pill.count()===1);
+      assert((await pill.getAttribute("href")).includes(target.id),"the pill links to the ticket");
+      const talk=dialog.locator("[data-thread-talk]"), field=dialog.getByRole("textbox",{name:"Reply"});
+      // The source preview draws in a frame of the page; it must not scroll the panel that holds it.
+      await eventually("the source drew",async()=>dialog.locator("[data-comment-source=element] iframe").evaluate(f=>!!f.contentDocument?.querySelector(".board-head")).catch(()=>false),15_000);
+      await page.waitForTimeout(400);
+      const fit=await dialog.evaluate(el=>{
+        const box=el.getBoundingClientRect(), head=el.querySelector("header").getBoundingClientRect(), talk=el.querySelector("[data-thread-talk]");
+        const foot=el.querySelector("footer").getBoundingClientRect();
+        return {head:head.top>=box.top-1 && head.bottom<=box.bottom, foot:foot.bottom<=box.bottom+1 && foot.top>=box.top,
+          panelScroll:el.scrollLeft+el.scrollTop, talkX:talk.scrollLeft, wide:talk.scrollWidth-talk.clientWidth,
+          words:[...el.querySelectorAll("[data-comment-words]")].every(w=>w.scrollWidth<=w.clientWidth+1)};
+      });
+      if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/discussion-"+width+".png"});
+      assert(fit.head && fit.foot && fit.panelScroll===0 && fit.talkX===0,"the head and the field stay in the panel, nothing scrolled it: "+JSON.stringify(fit));
+      assert(fit.wide<=1 && fit.words,"a long word wraps; nothing overflows the conversation: "+JSON.stringify(fit));
+      await field.click();
+      await field.pressSequentially("First line");
+      await field.press("Shift+Enter");
+      await field.pressSequentially("second");
+      await field.press("Control+Enter");
+      await field.pressSequentially("third");
+      assert(await field.inputValue()==="First line\nsecond\nthird","Shift+Enter and Ctrl+Enter make new lines");
+      assert(sy("threads","get","--id",thread.id).filter(e=>e.type==="message").length===0,"nothing is sent yet");
+      await field.press("Enter");
+      await eventually("Enter sends the reply",()=>sy("threads","get","--id",thread.id).some(e=>e.type==="message" && e.message.text==="First line\nsecond\nthird"));
+      await eventually("the field is cleared and the reply drawn",async()=>await field.inputValue()==="" && await dialog.locator("article").count()===2);
+      assert(await dialog.locator("article").last().locator("[data-comment-words]").evaluate(el=>el.getClientRects()[0] && el.offsetHeight>2.5*parseFloat(getComputedStyle(el).lineHeight)),"the reply keeps its three lines");
+      const fieldBox=await field.boundingBox(), box=await dialog.boundingBox();
+      assert(fieldBox.y+fieldBox.height<=box.y+box.height,"the field is inside the panel after sending");
+      if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/discussion-sent-"+width+".png"});
+    } finally {sy("threads","resolve","--id",thread.id);await context.close();}
   });
 };
