@@ -102,7 +102,7 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
         if(process.env.SHOTS_DIR){await page.waitForTimeout(1200);await page.screenshot({path:process.env.SHOTS_DIR+"/threads-page-"+width+".png"});}
         const dock=await conversation.evaluate(async el=>{
           const form=el.querySelector("form"), pane=el.querySelector(".scroll");
-          const gap=()=>el.closest(".workspace").getBoundingClientRect().bottom-form.getBoundingClientRect().bottom;
+          const gap=()=>el.closest(".threads-page").getBoundingClientRect().bottom-form.getBoundingClientRect().bottom;
           const before=gap(), filler=document.createElement("div");
           filler.style.minHeight="3000px";pane.querySelector(".transcript").append(filler);
           pane.scrollTop=700;
@@ -145,9 +145,11 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       await conversation.getByRole("button",{name:"Conversation details"}).click();
       const source=conversation.getByRole("link",{name:"Open original location"});
       assert(await source.getAttribute("href")==="#/board?directory=check&discussion="+first.id,"preserves the source anchor");
-      await conversation.getByRole("button",{name:"Back to Threads"}).click();
+      // There is no list to go back to (owner, 2026-12-09): on a phone the panel is one press away, over the thread.
+      assert(await directory.getAttribute("data-panel")==="closed","on a phone a chosen thread has the room");
+      await conversation.getByRole("button",{name:"Show conversations"}).click();
       await row(first.id).waitFor();
-      assert(await directory.getByRole("searchbox").inputValue()==="browser fixture","restores list search");
+      assert(await conversation.getByRole("textbox",{name:"Reply"}).isVisible(),"the thread stays under the panel");
       sy("threads","resolve","--id",first.id);
       await row(first.id).waitFor({state:"detached"});
     } finally {
@@ -174,23 +176,26 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       const icon=page.getByRole("navigation",{name:"Main",exact:true}).getByRole("link",{name:"Threads",exact:true});
       const search=directory.getByRole("searchbox"), draft=conversation.getByRole("textbox",{name:"Reply"});
       const route=page.url();
-      await eventually("desktop thread sidebar starts closed",async()=>await icon.getAttribute("aria-expanded")==="false" && !await search.isVisible());
+      // The panel is open beside the thread on a desktop (owner, 2026-12-09: "the side panel open"), and the
+      // sidebar's Threads closes and opens it.
+      await eventually("desktop thread panel starts open",async()=>await icon.getAttribute("aria-expanded")==="true" && await search.isVisible());
       await draft.fill("Passage reply");
       await icon.click();
-      await search.waitFor();
-      await icon.press("Enter");
       await search.waitFor({state:"hidden"});
-      assert(page.url()===route && await draft.inputValue()==="Passage reply","sidebar toggle preserves the open conversation and draft");
+      await icon.press("Enter");
+      await search.waitFor();
+      assert(page.url()===route && await draft.inputValue()==="Passage reply","panel toggle preserves the open conversation and draft");
+      // As the reader left it: closed, it stays closed through a reload of the thread's link.
+      await icon.click();
+      await search.waitFor({state:"hidden"});
       await page.reload();
       await conversation.locator("article").getByText("Native margin thread?",{exact:true}).waitFor();
-      await icon.click();
+      assert(!await search.isVisible() && await icon.getAttribute("aria-expanded")==="false","the closed panel is kept");
+      await conversation.getByRole("button",{name:"Show conversations"}).click();
       await search.waitFor();
-      await search.press("Escape");
-      await search.waitFor({state:"hidden"});
       await draft.fill("Passage reply");
       await conversation.getByRole("button",{name:"Send reply"}).click();
       await conversation.locator("article").getByText("Passage reply").waitFor();
-      await conversation.getByRole("button",{name:"Back to Threads"}).click();
       await nativeRow.waitFor();
       patch({[key]:{x:50,y:90,text:"Canvas thread directory fixture",by:"builder",at:Date.now()}});
       const row=directory.getByRole("link",{name:/Canvas thread directory fixture/});
@@ -206,7 +211,6 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       await conversation.locator("article").getByText("Canvas reply").waitFor();
       await conversation.getByRole("button",{name:"Conversation details"}).click();
       assert(await conversation.getByRole("link",{name:"Open original location"}).getAttribute("href")===href,"same canvas pin");
-      await conversation.getByRole("button",{name:"Back to Threads"}).click();
       await row.waitFor();
       patch({["menger.resolved."+pin]:{at:Date.now(),by:"builder"}});
       await row.waitFor({state:"detached"});
@@ -298,6 +302,82 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       await eventually("it is sent with its words first and its three pictures",()=>sy("threads","get","--id",thread.id).some(e=>e.type==="message" && e.message.text.startsWith("typed after three\n\n![") && (e.message.text.match(/\(media:/g)||[]).length===3));
     } finally {sy("threads","resolve","--id",thread.id);await context.close();}
   });
+  // The owner, 2026-12-09 (page discussion bdk5yypv on #/threads): "there should be no threads page; the page should
+  // open to an empty thread and the side panel open". On a desktop the panel is a column beside the thread; on a
+  // phone it is a drawer open over the empty thread, and a chosen thread has the window.
+  for (const width of [1440,390]) await test("threads_open_on_an_empty_thread_with_the_panel_open_"+width,async()=>{
+    const thread=make("Empty thread fixture "+width);
+    let begun;
+    const {context,page}=await openPage("#/threads",{signedIn:true});
+    try {
+      await page.setViewportSize({width,height:844});
+      await page.reload();
+      const directory=page.locator("[data-surface=threads-page]"), panel=directory.locator("[data-threads-panel]");
+      const conversation=page.locator("[data-thread-conversation]"), row=directory.locator(`[data-thread-id="${thread.id}"]`);
+      const field=conversation.getByRole("textbox",{name:"New thread"});
+      await row.waitFor();
+      await conversation.locator("[data-new-thread]").waitFor();
+      assert(await conversation.locator("article").count()===0,"the empty thread has nothing above its field");
+      assert(await field.count()===1,"its field is there to begin a thread");
+      assert(await directory.getAttribute("data-panel")==="open","the panel is open");
+      const fits=()=>page.evaluate(()=>{
+        const page=document.querySelector("[data-surface=threads-page]");
+        return {doc:document.documentElement.scrollWidth-innerWidth,page:page.scrollWidth-page.clientWidth};
+      });
+      let wide=await fits();
+      assert(wide.doc<=0 && wide.page<=0,"nothing scrolls sideways: "+JSON.stringify(wide));
+      const p=await panel.boundingBox(), c=await conversation.boundingBox();
+      if(width>760) assert(p.x>=0 && p.x+p.width<=c.x+1 && c.width>600,"the panel is a column beside the thread: "+JSON.stringify({p,c}));
+      else assert(p.x>=-1 && p.width<width && await directory.getByRole("button",{name:"Close conversations"}).count()===1,"the panel is a drawer over the thread: "+JSON.stringify(p));
+      if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-empty-"+width+".png"});
+      // Choosing a thread opens it; on a phone the drawer gives it the window.
+      await row.locator("a").click();
+      await conversation.locator("article").getByText(thread.text,{exact:true}).waitFor();
+      assert(new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("thread")===thread.id,"the address names the thread");
+      assert(await directory.getAttribute("data-panel")===(width>760?"open":"closed"),"the panel after a choice");
+      // Nothing sits under the bottom navigation.
+      const bar=await page.locator("[data-surface=app-top]").boundingBox(), send=await conversation.getByRole("button",{name:"Send reply"}).boundingBox();
+      const frame=await directory.boundingBox();
+      if(width<=760)assert(frame.y+frame.height<=bar.y+1 && send.y+send.height<=bar.y,"the thread ends above the bottom bar: "+JSON.stringify({frame,send,bar}));
+      if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-chosen-"+width+".png"});
+      // A link to it opens it, the panel as a reader would have it.
+      const deep=await context.newPage();
+      await deep.setViewportSize({width,height:844});
+      await deep.goto(page.url());
+      await deep.locator("[data-thread-conversation] article").getByText(thread.text,{exact:true}).waitFor();
+      assert(await deep.locator("[data-surface=threads-page]").getAttribute("data-panel")===(width>760?"open":"closed"),"a thread's link keeps the panel");
+      await deep.close();
+      // The empty thread again (the panel's New thread), and its first message begins a thread.
+      if(width<=760)await conversation.getByRole("button",{name:"Show conversations"}).click();
+      await panel.getByRole("link",{name:"New thread"}).click();
+      await conversation.locator("[data-new-thread]").waitFor();
+      assert(!new URL(page.url()).hash.includes("?"),"the empty thread is #/threads itself: "+page.url());
+      if(width<=760){
+        assert(await directory.getAttribute("data-panel")==="closed","on a phone New thread gives the field the window");
+      }
+      await field.fill("A thread begun on Threads "+width);
+      await field.press("Enter");
+      await conversation.locator("article").getByText("A thread begun on Threads "+width,{exact:true}).waitFor();
+      begun=new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("thread");
+      assert(begun,"the address names the new thread: "+page.url());
+      const made=sy("threads","get","--id",begun).find(e=>e.thread).thread;
+      assert(made.anchor.route==="#/threads" && made.text==="A thread begun on Threads "+width,"a page discussion on Threads itself: "+JSON.stringify(made));
+      if(width<=760)await conversation.getByRole("button",{name:"Show conversations"}).click();
+      await directory.locator(`[data-thread-id="${begun}"]`).waitFor();
+      if(width<=760){await directory.getByRole("button",{name:"Close conversations"}).click({position:{x:width-20,y:300}});await eventually("the drawer closes",async()=>await directory.getAttribute("data-panel")==="closed");}
+      assert(await conversation.getByRole("textbox",{name:"Reply"}).count()===1,"it is answered as any thread");
+      await conversation.getByRole("button",{name:"Conversation details"}).click();
+      assert(await conversation.getByRole("link",{name:"Open original location"}).count()===0,"it has no other place to link to");
+      assert(await page.locator(`[data-mark-id="${begun}"]`).count()===0,"no pin is put on the page");
+      wide=await fits();
+      assert(wide.doc<=0 && wide.page<=0,"nothing scrolls sideways after: "+JSON.stringify(wide));
+      if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-begun-"+width+".png"});
+    } finally {
+      sy("threads","resolve","--id",thread.id);
+      if(begun)sy("threads","resolve","--id",begun);
+      await context.close();
+    }
+  });
   // The owner, 2026-12-08 (canvas chat ff5b9bdb on note 540tjd3a): "threads should be organized by last response,
   // and should have a marker when there is a message the user hasn't read". Ordered by each conversation's newest
   // message; unread is kept per browser and principal, from the first time Threads is opened there.
@@ -341,7 +421,6 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       // Opening one reads it; the other stays unread, through a reload.
       await directory.locator(`li[data-thread-id="${cid}"] a`).click();
       await page.locator("[data-thread-conversation] article").getByText("Order fixture: a canvas answer").waitFor();
-      await page.getByRole("button",{name:"Back to Threads"}).click();
       await directory.locator(`li[data-thread-id="${cid}"]`).waitFor();
       assert(await unread(cid).count()===0 && await unread(older.id).count()===1,"opened is read; the other is still unread");
       await page.reload();
@@ -355,7 +434,6 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       await conversation.getByRole("textbox",{name:"Reply"}).fill("Order fixture: my own answer");
       await conversation.getByRole("textbox",{name:"Reply"}).press("Enter");
       await conversation.locator("article").getByText("Order fixture: my own answer").waitFor();
-      await conversation.getByRole("button",{name:"Back to Threads"}).click();
       await eventually("my answer puts it first, unmarked",async()=>(await ids())[0]===older.id && await unread(older.id).count()===0);
       const stored=await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith("menger.threads.seen.")));
       assert(stored.length===1,"read state is kept per principal in this browser: "+JSON.stringify(stored));

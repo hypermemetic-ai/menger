@@ -3,7 +3,12 @@
 <script module>
   import {passageKey,canvasKey} from "./comment-pin.svelte";
   export const uses = ["notes.list", "notes.watch", "notes.threads", "notes.slot", "notes.get"];
+  /** Where a thread begun on Threads' empty thread is anchored: Threads itself, at a mark nothing draws (so no pin
+   *  is placed on the page). Its link is its own place in Threads. */
+  export const DIRECT = { route: "#/threads", path: "[data-direct-thread]", fx: 0, fy: 0 };
+  export const isDirect = (anchor) => !!anchor && anchor.route?.split("?")[0] === DIRECT.route && anchor.path === DIRECT.path;
   export function discussionHref(thread) {
+    if (isDirect(thread.anchor)) return DIRECT.route + "?" + new URLSearchParams({ thread: thread.id });
     let route = thread.anchor.route;
     const i = route.indexOf("?");
     if (i >= 0) {
