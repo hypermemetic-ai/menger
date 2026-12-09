@@ -208,7 +208,17 @@
   import { authorChanged } from "./tag-components.svelte";
   import { tagSpans, wroteOwn, isOwn } from "./tag-source.svelte";
 
-  let { id, sheet = null, kind = "ticket", head = true } = $props();
+  let { id, sheet = null, kind = "ticket", head = true, given = null } = $props();
+  // The owner, 2026-12-09 (thread bdk5yypv: the shared page "should be EXACTLY the same" as the notes page): `given`
+  // is a shared note as a visitor reads it, JSON text `{ title, body, files }` from its public address (shared-thing,
+  // through editor-screen). Then this is the same surface read-only: the note's CRDT made here from the body and
+  // never sent, CodeMirror not editable, every block drawn; nothing asked or written (no `live`, no call, no keys,
+  // no margin, no line of state, no right-click actions), a file of the body read from what `files` lists.
+  // Whether it is given is fixed at mount; its words follow the mark's attribute.
+  const visiting = untrack(() => given != null);
+  const seen = $derived(visiting && given ? JSON.parse(given) : null);
+  /** A visitor's files: `media.info` of what the shared note lists, nothing else (as shared-thing answers its slot). */
+  const visitorFiles = { call: async (method, p) => ({ events: method === "media.info" && seen?.files?.[p?.hash] ? [seen.files[p.hash]] : [] }) };
   // EDITOR-24: on a page whose head has the title (page-ticket), the body alone.
   const bare = $derived(head === false || head === "false");
   // The document this instance edits: fixed at mount (editor-screen keys the editor by it), so a
@@ -220,14 +230,14 @@
   const b = bus();
   // COMPS-2: the blocks it mounts draw their pages through the bus (page-frame), so they get its context.
   // EDITOR-20: every block drawn here gives its ticket ids as pills (ticket-pills), the blocks it mounts too.
-  providePills();
+  if (!visiting) providePills();
   // COMPS-16: the drawn blocks' tags are told what they sit in — this ticket or note, in the editor (a
   // tweet-writer here is drawn only: the caret's block is its source, and this editor saves the body).
   setContext("menger:body-of", () => ({ kind: isNote ? "note" : "ticket", id: doc_id, editor: true }));
   const contexts = getAllContexts();
   const PAUSE = 600;
 
-  const ticket = live({ snapshot: "tickets.get", params: () => ({ id: doc_id }), changes: "tickets.watch", key: "id", when: () => !isNote,
+  const ticket = live({ snapshot: "tickets.get", params: () => ({ id: doc_id }), changes: "tickets.watch", key: "id", when: () => !isNote && !visiting,
                         on: { amended: "upsert:ticket", status_changed: "upsert:ticket", kind_changed: "upsert:ticket", updated: "upsert:ticket",
                               labels_changed: "upsert:ticket", severity_changed: "upsert:ticket", frozen_changed: "upsert:ticket", hidden_changed: "upsert:ticket",
                               blockers_changed: "upsert:ticket", unlocks_changed: "upsert:ticket", unlocks_removed: "upsert:ticket", parent_changed: "upsert:ticket",
@@ -238,23 +248,36 @@
   // ── V2-29: a note — its title and who wrote it (`notes.get`, renames and the delete on its watch),
   // its CRDT's sync (`notes.state`, then each other hand's update), and who is here ──────────────
   const SESSION = "s-" + Math.random().toString(36).slice(2, 10);
-  const meta = live({ snapshot: "notes.get", params: () => ({ id: doc_id }), changes: "notes.watch", changes_params: () => ({ id: doc_id }), key: "id", when: () => isNote,
+  const meta = live({ snapshot: "notes.get", params: () => ({ id: doc_id }), changes: "notes.watch", changes_params: () => ({ id: doc_id }), key: "id", when: () => isNote && !visiting,
                       on: { renamed: "upsert:note", deleted: "upsert:." } });
-  const sync = live({ snapshot: "notes.state", params: () => ({ id: doc_id }), changes: "notes.watch", changes_params: () => ({ id: doc_id, session: SESSION }), key: "id", when: () => isNote,
+  const sync = live({ snapshot: "notes.state", params: () => ({ id: doc_id }), changes: "notes.watch", changes_params: () => ({ id: doc_id, session: SESSION }), key: "id", when: () => isNote && !visiting,
                       on: { updated: "upsert:.", squashed: "upsert:." } });
-  const here = live({ snapshot: "notes.present", params: () => ({ id: doc_id }), changes: "notes.watch", changes_params: () => ({ id: doc_id }), key: "session", when: () => isNote,
+  const here = live({ snapshot: "notes.present", params: () => ({ id: doc_id }), changes: "notes.watch", changes_params: () => ({ id: doc_id }), key: "session", when: () => isNote && !visiting,
                       on: { present: "upsert:present", left: "remove:session" } });
   const dk = $derived(meta.rows.find((r) => r.id === doc_id && r.title != null));
   // The document as the surface reads it, whichever store: its title, status and body (a note's body is its CRDT's).
-  const t = $derived(isNote ? (dk ? { id: dk.id, title: dk.title, status: null, body: null, kind: "note", by: dk.by } : undefined) : tk);
+  const t = $derived(visiting ? (seen ? { id: doc_id, title: seen.title, status: null, body: null, kind: "note", by: "" } : undefined) : isNote ? (dk ? { id: dk.id, title: dk.title, status: null, body: null, kind: "note", by: dk.by } : undefined) : tk);
   const present = $derived(isNote ? here.rows.filter((p) => p.session && p.name) : []);
 
   // The CRDT, the awareness of carets on it, and what this page has sent and heard.
   const ydoc = isNote ? new Y.Doc() : null;
   const ytext = ydoc?.getText("body") ?? null;
-  const aware = ydoc ? new Awareness(ydoc) : null;
+  const aware = ydoc && !visiting ? new Awareness(ydoc) : null;
   const REMOTE = "remote";
-  let synced = $state(false);
+  let synced = $state(visiting);
+  // A visitor's copy: the body as the address answered it, each new answer laid over it as a remote change (never sent).
+  $effect(() => {
+    const body = visiting && ytext ? (seen?.body ?? "") : null;
+    if (body == null) return;
+    untrack(() => {
+      const now = ytext.toString();
+      if (now === body) return;
+      let a = 0, z = 0;
+      while (a < now.length && a < body.length && now[a] === body[a]) a++;
+      while (z < now.length - a && z < body.length - a && now[now.length - 1 - z] === body[body.length - 1 - z]) z++;
+      ydoc.transact(() => { ytext.delete(a, now.length - a - z); ytext.insert(a, body.slice(a, body.length - z)); }, REMOTE);
+    });
+  });
   // UI-20: past its skeleton (drawn, not found, or refused), it says `editor.drawn { id }` once —
   // sticky (FRAME-53), for the notes page's loading tile (editor-screen hears it).
   const skeleton = $derived(sheet === "loading" || (!t && (isNote ? meta.status === "pending" : ticket.status === "pending")) || (isNote && t && !synced));
@@ -516,7 +539,7 @@
       d.redraw = (w) => { shown = { body: w.text, piece: w.piece, defs: w.defs }; };
       d.view = mount(TicketView, { target: d, props: { get body() { return shown.body; }, get piece() { return shown.piece; }, get defs() { return shown.defs; }, block: true }, context: contexts });
       // EDITOR-10: a lone file or URL drawn as its kind — a player, a viewer, a card.
-      drawAll(d, b);
+      drawAll(d, visiting ? visitorFiles : b);
       // NOTES-11: a note's picture alone on its line, the line's words under it.
       if (isNote) picturesFirst(d);
       // NOTES-5: the marks it holds, underlined in the drawing (again once its pills and cards are drawn).
@@ -535,6 +558,7 @@
         const a = ev.target?.closest?.("a[href]");
         if (a && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); window.open(a.href, "_blank", "noopener"); return; }
         if (a?.classList.contains("tpill")) return; // EDITOR-23: a ticket pill is followed (the click below), the caret stays out
+        if (visiting) return; // a visitor reads: a press enters no block
         if (d.widget.hand) { accept(); }
         ev.preventDefault();
         enter(v, d, d.widget.text, ev);
@@ -1098,7 +1122,7 @@
     commands[`${mod}+shift+z`] = { to: () => undoKey(true), label: "redo", only: true };
   }
   commands["ctrl+y"] = { to: () => undoKey(true), label: "redo", only: true };
-  b.keys(commands);
+  if (!visiting) b.keys(commands);
   // A note's undo is its CRDT's (Yjs's UndoManager, y-codemirror.next's commands); a ticket's CodeMirror's history.
   const yUndo = yUndoManagerKeymap.find((k) => k.key === "Mod-z").run, yRedo = yUndoManagerKeymap.find((k) => k.key === "Mod-Shift-z").run;
   const undoHere = editorHere({ view: () => view, step: (redo) => { if (view) (isNote ? (redo ? yRedo : yUndo) : (redo ? cmRedo : cmUndo))(view); } });
@@ -1256,7 +1280,7 @@
   // two right click menus into one"). A passage's actions are not a menu of their own: the claim answers
   // them as a group, drawn first in that menu; one that needs typing (a summary, a comment) then opens its
   // field alone, where the right click was (note-fold-menu).
-  $effect(() => claimRightClick(foldSelection,"note editor"));
+  $effect(() => { if (!visiting) return claimRightClick(foldSelection,"note editor"); });
   function componentPlacement(node) {
     function offer(event) {
       if (!isNote || !view || !synced || replaying) return;
@@ -1402,7 +1426,7 @@
           focused,
           handed,
           drawn,
-          media.extension,
+          visiting ? [EditorView.editable.of(false), EditorState.readOnly.of(true)] : media.extension,
           look,
           placeholder("Write here — # a heading, - a list, **bold**; it saves as you type"),
           EditorView.updateListener.of((u) => {
@@ -1509,8 +1533,8 @@
   });
 </script>
 
-<PillTable/><section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isNote ? "note" : "ticket"} bind:this={wrap} use:componentPlacement use:markPreview={isNote ? { cards:placedCards, bus:b } : null} onmousedowncapture={isNote ? (ev) => markPressed(b, doc_id, ev) : undefined}>
-  <NoteFoldMenu bind:this={foldMenu}/>
+{#if !visiting}<PillTable/>{/if}<section class="editor-body" data-surface="editor-body" data-ticket={doc_id} data-kind={isNote ? "note" : "ticket"} bind:this={wrap} use:componentPlacement use:markPreview={isNote ? { cards:placedCards, bus:b } : null} onmousedowncapture={isNote ? (ev) => markPressed(b, doc_id, ev) : undefined}>
+  {#if !visiting}<NoteFoldMenu bind:this={foldMenu}/>{/if}
   {#if isNote && present.length}
     <p class="here" data-field="present" aria-label="who is here">
       {#each present as p (p.session)}<span class="who" data-present={p.session} data-me={p.session === SESSION ? "" : undefined} data-agent={p.agent ? "" : undefined}><i class="dot" style={`background-color: ${p.colour}`} aria-hidden="true"></i>{p.name}{p.session === SESSION ? " (you)" : ""}</span>{/each}
@@ -1530,9 +1554,9 @@
   {:else if !t}
     <p class="empty" data-empty data-not-found>No {isNote ? "note" : "ticket"} {doc_id} here{(isNote ? meta.message : ticket.message) ? ` — ${isNote ? meta.message : ticket.message}` : ""}.</p>
   {:else}
-    {#if bare}<TicketView edit={bodyMount}/>{:else}<TicketView status={t.status} edit={bodyMount} titleEdit={titleMount}/>{/if}
+    {#if bare}<TicketView edit={bodyMount}/>{:else if visiting}<TicketView title={t.title} edit={bodyMount}/>{:else}<TicketView status={t.status} edit={bodyMount} titleEdit={titleMount}/>{/if}
   {/if}
-  {#if isNote && t && synced}<Margin id={doc_id} {ydoc} view={() => view} tick={marginTick}/>{/if}
+  {#if isNote && t && synced && !visiting}<Margin id={doc_id} {ydoc} view={() => view} tick={marginTick}/>{/if}
   {#if asking}
     <form class="ask" data-ask data-state="open" style={`top: ${asking.top}px`} onsubmit={(ev) => { ev.preventDefault(); sendAsk(); }}>
       <span class="where">{asking.a === asking.b ? `line ${asking.a}` : `lines ${asking.a}–${asking.b}`}</span>
@@ -1550,7 +1574,7 @@
       {:else}<span class="no" data-refused>{r.said}</span>{/if}
     </p>
   {/each}
-  {#if t}
+  {#if t && !visiting}
     <p class="state" data-field="write-state" data-state={state.kind} data-refused={state.kind === "refused" ? "" : undefined} data-hand={state.who ?? undefined}>
       {#if state.kind === "idle"}<span class="muted">saves as you type</span>{:else}{state.text}{/if}
       <button type="button" class="pick" data-action="ask-open" disabled={!hasSelection} onmousedown={(ev) => ev.preventDefault()} onclick={openAsk}>{isNote ? "ask" : "ask an agent"} <kbd>ctrl</kbd><kbd>enter</kbd></button>

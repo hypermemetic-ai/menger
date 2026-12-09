@@ -1,4 +1,8 @@
-<!-- The app and embedded views pass their route and destinations to the same navigation surface. -->
+<!-- The app and embedded views pass their route and destinations to the same navigation surface.
+     A shared thing's visitor (shared-thing; the owner, 2026-12-09: the shared page is the notes page, "only difference
+     is the side bar only has the open tab that we are in … and the ability to log in") passes `only`, the hrefs of the
+     places drawn (each as the app draws it; no search, no More, no tools), and `signin`, where a sign-in goes: one
+     more place, at the foot of the column and in the phone's bar. -->
 <script module>
   export const uses = [];
 </script>
@@ -6,12 +10,12 @@
   import { tick } from "svelte";
   let { route=$bindable("#/"), here="board", filter=null, pages=[], embedded=false,
     onnavigate, keys, thin=false, onfold, typing=false, tree=false, ontickets, onnotes, onthreads, threadsExpanded,
-    organization, tools, accessories, children }=$props();
+    organization, tools, accessories, children, only=null, signin=null }=$props();
   const uid=$props.id();
   const listId=$derived(embedded ? uid+"-pages" : "top-pages-list");
   const hash=$derived(route || "#/");
   const onTickets=$derived(/^#\/(board|f|ticket|t)\b/.test(hash));
-  const available=href=>!embedded || pages.some(p=>p.href===href);
+  const available=href=>only ? only.includes(href) : (!embedded || pages.some(p=>p.href===href));
   const plain=e=>!e.button && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
   let header=$state(), localThin=$state(false);
   const folded=$derived(onfold ? thin : localThin);
@@ -171,7 +175,8 @@
     {#if available("#/threads")}<a class="side-link" href="#/threads" aria-expanded={/^#\/threads\b/.test(hash) ? threadsExpanded : undefined} onclick={(e) => { if (/^#\/threads\b/.test(hash) && onthreads && threadsExpanded != null && plain(e)) { e.preventDefault(); onthreads(); } }} aria-current={/^#\/threads\b/.test(hash) ? "page" : undefined} title={folded ? "Threads" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v10H9l-5 4zM10 18h7l3 3v-5M8 9h8"/></svg><span>Threads</span></a>{/if}
     {#if available("#/search")}<a class="side-link" href="#/search" aria-current={hash === "#/search" || hash.startsWith("#/search") ? "page" : undefined} title={folded ? "Search" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5"/></svg><span>Search</span></a>{/if}
     {#if available("#/studio")}<a class="side-link" href="#/studio" aria-current={hash === "#/studio" || hash.startsWith("#/studio") ? "page" : undefined} title={folded ? "Studio" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z"/></svg><span>Studio</span></a>{/if}
-  <nav class="top-pages" aria-label="pages" data-pages>
+  {#if signin}<a class="side-link side-signin" href={signin} data-action="sign-in" title={folded ? "Sign in" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h5v16h-5M4 12h11M11 8l4 4-4 4"/></svg><span>Sign in</span></a>{/if}
+  {#if !only}<nav class="top-pages" aria-label="pages" data-pages>
     <button class="top-pages-toggle" type="button" bind:this={toggle} data-action="pages.open" aria-haspopup="listbox" aria-expanded={open ? "true" : "false"}
             title="Every page" onclick={() => (open ? hide(true) : show())} onkeydown={toggled}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h2v2H4zM11 11h2v2h-2zM18 11h2v2h-2z"/></svg><span class="top-pages-lbl">More</span><b class="sr" data-pages-here>{current}</b>
@@ -192,7 +197,7 @@
         </div>
       </div>
     {/if}
-  </nav>
+  </nav>{/if}
   </nav>
   <div class="side-tools">
   {@render tools?.(hide)}
@@ -227,6 +232,7 @@
   .side-main { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
   .side-link, .top-pages-toggle { position: relative; flex: none; display: flex; align-items: center; gap: 14px; height: 46px; padding: 0 0 0 25px; color: var(--muted); background: none; border: 0; text-align: left; transition: color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease); }
   .side-link[aria-current=page] { color: var(--ink); font-weight: 640; }
+  .side-signin { margin-top: auto; }
   .side-link,.brand { text-decoration:none; }
   .side-link:hover, .top-pages-toggle:hover, .side-link:global([data-sheet~=hover]), .top-pages-toggle:global([data-sheet~=hover]) { color: var(--ink); background: var(--hover); }
   .side-link span, .top-pages-lbl, .brand, .top-org, .top-search, .side-tools { transition: opacity var(--m-small) linear; }
@@ -284,6 +290,7 @@
     .side-link span, .top-pages-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .side-link[href="#/threads"], .side-link[href="#/search"], .side-link[href="#/studio"] { display: none; }
     .side-main { align-items:center; -webkit-tap-highlight-color:transparent; }
+    .side-signin { margin-top:0; }
     .side-link:active,.top-pages-toggle:active { transform:none; }
     .side-mark { pointer-events:none; left:0; top:2px; width:min(18%,68px); height:44px; margin:0; border-radius:24px; background:var(--hover); }
     .side-link,.top-pages-toggle { border-radius:24px; }
