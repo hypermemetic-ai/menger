@@ -1,6 +1,9 @@
-<!-- Read and answer the original page, passage or canvas conversation. -->
+<!-- Read and answer the original page, passage or canvas conversation. With no threadKey it is an empty thread
+     (Threads opens on one; owner, 2026-12-09, page discussion bdk5yypv: "there should be no threads page; the page
+     should open to an empty thread and the side panel open"): the composer alone, whose first Send creates a page
+     discussion anchored on Threads itself (`DIRECT`, a mark nothing draws, so no pin) and says `opened(id)`. -->
 <script module>
-  export const uses = ["threads.get","threads.reply","threads.watch","threads.canvas","notes.threads","notes.slot","notes.reply","notes.watch","media.put","media.attach","members.mine"];
+  export const uses = ["threads.create","threads.get","threads.reply","threads.watch","threads.canvas","notes.threads","notes.slot","notes.reply","notes.watch","media.put","media.attach","members.mine"];
 </script>
 <script>
   import Source from "./comment-source.svelte";
@@ -10,16 +13,21 @@
   import {appendFile,commentUploads} from "./comment-files.svelte";
   import Words from "./comment-words.svelte";
   import PillTable from "./ticket-pills.svelte";
-  import {discussionHref,rowsOf} from "./note-discussion-index.svelte";
+  import {discussionHref,rowsOf,DIRECT,isDirect} from "./note-discussion-index.svelte";
   import {threadPage} from "./comment-pin.svelte";
+  import {activeOrg} from "./ticket-links.svelte";
 
-  let { threadKey="", label="", back, toggleRail, railHidden=false }=$props();
+  let { threadKey="", label="", opened, toggleRail, railHidden=false }=$props();
   const detailsId=$props.id();
   const b=bus(), uploads=commentUploads(params=>b.call("media.put",params));
   const noteRef=$derived(/^note:([^:]+):(.+)$/.exec(threadKey));
   const canvasRef=$derived(/^([^:]+):menger\.comment\.(.+)$/.exec(threadKey));
   const ref=$derived(noteRef ?? canvasRef);
-  let messages=$state.raw([]), source=$state(""), resolved=$state(false);
+  // The empty thread: nothing to read, a first message to write.
+  const fresh=$derived(!threadKey);
+  const organization=activeOrg(b);
+  let composeFiles=[];
+  let messages=$state.raw([]), source=$state(""), resolved=$state(false), home=$state(false);
   let loading=$state(true), issue=$state(""), name=$state(""), principal=$state("");
   let draft=$state(""), busy=$state(false), writeIssue=$state(""), details=$state(false);
   let pane=$state(), input=$state(), pinned=$state(true), revision=$state(0);
@@ -41,7 +49,7 @@
   $effect(()=>{
     const id=threadKey, address=ref, canvas=!!canvasRef;
     revision;
-    if(!id)return;
+    if(!id){messages=[];source="";resolved=false;issue="";loading=false;return;}
     let active=true, generation=0, retry;
     async function refresh(){
       const n=++generation;
@@ -69,6 +77,7 @@
           replies=events.filter(e=>e.type==="message").map(e=>e.message);
           if(root)link=discussionHref(root);
         }
+        home=isDirect(root?.anchor);
         if(!root)throw Error("This conversation is unavailable.");
         const follow=pinned || loading;
         messages=[root,...replies]; source=link; resolved=closed; issue="";
@@ -94,17 +103,27 @@
   function attach(files){
     const key=threadKey, note=ref?.[1];
     uploads.add(key,files,note?{note}:{},async(link,hash)=>{
-      if(!note)rowsOf(await b.call("media.attach",{thread:key,hash}));
+      // A file in the empty thread's first message is attached once the thread exists.
+      if(!key)composeFiles.push(hash);
+      else if(!note)rowsOf(await b.call("media.attach",{thread:key,hash}));
       if(key===threadKey)edit(appendFile(draft,link));
     });
   }
   async function send(){
     if(busy || uploads.sending.has(threadKey) || !draft.trim() || resolved)return;
     const text=draft.trim(), id=threadKey;
+    if(fresh && organization.name===undefined){writeIssue="Your organization is still loading. Send again in a moment.";return;}
     busy=true;writeIssue="";
     try{
       let answer, expected;
-      if(canvasRef){
+      if(fresh){
+        const events=rowsOf(await b.call("threads.create",{anchor:DIRECT,text,org:organization.name || null}));
+        const thread=events.find(e=>e.type==="thread")?.thread;
+        if(!thread)throw Error("The service did not return the new thread.");
+        for(const hash of composeFiles)rowsOf(await b.call("media.attach",{thread:thread.id,hash}));
+        composeFiles=[];edit("");opened?.(thread.id);
+        return;
+      }else if(canvasRef){
         const key="menger.reply."+canvasRef[2]+"."+crypto.randomUUID();
         answer=await b.call("threads.canvas",{id:canvasRef[1],patch:{[key]:{text,at:Date.now(),...(name?{by:name}:{})}}});expected="props";
       }else if(noteRef){
@@ -129,17 +148,16 @@
 <PillTable/>
 <section class="chat" aria-label="Thread conversation" data-thread-conversation data-menu-thread={threadKey ? threadPage(threadKey) : undefined}>
   <header>
-    <button class="back" aria-label="Back to Threads" onclick={back}>‹ <span>Threads</span></button>
-    <button class="rail" aria-label={railHidden?"Show conversations":"Hide conversations"} aria-expanded={!railHidden} onclick={toggleRail}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/></svg></button>
-    <div class="title">{messages[0]?.text || label || "Conversation"}</div>
-    <button aria-label="Conversation details" aria-controls={detailsId} aria-expanded={details} onclick={()=>details=!details}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/></svg></button>
+    {#if toggleRail}<button class="rail" aria-label={railHidden?"Show conversations":"Hide conversations"} aria-expanded={!railHidden} onclick={toggleRail}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/></svg></button>{/if}
+    <div class="title" data-new-thread={fresh ? "" : undefined}>{fresh ? "New thread" : messages[0]?.text || label || "Conversation"}</div>
+    {#if !fresh}<button aria-label="Conversation details" aria-controls={detailsId} aria-expanded={details} onclick={()=>details=!details}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/></svg></button>{/if}
   </header>
   <div id={detailsId} class="details-reveal" class:expanded={details} inert={!details}>
     <div class="details-clip">
       <aside aria-label="Conversation details">
         <strong>{label || "Conversation"}</strong>
         <p>{messages.length} {messages.length===1?"message":"messages"}</p>
-        {#if source}<a href={source}>Open original location ↗</a>{/if}
+        {#if source && !home}<a href={source}>Open original location ↗</a>{/if}
       </aside>
     </div>
   </div>
@@ -149,7 +167,7 @@
         <div class="transcript" aria-live="polite">
           {#if issue}<p role="alert">{issue} <button onclick={()=>revision++}>Retry</button></p>
           {:else if loading}<p role="status">Loading conversation…</p>{/if}
-          {#if messages[0]}<Source content={messages[0].content} note={ref?.[1]} quote={messages[0].quote ?? ""} anchor={messages[0].el ?? (noteRef ? null : messages[0].anchor)}/>{/if}
+          {#if messages[0]}<Source content={messages[0].content} note={ref?.[1]} quote={messages[0].quote ?? ""} anchor={messages[0].el ?? (noteRef || home ? null : messages[0].anchor)}/>{/if}
           {#each messages as m,i}
             <article class:own={!!(m.by && m.by===name || m.principal && m.principal===principal)} data-message={i}>
               <div class="meta"><strong>{m.by || "Unknown author"}</strong><time>{timestamp(m.at)}</time></div>
@@ -159,10 +177,10 @@
         </div>
       </div>
       {#if !pinned && messages.length}<button class="latest" onclick={latest}>Jump to latest ↓</button>{/if}
-      {#if source && !resolved}
+      {#if fresh || source && !resolved}
         <div class="reply">
           <Composer bind:input autofocus={false} roomy value={draft} {edit} {send} choose={attach}
-            fieldLabel="Reply" submitLabel="Send reply" placeholder="Reply to this thread…"
+            fieldLabel={fresh ? "New thread" : "Reply"} submitLabel={fresh ? "Start thread" : "Send reply"} placeholder={fresh ? "Start a new thread…" : "Reply to this thread…"}
             disabled={busy} sending={uploads.sending.get(threadKey)} issue={writeIssue || uploads.errors.get(threadKey)}/>
         </div>
       {:else if resolved}<p class="closed">Resolved</p>{/if}
@@ -190,6 +208,6 @@
   .details-clip{min-height:0;overflow:clip}
   aside{box-sizing:border-box;max-height:35dvh;overflow:auto;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--card);overflow-wrap:anywhere}
   aside p{margin:4px 0}aside p,.closed{color:var(--muted)}aside a{color:var(--accent)}
-  @media(max-width:760px){header{padding:0 8px}.rail{display:none}.transcript{padding:16px}button{min-height:44px}}
+  @media(max-width:760px){header{padding:0 8px}.transcript{padding:16px}button{min-height:44px}}
   @media(prefers-reduced-motion:reduce){.details-reveal{transition:none}}
 </style>

@@ -2442,9 +2442,13 @@ export default async function(ctx) {
       const card=p.getByRole("group",{name:"Who can read this"});
       assert(await card.evaluate(takesPointer),"share card above ink");
       await p.keyboard.press("/");
+      // Wide enough for both, the open list is a column beside the note (2026-12-09), with no scrim: the list itself
+      // takes the pointer; narrower, the drawer's scrim does, above the marker.
+      const list=p.locator("[data-surface=editor-screen][data-drawer=open] [data-field=notes] [data-field=find]");
+      await list.waitFor();
       const scrim=p.getByRole("button",{name:"close the notes"});
-      await scrim.waitFor();
-      assert(await scrim.evaluate(takesPointer),"drawer scrim takes the pointer above the marker");
+      const over=await scrim.isVisible() ? scrim : list;
+      assert(await over.evaluate(takesPointer),"the open list (or its scrim) takes the pointer above the marker");
     });
   });
   await test("marker_gestures_and_ink_during_delayed_write",async()=>{

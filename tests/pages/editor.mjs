@@ -411,9 +411,9 @@ graph TD
       await page.evaluate(() => (location.hash = "#/queue"));
       await eventually("away from the screen", async () => (await page.locator("[data-surface=editor-screen]").count()) === 0, 8_000);
       await page.evaluate(() => (location.hash = "#/"));
-      await eventually("#/ opens no ticket", async () => (await screen.getAttribute("data-ticket")) == null && (await screen.locator("[data-welcome]").count()) === 1, 5_000);
+      await eventually("#/ opens no ticket", async () => (await screen.getAttribute("data-ticket")) == null && (await screen.locator("[data-blank-note]").count()) === 1, 5_000);
       await page.reload();
-      await eventually("the screen again", async () => (await page.locator("[data-surface=editor-screen] [data-welcome]").count()) === 1, 8_000);
+      await eventually("the screen again", async () => (await page.locator("[data-surface=editor-screen] [data-blank-note]").count()) === 1, 8_000);
       assert((await page.locator(`[data-surface=editor-screen] [data-field=notes] [data-recent]`).count()) === 0, "a ticket kept among the recent before is not listed");
     } finally {
       await context.close();
@@ -436,17 +436,20 @@ graph TD
     try {
       const screen = page.locator("[data-surface=editor-screen]");
       await eventually("new is ready", async () => !(await screen.locator("[data-field=notes] [data-action=new]").isDisabled()), 5_000);
+      // `+ new note` opens the empty note at `#/` (owner, 2026-12-09); its first keystroke makes the note.
       await screen.locator("[data-field=notes] [data-action=new]").click();
+      await eventually("the empty note, its field focused", async () => (await hash(page)) === "#/" && (await page.evaluate(() => document.activeElement?.dataset?.field)) === "blank-body", 5_000);
+      await page.keyboard.type("a");
       await eventually("the new doc opens at #/note/<id>", async () => /^#\/note\/[0-9a-z]{8}$/.test(await hash(page)), 5_000);
       const made = (await hash(page)).replace("#/note/", "");
       const d = docOf(made);
-      assert(d && d.title === "Untitled" && d.revision === 1, `a doc called Untitled: ${JSON.stringify(d)}`);
+      assert(d && d.title === "Untitled" && d.body === "a", `a doc called Untitled, with what was typed: ${JSON.stringify(d)}`);
       assert(!sy("tickets", "list", "--filter", "kind doc", "--summary", "true").some((e) => e.summary?.title === "Untitled" && e.summary?.created_unix > Date.now() / 1000 - 60), "no ticket was made");
       await eventually("in the documents", async () => (await screen.locator(`[data-field=notes] [data-note="${made}"]`).count()) >= 1, 5_000);
       const { ed } = await openDoc(made, { context, page });
       assert((await screen.locator("[data-surface=ticket-questions]").count()) === 0, "a doc has no questions");
-      await caretAt(page, 0);
-      await page.keyboard.type("a new page");
+      await caretAt(page, 1);
+      await page.keyboard.type(" new page");
       await eventually("typing reaches the doc", async () => docOf(made).body === "a new page", 5_000);
       const sent = await docUpdates(page);
       assert(sent.length >= 1 && sent.every((c) => typeof c.params.update === "string" && c.params.session), `as Yjs updates with the page's session: ${sent.length}`);
@@ -458,6 +461,11 @@ graph TD
       // NOTES-4: on a note the list is a drawer at every width — opened by Notes pressed again (the sidebar's; a
       // note's page has no bar of its own since the margin redesign).
       // NOTES-9: it lists notes alone — the ticket this page began on is not in it; back to it by its address.
+      // The empty note opened it (2026-12-09), and wide enough it stays beside the note made there: Notes closes it
+      // and opens it again.
+      assert((await screen.getAttribute("data-drawer")) === "open", "the list the empty note opened is still open");
+      await page.locator('[data-surface=app-top] a.side-link[href="#/"]').click();
+      await eventually("the drawer closes", async () => (await screen.getAttribute("data-drawer")) == null, 3_000);
       await page.locator('[data-surface=app-top] a.side-link[href="#/"]').click();
       await eventually("the drawer opens", async () => (await screen.getAttribute("data-drawer")) === "open", 3_000);
       assert((await screen.locator(`[data-field=notes] [data-note="${first}"]`).count()) === 0, "the ticket is not among the notes");

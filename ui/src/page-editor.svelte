@@ -1,6 +1,6 @@
 <!-- EDITOR-4: the first screen — a page like every route's (STUDIO-12),
-     placing editor-screen by its bound mark: `#/` for the note last opened
-     (NOTES-9: never a ticket), `#/edit/:id` for a given ticket; the palette stays in its page section. A full-height column: the two halves
+     placing editor-screen by its bound mark: `#/` for an empty note, made
+     when it is written in (owner, 2026-12-09), `#/edit/:id` for a given ticket; the palette stays in its page section. A full-height column: the two halves
      scroll in their own boxes under the bar (EDITOR-8: one surface and the
      notes beside it). The board is at `#/board`. V2-29, NOTES-3:
      `#/note/:note` opens a note of the notes service on the same surface,
