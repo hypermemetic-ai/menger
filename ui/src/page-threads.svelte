@@ -258,7 +258,7 @@
       <ul aria-label="Open conversations" data-still="rows have explicit in-flow transitions">
         {#each found as t (t.id)}
           {@const fresh=isUnread(t)}
-          <li transition:listFlow data-thread-id={t.id} data-unread={fresh ? "" : undefined} data-last-at={t.last.at ?? 0}>
+          <li transition:listFlow data-menu-thread={address(t.id)} data-thread-id={t.id} data-unread={fresh ? "" : undefined} data-last-at={t.last.at ?? 0}>
             <a href={address(t.id)} class="thread" class:fresh aria-current={selected===t.id?"page":undefined} onclick={e=>openThread(e,t.id)}>
               <span class="avatar" aria-hidden="true">{(t.by || "?").slice(0,1).toUpperCase()}</span>
               <span class="conversation">

@@ -299,7 +299,7 @@
 {#if c && (!note || bounds?.id===chat)}
 {#key phone+":"+chat}
   {@const r = c.resolved}
-  <section in:pinMotion|global={bounds?.origin} out:frameMotion|global data-frame-motion class="chat" bind:clientHeight={chatHeight} use:windowed={phone} role="dialog" aria-label={"Comment "+c.number} data-comment-chat={c.id} data-phone={phone ? "" : undefined} data-floating={floating ? "" : undefined} data-resolved={r ? "" : undefined} use:fileEvents={files=>attach(c,files)}
+  <section in:pinMotion|global={bounds?.origin} out:frameMotion|global data-frame-motion class="chat" bind:clientHeight={chatHeight} use:windowed={phone} role="dialog" aria-label={"Comment "+c.number} data-comment-chat={c.id} data-menu-thread={threads || (note && !c.draft ? threadPage(canvasKey(note,c.id)) : undefined)} data-phone={phone ? "" : undefined} data-floating={floating ? "" : undefined} data-resolved={r ? "" : undefined} use:fileEvents={files=>attach(c,files)}
     style:--artifact-limit={0.4*(phone ? floating?.h ?? tall?.h ?? window.innerHeight : chatAt?.h ?? CHAT_H)+"px"} style:left={phone ? (floating ? floating.x+"px" : undefined) : (chatAt?.x ?? 8)+'px'} style:top={phone ? (floating?.y ?? tall?.top ?? 0)+'px' : (chatAt?.y ?? 8)+'px'}
     style:width={phone ? (floating ? floating.w+"px" : undefined) : (chatAt?.w ?? CHAT_W)+'px'} style:height={phone ? (tall ? (floating?.h ?? tall.h)+'px' : undefined) : (chatAt?.h ?? CHAT_H)+'px'} style:visibility={phone || chatAt ? undefined : 'hidden'}>
     <!-- svelte-ignore a11y_no_static_element_interactions -->

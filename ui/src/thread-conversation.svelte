@@ -11,6 +11,7 @@
   import Words from "./comment-words.svelte";
   import PillTable from "./ticket-pills.svelte";
   import {discussionHref,rowsOf} from "./note-discussion-index.svelte";
+  import {threadPage} from "./comment-pin.svelte";
 
   let { threadKey="", label="", back, toggleRail, railHidden=false }=$props();
   const detailsId=$props.id();
@@ -126,7 +127,7 @@
 </script>
 
 <PillTable/>
-<section class="chat" aria-label="Thread conversation" data-thread-conversation>
+<section class="chat" aria-label="Thread conversation" data-thread-conversation data-menu-thread={threadKey ? threadPage(threadKey) : undefined}>
   <header>
     <button class="back" aria-label="Back to Threads" onclick={back}>‹ <span>Threads</span></button>
     <button class="rail" aria-label={railHidden?"Show conversations":"Hide conversations"} aria-expanded={!railHidden} onclick={toggleRail}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/></svg></button>

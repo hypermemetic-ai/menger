@@ -591,7 +591,8 @@
     const handler=e.mengerClaim || (alreadyHandled ? "previous handler" : "Menger");
     record(handler);
     const sourceNote=e.framePin && from.closest('[data-fill-component="live-canvas"]')?.closest("[data-note]")?.dataset.note;
-    const threadHref=sourceNote ? threadPage(canvasKey(sourceNote,e.framePin)) : null;
+    // A thread says its own link (`data-menu-thread`: a row of Threads, an open conversation, a comment's window).
+    const threadHref=sourceNote ? threadPage(canvasKey(sourceNote,e.framePin)) : from.closest?.("[data-menu-thread]")?.getAttribute("data-menu-thread") || null;
     let hasPassage=false;
     for(const group of offered) group.items=group.items.filter(it=>{
       if(it.id!=="comment" && !/^(add |leave )?comment(?:…|\.\.\.)?$/i.test(it.label)) return true;
@@ -963,7 +964,8 @@
         </div>
       {/if}
     {/if}
-    {#if at.threadHref}<a class="tm-item" role="menuitem" href={at.threadHref} onclick={()=>close(false)}>Open in Threads</a>{/if}
+    {#if at.threadHref}<a class="tm-item" role="menuitem" href={at.threadHref} onclick={()=>close(false)}>Open in Threads</a>
+      <button type="button" class="tm-item" role="menuitem" data-menu-item="copy-thread-link" onclick={() => copy(new URL(at.threadHref, (spot?.win ?? window).location.href).href, "thread's link")}>Copy thread link</button>{/if}
     {#if at.handler && at.handler!=="Menger"}<small class="tm-origin">Handled by {at.handler}</small>{/if}
     {#each at.page?.extra ?? [] as g, gi (gi)}
       <div class="tm-grp" role="group" aria-label={g.label} data-menu-part="passage">
