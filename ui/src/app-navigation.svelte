@@ -276,8 +276,8 @@
     .app-top :global(.top-kbd) { display: none; }
   }
   @container menger-navigation (max-width: 720px) {
-    .app-top { inset: auto 10px calc(6px + env(safe-area-inset-bottom, 0px)) 10px; width: auto; height: 48px; background: var(--bg); border: 0; }
-    .app-top[data-typing] { height: 0; border-width: 0; box-shadow: none; }
+    .app-top { inset: auto 0 0 0; width: auto; height: calc(54px + env(safe-area-inset-bottom, 0px)); padding: 0 10px calc(6px + env(safe-area-inset-bottom, 0px)); background: var(--bg); border: 0; }
+    .app-top[data-typing] { height: 0; padding: 0; border-width: 0; box-shadow: none; }
     .side-main { flex-direction: row; overflow: hidden; }
     .side-link, .top-pages { flex: 1 1 0; min-width: 0; }
     .side-link, .top-pages-toggle { height: 46px; justify-content: center; gap: 0; padding: 0; }

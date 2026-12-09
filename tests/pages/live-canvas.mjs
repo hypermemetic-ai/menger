@@ -1834,7 +1834,7 @@ export default async function(ctx) {
       const native=await row.evaluate(e=>({w:e.ownerDocument.defaultView.innerWidth,h:e.ownerDocument.defaultView.innerHeight,
         bar:e.ownerDocument.querySelector(".app-top").getBoundingClientRect().bottom}));
       assert(native.w===390 && native.h===844,"native phone viewport");
-      near(native.bar,838,"bottom navigation, 6 px off the foot (APP-126)");
+      near(native.bar,844,"bottom navigation reaches the foot of the screen");
       await marker(p).click(); await p.keyboard.press("m");
       assert(await p.locator(layer).getAttribute("data-active")==="false","marker off");
       await take(p);
