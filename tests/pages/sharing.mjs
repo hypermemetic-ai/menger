@@ -470,6 +470,40 @@ export default async (ctx) => {
     } finally { await context.close(); }
   });
 
+  // NOTES-28: a visitor of a shared note with pages sees the row of pages, moves between them, and is shown no
+  // control that changes them; a break is drawn nowhere (the page, and its server-drawn preview).
+  await test("sharing_a_visitor_moves_between_a_notes_pages", async () => {
+    const U = (n) => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).repeat(3)}-8${String(n).repeat(3)}-${String(n).repeat(12)}`;
+    const body = `First observation\n<!-- menger-page ${U(2)} Second visit -->\nSecond observation`;
+    const f = ctx.path.join(ctx.path.dirname(ctx.session), "sharing-pages.md");
+    ctx.fs.writeFileSync(f, body);
+    const id = sy("notes", "create", "--title", "Paged", "--body", `@${f}`).find((e) => e.type === "created").note.id;
+    sy("shares", "publish", "--note", id);
+    const html = await (await fetch(`${server.origin}/n/${id}`)).text();
+    const seenText = html.replace(/<!--[\s\S]*?-->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+    assert(!seenText.includes("menger-page"), `the server's page draws no break: ${seenText.slice(0, 400)}`);
+    const shots = process.env.NOTES28_SHOTS;
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      const { context, page } = await visitor(`/n/${id}`, { viewport: { width, height } });
+      try {
+        const ed = page.locator("[data-surface=editor-body]");
+        const nav = ed.getByRole("navigation", { name: "Note pages" });
+        await nav.getByRole("button", { name: "Second visit" }).waitFor({ timeout: 20_000 });
+        const names = await nav.getByRole("button").allInnerTexts();
+        assert(JSON.stringify(names) === JSON.stringify(["Page 1", "Second visit"]), `${width}: the row: ${names}`);
+        assert((await nav.locator("[aria-current=page]").innerText()) === "Page 1", `${width}: the first page drawn`);
+        const text = () => ed.locator(".cm-content").innerText();
+        assert((await text()).includes("First observation") && !(await text()).includes("Second observation"), `${width}: one page drawn`);
+        assert(!(await page.locator("body").innerText()).includes("menger-page"), `${width}: no break drawn`);
+        if (shots) { ctx.fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: ctx.path.join(shots, `shared-${width}.png`) }); }
+        await nav.getByRole("button", { name: "Second visit" }).click();
+        await eventually(`${width}: the second page drawn`, async () => (await text()).includes("Second observation") && !(await text()).includes("First observation"), 5_000);
+        assert((await nav.locator("[aria-current=page]").innerText()) === "Second visit", `${width}: marked current`);
+        for (const name of ["Add page", "Rename page", "Remove page", "Move page earlier", "Move page later"]) assert((await page.getByRole("button", { name, exact: true }).count()) === 0, `${width}: no "${name}" for a visitor`);
+      } finally { await context.close(); }
+    }
+  });
+
   await test("sharing_a_visitor_gets_a_tickets_real_page", async () => {
     sy("tickets", "create", "--epic", "SHR", "--title", "Shared ticket", "--kind", "scope", "--body", "Ticket **words**.");
     const uid = sy("tickets", "get", "--id", "SHR-1").find((e) => e.type === "ticket").ticket.uid;

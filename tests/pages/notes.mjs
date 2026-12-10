@@ -29,6 +29,7 @@
 // the press leaves the focus where it was, and the note stays put.
 import { spawnSync } from "node:child_process";
 import { sentCalls } from "../../scripts/ui-throwaway.mjs";
+import { devPrincipal } from "../../scripts/throwaway-login.mjs";
 import { png } from "./image-zoom.mjs";
 
 /** mark-ear: a component in a note's slot that says every mark clicked on its note. */
@@ -56,47 +57,285 @@ export default async (ctx) => {
   const doc = (id) => sy("notes", "get", "--id", id).find((e) => e.type === "note")?.note;
   const win = (page) => page.locator("[data-surface=note-quick] [data-note-open]");
 
+  // NOTES-28: a note holds named pages. A break is one reserved line of the note's text,
+  // `<!-- menger-page <uuid> <title> -->`; the editor draws one page at a time under a row of the pages' names
+  // (`navigation` "Note pages", the one drawn `aria-current="page"`), an editor's controls after them ("Add page",
+  // "Rename page", "Move page earlier" / "later", "Remove page"); with no break, no row and "Add page" in the
+  // tool line under the text. Marks: `[data-field=pages]` (the row), `[data-form=page]` (its form),
+  // `[data-field=elsewhere]` (the margin's threads on other pages, `[data-thread-away]` each). NOTES28_SHOTS=DIR
+  // keeps a picture of each state the review shows.
+  const shots = process.env.NOTES28_SHOTS;
+  const shot = async (page, name) => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await sleep(300); await page.screenshot({ path: path.join(shots, `${name}.png`) }); } };
+  const bodyFile = (name, text) => { const f = path.join(path.dirname(session), `notes-${name}.md`); fs.writeFileSync(f, text); return `@${f}`; };
+  const U = (n) => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).repeat(3)}-8${String(n).repeat(3)}-${String(n).repeat(12)}`;
+  const br = (n, title) => `<!-- menger-page ${U(n)} ${title} -->`;
+  const THREE = `First observation\n${br(2, "Second visit")}\nSecond observation\n${br(3, "Third visit")}\nThird observation`;
+  const made = (title, body) => sy("notes", "create", "--title", title, "--body", bodyFile(title.replace(/\W+/g, "-"), body)).find((e) => e.type === "created").note.id;
+  const editorOf = (page) => page.locator("[data-surface=editor-body]");
+  const pagesNav = (ed) => ed.getByRole("navigation", { name: "Note pages" });
+  const tabs = (ed) => pagesNav(ed).getByRole("button").allInnerTexts();
+  const current = (ed) => pagesNav(ed).locator("[aria-current=page]").innerText();
+  const drawn = (ed) => ed.locator(".cm-content").innerText();
+  const namePage = async (ed, action, title) => {
+    await ed.getByRole("button", { name: action, exact: true }).click();
+    const form = ed.locator("[data-form=page]");
+    await form.getByLabel("Page name").fill(title);
+    await form.getByRole("button", { name: action, exact: true }).click();
+  };
+  const ready = async (ed) => { await ed.locator(".cm-content").waitFor({ timeout: 20_000 }); };
+
   await test("a_note_keeps_named_pages_and_edits_on_their_own_page", async () => {
-    const id = sy("notes", "create", "--title", "Field notes", "--body", "First observation").find(e => e.type === "created").note.id;
+    const id = sy("notes", "create", "--title", "Field notes", "--body", "First observation").find((e) => e.type === "created").note.id;
     const { page, context } = await openPage(`#/note/${id}`);
-    const ed = page.locator("[data-surface=editor-body]");
-    const nav = ed.getByRole("navigation", { name: "Note pages" });
-    const namePage = async (action, title) => {
-      await ed.getByRole("button", { name: action, exact: true }).click();
-      const form = ed.locator(".page-form");
-      await form.getByLabel("Page name").fill(title);
-      await form.getByRole("button", { name: action }).click();
-    };
     const other = await openPage(`#/note/${id}`);
-    const otherEditor = other.page.locator("[data-surface=editor-body]");
-    await otherEditor.locator(".cm-content").waitFor();
-    await namePage("Add page", "Second visit");
-    await ed.locator(".cm-content").click();
-    await page.keyboard.insertText("Second observation");
-    await eventually("both pages saved", () => doc(id)?.body.includes("Second observation"), 5000);
-    assert(!(await ed.locator(".cm-content").innerText()).includes("First observation"), "only the selected page is drawn");
-    await nav.getByRole("button", { name: "Page 1" }).click();
-    await namePage("Rename page", "First visit");
-    await eventually("renamed page saved", () => doc(id)?.body.includes("First visit"), 5000);
-    await page.reload();
-    await nav.getByRole("button", { name: "First visit" }).waitFor();
-    assert((await ed.locator(".cm-content").innerText()).includes("First observation"), "the original note is its first page");
-    await nav.getByRole("button", { name: "Second visit" }).click();
-    assert((await ed.locator(".cm-content").innerText()).includes("Second observation"), "a reload keeps the second page");
-    await ed.locator(".cm-content").click();
-    await page.keyboard.press("Control+a");
-    await page.keyboard.insertText("Revised second observation");
-    await eventually("replacing the visible page preserves the first", () => {
-      const body = doc(id)?.body ?? "";
-      return body.includes("First observation") && body.endsWith("Revised second observation");
-    }, 5000);
-    const otherNav = otherEditor.getByRole("navigation", { name: "Note pages" });
-    await otherNav.getByRole("button", { name: "First visit" }).waitFor();
-    assert((await otherEditor.locator(".cm-content").innerText()).includes("First observation"), "the other reader is still on the first page");
-    await otherNav.getByRole("button", { name: "Second visit" }).click();
-    await eventually("the other reader sees the edit", async () => (await otherEditor.locator(".cm-content").innerText()).includes("Revised second observation"), 5000);
-    await other.context.close();
-    await context.close();
+    try {
+      const ed = editorOf(page), otherEditor = editorOf(other.page);
+      await ready(ed); await ready(otherEditor);
+      // a second page is added
+      await namePage(ed, "Add page", "Second visit");
+      await eventually("the row", async () => JSON.stringify(await tabs(ed)) === JSON.stringify(["Page 1", "Second visit"]), 5_000);
+      assert((await current(ed)) === "Second visit", "the new page is drawn");
+      await ed.locator(".cm-content").click();
+      await page.keyboard.insertText("Second observation");
+      await eventually("both pages saved", () => { const b = doc(id)?.body ?? ""; return b.includes("First observation") && b.includes("Second observation"); }, 5_000);
+      await eventually("only the second page is drawn", async () => { const t = await drawn(ed); return t.includes("Second observation") && !t.includes("First observation") && !t.includes("menger-page"); }, 5_000);
+      // two readers on different pages: the other stays on the first, and sees the new words on the second
+      const otherNav = pagesNav(otherEditor);
+      await otherNav.getByRole("button", { name: "Page 1" }).waitFor({ timeout: 5_000 });
+      assert((await current(otherEditor)) === "Page 1", "the other reader stays on the first page");
+      assert((await drawn(otherEditor)).includes("First observation") && !(await drawn(otherEditor)).includes("Second observation"), "the other reader draws the first page");
+      await otherNav.getByRole("button", { name: "Second visit" }).click();
+      await eventually("the other reader sees the new words", async () => (await drawn(otherEditor)).includes("Second observation"), 5_000);
+      await otherNav.getByRole("button", { name: "Page 1" }).click();
+      // the first page renamed: a break at the top of the text
+      await pagesNav(ed).getByRole("button", { name: "Page 1" }).click();
+      await namePage(ed, "Rename page", "First visit");
+      await eventually("the renamed page saved", () => /^<!-- menger-page [0-9a-f-]{36} First visit -->\nFirst observation/.test(doc(id)?.body ?? ""), 5_000);
+      // a reload: both pages, the first drawn
+      await page.reload();
+      await pagesNav(ed).getByRole("button", { name: "First visit" }).waitFor({ timeout: 20_000 });
+      assert(JSON.stringify(await tabs(ed)) === JSON.stringify(["First visit", "Second visit"]), `the row after a reload: ${await tabs(ed)}`);
+      assert((await current(ed)) === "First visit", "the first page is drawn after a reload");
+      assert((await drawn(ed)).includes("First observation"), "the original note is its first page");
+      await pagesNav(ed).getByRole("button", { name: "Second visit" }).click();
+      await eventually("a reload keeps the second page", async () => (await drawn(ed)).includes("Second observation"), 5_000);
+      // select all and replace: the page alone
+      await ed.locator(".cm-content").click();
+      await page.keyboard.press("Control+a");
+      await page.keyboard.insertText("Revised second observation");
+      await eventually("replacing the drawn page keeps the first", () => {
+        const body = doc(id)?.body ?? "";
+        return body.includes("First observation") && /First visit -->/.test(body) && /Second visit -->/.test(body) && body.endsWith("Revised second observation") && !body.includes("\nSecond observation");
+      }, 5_000);
+      // the other reader, on the first page, stays there through it all
+      await eventually("the other reader sees the rename", async () => JSON.stringify(await tabs(otherEditor)) === JSON.stringify(["First visit", "Second visit"]), 5_000);
+      assert((await current(otherEditor)) === "First visit", "the other reader is still on the first page");
+      await pagesNav(otherEditor).getByRole("button", { name: "Second visit" }).click();
+      await eventually("the other reader sees the edit", async () => (await drawn(otherEditor)).includes("Revised second observation"), 5_000);
+    } finally { await other.context.close(); await context.close(); }
+  });
+
+  await test("a_note_with_no_break_draws_no_row_of_pages", async () => {
+    const id = made("No pages", "Just words.\n\nMore words.");
+    const { page, context } = await openPage(`#/note/${id}`);
+    try {
+      const ed = editorOf(page);
+      await ready(ed);
+      for (const [w, h] of [[1440, 900], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await eventually(`the words at ${w}`, async () => (await drawn(ed)).includes("More words."), 5_000);
+        assert((await pagesNav(ed).count()) === 0 && (await ed.locator("[data-field=pages]").count()) === 0, `no row of pages at ${w}`);
+        assert((await ed.getByRole("button", { name: "Add page", exact: true }).count()) === 1, `"Add page" under the text at ${w}`);
+        await shot(page, `no-pages-${w}`);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await ed.locator(".cm-content").click();
+      await page.keyboard.press("Control+End");
+      await page.keyboard.insertText(" Typed.");
+      await eventually("written as today", () => doc(id)?.body === "Just words.\n\nMore words. Typed.", 5_000);
+      // Adding a page, shown at both widths for the review.
+      await ed.getByRole("button", { name: "Add page", exact: true }).click();
+      await ed.locator("[data-form=page]").getByLabel("Page name").fill("Second visit");
+      await ed.locator("[data-form=page]").waitFor({ state: "visible" });
+      await shot(page, "add-page-1440");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await shot(page, "add-page-390");
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.keyboard.press("Escape");
+      await eventually("the form closes", async () => (await ed.locator("[data-form=page]").count()) === 0, 5_000);
+      assert(!(doc(id)?.body ?? "").includes("menger-page"), "nothing written by a closed form");
+    } finally { await context.close(); }
+  });
+
+  await test("a_backspace_at_the_top_of_a_page_removes_nothing", async () => {
+    const id = made("Backspace", THREE);
+    const { page, context } = await openPage(`#/note/${id}`);
+    try {
+      const ed = editorOf(page);
+      await ready(ed);
+      await pagesNav(ed).getByRole("button", { name: "Second visit" }).click();
+      await eventually("the second page", async () => (await drawn(ed)).includes("Second observation"), 5_000);
+      await ed.locator(".cm-content").getByText("Second observation").click();
+      await page.keyboard.press("Control+Home");
+      for (let i = 0; i < 3; i++) await page.keyboard.press("Backspace");
+      await page.keyboard.press("Control+End");
+      for (let i = 0; i < 3; i++) await page.keyboard.press("Delete");
+      await sleep(400);
+      assert(doc(id)?.body === THREE, `nothing removed, the breaks kept: ${JSON.stringify(doc(id)?.body)}`);
+      // The caret is held on the page: what is typed at its top lands under its break.
+      await page.keyboard.press("Control+Home");
+      await page.keyboard.insertText("Top: ");
+      await eventually("typed at the page's top", () => (doc(id)?.body ?? "").includes(`${br(2, "Second visit")}\nTop: Second observation`), 5_000);
+    } finally { await context.close(); }
+  });
+
+  await test("a_page_is_moved_renamed_and_removed_by_its_writer", async () => {
+    const id = made("Visits", THREE);
+    const { page, context } = await openPage(`#/note/${id}`);
+    try {
+      const ed = editorOf(page);
+      await ready(ed);
+      await pagesNav(ed).getByRole("button", { name: "Third visit" }).waitFor({ timeout: 20_000 });
+      await shot(page, "row-1440");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await shot(page, "row-390");
+      await page.setViewportSize({ width: 1440, height: 900 });
+      // a page is moved: the third before the second, in the row and the body; one undo puts them back
+      await pagesNav(ed).getByRole("button", { name: "Third visit" }).click();
+      await ed.getByRole("button", { name: "Move page earlier" }).click();
+      await eventually("the row's new order", async () => JSON.stringify(await tabs(ed)) === JSON.stringify(["Page 1", "Third visit", "Second visit"]), 5_000);
+      assert((await current(ed)) === "Third visit", "the moved page is still drawn");
+      const moved = `First observation\n${br(3, "Third visit")}\nThird observation\n${br(2, "Second visit")}\nSecond observation`;
+      await eventually("the body's new order", () => doc(id)?.body === moved, 5_000);
+      await page.keyboard.press("Control+z");
+      await eventually("one undo puts them back", () => doc(id)?.body === THREE, 5_000);
+      await eventually("the row put back", async () => JSON.stringify(await tabs(ed)) === JSON.stringify(["Page 1", "Second visit", "Third visit"]), 5_000);
+      // the first page moved later takes a break of its own, "Page 1"
+      await pagesNav(ed).getByRole("button", { name: "Page 1" }).click();
+      assert(await ed.getByRole("button", { name: "Move page earlier" }).isDisabled(), "the first page goes no earlier");
+      await ed.getByRole("button", { name: "Move page later" }).click();
+      await eventually("the first page moved", async () => JSON.stringify(await tabs(ed)) === JSON.stringify(["Second visit", "Page 1", "Third visit"]), 5_000);
+      await eventually("its words with it", () => /^<!-- menger-page \S+ Second visit -->\nSecond observation\n<!-- menger-page \S+ Page 1 -->\nFirst observation\n<!-- menger-page \S+ Third visit -->\nThird observation$/.test(doc(id)?.body ?? ""), 5_000);
+      await page.keyboard.press("Control+z");
+      await eventually("undone", () => doc(id)?.body === THREE, 5_000);
+      // a name that would end the comment: one whole line, shown without `-->`
+      await pagesNav(ed).getByRole("button", { name: "Second visit" }).click();
+      await namePage(ed, "Rename page", "a --> b");
+      await eventually("the break is one whole line", () => (doc(id)?.body ?? "").includes(`\n<!-- menger-page ${U(2)} a b -->\nSecond observation\n`), 5_000);
+      await eventually("the row shows the name", async () => (await tabs(ed)).includes("a b"), 5_000);
+      assert(!(await tabs(ed)).some((t) => t.includes("-->")), "no `-->` in the row");
+      // and a name is one line of at most 100 characters
+      assert((await ed.getByRole("button", { name: "Rename page", exact: true }).count()) === 1, "rename is offered");
+      await ed.getByRole("button", { name: "Rename page", exact: true }).click();
+      assert((await ed.locator("[data-form=page]").getByLabel("Page name").getAttribute("maxlength")) === "100", "a name's limit");
+      await ed.locator("[data-form=page]").getByRole("button", { name: "Cancel" }).click();
+      await namePage(ed, "Rename page", "Second visit");
+      // a page is removed after a confirm: its words at the end of the page before it
+      assert((await pagesNav(ed).getByRole("button", { name: "Page 1" }).count()) === 1, "page 1 is there");
+      await ed.getByRole("button", { name: "Remove page", exact: true }).click();
+      const form = ed.locator("[data-form=page]");
+      assert((await form.innerText()).includes("Second visit"), "the confirm names the page");
+      await shot(page, "remove-page-1440");
+      await form.getByRole("button", { name: "Remove page", exact: true }).click();
+      await eventually("the row without it", async () => JSON.stringify(await tabs(ed)) === JSON.stringify(["Page 1", "Third visit"]), 5_000);
+      await eventually("its words joined the page before", () => doc(id)?.body === `First observation\n\nSecond observation\n${br(3, "Third visit")}\nThird observation`, 5_000);
+      assert((await current(ed)) === "Page 1", "the page before is drawn");
+      await eventually("the joined words drawn", async () => { const t = await drawn(ed); return t.includes("First observation") && t.includes("Second observation"); }, 5_000);
+      // the first page has no break to remove
+      assert((await ed.getByRole("button", { name: "Remove page", exact: true }).count()) === 0, "no remove on the first page");
+      // the read side draws no break: the note's history shows the body as ticket-view draws it
+      await ed.locator("[data-action=history]").click();
+      await eventually("a replay drawn", async () => (await ed.locator("[data-field=replayed]").count()) === 1 && (await ed.locator("[data-field=replayed]").innerText()).includes("Third observation"), 10_000);
+      assert(!(await ed.locator("[data-field=replayed]").innerText()).includes("menger-page"), "a replay draws no break");
+    } finally { await context.close(); }
+  });
+
+  await test("a_jump_to_a_passage_opens_its_page", async () => {
+    const id = made("Jumps", THREE);
+    const at = THREE.indexOf("Second observation");
+    const thread = sy("notes", "ask", "--id", id, "--from", String(at), "--to", String(at + "Second observation".length), "--text", "Which visit was this?").find((e) => e.thread).thread.thread;
+    // a thread opened by its link (the discussion index, Threads, a mark's link)
+    const { page, context } = await openPage(`#/note/${id}?thread=${thread}`);
+    try {
+      const ed = editorOf(page);
+      await ready(ed);
+      await eventually("its page drawn", async () => (await pagesNav(ed).count()) === 1 && (await current(ed)) === "Second visit", 10_000);
+      await eventually("its passage in view", async () => {
+        const box = await ed.locator(".cm-content").getByText("Second observation").boundingBox();
+        return box && box.y >= 0 && box.y + box.height <= 900;
+      }, 5_000);
+      await eventually("its card beside it", async () => (await page.locator(`[data-field=margin] [data-thread="${thread}"]`).count()) === 1, 5_000);
+      // a thread opened from the margin: on the first page, the thread is named under the page's own
+      await pagesNav(ed).getByRole("button", { name: "Page 1" }).click();
+      await eventually("the first page", async () => (await drawn(ed)).includes("First observation"), 5_000);
+      const away = page.locator(`[data-field=elsewhere] [data-thread-away="${thread}"]`);
+      await eventually("named on another page", async () => (await away.count()) === 1 && (await away.innerText()).includes("Second visit"), 5_000);
+      assert((await page.locator(`[data-field=margin] article[data-thread="${thread}"]`).count()) === 0, "no card beside the first page");
+      await away.click();
+      await eventually("the margin opens its page", async () => (await current(ed)) === "Second visit" && (await drawn(ed)).includes("Second observation"), 5_000);
+      // a search hit's link: `?find=` opens the page holding the words
+      await page.evaluate((to) => { location.hash = to; }, `#/note/${id}?find=${encodeURIComponent("Third observation")}`);
+      await eventually("the hit's page", async () => (await current(ed)) === "Third visit", 5_000);
+    } finally { await context.close(); }
+    // a hit chosen in the notes' search opens its page
+    const s = await openPage("#/");
+    try {
+      const find = s.page.locator("[data-surface=editor-screen] [data-field=find]");
+      await find.waitFor({ timeout: 20_000 });
+      await find.fill("Third observation");
+      const hit = s.page.locator(`[data-hit][data-note="${id}"]`);
+      await eventually("the hit", async () => (await hit.count()) === 1 && (await hit.locator("[data-field=snippet]").count()) === 1, 10_000);
+      await hit.click();
+      const ed = editorOf(s.page);
+      await eventually("the note on the hit's page", async () => (await pagesNav(ed).count()) === 1 && (await current(ed)) === "Third visit" && (await drawn(ed)).includes("Third observation"), 15_000);
+    } finally { await s.context.close(); }
+  });
+
+  await test("a_viewer_moves_between_pages_and_changes_none", async () => {
+    const id = made("Read only", THREE);
+    const principal = devPrincipal("notes-pages-viewer");
+    const gr = sy("members", "grant", "--principal", principal, "--scope", "*", "--role", "viewer");
+    assert(gr.some((e) => e.type === "grant"), `viewer granted: ${JSON.stringify(gr)}`);
+    const { page, context } = await openPage(`#/note/${id}`, { as: "notes-pages-viewer" });
+    try {
+      const ed = editorOf(page);
+      await ready(ed);
+      await pagesNav(ed).getByRole("button", { name: "Third visit" }).waitFor({ timeout: 20_000 });
+      await pagesNav(ed).getByRole("button", { name: "Third visit" }).click();
+      await eventually("the viewer's chosen page", async () => (await current(ed)) === "Third visit" && (await drawn(ed)).includes("Third observation"), 5_000);
+      await sleep(800); // `notes.may` answered
+      for (const name of ["Add page", "Rename page", "Remove page", "Move page earlier", "Move page later"]) assert((await ed.getByRole("button", { name, exact: true }).count()) === 0, `no "${name}" for a viewer`);
+    } finally { await context.close(); }
+  });
+
+  await test("the_row_of_pages_scrolls_sideways_on_a_phone", async () => {
+    const many = ["First observation", ...Array.from({ length: 6 }, (_, i) => `${br(i + 2, `A visit with a long name, number ${i + 2}`)}\nWords of visit ${i + 2}.`)].join("\n");
+    const id = made("Many pages", many);
+    const { page, context } = await openPage(`#/note/${id}`);
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const ed = editorOf(page);
+      await ready(ed);
+      await pagesNav(ed).getByRole("button", { name: "A visit with a long name, number 7" }).waitFor({ state: "attached", timeout: 20_000 });
+      const measure = () => page.evaluate(() => {
+        const row = document.querySelector("[data-surface=editor-body] [data-field=pages]");
+        const nav = row.querySelector("nav"), tab = row.querySelector(".page-tab"), acts = row.querySelector(".page-acts").getBoundingClientRect();
+        const cur = row.querySelector("[aria-current=page]").getBoundingClientRect(), box = nav.getBoundingClientRect();
+        return { scroll: nav.scrollWidth, width: nav.clientWidth, height: row.getBoundingClientRect().height, tab: tab.getBoundingClientRect().height,
+                 page: document.scrollingElement.scrollWidth, inner: innerWidth, actsIn: acts.right <= innerWidth && acts.left >= box.right - 1,
+                 current: cur.left >= box.left - 1 && cur.right <= box.right + 1 };
+      });
+      const m = await measure();
+      assert(m.scroll > m.width, `the tabs scroll sideways: ${JSON.stringify(m)}`);
+      assert(m.height < m.tab * 2, `one line, never wrapped: ${JSON.stringify(m)}`);
+      assert(m.page <= m.inner, `the page itself never scrolls sideways: ${JSON.stringify(m)}`);
+      assert(m.actsIn, `the controls beside the tabs, on the screen, over none: ${JSON.stringify(m)}`);
+      await pagesNav(ed).getByRole("button", { name: "A visit with a long name, number 7" }).click();
+      await eventually("the last page drawn", async () => (await drawn(ed)).includes("Words of visit 7."), 5_000);
+      await eventually("its tab in sight", async () => (await measure()).current, 5_000);
+      for (const name of ["Add page", "Rename page", "Move page earlier", "Remove page"]) assert((await ed.getByRole("button", { name, exact: true }).count()) === 1, `"${name}" on a phone`);
+      await shot(page, "many-pages-390");
+    } finally { await context.close(); }
   });
 
   // APP-153: a comment on a row of the list of notes is a mark in that row, as on Threads and the board: the
