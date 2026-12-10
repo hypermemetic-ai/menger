@@ -436,7 +436,8 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       await row(other).waitFor({state:"detached"});
       if(width<=760)await conversation.getByRole("button",{name:"Show conversations"}).click();
       await row(page).waitFor({state:"detached"});
-      if(width<=760){await directory.getByRole("button",{name:"Close conversations"}).click({position:{x:width-20,y:300}});await eventually("the drawer closes",async()=>await directory.getAttribute("data-panel")==="closed");}
+      // APP-150: on a phone the drawer is the whole page; its back button closes it, and it slides out to the right.
+      if(width<=760){await directory.getByRole("button",{name:"Close conversations"}).click();await eventually("the drawer closes",async()=>await directory.getAttribute("data-panel")==="closed" && !(await directory.locator("[data-threads-panel]").isVisible()));}
       const notice=conversation.locator("[data-closed-notice]");
       assert((await notice.innerText()).includes(thread.text),"the empty thread says which thread was closed");
       if(process.env.SHOTS_DIR){await page.waitForTimeout(800);}if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-closed-notice-"+width+".png"});
