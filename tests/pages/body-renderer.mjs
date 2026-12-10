@@ -208,6 +208,74 @@ export default async function(ctx) {
     } finally {await left.context.close(); await right.context.close();}
   });
 
+  // A body's tables, drawn on the ticket's page as on every body (ticket-view): a table each, of its rows and
+  // columns, its header cells `th`; one written straight under a paragraph is a table too; `\|` in code is a
+  // pipe in its cell; a table in a spec outline the same. At 1440 a table is as wide as its words, a word never
+  // broken inside a cell (a long name in code after its `_` or `::`), and one wider than the column scrolls in
+  // its own box; at 390 each row stacks, each cell's words in one box beside its header's. The page never
+  // scrolls sideways.
+  await test("a_bodys_tables_draw_as_tables_and_fit_the_page", async () => {
+    const group=groupsNow().find(g=>g.root);
+    const prose="the reading is held for the whole firing and written once a minute, so the log of a twelve hour firing holds seven hundred and twenty rows, each with its zone, its reading and what the kiln was doing then";
+    const named="kept::a_second_backend_resolves_to_the_existing_person_after_a_restart";
+    const wide=Array.from({length:8},(_,i)=>"c"+(i+1));
+    const text=["Before the table.","",
+      "| cone | heat |","|---|---|","| six | steady |","| five | rising |","",
+      "The kiln log, its rows straight under this line:",
+      "| zone | reading | note |","|:--|--:|---|","| Thermocouple | 1200 | "+prose+" |","| Pyrometer | 1185 | `a \\| b` holds a pipe, `"+named+"` a test |","",
+      "| "+wide.join(" | ")+" |","|"+wide.map(()=>"---").join("|")+"|","| "+wide.map(c=>"`PlexusProtoWebCodec"+c.toUpperCase()+"`").join(" | ")+" |","",
+      "<spec-outline>","## Design","","| part | holds |","|---|---|","| frame | the `codec` and its words |","| store | rows |","</spec-outline>",""].join("\n");
+    const id=sy("tickets","create","--epic",group.epic,"--parent",group.root,"--title","Tables in a body","--body",file("tables.md",text)).find(e=>e.ticket).ticket.id;
+    const {page,context}=await openPage("#/ticket/"+id);
+    try {
+      for (const [width,height] of [[1440,900],[390,844]]) {
+        await page.setViewportSize({width,height});
+        const body=page.locator("[data-surface=ticket-body]");
+        await eventually("four tables at "+width,async()=>await body.locator("table").count()===4 &&
+          await body.locator("[data-surface=spec-outline] table").count()===1,15000);
+        await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+        const seen=await body.evaluate((root)=>{
+          const lines=(el)=>{ const r=document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map(x=>Math.round(x.top))).size; };
+          const column=root.getBoundingClientRect();
+          return {
+            page:document.documentElement.scrollWidth, window:innerWidth,
+            paragraphs:[...root.querySelectorAll("p")].map(p=>p.textContent.trim()).filter(t=>/^(Before|The kiln log)/.test(t)),
+            tables:[...root.querySelectorAll("table")].map(t=>({
+              rows:t.rows.length, cols:[...t.rows].map(r=>r.cells.length), heads:[...t.querySelectorAll("thead th")].map(th=>th.textContent.trim()),
+              tds:t.querySelectorAll("thead td").length, inSpec:!!t.closest("[data-surface=spec-outline]"),
+              scrolls:t.scrollWidth>t.clientWidth+1, overflow:getComputedStyle(t).overflowX,
+              right:t.getBoundingClientRect().right, column:column.right,
+              code:[...t.querySelectorAll("td code")].map(c=>c.textContent),
+              zone:[...t.querySelectorAll("td")].filter(td=>/^(Thermocouple|Pyrometer)$/.test(td.textContent.trim())).map(lines),
+              stacked:[...t.querySelectorAll("td[data-label]")].map(td=>({label:getComputedStyle(td,"::before").content, display:getComputedStyle(td).display,
+                boxes:td.children.length, whole:td.firstElementChild?.matches(".td-v") && td.firstElementChild.textContent===td.textContent}))
+            }))
+          };
+        });
+        const at=width+": ";
+        assert(seen.page<=seen.window, at+"the page scrolls sideways: "+seen.page+" > "+seen.window);
+        assert.deepEqual(seen.paragraphs,["Before the table.","The kiln log, its rows straight under this line:"], at+"the paragraphs stay paragraphs");
+        const [simple,log,wideT,spec]=[seen.tables[0],seen.tables[1],seen.tables[2],seen.tables.find(t=>t.inSpec)];
+        assert.deepEqual([simple.rows,simple.cols,simple.heads],[3,[2,2,2],["cone","heat"]], at+"the simple table "+JSON.stringify(simple));
+        assert.deepEqual([log.rows,log.cols,log.heads],[3,[3,3,3],["zone","reading","note"]], at+"the table under a paragraph "+JSON.stringify(log));
+        assert.deepEqual(log.code,["a | b",named], at+"an escaped pipe in code is a pipe in its cell");
+        assert.deepEqual([wideT.rows,wideT.heads],[2,wide], at+"the wide table "+JSON.stringify(wideT.heads));
+        assert.deepEqual([spec.rows,spec.cols,spec.heads],[3,[2,2,2],["part","holds"]], at+"the spec outline's table");
+        assert(seen.tables.every(t=>t.tds===0), at+"every header cell is a th");
+        for (const t of seen.tables) assert(t.right<=t.column+1, at+"a table ends past the body: "+t.right+" > "+t.column);
+        if (width===1440) {
+          assert(wideT.scrolls && /auto|scroll/.test(wideT.overflow), at+"the wide table scrolls in its own box: "+JSON.stringify(wideT));
+          assert(!simple.scrolls && !log.scrolls && !spec.scrolls, at+"a table that fits does not scroll");
+          assert.deepEqual(log.zone,[1,1], at+"a short column's words are never broken to fit a long one");
+        } else {
+          const cells=seen.tables.flatMap(t=>t.stacked);
+          assert(cells.length>=10, at+"the cells are labelled by their headers: "+cells.length);
+          for (const c of cells) assert(c.display==="grid" && c.boxes===1 && c.whole && c.label!=="none", at+"a stacked cell is its header and one box of its words: "+JSON.stringify(c));
+        }
+      }
+    } finally {await context.close();}
+  });
+
   async function ready(roots) {
     for(const root of roots) {
       await root.locator("img[alt='Layout review']").last().evaluate(img=>img.decode());
