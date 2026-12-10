@@ -1124,6 +1124,21 @@ on `*`. The gate admits a call whose grant is held somewhere; the method
 asks it again on the organization: a note you do not read is
 `not_found`, one you read and may not write `refused { forbidden }`.
 
+**Pages** (NOTES-28; the owner: *"add pages to notes"*): a note's body may
+hold page breaks, each one reserved line of the text itself,
+`<!-- menger-page <uuid> <title> -->` — a lower-case UUID, a title of one
+line and at most 100 characters that never holds `-->`. The text before the
+first break is the first page, "Page 1" until a break at the very top names
+it; each break starts the page after it, its words from the next line to the
+line before the next break. The service knows nothing of pages: `get`,
+`watch --text true`, `save`, history, threads and marks read the breaks as
+lines, so their offsets are the editor's. An agent writing a body keeps each
+break line whole and alone on its line; to add a page, it writes one (a fresh
+UUID). A reader of the markdown draws a break as nothing (an HTML comment).
+The editor draws one page under a row of the pages' names, where an editor of
+the note adds, renames, moves and removes them; `#/note/<id>?thread=<thread>`
+and `?find=<words>` open the page that holds the passage.
+
 **Questions on a range** (V2-30; the owner: *"I want to have the ability to
 highlight a line in a doc and ask a question"*): a selection on the surface
 and **ask** (mod+enter) keep a question on that range, to anyone or to an

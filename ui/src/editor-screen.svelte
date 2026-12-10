@@ -188,7 +188,7 @@
       if (toggle) toggle.focus();
       else e.currentTarget.blur();
     }
-    else if (e.key === "Enter" && hits.length) { e.preventDefault(); open({ kind: "note", id: hits[0].id }); }
+    else if (e.key === "Enter" && hits.length) { e.preventDefault(); openHit(hits[0]); }
     else if (e.key === "ArrowDown") { const first = listBox?.querySelector("[data-hit]"); if (first) { e.preventDefault(); first.focus(); } }
   }
   function hitKey(e) {
@@ -333,7 +333,13 @@
   }
   const pct = (w) => (pageW > 0 ? Math.round((w / pageW) * 100) : 0);
   // The list opens notes alone (NOTES-9).
-  const open = (to) => { drawer = false; q = ""; if (to.id !== current || !isNote) b.navigate("#/note/" + to.id); };
+  // NOTES-28: a hit in a note's words opens at them (`?find=`): on its page, if the note has pages.
+  const open = (to) => {
+    const where = "#/note/" + to.id + (to.find ? "?find=" + encodeURIComponent(to.find) : "");
+    drawer = false; q = "";
+    if (to.id !== current || !isNote || to.find) b.navigate(where);
+  };
+  const openHit = (r) => open({ kind: "note", id: r.id, find: plain(r.snippet) ? q.trim() : null });
 
   let making = $state(false);
   let refused = $state("");
@@ -476,7 +482,7 @@
       {#if q.trim()}
         <p class="head">found{#if hits.length} · {hits.length}{/if}{#if found.status === "pending"}<span class="finding" data-finding> · searching the text…</span>{/if}</p>
         {#each hits as r (r.id)}
-          <button type="button" class="note hit" data-note={r.id} data-hit data-current={r.id === current ? "" : undefined} onclick={() => open({ kind: "note", id: r.id })} onkeydown={hitKey}>
+          <button type="button" class="note hit" data-note={r.id} data-hit data-current={r.id === current ? "" : undefined} onclick={() => openHit(r)} onkeydown={hitKey}>
             <span class="title">{#each marked(r.title, words) as p}{#if p.hit}<mark>{p.s}</mark>{:else}{p.s}{/if}{/each}</span>
             {#if plain(r.snippet)}<span class="snip" data-field="snippet">{#each marked(plain(r.snippet), words) as p}{#if p.hit}<mark>{p.s}</mark>{:else}{p.s}{/if}{/each}</span>{/if}
             <Pins/>

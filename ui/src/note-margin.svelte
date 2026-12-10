@@ -432,7 +432,9 @@
   import Composer from "./comment-composer.svelte";
   import { commentUploads, appendFile } from "./comment-files.svelte";
 
-  let { id, ydoc = null, view = () => null, tick = 0 } = $props();
+  // NOTES-28: `page` the page of the note drawn (`{ from, to }`, none when it has no pages), `pages` every page
+  // (`{ id, title, from, to }`), `go(from, to)` the editor's way to a passage: its page chosen, then scrolled to.
+  let { id, ydoc = null, view = () => null, tick = 0, page = null, pages = [], go = null } = $props();
   // Beside a surface (editor-body hands its view and the note's CRDT) the cards stand at their ranges;
   // alone (the sheet) they are a list, each range as the service resolved it.
   const placedBeside = untrack(() => ydoc != null);
@@ -502,9 +504,31 @@
       v.dispatch({ effects: setNoteMarks.of(Decoration.set(deco, true)) });
     });
   });
+  // NOTES-28: beside the text, the threads of the page drawn; those of another page are named under them, each a
+  // way to its passage (a detached one, on no page, is listed as before).
+  const onPage = (t) => !page || t.gone || (t.a >= page.from && t.a <= page.to);
   const open = $derived(placed.filter((t) => !t.resolved));
-  const resolved = $derived(placed.filter((t) => t.resolved));
-  const shown = $derived(showResolved ? placed : open);
+  const resolved = $derived(placed.filter((t) => t.resolved && onPage(t)));
+  const shown = $derived((showResolved ? placed : open).filter(onPage));
+  const elsewhere = $derived(page ? open.filter((t) => !onPage(t)).map((t) => ({ ...t, on: pages.find((p) => t.a >= p.from && t.a <= p.to)?.title ?? "" })) : []);
+  // A link to a thread (`#/note/<id>?thread=<thread>`: the discussion index, Threads, a mark's link) whose passage
+  // is on another page opens that page; its card, drawn there, takes the focus (`reveal`).
+  let asked = $state(new URLSearchParams(location.hash.split("?")[1] ?? "").get("thread"));
+  $effect(() => {
+    const heard = () => { asked = new URLSearchParams(location.hash.split("?")[1] ?? "").get("thread"); went = null; };
+    addEventListener("hashchange", heard);
+    return () => removeEventListener("hashchange", heard);
+  });
+  let went = null;
+  $effect(() => {
+    const want = asked, t = want ? placed.find((x) => x.thread === want) : null;
+    if (!t || t.gone || want === went || !view()) return;
+    untrack(() => {
+      went = want;
+      if (!onPage(t)) go?.(t.a, t.z);
+      else settled().then(() => wrap?.querySelector(`[data-thread="${CSS.escape(want)}"]`)?.focus());
+    });
+  });
 
   // The underlines, set whole whenever the threads or the text move.
   $effect(() => {
@@ -520,7 +544,7 @@
 
   // Each card at the height of its range, pushed down past the one above it.
   $effect(() => {
-    void shown; void tick;
+    void shown; void tick; void elsewhere;
     untrack(() => settled().then(() => {
       const v = view();
       if (!wrap || !v) return;
@@ -536,6 +560,8 @@
         card.style.top = `${top}px`;
         floor = top + card.offsetHeight + 8;
       }
+      const rest = wrap.querySelector("[data-field=elsewhere]");
+      if (rest) { rest.style.top = wide ? `${floor}px` : ""; if (wide) floor = floor + rest.offsetHeight + 8; }
       wrap.style.minHeight = wide ? `${floor}px` : "";
     }));
   });
@@ -597,6 +623,14 @@
       {#if refused[t.thread]}<p class="no" data-refused>{refused[t.thread]}</p>{/if}
     </article>
   {/each}
+  {#if elsewhere.length}
+    <section class="elsewhere" data-field="elsewhere" aria-label="Comments on other pages">
+      <p class="muted head">on other pages</p>
+      {#each elsewhere as t (t.thread)}
+        <button type="button" class="away" data-thread-away={t.thread} onclick={() => go?.(t.a, t.z)}><span class="quote">«{t.quote.length > 60 ? t.quote.slice(0, 60) + "…" : t.quote}»</span> <span class="muted">{t.on}</span></button>
+      {/each}
+    </section>
+  {/if}
   {#if resolved.length}
     <button type="button" class="count" data-field="resolved-count" aria-pressed={showResolved} onclick={() => (showResolved = !showResolved)}>{showResolved ? "hide" : "show"} {resolved.length} resolved</button>
   {/if}
@@ -647,16 +681,26 @@
   .count:focus-visible, .count:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   .no { margin: 4px 0 0; color: var(--warn); }
   .note-margin[data-beside] .count { position: absolute; bottom: -28px; }
+  /* NOTES-28: the threads of other pages, under the page's own. */
+  .note-margin[data-beside] .elsewhere { position: absolute; left: 0; right: 0; }
+  .elsewhere { margin: 0 0 8px; }
+  .elsewhere .head { margin: 0 0 4px; }
+  .away { display: block; box-sizing: border-box; width: 100%; margin: 0 0 4px; padding: 4px 8px; overflow: hidden; font: inherit; text-align: start; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); background: var(--panel); border: var(--border) solid var(--line); border-left: 3px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+  .away .quote { display: inline; margin: 0; }
+  .away:hover, .away:global([data-sheet~=hover]) { background: var(--hover); }
+  .away:focus-visible, .away:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
   @media (max-width: 1399px) {
     .note-margin[data-beside] { position: static; width: auto; margin-top: 16px; }
     .note-margin[data-beside] .card { position: static; margin-bottom: 8px; }
     .note-margin[data-beside] .count { position: static; }
+    .note-margin[data-beside] .elsewhere { position: static; }
   }
   /* NOTES-4: in a note's column beside its slot, a list under the text, flat. */
   @container note-col (max-width: 1099px) {
     .note-margin[data-beside] { position: static; width: auto; margin-top: 16px; }
     .note-margin[data-beside] .card { position: static; margin-bottom: 8px; box-shadow: none; }
     .note-margin[data-beside] .count { position: static; }
+    .note-margin[data-beside] .elsewhere { position: static; }
   }
   /* EDITOR-12: on a phone a card is the column's width and its words break: the quote wraps to two lines. */
   @media (max-width: 640px) {

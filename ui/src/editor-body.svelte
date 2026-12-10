@@ -59,11 +59,39 @@
      the bus, `note.mark.clicked { note, mark }` (note-margin's `markPressed`). -->
 <script module>
   export const uses = ["tickets.get", "tickets.watch", "tickets.amend", "tickets.revisions.list", "tickets.inputs.ask", "tickets.queue", "tickets.inputs.close",
-                       "notes.get", "notes.watch", "notes.state", "notes.update", "notes.rename", "notes.present", "notes.here", "notes.history", "notes.replay", "notes.ask", "notes.mark"];
+                       "notes.get", "notes.watch", "notes.state", "notes.update", "notes.rename", "notes.present", "notes.here", "notes.history", "notes.replay", "notes.ask", "notes.mark", "notes.may"];
 
   /** V2-29: bytes ↔ standard base64, as the notes service carries a Yjs update. */
   export const toB64 = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
   export const fromB64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+  // NOTES-28: a note's pages. A page break is one reserved line of the note's own text,
+  // `<!-- menger-page <uuid> <title> -->`, so agents, history, revisions and anchored threads all read the same
+  // offsets ("Page breaks live in the shared text", 154e7eb7). The text before the first break is the first page,
+  // "Page 1" until it is named (its `id` is then "first"). A reader of the markdown (ticket-view, the shared
+  // page, a replay) draws a break as nothing: it is an HTML comment.
+  const PAGE_LINE = /^\x3c!-- menger-page ([0-9a-f-]{36}) ([^\n]+?) -->$/gm;
+  /** A page's name as its break may hold it: one line, at most 100 characters, nothing that ends the comment. */
+  export function pageName(raw) {
+    let s = String(raw ?? "").replace(/[\r\n\t\v\f\u2028\u2029]+/g, " ");
+    while (/--!?>/.test(s)) s = s.replace(/--!?>/g, "");
+    return [...s.replace(/\s+/g, " ").trim()].slice(0, 100).join("").trim();
+  }
+  /** The break line of a page. */
+  export const pageLine = (id, title) => `\x3c!-- menger-page ${id} ${pageName(title)} -->`;
+  /** The pages of a text: `{ id, title, marker?, markerEnd?, from, to }` each — `from..to` its own words, without
+   *  its break and without the newline before the next one; none when the text holds no break. */
+  export function pagesIn(text) {
+    const pages = [];
+    for (const m of text.matchAll(PAGE_LINE)) {
+      if (!pages.length && m.index > 0) pages.push({ id: "first", title: "Page 1", from: 0 });
+      if (pages.length) pages.at(-1).to = Math.max(pages.at(-1).from, m.index - 1);
+      const end = m.index + m[0].length;
+      pages.push({ id: m[1], title: m[2], marker: m.index, markerEnd: end, from: Math.min(text.length, end + 1) });
+    }
+    if (pages.length) pages.at(-1).to = text.length;
+    return pages;
+  }
 
   /** A line-level diff of `a` → `b`: hunks `{ a0, a1, b0, b1 }`, each "replace a[a0:a1] with b[b0:b1]",
    *  by the common prefix and suffix, then an LCS over what is left (one hunk past 4 M cells). */
@@ -202,7 +230,7 @@
   import { markdown as markdownSupport, markdownKeymap, markdownLanguage } from "@codemirror/lang-markdown";
   import { syntaxTree } from "@codemirror/language";
   import * as Y from "yjs";
-  import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
+  import { yCollab, ySyncAnnotation, yUndoManagerKeymap } from "y-codemirror.next";
   import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
   import { langOf } from "./code-card.svelte";
   import { authorChanged } from "./tag-components.svelte";
@@ -661,6 +689,8 @@
     let index;
     try { index=Y.createAbsolutePositionFromRelativePosition(Y.decodeRelativePosition(fromB64(key)),ydoc)?.index; } catch { return null; }
     if (index==null || !view) return null;
+    const onPage=pageNow(view.state); // NOTES-28: a stroke on another page is not drawn on this one
+    if (onPage && (index<onPage.from || index>onPage.to)) return null;
     const block=view.domAtPos(index).node;
     let el=(block.nodeType===1 ? block : block.parentElement)?.closest("[data-block],.cm-line");
     // domAtPos at a replacement boundary can name the content DOM itself.
@@ -756,6 +786,8 @@
   /** Every transaction: when it changes what is shown as markdown, sent pinned and without scrolling. */
   function dispatched(trs, v) {
     const last = trs[trs.length - 1];
+    // NOTES-28: another page drawn — CodeMirror's own scroll to its caret, no pin to hold.
+    if (trs.some((tr) => tr.effects.some((e) => e.is(choosePage)))) { v.update(trs); return; }
     let pin = trs.map((t) => t.annotation(Pin)).find(Boolean) ?? null;
     if (!pin && !trs.some((t) => t.docChanged) && shownKey(v.state) !== shownKey(last.state)) {
       const was = v.state.selection.main.head, now = last.state.selection.main.head;
@@ -789,9 +821,207 @@
     v.dispatch({ selection: { anchor: to }, scrollIntoView: true, userEvent: "select" });
     return true;
   }
+  // ── NOTES-28: the page drawn ─────────────────────────────────────────────
+  // One page of a note is drawn: the rest is hidden by block decorations (`surface`); a local change reaching out
+  // of the page is refused and the selection is held inside it (`withinPage`) — select-all is the page's, a
+  // backspace at its top removes nothing. Another hand's change and an undo (`ySyncAnnotation`) land wherever they
+  // fall. A selection set by no key and no pointer onto another page (a thread's passage, a search hit, a place put
+  // back after a push) chooses that page first.
+  const PAGES = new WeakMap();
+  /** `pagesIn` of a document, kept per document (a document is immutable). */
+  function pagesOf(doc) {
+    let p = PAGES.get(doc);
+    if (!p) { p = pagesIn(doc.toString()); PAGES.set(doc, p); }
+    return p;
+  }
+  /** The page `id` of `doc`; gone (the first page named, a page removed by another hand), the page holding `near`. */
+  function pageOf(doc, id, near = 0) {
+    const pages = pagesOf(doc);
+    return pages.find((p) => p.id === id) ?? pages.find((p) => near >= p.from && near <= p.to) ?? pages[0] ?? null;
+  }
+  const choosePage = StateEffect.define();
+  const PageEdit = Annotation.define(); // a page added, named, removed or moved: the row's own write, let through
+  const pageId = StateField.define({
+    create: () => "first",
+    update: (id, tr) => tr.effects.find((e) => e.is(choosePage))?.value ?? id,
+  });
+  /** The page drawn in `state`, or null (a note with no break; a ticket). */
+  const pageNow = (state) => (isNote ? pageOf(state.doc, state.field(pageId), state.selection.main.head) : null);
+  const withinPage = EditorState.transactionFilter.of((tr) => {
+    const choice = tr.effects.find((e) => e.is(choosePage));
+    const id = choice?.value ?? tr.startState.field(pageId);
+    const page = pageOf(tr.startState.doc, id, tr.startState.selection.main.head);
+    if (!page) return tr;
+    if (tr.docChanged && !choice && tr.annotation(ySyncAnnotation) == null && !tr.annotation(PageEdit)) {
+      let out = false;
+      tr.changes.iterChangedRanges((a, b) => { if (a < page.from || b > page.to) out = true; });
+      if (out) return [];
+    }
+    const next = pageOf(tr.newDoc, id, tr.newSelection.main.head);
+    const sel = tr.newSelection;
+    if (!next || !sel.ranges.some((r) => r.from < next.from || r.to > next.to)) return tr;
+    // A jump: a selection alone, set by no key and no pointer, wholly on another page — that page is chosen.
+    if (tr.selection && !tr.docChanged && !choice && !tr.annotation(Transaction.userEvent)) {
+      const there = pagesOf(tr.newDoc).find((p) => sel.main.from >= p.from && sel.main.to <= p.to);
+      if (there && there.id !== next.id) return [tr, { effects: choosePage.of(there.id), sequential: true }];
+    }
+    const cap = (n) => Math.max(next.from, Math.min(next.to, n));
+    const ranges = sel.ranges.map((r) => EditorSelection.range(cap(r.anchor), cap(r.head)));
+    return [tr, { selection: EditorSelection.create(ranges, sel.mainIndex), sequential: true }];
+  });
+  // The row of pages: what it draws, and the form open on it ("" | "Add page" | "Rename page" | "Remove page").
+  let pageList = $state.raw([]);
+  let selectedId = $state("first");
+  let pageSpan = $state.raw(null); // the page drawn, `{ from, to, title }`, for the margin
+  let pageForm = $state("");
+  let pageDraft = $state("");
+  let pageBox = $state(null);
+  // A viewer and a visitor move between pages and change none: the row's controls are an editor's (`notes.may`).
+  let mayWrite = $state(false);
+  $effect(() => {
+    if (!isNote || visiting) return;
+    untrack(() => b.call("notes.may", { id: doc_id, role: "editor" }).then((r) => { mayWrite = !!r.events?.find((e) => e.type === "may")?.held; }));
+  });
+  function pagesSaid(state) {
+    pageList = pagesOf(state.doc);
+    const p = pageNow(state);
+    selectedId = p?.id ?? "first";
+    if (pageSpan?.from !== p?.from || pageSpan?.to !== p?.to || pageSpan?.title !== p?.title) pageSpan = p ? { from: p.from, to: p.to, title: p.title } : null;
+  }
+  // The page drawn kept in sight in the row: the row alone scrolls sideways, never the page.
+  let pagesEl = $state(null);
+  $effect(() => {
+    void selectedId; void pageList;
+    const nav = pagesEl;
+    if (!nav) return;
+    tick().then(() => {
+      const el = nav.querySelector("[aria-current=page]");
+      if (!el) return;
+      if (el.offsetLeft < nav.scrollLeft) nav.scrollLeft = Math.max(0, el.offsetLeft - 8);
+      else if (el.offsetLeft + el.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = el.offsetLeft + el.offsetWidth - nav.clientWidth + 8;
+    });
+  });
+  const selectedPage = $derived(pageList.find((p) => p.id === selectedId) ?? null);
+  const pageIndex = $derived(pageList.findIndex((p) => p.id === selectedId));
+  /** The page `id` drawn, the caret at its start (or at `from..to` on it), scrolled to. */
+  function selectPage(id, from = null, to = from) {
+    if (!view) return;
+    const page = pageOf(view.state.doc, id);
+    if (!page) return;
+    const cap = (n) => Math.max(page.from, Math.min(page.to, n));
+    view.dispatch({ effects: choosePage.of(page.id), selection: from == null ? { anchor: page.from } : { anchor: cap(from), head: cap(to) }, scrollIntoView: true });
+    pageForm = "";
+  }
+  /** NOTES-28: a place in the text, from outside the keyboard and the pointer — its page chosen first, then scrolled to. */
+  function goTo(from, to = from) {
+    if (!view) return;
+    const len = view.state.doc.length, a = Math.max(0, Math.min(len, from)), z = Math.max(a, Math.min(len, to));
+    const there = isNote ? pagesOf(view.state.doc).find((p) => a >= p.from && z <= p.to) : null;
+    if (there) selectPage(there.id, a, z);
+    else view.dispatch({ selection: { anchor: a, head: z }, scrollIntoView: true });
+  }
+  /** One write of the pages — one undo step — the page `id` drawn after it. */
+  function pageWrite(changes, id, anchor) {
+    if (!view) return;
+    undoHere.used(); // EDITOR-26: an undo off the text takes it back
+    yUndoMgr?.stopCapturing();
+    view.dispatch({ changes, effects: choosePage.of(id), selection: { anchor }, annotations: PageEdit.of(true), scrollIntoView: true });
+    yUndoMgr?.stopCapturing();
+    pageForm = "";
+    pageDraft = "";
+  }
+  function openPageForm(kind) {
+    pageForm = kind;
+    pageDraft = kind === "Rename page" ? (selectedPage?.title ?? "Page 1") : "";
+    tick().then(() => { pageBox?.focus(); pageBox?.select?.(); });
+  }
+  function closePageForm() { pageForm = ""; pageDraft = ""; }
+  $effect(() => {
+    if (!pageForm) return;
+    return b.keys({ escape: { to: closePageForm, label: "close the page's form", in_inputs: true, only: true } });
+  });
+  function savePageForm() {
+    if (!view || !mayWrite) return;
+    if (pageForm === "Remove page") return removePage();
+    const title = pageName(pageDraft);
+    if (!title) return;
+    const doc = view.state.doc, current = pageOf(doc, selectedId);
+    if (pageForm === "Rename page" && current) {
+      if (current.marker != null) {
+        const line = pageLine(current.id, title);
+        return pageWrite({ from: current.marker, to: current.markerEnd, insert: line }, current.id, current.from + line.length - (current.markerEnd - current.marker));
+      }
+      // The first page named: a break at the top of the text.
+      const id = crypto.randomUUID(), line = pageLine(id, title);
+      return pageWrite({ from: 0, insert: line + "\n" }, id, line.length + 1);
+    }
+    // A page added at the end; the first page is there even when the note starts empty.
+    const id = crypto.randomUUID(), insert = "\n" + pageLine(id, title) + "\n";
+    pageWrite({ from: doc.length, insert }, id, doc.length + insert.length);
+  }
+  /** The page drawn taken away: its break goes, its words join the page before it after a blank line. */
+  function removePage() {
+    const pages = pagesOf(view.state.doc);
+    const k = pages.findIndex((p) => p.id === selectedId);
+    if (k < 1) return;
+    const page = pages[k];
+    pageWrite({ from: page.marker, to: page.markerEnd }, pages[k - 1].id, page.marker);
+  }
+  /** The page drawn moved one place (`by` -1 earlier, 1 later): it and its neighbour swapped in one change, the
+   *  shorter of the two moved (a thread anchored in moved words is the CRDT's: it stays with the words not moved). */
+  function movePage(by) {
+    if (!view || !mayWrite) return;
+    const doc = view.state.doc, pages = pagesOf(doc);
+    const k = pages.findIndex((p) => p.id === selectedId), i = by < 0 ? k - 1 : k;
+    if (k < 0 || i < 0 || i + 1 >= pages.length) return;
+    const A = pages[i], B = pages[i + 1];
+    if (B.marker !== A.to + 1 || doc.sliceString(A.to, B.marker) !== "\n") return; // a shape this never writes
+    const startA = A.marker ?? 0;
+    // The first page, unnamed, takes a break of its own as it moves: "Page 1" until it is renamed.
+    const fresh = A.marker == null ? crypto.randomUUID() : null;
+    const head = fresh ? pageLine(fresh, "Page 1") + "\n" : "";
+    const chunkB = doc.sliceString(B.marker, B.to), chunkA = head + doc.sliceString(startA, A.to);
+    const changes = B.to - B.marker <= A.to - startA
+      ? [{ from: startA, insert: chunkB + "\n" + head }, { from: A.to, to: B.to }]
+      : [{ from: startA, to: B.marker }, { from: B.to, insert: "\n" + chunkA }];
+    // After it the text is chunkB, "\n", chunkA from `startA`: the moved page's words start after its break.
+    const aId = fresh ?? A.id, aBreak = fresh ? head.length : A.markerEnd - A.marker + 1;
+    if (k === i) pageWrite(changes, aId, startA + chunkB.length + 1 + aBreak);
+    else pageWrite(changes, B.id, startA + (B.markerEnd - B.marker) + 1);
+  }
+  // NOTES-28: a link to a passage — `?find=<words>` (a search hit) — opens its page and scrolls to it.
+  function findFromAddress() {
+    if (!view || !isNote) return;
+    const q = new URLSearchParams(location.hash.split("?")[1] ?? "").get("find")?.trim();
+    if (!q) return;
+    const text = view.state.doc.toString().toLowerCase();
+    let at = text.indexOf(q.toLowerCase()), len = q.length;
+    if (at < 0) for (const w of q.toLowerCase().split(/\s+/)) { at = text.indexOf(w); len = w.length; if (at >= 0) break; }
+    // Never inside a break: its words are no passage.
+    if (at >= 0 && !pagesOf(view.state.doc).some((p) => p.marker != null && at >= p.marker && at < p.markerEnd)) goTo(at, at + len);
+  }
+  $effect(() => {
+    if (!isNote) return;
+    const heard = () => findFromAddress();
+    addEventListener("hashchange", heard);
+    return () => removeEventListener("hashchange", heard);
+  });
+
   const BLOCKS = new WeakMap();
-  /** `blocks()` of a document, kept per document (a document is immutable). */
-  const blocksOf = (d) => { let b = BLOCKS.get(d); if (!b) { b = blocks(d.toString()); BLOCKS.set(d, b); } return b; };
+  /** `blocks()` of a document, kept per document (a document is immutable); a note with pages, page by page —
+   *  a block never runs across a break, and a break is no block. */
+  function blocksOf(doc) {
+    if (BLOCKS.has(doc)) return BLOCKS.get(doc);
+    const pages = isNote ? pagesOf(doc) : [];
+    const parsed = pages.length ? pages.flatMap((p) => blocks(doc.sliceString(p.from, p.to)).map((b) => ({ ...b, from: b.from + p.from, to: b.to + p.from }))) : blocks(doc.toString());
+    if (pages.length && parsed.some((b) => b.src)) {
+      // A tag's `n` counts the tags of the whole body (EDITOR-24's `body.tag`), not of its page.
+      const spans = new Map(tagSpans(doc.toString()).map((s) => [s.from, s]));
+      for (const b of parsed) if (b.src && spans.has(b.from)) b.src.n = spans.get(b.from).n;
+    }
+    BLOCKS.set(doc, parsed);
+    return parsed;
+  }
 
   /** NOTES-5: under the block that holds a mark's range, the component it places — its card moved, never made
    *  again (note-margin's `placedCard`), so the component is mounted once whichever way the block is drawn;
@@ -939,9 +1169,14 @@
     const hands = state.field(handed);
     const out = [];
     const shown = [];
+    // NOTES-28: everything but the page drawn is hidden, its breaks with it.
+    const page = pageNow(state);
+    if (page?.from > 0) out.push(Decoration.replace({ block: true, inclusive: false }).range(0, page.from));
+    if (page && page.to < state.doc.length) out.push(Decoration.replace({ block: true, inclusive: false }).range(page.to, state.doc.length));
     for (let k = 0; k < all.length; k++) {
       const blk = all[k];
-      const end = k + 1 < all.length ? all[k + 1].from - 1 : state.doc.length;
+      if (page && (blk.from < page.from || blk.from > page.to)) continue;
+      const end = Math.min(page ? page.to : state.doc.length, k + 1 < all.length ? all[k + 1].from - 1 : state.doc.length);
       // NOTES-5: the marks the block holds — drawn in its drawing, or (the caret's) its dot and lines of state.
       const marks = isNote ? marksIn(state, blk.from, end) : [];
       const here = focus && ranges.some((r) => r.from <= end && r.to >= blk.from);
@@ -1066,7 +1301,7 @@
 
   const drawn = StateField.define({
     create: surface,
-    update(deco, tr) { return tr.docChanged || tr.selection || tr.effects.some((e) => e.is(focusFx) || e.is(handAdd) || e.is(handClear) || e.is(repaint) || e.is(setNoteMarks)) ? surface(tr.state) : deco; },
+    update(deco, tr) { return tr.docChanged || tr.selection || tr.effects.some((e) => e.is(focusFx) || e.is(handAdd) || e.is(handClear) || e.is(repaint) || e.is(choosePage) || e.is(setNoteMarks)) ? surface(tr.state) : deco; },
     provide: (f) => EditorView.decorations.from(f),
   });
   const look = EditorView.theme({
@@ -1409,10 +1644,12 @@
       dispatchTransactions: dispatched,
       state: EditorState.create({
         doc: isNote ? ytext.toString() : tk.body,
+        // NOTES-28: a note with pages opens on its first, the caret at its words.
+        selection: isNote ? { anchor: pagesIn(ytext.toString())[0]?.from ?? 0 } : undefined,
         extensions: [
           isNote ? yCollab(ytext, aware, { undoManager: (yUndoMgr = new Y.UndoManager(ytext)) }) : history(),
           isNote ? keymap.of(yUndoManagerKeymap) : [],
-          isNote ? threadMarks : [],
+          isNote ? [pageId, withinPage, threadMarks] : [],
           isNote ? noteMarks : [],
           keymap.of([
             // EDITOR-13: no modified key here — save, bold, italic, a link and ask are the engine's (`commands`).
@@ -1430,6 +1667,7 @@
           look,
           placeholder("Write here — # a heading, - a list, **bold**; it saves as you type"),
           EditorView.updateListener.of((u) => {
+            if (isNote && (u.docChanged || u.selectionSet || u.transactions.some((tr) => tr.effects.some((e) => e.is(choosePage))))) pagesSaid(u.state);
             if (u.selectionSet || u.focusChanged || u.geometryChanged || u.docChanged) place?.changed();
             if (u.selectionSet) hasSelection = !u.state.selection.main.empty;
             if (u.focusChanged && u.view.hasFocus !== u.state.field(focused)) queueMicrotask(() => view?.dispatch({ effects: focusFx.of(view.hasFocus) }));
@@ -1473,7 +1711,11 @@
       const selection = EditorSelection.create(ranges.map(([anchor, head]) => EditorSelection.range(anchor, head)), main);
       v.dispatch({ selection, scrollIntoView: false });
     });
-    if (isNote) moved();
+    if (isNote) {
+      pagesSaid(v.state);
+      findFromAddress();
+      moved();
+    }
   }
   /** Whether the surface can be drawn: the document read — and, for a note, its CRDT synced. */
   const ready = () => t && (!isNote || synced);
@@ -1554,9 +1796,41 @@
   {:else if !t}
     <p class="empty" data-empty data-not-found>No {isNote ? "note" : "ticket"} {doc_id} here{(isNote ? meta.message : ticket.message) ? ` — ${isNote ? meta.message : ticket.message}` : ""}.</p>
   {:else}
+    {#if isNote && synced && pageList.length}
+      <!-- NOTES-28: the pages' names, the one drawn current; an editor's controls for it after them. One row,
+           scrolled sideways when it is wider than the column, never wrapped. -->
+      <div class="pages-row" data-field="pages">
+        <nav class="pages" aria-label="Note pages" bind:this={pagesEl}>
+          {#each pageList as p (p.id)}<button type="button" class="page-tab" data-page={p.id} aria-current={p.id === selectedId ? "page" : undefined} title={p.title} onclick={() => selectPage(p.id)}>{p.title}</button>{/each}
+        </nav>
+        {#if mayWrite && !visiting}
+          <span class="page-acts">
+            <button type="button" class="pick" data-action="page-add" aria-label="Add page" title="Add page" aria-expanded={pageForm === "Add page"} onclick={() => openPageForm("Add page")}>+</button>
+            <button type="button" class="pick" data-action="page-rename" aria-label="Rename page" title="Rename page" aria-expanded={pageForm === "Rename page"} onclick={() => openPageForm("Rename page")}><span class="wide">Rename</span><span class="narrow" aria-hidden="true">✎</span></button>
+            {#if pageList.length > 1}
+              <button type="button" class="pick" data-action="page-earlier" aria-label="Move page earlier" title="Move page earlier" disabled={pageIndex < 1} onclick={() => movePage(-1)}>←</button>
+              <button type="button" class="pick" data-action="page-later" aria-label="Move page later" title="Move page later" disabled={pageIndex < 0 || pageIndex >= pageList.length - 1} onclick={() => movePage(1)}>→</button>
+            {/if}
+            {#if pageIndex > 0}<button type="button" class="pick" data-action="page-remove" aria-label="Remove page" title="Remove page" aria-expanded={pageForm === "Remove page"} onclick={() => openPageForm("Remove page")}><span class="wide">Remove</span><span class="narrow" aria-hidden="true">✕</span></button>{/if}
+          </span>
+        {/if}
+      </div>
+    {/if}
+    {#if isNote && synced && pageForm && mayWrite && !visiting}
+      <form class="page-form" data-form="page" onsubmit={(ev) => { ev.preventDefault(); savePageForm(); }}>
+        {#if pageForm === "Remove page"}
+          <span class="page-say">Remove “{selectedPage?.title}”? Its words join “{pageList[pageIndex - 1]?.title}”.</span>
+          <button class="pick" bind:this={pageBox}>Remove page</button>
+        {:else}
+          <label>Page name <input class="page-name" required maxlength="100" autocomplete="off" bind:this={pageBox} bind:value={pageDraft}/></label>
+          <button class="pick" disabled={!pageName(pageDraft)}>{pageForm}</button>
+        {/if}
+        <button type="button" class="pick" onclick={closePageForm}>Cancel</button>
+      </form>
+    {/if}
     {#if bare}<TicketView edit={bodyMount}/>{:else if visiting}<TicketView title={t.title} edit={bodyMount}/>{:else}<TicketView status={t.status} edit={bodyMount} titleEdit={titleMount}/>{/if}
   {/if}
-  {#if isNote && t && synced && !visiting}<Margin id={doc_id} {ydoc} view={() => view} tick={marginTick}/>{/if}
+  {#if isNote && t && synced && !visiting}<Margin id={doc_id} {ydoc} view={() => view} tick={marginTick} page={pageSpan} pages={pageList} go={goTo}/>{/if}
   {#if asking}
     <form class="ask" data-ask data-state="open" style={`top: ${asking.top}px`} onsubmit={(ev) => { ev.preventDefault(); sendAsk(); }}>
       <span class="where">{asking.a === asking.b ? `line ${asking.a}` : `lines ${asking.a}–${asking.b}`}</span>
@@ -1581,6 +1855,7 @@
       <button type="button" class="pick image" data-action="image" onmousedown={(ev) => ev.preventDefault()} onclick={() => picker?.click()}>add file</button>
       <button type="button" class="pick" data-action="media" onmousedown={(ev) => ev.preventDefault()} onclick={openPicker}>media</button>
       <input class="file" type="file" multiple aria-label="a file" bind:this={picker} onchange={picked}/>
+      {#if isNote && mayWrite && synced && !pageList.length}<button type="button" class="pick" data-action="page-add" aria-label="Add page" aria-expanded={pageForm === "Add page"} onclick={() => openPageForm("Add page")}>add page</button>{/if}
       {#if isNote}<button type="button" class="pick" data-action="history" aria-pressed={!!replaying} onmousedown={(ev) => ev.preventDefault()} onclick={openHistory}>history</button>
       {:else}<a class="revs" href={ticketHref({ id: doc_id })} data-action="revisions">revisions</a>{/if}
     </p>
@@ -1597,6 +1872,21 @@
   .state[data-state=refused]::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
   .state[data-state=merged], .state[data-state=outside] { color: var(--ink); }
   .state[data-state=merged]::before, .state[data-state=outside]::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  /* NOTES-28: the row of pages — one line, scrolled sideways past the column's width, never wrapped. */
+  .pages-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; margin: 0 0 12px; border-bottom: var(--border) solid var(--line); font-size: 13px; }
+  .pages { position: relative; display: flex; flex-wrap: nowrap; gap: 2px; flex: 1 1 auto; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+  .narrow { display: none; }
+  .page-tab { flex: none; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 10px 5px; font: inherit; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer; }
+  .page-tab:hover, .page-tab:global([data-sheet~=hover]) { color: var(--ink); background: var(--hover); }
+  .page-tab:focus-visible, .page-tab:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .page-tab[aria-current="page"] { color: var(--ink); font-weight: var(--weight-strong); border-bottom-color: var(--accent); }
+  .page-acts { display: flex; flex-wrap: nowrap; gap: 4px; flex: none; margin-left: auto; padding-bottom: 2px; }
+  .page-acts .pick { white-space: nowrap; min-width: 26px; }
+  .page-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 12px; font-size: 13px; color: var(--muted); }
+  .page-form label { display: inline-flex; align-items: center; gap: 6px; }
+  .page-name { width: 22ch; max-width: 100%; padding: 2px 6px; font: inherit; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }
+  .page-name:focus-visible, .page-name:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .page-say { color: var(--ink); overflow-wrap: anywhere; }
   .revs { color: var(--accent); text-decoration: none; }
   .revs:hover, .revs:global([data-sheet~=hover]) { text-decoration: underline; }
   .revs:focus-visible, .revs:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: var(--radius-sm); }
@@ -1721,6 +2011,12 @@
     .who, .when, .asked, .state { overflow-wrap: anywhere; min-width: 0; }
     .say { min-width: 0; flex-basis: 100%; }
     .pick[data-action=ask-open] { margin-left: 0; }
+    .page-form label { flex: 1 1 100%; }
+    .page-name { flex: 1; width: auto; min-width: 0; font-size: 16px; }
+    .page-tab, .page-acts .pick { min-height: 36px; }
+    .page-acts { gap: 2px; }
+    .page-acts .wide { display: none; }
+    .page-acts .narrow { display: inline; }
   }
   @media (prefers-reduced-motion: reduce) {
     .state[data-state=saving]::before, .skel .bone { animation: none; }
