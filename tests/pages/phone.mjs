@@ -117,7 +117,7 @@ export default async (ctx) => {
     if (!root) return { ...out, missing: true };
     for (const e of [root, ...root.querySelectorAll("*")]) {
       if (e instanceof SVGElement && !(e instanceof SVGSVGElement)) continue;
-      if (drawer && drawer.contains(e)) continue; // the closed drawer stands off the left edge, by design
+      if (drawer && drawer.contains(e)) continue; // the closed drawer stands off the edge, by design (off the right at a phone width, APP-150)
       // A truncation (overflow hidden, an ellipsis: a row's author in the history) cannot scroll; anything else wider inside than out can.
       const cs = getComputedStyle(e);
       const truncated = cs.textOverflow === "ellipsis" && (cs.overflowX === "hidden" || cs.overflowX === "clip");
@@ -265,7 +265,8 @@ export default async (ctx) => {
         await eventually("the drawer is in", async () => page.evaluate((s) => { const l = document.querySelector(`${s} nav.list`); return !!l && l.getAnimations().length === 0 && l.getBoundingClientRect().left >= 0; }, S), 3_000);
         await fits(page, S, `the doc at ${w}, the drawer open`);
         await page.keyboard.press("Escape");
-        await eventually("the drawer closes", async () => (await page.locator(`${S}[data-drawer=open]`).count()) === 0, 3_000);
+        // APP-150: at a phone's width it slides out to the right; measured once it has gone.
+        await eventually("the drawer closes", async () => (await page.locator(`${S}[data-drawer=open], ${S}[data-leaving]`).count()) === 0 && !(await page.locator(`${S} nav[data-field=notes]`).isVisible()), 3_000);
         // The ask control on a selection, and the history's scrubber: inside the width too.
         await page.evaluate((s) => { const v = document.querySelector(s).editorView; v.focus(); v.dispatch({ selection: { anchor: 2, head: 40 } }); }, BODY);
         await page.locator(`${S} [data-action=ask-open]`).click();

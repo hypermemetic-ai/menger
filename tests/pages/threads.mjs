@@ -1,6 +1,7 @@
 // The directory reads the same thread opened on its source page.
 import { makeKey, writeSession } from "../../scripts/throwaway-login.mjs";
 import { synapse } from "../../scripts/ui-throwaway.mjs";
+import { slide, cameFromTheRight, leftToTheRight, sideways } from "./support/drawer-slide.mjs";
 
 export default async ({ test, assert, eventually, sy, openPage, server, path, fs }) => {
   const make = (text) => sy("threads","create","--anchor.route","#/board?directory=check","--anchor.path","body",
@@ -304,7 +305,10 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
   });
   // The owner, 2026-12-09 (page discussion bdk5yypv on #/threads): "there should be no threads page; the page should
   // open to an empty thread and the side panel open". On a desktop the panel is a column beside the thread; on a
-  // phone it is a drawer open over the empty thread, and a chosen thread has the window.
+  // phone it is a drawer open over the empty thread, and a chosen thread has the window. APP-150 (the owner, the same
+  // day: "on mobile drawers should take up the whole page and slide from the right. the ux is like we are sliding to
+  // the right and then sliding back to the left"): on a phone the drawer is the whole page, comes in from the right
+  // edge and leaves to it, closed by its own back button.
   for (const width of [1440,390]) await test("threads_open_on_an_empty_thread_with_the_panel_open_"+width,async()=>{
     const thread=make("Empty thread fixture "+width);
     let begun;
@@ -328,10 +332,18 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       assert(wide.doc<=0 && wide.page<=0,"nothing scrolls sideways: "+JSON.stringify(wide));
       const p=await panel.boundingBox(), c=await conversation.boundingBox();
       if(width>760) assert(p.x>=0 && p.x+p.width<=c.x+1 && c.width>600,"the panel is a column beside the thread: "+JSON.stringify({p,c}));
-      else assert(p.x>=-1 && p.width<width && await directory.getByRole("button",{name:"Close conversations"}).count()===1,"the panel is a drawer over the thread: "+JSON.stringify(p));
+      else {
+        const bar=await page.locator("[data-surface=app-top]").boundingBox(), frame=await directory.boundingBox();
+        assert(Math.abs(p.x)<=1 && Math.abs(p.width-width)<=1 && Math.abs(p.y-frame.y)<=1 && Math.abs(p.height-frame.height)<=1 && p.y+p.height<=bar.y+1,"the drawer is the whole page above the bar: "+JSON.stringify({p,frame,bar}));
+        assert(await directory.getByRole("button",{name:"Close conversations"}).isVisible(),"its back button is at its top");
+      }
       if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-empty-"+width+".png"});
-      // Choosing a thread opens it; on a phone the drawer gives it the window.
-      await row.locator("a").click();
+      // Choosing a thread opens it; on a phone the drawer gives it the window, leaving to the right.
+      const out=await slide(page,"[data-threads-panel]",()=>row.locator("a").click());
+      if(width<=760){
+        assert(leftToTheRight(out,width),"the drawer leaves to the right: "+JSON.stringify(out));
+        assert(sideways(out)<=0,"nothing scrolls sideways as it goes: "+JSON.stringify(out));
+      }
       await conversation.locator("article").getByText(thread.text,{exact:true}).waitFor();
       assert(new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("thread")===thread.id,"the address names the thread");
       assert(await directory.getAttribute("data-panel")===(width>760?"open":"closed"),"the panel after a choice");
@@ -348,7 +360,13 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       assert(await deep.locator("[data-surface=threads-page]").getAttribute("data-panel")===(width>760?"open":"closed"),"a thread's link keeps the panel");
       await deep.close();
       // The empty thread again (the panel's New thread), and its first message begins a thread.
-      if(width<=760)await conversation.getByRole("button",{name:"Show conversations"}).click();
+      if(width<=760){
+        const back=await slide(page,"[data-threads-panel]",()=>conversation.getByRole("button",{name:"Show conversations"}).click());
+        assert(cameFromTheRight(back,width),"the drawer comes in from the right: "+JSON.stringify(back));
+        assert(sideways(back)<=0,"nothing scrolls sideways as it comes: "+JSON.stringify(back));
+        assert(await page.evaluate(()=>document.activeElement?.getAttribute("aria-label"))==="Close conversations","the focus goes to the drawer's back button");
+        if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-drawer-again-"+width+".png"});
+      }
       await panel.getByRole("link",{name:"New thread"}).click();
       await conversation.locator("[data-new-thread]").waitFor();
       assert(!new URL(page.url()).hash.includes("?"),"the empty thread is #/threads itself: "+page.url());
@@ -364,7 +382,17 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       assert(made.anchor.route==="#/threads" && made.text==="A thread begun on Threads "+width,"a page discussion on Threads itself: "+JSON.stringify(made));
       if(width<=760)await conversation.getByRole("button",{name:"Show conversations"}).click();
       await directory.locator(`[data-thread-id="${begun}"]`).waitFor();
-      if(width<=760){await directory.getByRole("button",{name:"Close conversations"}).click({position:{x:width-20,y:300}});await eventually("the drawer closes",async()=>await directory.getAttribute("data-panel")==="closed");}
+      if(width<=760){
+        await eventually("the drawer is in",async()=>panel.evaluate(p=>p.getAnimations().length===0 && Math.round(p.getBoundingClientRect().left)===0),3000);
+        const shut=await slide(page,"[data-threads-panel]",()=>directory.getByRole("button",{name:"Close conversations"}).click());
+        assert(await directory.getAttribute("data-panel")==="closed" && leftToTheRight(shut,width),"its back button closes it, to the right: "+JSON.stringify(shut));
+        assert(await page.evaluate(()=>document.activeElement?.getAttribute("aria-label"))==="Show conversations","the focus goes back to what opened it");
+        // Escape closes it too.
+        await conversation.getByRole("button",{name:"Show conversations"}).click();
+        await eventually("open again",async()=>await directory.getAttribute("data-panel")==="open");
+        await page.keyboard.press("Escape");
+        await eventually("Escape closes it",async()=>await directory.getAttribute("data-panel")==="closed" && !(await panel.isVisible()),3000);
+      }
       assert(await conversation.getByRole("textbox",{name:"Reply"}).count()===1,"it is answered as any thread");
       await conversation.getByRole("button",{name:"Conversation details"}).click();
       assert(await conversation.getByRole("link",{name:"Open original location"}).count()===0,"it has no other place to link to");
@@ -408,7 +436,8 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       await row(other).waitFor({state:"detached"});
       if(width<=760)await conversation.getByRole("button",{name:"Show conversations"}).click();
       await row(page).waitFor({state:"detached"});
-      if(width<=760){await directory.getByRole("button",{name:"Close conversations"}).click({position:{x:width-20,y:300}});await eventually("the drawer closes",async()=>await directory.getAttribute("data-panel")==="closed");}
+      // APP-150: on a phone the drawer is the whole page; its back button closes it, and it slides out to the right.
+      if(width<=760){await directory.getByRole("button",{name:"Close conversations"}).click();await eventually("the drawer closes",async()=>await directory.getAttribute("data-panel")==="closed" && !(await directory.locator("[data-threads-panel]").isVisible()));}
       const notice=conversation.locator("[data-closed-notice]");
       assert((await notice.innerText()).includes(thread.text),"the empty thread says which thread was closed");
       if(process.env.SHOTS_DIR){await page.waitForTimeout(800);}if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-closed-notice-"+width+".png"});
