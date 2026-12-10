@@ -49,7 +49,14 @@
      note on is this tab's (`menger.note.sides`, session storage): the note opens there again until the tab is
      closed, and on its slot in a new one. A fill that arrives while a note is read moves nobody. A note with
      no fill, a text-only note and a note of live pages keep the two tabs, the note first. The page's loading
-     tile stays until the side is known, so the text is never shown first and taken away. -->
+     tile stays until the side is known, so the text is never shown first and taken away.
+     APP-150 (the owner, 2026-12-09, page discussion bdk5yypv: "on mobile drawers should take up the whole page and
+     slide from the right. the ux is like we are sliding to the right and then sliding back to the left"): at 760 px
+     or less the list is the whole page, above the app's bar, with no scrim: it comes in from the right edge (going
+     on to the list) and leaves to the right (back to the note), a back button at its top (`close the notes`).
+     Closed it is out of the layout, so nothing stands past the right edge; while it slides out it is held in it
+     (`data-leaving`, until its transform's transition ends: every engine alike, Firefox does not transition
+     `display`). It slides only once the page is drawn (`data-settled`), so a page opened on it does not slide in. -->
 <script module>
   export const uses = ["tickets.get", "tickets.watch", "notes.list", "notes.watch", "notes.create", "notes.save", "notes.rename", "notes.search", "notes.slot", "members.mine"];
   export const LAST = "menger.editor.last";
@@ -188,6 +195,28 @@
     else if (e.key === "ArrowUp") { e.preventDefault(); searchBox?.focus(); }
   }
   let drawer = $state(blank && !sheet);
+  let settled = $state(false);
+  $effect(() => { const f = requestAnimationFrame(() => (settled = true)); return () => cancelAnimationFrame(f); });
+  let leaving = $state(false), wasOpen = drawer;
+  $effect(() => {
+    const open = drawer;
+    const going = untrack(() => {
+      const phone = typeof matchMedia === "function" && matchMedia("(max-width: 760px)").matches && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const was = wasOpen;
+      wasOpen = open;
+      return (leaving = !open && was && phone && settled);
+    });
+    if (!going) return;
+    const done = setTimeout(() => (leaving = false), 1000); // a transition that never ends (a hidden tab) lets go anyway
+    return () => clearTimeout(done);
+  });
+  const listLeft = (e) => { if (e.target === listBox && e.propertyName === "transform" && !drawer) leaving = false; };
+  /** The list's back button (a phone's): the list goes, and the focus to what opens it again. */
+  function closeList(e) {
+    drawer = false;
+    const toggle = e.currentTarget.closest("app-frame")?.querySelector('.side-link[href="#/"]') ?? e.currentTarget.closest(".editor-screen")?.querySelector("[data-action=notes]");
+    toggle?.focus({ preventScroll: true });
+  }
   // NOTES-4: at 760 px or less the note and its slot are two tabs, the note first.
   let tab = $state("note");
   $effect(() => {
@@ -413,7 +442,7 @@
   });
 </script>
 
-<div class="editor-screen" data-surface="editor-screen" data-ticket={current ?? undefined} data-kind={blank ? "note" : cur?.kind} data-blank={blank ? "" : undefined} data-drawer={drawer ? "open" : undefined} data-visiting={visiting ? "" : undefined}>
+<div class="editor-screen" data-surface="editor-screen" data-ticket={current ?? undefined} data-kind={blank ? "note" : cur?.kind} data-blank={blank ? "" : undefined} data-drawer={drawer ? "open" : undefined} data-settled={settled ? "" : undefined} data-leaving={leaving ? "" : undefined} data-visiting={visiting ? "" : undefined}>
   {#if refused}<p class="refused" data-refused role="alert">{refused}</p>{/if}
   {#if !(current && isNote) && !blank}
   <div class="bar">
@@ -434,7 +463,8 @@
   {/if}
   <div class="main">
     {#if !visiting}
-    <nav class="list" data-field="notes" aria-label="notes" bind:this={listBox}>
+    <nav class="list" data-field="notes" aria-label="notes" bind:this={listBox} ontransitionend={listLeft}>
+      <div class="list-top"><button type="button" class="back" data-action="close-notes" aria-label="close the notes" onclick={closeList}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><span class="list-name">Notes</span></div>
       <button type="button" class="btn primary new" data-action="new" disabled={making || sheet === "loading"} onclick={create}>+ new note <kbd>n</kbd></button>
       <input class="find" data-field="find" type="search" placeholder="search titles and text…" aria-label="find a note" autocomplete="off" spellcheck="false" bind:value={q} bind:this={searchBox} onkeydown={findKey}/>
       {#if q.trim()}
@@ -667,7 +697,30 @@
     .note-col { border-right: 0; }
     .divider { display: none; }
   }
+  /* APP-150: on a phone the list is the whole page, in from the right edge and back out to it; no scrim, nothing of
+     the note beside it. Closed it is out of the layout (display none; held in it by `data-leaving` while it slides out);
+     it slides in from where @starting-style puts it. */
+  .list-top { display: none; }
+  @media (max-width: 760px) {
+    .editor-screen .list, .editor-screen[data-kind=note] .list { left: 0; right: 0; width: auto; border-right: 0; box-shadow: none; transition: transform var(--m-panel) var(--e-enter); }
+    .editor-screen:not([data-drawer=open]) .list { transform: translateX(100%); transition: transform var(--m-panel) var(--e-leave); }
+    .editor-screen:not([data-drawer=open]):not([data-leaving]) .list { display: none; }
+    @starting-style { .editor-screen[data-settled][data-drawer=open] .list { transform: translateX(100%); } }
+    .editor-screen[data-drawer=open] .scrim, .editor-screen[data-kind=note][data-drawer=open] .scrim { display: none; }
+    /* While it slides it stands past the right edge: the list's frame clips it then (open or leaving), so the page
+       never scrolls to it; closed, the note's frame is as it was. */
+    .editor-screen:is([data-drawer=open], [data-leaving]) .main { overflow-x: clip; }
+    .list-top { display: flex; align-items: center; gap: 4px; margin: -8px 0 6px -6px; }
+    .back { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; padding: 0; color: var(--ink); background: transparent; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
+    .back:hover, .back:global([data-sheet~=hover]) { background: var(--hover); }
+    .back:focus-visible, .back:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
+    .back svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+    .list-name { font-family: var(--font-display); font-size: 18px; font-weight: var(--weight-strong); color: var(--ink); }
+    .new, .find { min-height: 44px; }
+    .find { font-size: 16px; }
+  }
   @media (prefers-reduced-motion: reduce) {
     .btn, .list, .divider::before { transition: none; }
+    .editor-screen .list, .editor-screen[data-kind=note] .list, .editor-screen:not([data-drawer=open]) .list { transition: none; }
   }
 </style>

@@ -45,7 +45,7 @@
   import Conversation from "./thread-conversation.svelte";
   import { listFlow } from "./motion-watch.svelte";
   import { noteDiscussionIndex, rowsOf, discussionHref } from "./note-discussion-index.svelte";
-  import { untrack } from "svelte";
+  import { untrack, tick } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   const b=bus();
   const getSelection=()=>new URLSearchParams(location.hash.split("?")[1]??"").get("thread")??"";
@@ -53,14 +53,36 @@
   // should open to an empty thread and the side panel open"). The page is always the conversation: the thread the
   // address names, else an empty one to begin; beside it the panel of threads. Wider than a phone the panel is a
   // column, open unless the reader closed it (kept in this browser, `menger.threads.panel`); on a phone it is a
-  // drawer over the conversation, open on the empty thread and closed once a thread is chosen.
+  // drawer over the conversation, open on the empty thread and closed once a thread is chosen. The owner, the same
+  // day, of it on a phone: "on mobile drawers should take up the whole page and slide from the right. the ux is like
+  // we are sliding to the right and then sliding back to the left." So on a phone the drawer is the whole page: it
+  // comes in from the right edge (going on to the list) and leaves to the right (back to the thread), its own back
+  // button at its top. It slides only once the page is drawn (`settled`): the page opened on it does not slide.
+  // Closed it is out of the layout, so nothing stands past the right edge; while it slides out it is held in it
+  // (`leaving`, until its transform's transition ends), which every engine does alike (Firefox does not transition
+  // `display`).
   const PANEL="menger.threads.panel";
   const keptPanel=()=>{try{return localStorage.getItem(PANEL)!=="closed";}catch{return true;}};
   const phoneQuery=typeof matchMedia==="function" ? matchMedia("(max-width: 760px)") : null;
   let phone=$state(phoneQuery?.matches ?? false);
   let selected=$state(getSelection()),listPane=$state();
   let panelOpen=$state(phone ? !getSelection() : keptPanel());
-  let railOpener;
+  let railOpener, railBack=$state(), settled=$state(false);
+  $effect(()=>{const f=requestAnimationFrame(()=>{settled=true;});return ()=>cancelAnimationFrame(f);});
+  let leaving=$state(false), wasOpen=panelOpen;
+  $effect(()=>{
+    const open=panelOpen;
+    const going=untrack(()=>{
+      const still=typeof matchMedia==="function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const was=wasOpen;
+      wasOpen=open;
+      return leaving=!open && was && phone && settled && !still;
+    });
+    if(!going)return;
+    const done=setTimeout(()=>{leaving=false;},1000); // a transition that never ends (a hidden tab) lets go anyway
+    return ()=>clearTimeout(done);
+  });
+  const left=e=>{if(e.target===listPane && e.propertyName==="transform" && !panelOpen)leaving=false;};
   $effect(()=>{
     if(!phoneQuery)return;
     const on=e=>{phone=e.matches;panelOpen=phone ? !selected : keptPanel();};
@@ -72,12 +94,16 @@
     if(!phone)try{localStorage.setItem(PANEL,open?"open":"closed");}catch{/* Private storage. */}
   }
   function toggleRail() {
-    if (!panelOpen) railOpener=document.activeElement;
-    setPanel(!panelOpen);
+    const opening=!panelOpen;
+    if (opening) railOpener=document.activeElement;
+    setPanel(opening);
+    // On a phone the page behind the drawer is inert: the focus goes on to the drawer's back button.
+    if (opening && phone && railOpener?.closest?.(".main")) requestAnimationFrame(()=>railBack?.focus({preventScroll:true}));
   }
   function dismissRail() {
     setPanel(false);
-    if (railOpener?.isConnected) railOpener.focus({preventScroll:true});
+    // After the page behind is no longer inert (a focus asked while it is goes nowhere).
+    tick().then(()=>{if (railOpener?.isConnected) railOpener.focus({preventScroll:true});});
   }
   b.on("threads.sidebar.toggle", toggleRail);
   $effect(()=>{b.emit("threads.sidebar.state", {expanded:panelOpen});});
@@ -250,9 +276,10 @@
 </script>
 
 
-<section class="threads-page" class:open={panelOpen} class:phone style:height={keyboardInset ? `calc(var(--page-height, 100dvh - var(--foot, 0px)) - ${keyboardInset}px)` : undefined} data-surface="threads-page" data-panel={panelOpen ? "open" : "closed"} aria-label="Threads">
-  <div class="threads-inner" bind:this={listPane} inert={!panelOpen} data-threads-panel>
+<section class="threads-page" class:open={panelOpen} class:phone class:settled class:leaving style:height={keyboardInset ? `calc(var(--page-height, 100dvh - var(--foot, 0px)) - ${keyboardInset}px)` : undefined} data-surface="threads-page" data-panel={panelOpen ? "open" : "closed"} aria-label="Threads">
+  <div class="threads-inner" bind:this={listPane} inert={!panelOpen} data-threads-panel ontransitionend={left}>
     <header>
+      <button type="button" class="back" aria-label="Close conversations" bind:this={railBack} onclick={dismissRail}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button>
       <h1>Threads</h1>
       <a class="new" href={address()} data-action="new-thread" aria-current={!selected ? "page" : undefined} onclick={e=>openThread(e,"")}><span aria-hidden="true">+</span> New thread</a>
     </header>
@@ -286,7 +313,6 @@
       {#if !found.length && !pending && !problem}<p class="notice" data-empty>{query.trim() ? "No threads match your search." : "No open threads yet. Start one here."}</p>{/if}
     {/if}
   </div>
-  {#if phone && panelOpen}<button type="button" class="rail-scrim" aria-label="Close conversations" tabindex="-1" onclick={dismissRail}></button>{/if}
   <div class="main" inert={phone && panelOpen}>
     {#key selected}<Conversation threadKey={selected} label={all.find(t=>t.id===selected)?.place??""} {opened} {toggleRail} railHidden={!panelOpen}/>{/key}
   </div>
@@ -306,12 +332,24 @@
     .threads-page.open { grid-template-columns:minmax(240px,300px) minmax(0,1fr); }
     .threads-page:not(.open) .threads-inner { display:none; }
   }
+  /* On a phone the drawer is the whole page (above the app's bar: the page's own height), in from the right edge and
+     back out to it. Closed it is out of the layout (display none; held in it by `leaving` while it slides out), so
+     nothing stands past the right edge to scroll to; it slides in from where @starting-style puts it. */
   @media(max-width:760px) {
-    .threads-inner { position:absolute; inset:0 auto 0 0; z-index:2; width:min(320px,86%); transition:transform var(--m-panel) var(--e-enter),visibility 0s; }
-    .threads-page:not(.open) .threads-inner { transform:translateX(-100%); visibility:hidden; transition:transform var(--m-panel) var(--e-move),visibility 0s var(--m-panel); }
+    .threads-inner { position:absolute; inset:0; z-index:2; border-right:0; transition:transform var(--m-panel) var(--e-enter); }
+    .threads-page:not(.open) .threads-inner { transform:translateX(100%); transition:transform var(--m-panel) var(--e-leave); }
+    .threads-page:not(.open):not(.leaving) .threads-inner { display:none; }
+    @starting-style { .threads-page.settled.open .threads-inner { transform:translateX(100%); } }
+    header { justify-content:flex-start; }
+    header .new { margin-left:auto; }
   }
-  .rail-scrim { position:absolute; inset:0; z-index:1; background:var(--shadow); border:0; padding:0; }
   header { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 8px 10px; }
+  .back { display:none; }
+  @media(max-width:760px) {
+    .back { display:inline-flex; align-items:center; justify-content:center; flex:none; width:44px; min-height:44px; margin-left:-4px; padding:0; background:transparent; border:0; }
+    .back:hover, .back:global([data-sheet~=hover]) { background:var(--hover); }
+    .back svg { width:22px; height:22px; }
+  }
   h1 { margin:0; font:var(--weight-strong) 18px/1.2 var(--font-display); letter-spacing:-.02em; }
   .new { display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:0 10px; color:var(--ink); text-decoration:none; font-size:13px; border:var(--border) solid var(--line); border-radius:var(--radius-sm); background:var(--card); white-space:nowrap; transition:background-color var(--motion-fast) var(--ease); }
   .new[aria-current=page] { background:var(--row-sel); }
