@@ -159,6 +159,13 @@ async fn every_call_is_recorded_and_read_by_whom_it_may_be() {
     assert!(everything.iter().all(|c| c["door"] != "plexus"), "plexus-core wrote no record of its own for a call here (its grant gate writes none)");
     assert!(everything.iter().all(|c| c["write"] == true || c["outcome"] == "refused"), "only writes and refusals outside a view: {everything:?}");
 
+    // A schema, and a read of one's own record, are reads: no row.
+    support::call(&ed, "tickets.schema", json!({})).await;
+    support::call(&ed, "audit.mine", json!({})).await;
+    support::call(&ed, "views.mine", json!({})).await;
+    let reads = calls(&admin, "audit.list", json!({ "member": e, "limit": 1000 })).await;
+    assert!(reads.iter().all(|c| !["tickets.schema", "audit.mine", "views.mine"].contains(&c["method"].as_str().unwrap_or(""))), "a schema and an own read left a row: {reads:?}");
+
     // By member and method.
     let by_viewer = calls(&admin, "audit.list", json!({ "member": v, "method": "tickets.get" })).await;
     assert!(by_viewer.is_empty(), "the viewer's answered read left no row: {by_viewer:?}");
