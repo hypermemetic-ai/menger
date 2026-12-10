@@ -254,10 +254,14 @@ fn the_binary_has_no_flag_for_them() {
 /// words left: it is back. EDITOR-14: and a mockup's — a body's pages draw
 /// in frames again. Not
 /// `theme` (`data-theme` stays) and not `deployed` (the pipeline deploys).
-const GONE_WORDS: &[&str] = &[
-    "chats", "chat", "comments", "comment", "deployments", "deployment", "themes", "trunk",
-    "Leptos", "sdk-codegen", "hub", "hubs",
-];
+///
+/// 2026-12-10: `chat`, `chats`, `comment` and `comments` are no longer among
+/// them. v1's chats and comments services stay cut (the modules and flags
+/// above hold that), but v2 has threads on a page (the notes crate's
+/// `threads` activation) written in `ui/src/comment-composer.svelte`, and
+/// the owner's rules in AGENTS.md name both ("A chat is the mobile chat",
+/// 2026-12-09), so the words are v2's again.
+const GONE_WORDS: &[&str] = &["deployments", "deployment", "themes", "trunk", "Leptos", "sdk-codegen", "hub", "hubs"];
 
 /// V2-10: the words deploy/README.md alone must also no longer say — the
 /// deploy page of v1's app, the webhook that requests reached, and the
@@ -413,15 +417,15 @@ fn a_gone_word_is_found_only_as_a_word_of_its_own() {
     assert_eq!(stale("README.md", readme), ["README.md:3: No hub here."]);
     let twice = "Gone at v0.0.1: chats.\nAlso at v0.0.1: themes.\nOn GitHub.\n";
     assert_eq!(stale("README.md", twice), ["README.md:2: Also at v0.0.1: themes."]);
-    let plain_first = "v1 is tag v0.0.1.\nWhat went at v0.0.1: chats.\n";
-    assert_eq!(stale("README.md", plain_first), ["README.md:2: What went at v0.0.1: chats."], "the first tag line spends the allowance");
+    let plain_first = "v1 is tag v0.0.1.\nWhat went at v0.0.1: themes.\n";
+    assert_eq!(stale("README.md", plain_first), ["README.md:2: What went at v0.0.1: themes."], "the first tag line spends the allowance");
     // One allowance per file, not one across both.
     assert!(stale("README.md", readme.lines().take(2).collect::<Vec<_>>().join("\n").as_str()).is_empty());
     assert!(stale("AGENTS.md", "v0.0.1 had chats\n").is_empty());
 
     // The naming section: AGENTS.md's exact heading, once, to the next `## `.
-    let agents = format!("# menger\n{NAMING_HEADING}\nwe don't call them hubs; a hub is a service.\n### the sweep\nno hub.\n## Next\nthe comment\n");
-    assert_eq!(stale("AGENTS.md", &agents), ["AGENTS.md:7: the comment"]);
+    let agents = format!("# menger\n{NAMING_HEADING}\nwe don't call them hubs; a hub is a service.\n### the sweep\nno hub.\n## Next\nthe trunk\n");
+    assert_eq!(stale("AGENTS.md", &agents), ["AGENTS.md:7: the trunk"]);
     assert_eq!(stale("README.md", &agents).len(), 4, "the naming section, its heading too, is AGENTS.md's alone");
     assert_eq!(stale("AGENTS.md", "## Naming things\na hub\n"), ["AGENTS.md:2: a hub"], "only the exact heading");
     let again = format!("{NAMING_HEADING}\na hub\n## Other\n{NAMING_HEADING}\nhubs\n");

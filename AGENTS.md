@@ -285,6 +285,14 @@ then that should be raised."). Read
 anything a person sees: what counts as one, and how a part that cannot be
 one is raised to the owner before it is built.
 
+**A chat is the mobile chat** (owner, 2026-12-09, of a thread field an agent
+had drawn itself: "the threads input should be the exact one used on mobile.
+anytime I ask for a chat interface I want the mobile one"). A thread, a chat
+or a field to write to an agent is `ui/src/comment-composer.svelte` (with
+`comment-files.svelte`), imported whole, never a field of one's own; a
+component authored into a named bundle takes both files beside it as
+siblings, so the watcher sends them with it.
+
 From an idea to a component on app-test, top to bottom. The dialect is
 real Svelte 5 with runes (`svelte/1`, FRAME-13; `ui/src/*.svelte`), the
 framework's contract's, plexus-ui's `CONTRACT.md` "svelte/1" (it was UI-4): a
@@ -391,9 +399,9 @@ Every open page hot-swaps on the next push. `scripts/ui-throwaway.mjs` and `test
 do all of this from code.
 
 **5. Ship.** Commit the source (`ui/src`, `routes.json`, `slots.json`; `dist/`
-is never committed), merge to `v2` with `--no-ff`, and deploy to test by
-hand — `deploy/pipeline build --branch v2 --no-gate`, then `image`, then
-`remote test --image …`. The deploy builds the bundle and
+is never committed), merge to `v2` with `--no-ff`, and deploy to test —
+`deploy/pipeline build --branch v2 --no-gate`, then hyperforge's `ci
+menger-app` ("Deploying", "The deploy, step by step"). The deploy builds the bundle and
 pushes it as the `pipeline` key, the only signer on app-test; every open page
 there hot-swaps to it.
 
@@ -497,8 +505,35 @@ deploy/pipeline releases                      # every release: its suite, tested
 - **Test is the builder's, by hand; prod is the owner's.** Nothing deploys
   on its own (owner, 2026-11-10: the deploy runner is fully down): a builder
   merges `--no-ff` (never squash or rebase on merge), links, sets In Review,
-  then runs `build --branch v2 --no-gate` → `image` → `remote test`, and the
-  suite after it; a red suite keeps the release from prod.
+  then builds the release, deploys it to test through hyperforge, and runs
+  the suite after it; a red suite keeps the release from prod.
+- **The deploy, step by step** (owner, 2026-11-15: every deploy goes through
+  hyperforge; the `menger-app` pipeline, RUN-25, `.hyperforge/pipelines.toml`,
+  `deploy/README.md` "The menger-app pipeline"). The build and the suite are
+  not stages of it and are run by hand:
+  1. `deploy/pipeline build --branch v2 --no-gate` — it prints the release's
+     id, `<time>-<commit>`. **Never skip it**: the pipeline's `build` stage
+     packages the newest release that exists and builds none, so a `start`
+     with no build before it deploys the release before yours again. A build
+     that fails in `menger-build` with a missing file is usually another
+     session's build in the same checkout: wait for theirs, and if its
+     release already carries your merge, use it.
+  2. `ci menger-app start` — a run, N; its `build` stage makes the image.
+     `ci menger-app get --run N` must name your release in `build`'s outputs
+     before anything is triggered.
+  3. `ci menger-app trigger --run N --stage deploy-test`, then `watch --run
+     N` until it ends; the smoke is part of the stage. This sets the ticket
+     Complete.
+  4. `deploy/pipeline suite <release>` — the full suite at the release's
+     commit. `deploy/pipeline status` says what test and prod run and each
+     suite's result.
+  5. `ci menger-app trigger --run N --stage deploy-prod` — **only on the
+     owner's word**; it promotes what test runs and refuses a release whose
+     suite has not passed. Check `status` first: another session's deploy
+     may have put a different release on test since yours.
+
+  Each `ci` command is `synapse -P 44104 lforge-v5 hyperforge ci menger-app
+  …`, its answer read from a file (`-o`).
 - **A component is built straight into prod** (owner, 2026-11-16: "just
   deploy straight to prod"; "that's the new policy. for many kinds of
   components we prioritize building them directly into prod and testing them
@@ -973,12 +1008,26 @@ question.
 - A ticket's outputs are tickets (owner, 2026-09-06): a report, a spike's
   result or a finding is filed as a CHILD ticket of the ticket that made it,
   not as a file in the repository.
+- Put diagrams in the relevant Menger ticket and link to that ticket in chat.
 - **Tickets follow OpenSpec. That is the whole ticketing policy** (owner,
   2026-11-12: "We ticket following openspec now. that is our full ticketting
   policy"). A ticket body is plain markdown in OpenSpec's shape: Why, What
   Changes, Impact; each requirement a SHALL with WHEN / THEN scenarios;
   Design where it is needed; Tasks. The `ticketing` skill is removed; no
   other skill's advice on how a ticket is written applies.
+- **A ticket exists only tied to a line of a spec** (owner, 2026-11-12: "We
+  MUST link subtickets including scopes but all kinds, to be tied to a higher
+  level spec"; and: "we MUST link tickets to particular lines inside of specs
+  for them to exist. right now menger doesn't enforce this, but we will add
+  it"). A ticket of any kind, a scope included, names the requirement it
+  builds: it opens with `**Fulfils:** <PARENT> › <capability> ›
+  *<requirement>*`, and that requirement in the parent says `**Built by:**
+  <ticket>`. A part of a scope that is built is a direct subscope of it. A
+  ticket that fits no requirement is not filed: the parent's spec is amended
+  first, so the line is there to tie it to. menger does not refuse an untied
+  ticket yet (the spec component marks one "tied to no requirement"); until
+  it does, the rule is kept by hand, and a ticket found untied is tied or
+  closed.
 - Planning is in the tracker, per menger-skills (`../menger-skills`:
   `planning`, `asking`, `building`, `reaching`; `ought` is
   retired). Tickets are born `Draft` (TICKETS-13) and stay `Draft` or
@@ -990,6 +1039,12 @@ question.
   green, committed, **the commit linked** (SDLC-9: `tickets commits link
   --id X --commits <hash>`, `repo@hash` outside menger); the deploy to test
   sets `Complete`.
+  **In Review carries the work itself** (owner, 2026-12-10: "we need to
+  output tangibles into the review itself. if it's a frontend that's
+  screenshots or videos of the work. if it's backend then code snippets
+  suffice"): the step that sets it shows what was built, on the ticket —
+  screenshots or a video for a frontend, code snippets for a backend.
+  menger-skills `building` says the same.
 - **A scope roots its own shortcode** (ORG-5): a new area under a ticket is
   `create --kind scope --epic NEW --parent X`. **Three roots** (owner,
   2026-10-08): MENGER, PLEXUS and OUGHT; a new shortcode never adds a root.
