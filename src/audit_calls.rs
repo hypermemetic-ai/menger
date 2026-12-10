@@ -86,6 +86,11 @@ pub fn of(service: &DynamicHub) -> Option<Arc<AuditStream>> {
     kept(service).map(|(s, _)| s)
 }
 
+/// The signed-in reads a view as a member may not make (so not among
+/// `VIEW_AS_SIGNED_IN`), which write nothing: your own calls and the views
+/// of you. An activation's own `schema` is a read too.
+const OWN_READS: &[&str] = &["audit.mine", "views.mine", "views.get", "views.watch"];
+
 /// What the record needs of a method: how the gate decides it, and whether it writes.
 #[derive(Debug, Clone, Default)]
 struct Rule {
@@ -111,7 +116,7 @@ impl Judge {
             for m in &schema.methods {
                 let path = format!("{}.{}", schema.namespace, m.name);
                 let grant = m.grant.clone().unwrap_or_else(|| path.clone());
-                let reads = m.public || viewer.contains(&grant) || VIEW_AS_SIGNED_IN.contains(&grant.as_str());
+                let reads = m.public || m.name == "schema" || viewer.contains(&grant) || VIEW_AS_SIGNED_IN.contains(&grant.as_str()) || OWN_READS.contains(&grant.as_str());
                 rules.insert(path, Rule { public: m.public, everywhere: m.everywhere, target: m.target.clone(), write: !reads });
             }
         }
