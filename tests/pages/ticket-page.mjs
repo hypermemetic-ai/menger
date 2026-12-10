@@ -676,18 +676,21 @@ export default async (ctx) => {
       }
       // Everything else the window holds — the app's bars, the marks, what is fixed — within its edges.
       past(document.body, win, "the window", { fixed: true });
-      // The page discussion's panel: inside the window, and what it holds inside it.
-      for (const panel of document.querySelectorAll("[data-page-thread]")) {
+      // The page discussion's panel: inside the window, and what it holds inside it. On a phone's window
+      // (page-comment-marks' PHONE) it is comment-thread's window, the whole window (a80c1c5a).
+      for (const panel of document.querySelectorAll("[data-page-thread], [data-comment-chat]")) {
         const r = panel.getBoundingClientRect();
         if (r.left < -1 || r.right > win_ + 1) out.push(`the discussion's panel spans ${Math.round(r.left)}–${Math.round(r.right)}, outside the window's 0–${win_}`);
         past(panel, r, "the discussion's panel", { fixed: true });
-        for (const talk of panel.querySelectorAll("[data-thread-talk], [data-comment-words]"))
+        for (const talk of panel.querySelectorAll("[data-thread-talk], [data-comment-words], [data-chat-talk], [data-chat-words]"))
           if (talk.scrollWidth > talk.clientWidth + 1) out.push(`${name(talk)} scrolls sideways: ${talk.scrollWidth} > ${talk.clientWidth}`);
       }
       return out;
     }, width);
     const all = [];
     const measured = [];
+    /** Each engine and mode whose page discussion failed to open once. */
+    const failedAt = new Set();
     /** Two frames and a beat: the layout after a resize or a toggle has settled. */
     const settle = async (page) => { await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); await sleep(150); };
     /** The page measured in a state; `still`, when given, says the state held through the measuring (else
@@ -752,24 +755,32 @@ export default async (ctx) => {
         }
         await toggle.click();
         if (!discussion) continue;
-        // The page discussion: its mark on the head, and its panel opened from it.
-        const pin = page.locator(`[data-mark-id="${discussion}"]`), panel = page.locator("[data-page-thread]");
+        // The page discussion: its mark on the head, and its panel opened from it — the floating panel, or on a
+        // phone's window (max-width 760px or max-height 520px, page-comment-marks' PHONE) comment-thread's
+        // window over the whole page (a80c1c5a, owner 2026-12-09: "even that one should be the actual mobile
+        // thread ui too"). Once it has failed in an engine and mode it is not waited for again there: one line
+        // says so, and the sizes left are measured without it.
+        const key = `${engine} ${mode}`;
+        if (failedAt.has(key)) continue;
+        const pin = page.locator(`[data-mark-id="${discussion}"]`);
+        const panel = page.locator(`[data-page-thread], [data-comment-chat="${discussion}"]`);
         // A mark is drawn where its anchor is in view: the head, scrolled back to.
         const h1 = page.locator("[data-surface=ticket-head] h1");
         await h1.evaluate((h) => h.scrollIntoView({ block: "center" }));
         try {
           await pin.waitFor({ timeout: 10_000 });
           await pin.click();
-          await panel.locator("[data-comment-words]").first().waitFor({ timeout: 10_000 });
+          await panel.locator("[data-comment-words], [data-chat-words]").first().waitFor({ timeout: 10_000 });
           await panel.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
           await record(engine, mode, page, vp, "the page discussion open");
-          await panel.getByRole("button", { name: "Close thread" }).click();
+          await panel.getByRole("button", { name: /^Close (thread|comment)$/ }).click();
           await panel.waitFor({ state: "detached", timeout: 5_000 });
           await sleep(500);
         } catch (e) {
           const at = await h1.evaluate((h) => { const r = h.getBoundingClientRect(), x = r.left + r.width * 0.95, y = r.top + r.height / 2;
             return { hash: location.hash, innerWidth, innerHeight, h1: [r.left, r.top, r.width, r.height].map(Math.round), hit: document.elementsFromPoint(x, y).slice(0, 3).map((n) => n.tagName + "." + n.className) }; });
-          all.push(`${engine} ${mode} ${width}×${height}, the page discussion: ${e.message.split("\n")[0]} ${JSON.stringify(at)}`);
+          all.push(`${engine} ${mode} ${width}×${height}, the page discussion: ${e.message.split("\n")[0]} ${JSON.stringify(at)} (not waited for again at ${key}'s other sizes)`);
+          failedAt.add(key);
           await page.keyboard.press("Escape").catch(() => {});
         }
       }
@@ -789,6 +800,8 @@ export default async (ctx) => {
         try {
           for (const mode of ["window", "touch"]) {
             const viewports = mode === "touch" ? TOUCH : VIEWPORTS;
+            // FITS_VIEWPORTS may leave touch no size (none ≤ 1024).
+            if (!viewports.length) continue;
             const [width, height] = viewports[0];
             // Touch: `pointer: coarse` and, where the engine has one, a phone's viewport (Firefox has none).
             const context = await browser.newContext({ viewport: { width, height }, ...(mode === "touch" ? { hasTouch: true, ...(engine === "firefox" ? {} : { isMobile: true, deviceScaleFactor: 3 }) } : {}) });
