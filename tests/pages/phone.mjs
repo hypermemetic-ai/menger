@@ -266,7 +266,7 @@ export default async (ctx) => {
         await fits(page, S, `the doc at ${w}, the drawer open`);
         await page.keyboard.press("Escape");
         // APP-150: at a phone's width it slides out to the right; measured once it has gone.
-        await eventually("the drawer closes", async () => (await page.locator(`${S}[data-drawer=open], ${S}[data-leaving]`).count()) === 0 && !(await page.locator(`${S} [data-field=notes]`).isVisible()), 3_000);
+        await eventually("the drawer closes", async () => (await page.locator(`${S}[data-drawer=open], ${S}[data-leaving]`).count()) === 0 && !(await page.locator(`${S} nav[data-field=notes]`).isVisible()), 3_000);
         // The ask control on a selection, and the history's scrubber: inside the width too.
         await page.evaluate((s) => { const v = document.querySelector(s).editorView; v.focus(); v.dispatch({ selection: { anchor: 2, head: 40 } }); }, BODY);
         await page.locator(`${S} [data-action=ask-open]`).click();
