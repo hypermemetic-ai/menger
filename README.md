@@ -1058,7 +1058,9 @@ A visitor gets its title, words and files, with no script. A file is served unde
 (`/n/<id>/media/<hash>`) only while its parent is public, it is attached to that parent, and the words name it
 — or, a note's, its slot's props do (NOTES-24: a string there that is a hash, or a `media:` link; the slot's
 component reads it through the page, from that address); each request asks again. With `--preview-browser`, a public note's link shows a picture of its slot
-(`src/preview.rs`). What others saved while it was public cannot be taken back.
+(`src/preview.rs`). A slot's props reach a visitor (`/n/<id>/data`, the files above, the picture) without the
+app's own: NOTES-26 leaves out every prop whose key begins `menger.` (what readers wrote and drew on the slot) but
+`menger.noteLayout`, and every `by` at any depth (`menger_shares::for_visitor`). What others saved while it was public cannot be taken back.
 
 `media.attach { hash, note | ticket }` (NOTES-21) adds a kept file to a note or ticket; `media.list` also answers
 your own files.

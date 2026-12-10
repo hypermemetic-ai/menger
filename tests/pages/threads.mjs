@@ -406,21 +406,118 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       await context.close();
     }
   });
+  // The owner, 2026-12-09 (APP-154, on #/threads): "we want to be able to close threads". The open thread's header
+  // closes it for everyone: it leaves the list on every open page and this page shows the empty thread, which offers
+  // it back. A closed thread read by its link says so and reopens from its header. The service lists no closed page
+  // threads (`threads.list` answers `resolved=0` alone), so the panel has no closed list.
+  for (const width of [1440,390]) await test("a_thread_is_closed_from_its_header_and_reopened_"+width,async()=>{
+    const thread=make("Close fixture "+width+" "+Date.now());
+    const {context,page}=await openPage("#/threads?thread="+thread.id,{signedIn:true});
+    const other=await context.newPage();
+    try {
+      await page.setViewportSize({width,height:844});await other.setViewportSize({width:1440,height:900});
+      await page.reload();
+      await other.goto(page.url().split("#")[0]+"#/threads");
+      const directory=page.locator("[data-surface=threads-page]"), conversation=page.locator("[data-thread-conversation]");
+      const row=(p)=>p.locator(`[data-surface=threads-page] [data-thread-id="${thread.id}"]`);
+      await conversation.locator("article").getByText(thread.text,{exact:true}).waitFor();
+      await row(other).waitFor();
+      const close=conversation.getByRole("button",{name:"Close thread"});
+      await close.waitFor();
+      const box=await close.boundingBox(), head=await conversation.locator("header").boundingBox();
+      assert(box.height>=(width<=760?44:36)-0.5 && box.x+box.width<=head.x+head.width+0.5,"the close control is in the header, a full target: "+JSON.stringify({box,head}));
+      const fits=()=>page.evaluate(()=>{const p=document.querySelector("[data-surface=threads-page]");return {doc:document.documentElement.scrollWidth-innerWidth,page:p.scrollWidth-p.clientWidth};});
+      let wide=await fits();assert(wide.doc<=0 && wide.page<=0,"nothing scrolls sideways: "+JSON.stringify(wide));
+      if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-close-control-"+width+".png"});
+      await close.click();
+      await conversation.locator("[data-new-thread]").waitFor();
+      assert(!new URL(page.url()).hash.includes("?"),"the empty thread takes its place: "+page.url());
+      assert(sy("threads","get","--id",thread.id).find(e=>e.thread).thread.resolved===true,"the service holds it closed");
+      await row(other).waitFor({state:"detached"});
+      if(width<=760)await conversation.getByRole("button",{name:"Show conversations"}).click();
+      await row(page).waitFor({state:"detached"});
+      if(width<=760){await directory.getByRole("button",{name:"Close conversations"}).click({position:{x:width-20,y:300}});await eventually("the drawer closes",async()=>await directory.getAttribute("data-panel")==="closed");}
+      const notice=conversation.locator("[data-closed-notice]");
+      assert((await notice.innerText()).includes(thread.text),"the empty thread says which thread was closed");
+      if(process.env.SHOTS_DIR){await page.waitForTimeout(800);}if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-closed-notice-"+width+".png"});
+      // Its link reads it as closed, with Reopen in the header and no field to answer it.
+      await page.goto(page.url().split("#")[0]+"#/threads?thread="+thread.id);
+      await conversation.locator("article").getByText(thread.text,{exact:true}).waitFor();
+      await conversation.locator("[data-thread-closed]").waitFor();
+      assert(await conversation.getByRole("textbox",{name:"Reply"}).count()===0,"a closed thread has no field");
+      const reopen=conversation.getByRole("button",{name:"Reopen"});
+      const rb=await reopen.boundingBox();assert(rb.height>=(width<=760?44:36)-0.5,"Reopen is a full target: "+JSON.stringify(rb));
+      if(process.env.SHOTS_DIR){await page.waitForTimeout(800);}if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-closed-thread-"+width+".png"});
+      await reopen.click();
+      await conversation.getByRole("textbox",{name:"Reply"}).waitFor();
+      await row(other).waitFor();
+      assert(sy("threads","get","--id",thread.id).find(e=>e.thread).thread.resolved===false,"the service holds it open again");
+      // Closed again, the empty thread's Reopen brings it straight back, open.
+      await conversation.getByRole("button",{name:"Close thread"}).click();
+      await row(other).waitFor({state:"detached"});
+      await conversation.locator("[data-closed-notice]").getByRole("button",{name:"Reopen"}).click();
+      await conversation.locator("article").getByText(thread.text,{exact:true}).waitFor();
+      await conversation.getByRole("textbox",{name:"Reply"}).waitFor();
+      assert(new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("thread")===thread.id,"reopened, it is the open thread again");
+      await row(other).waitFor();
+      wide=await fits();assert(wide.doc<=0 && wide.page<=0,"nothing scrolls sideways after: "+JSON.stringify(wide));
+      assert(await page.locator("[data-failure]").count()===0,"the page raised no fault");
+    } finally {
+      sy("threads","resolve","--id",thread.id);
+      await context.close();
+    }
+  });
+  // APP-154: a note's passage thread and a canvas comment close from the same header, each as its kind keeps it
+  // (`notes.resolve`; `menger.resolved.<pin>` and its marking through `threads.canvas`), and reopen.
+  await test("a_note_thread_and_a_canvas_comment_close_from_the_header",async()=>{
+    const note=sy("notes","create","--title","Close kinds fixture","--body","A note with a passage and a canvas.").find(e=>e.note).note.id;
+    const pin="close-kinds", mark="close-kinds-ink";
+    const canvasPatch=(value)=>{const file=path.join(server.work,"threads-close-kinds.json");fs.writeFileSync(file,JSON.stringify(value));sy("threads","canvas","--id",note,"--patch","@"+file);};
+    sy("notes","props","--id",note,"--patch",JSON.stringify({"menger.canvas":{frames:[]}}));
+    canvasPatch({["menger.ink."+mark]:{points:[[1,1],[2,2]]},["menger.comment."+pin]:{x:40,y:40,mark,text:"Close kinds: the canvas comment",by:"Reviewer",at:Date.now()}});
+    const passage=sy("notes","ask","--id",note,"--from","0","--to","6","--text","Close kinds: the passage thread?").find(e=>e.thread).thread.thread;
+    const {context,page}=await openPage("#/threads",{signedIn:true});
+    try {
+      await page.setViewportSize({width:1440,height:900});
+      const directory=page.locator("[data-surface=threads-page]"), conversation=page.locator("[data-thread-conversation]");
+      const props=()=>sy("notes","slot","--id",note).find(e=>e.slot).slot.props;
+      for (const [text,closed] of [["Close kinds: the passage thread?",()=>!!sy("notes","threads","--id",note).find(e=>e.thread?.thread===passage).thread.resolved],
+                                   ["Close kinds: the canvas comment",()=>!!props()["menger.resolved."+pin] && !!props()["menger.resolved."+mark]]]) {
+        const row=directory.getByRole("link",{name:new RegExp(text.replace(/[?:]/g,"."))});
+        await row.click();
+        await conversation.locator("article").getByText(text,{exact:true}).waitFor();
+        await conversation.getByRole("button",{name:"Close thread"}).click();
+        await conversation.locator("[data-new-thread]").waitFor();
+        await row.waitFor({state:"detached"});
+        assert(closed()===true,"the service holds it closed: "+text);
+        await conversation.locator("[data-closed-notice]").getByRole("button",{name:"Reopen"}).click();
+        await conversation.getByRole("textbox",{name:"Reply"}).waitFor();
+        await row.waitFor();
+        assert(closed()===false,"reopened: "+text);
+      }
+      assert(await page.locator("[data-failure]").count()===0,"the page raised no fault");
+    } finally {
+      sy("notes","delete","--id",note);
+      await context.close();
+    }
+  });
   // The owner, 2026-12-09 (APP-151): "comments still slide around the threads page. they don't stay pinned to
-  // where they were left". A mark is on the row it was left on, wherever that row is drawn and however wide the
-  // window is; a row that is not drawn has no mark; a comment kept on the page's whole section is still drawn.
-  await test("a_comment_left_on_a_threads_row_stays_on_that_row",async()=>{
+  // where they were left". Then, of the mark that followed its row from a layer above the page (APP-153): "it's a
+  // curios little character. might not be suitable for our ui". A comment on a row is a mark in the row: a child
+  // of it, at the one place every row shares, scrolled and clipped by the browser; the layer above the page
+  // draws none for it, and still draws a comment on anything that is not a row.
+  await test("a_comment_left_on_a_threads_row_is_a_mark_in_that_row",async()=>{
     const otherKey=path.join(server.work,"threads-pinned.key"), otherSession=path.join(server.work,"threads-pinned.session");
     sy("members","grant","--principal",makeKey(otherKey),"--scope","*","--role","editor");
     await writeSession(`ws://127.0.0.1:${server.ws}`,otherKey,otherSession,"pinner");
     const other=(...a)=>synapse(server,otherSession,...a);
     const rises=make("Pinned fixture: the row that rises");
-    const fillers=[1,2,3].map(i=>make("Pinned fixture: a row between "+i));
-    const kept=make("Pinned fixture: the row commented on");
+    const fillers=Array.from({length:14},(_,i)=>make("Pinned fixture: a row between "+(i+1)));
+    const kept=make("Pinned fixture: the row commented on, with words enough to reach the far edge of its row and wrap onto a second line");
     const old=sy("threads","create","--anchor.route","#/threads","--anchor.path","page-threads > section","--anchor.fx","0.5","--anchor.fy","0.5",
       "--text","Whole page fixture: kept before rows named themselves").find(e=>e.thread).thread;
     const text="Row mark "+Date.now();
-    let left=null, whole=null, arrives=null;
+    let left=null, second=null, whole=null, arrives=null;
     const {context,page}=await openPage("#/threads",{signedIn:true});
     try {
       await page.setViewportSize({width:1440,height:900});
@@ -436,58 +533,125 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       await menu.getByRole("textbox").fill(text);
       await menu.getByRole("button",{name:"Post comment"}).click();
       await eventually("the comment was posted",async()=>(left=sy("threads","list","--route","#/threads").find(e=>e.thread?.text===text)?.thread ?? null)!==null);
+      const said=()=>" (anchor "+JSON.stringify(left.anchor)+")";
+      assert(left.anchor.path.includes(kept.id) && left.anchor.fx>0 && left.anchor.fx<1,"the point inside the row is still kept"+said());
       const mark=page.locator('[data-mark-id="'+left.id+'"]'), oldMark=page.locator('[data-mark-id="'+old.id+'"]');
-      // Where the mark is inside the row it was left on, in pixels from the row's corner; null when it is not on it.
-      const inRow=()=>page.evaluate(([mid,rid])=>{
-        const m=document.querySelector('[data-mark-id="'+mid+'"]')?.getBoundingClientRect(), r=document.querySelector('li[data-thread-id="'+rid+'"]')?.getBoundingClientRect();
-        if(!m || !r)return null;
-        const x=m.left+m.width/2, y=m.top+m.height/2;
-        const t=document.querySelector('li[data-thread-id="'+rid+'"] .text').getBoundingClientRect();
-        return x>=r.left && x<=r.right && y>=r.top && y<=r.bottom ? {x:x-r.left,y:y-r.top,fx:(x-t.left)/t.width,fy:(y-t.top)/t.height} : null;
-      },[left.id,kept.id]);
+      // Where the mark is: the row that holds it, and its middle from that row's right edge and top; null when
+      // no row holds it. `floating`: how many marks the layer above the page draws for this comment.
+      const where=(mid=left.id)=>page.evaluate(mid=>{
+        const m=document.querySelector('[data-mark-id="'+mid+'"]'), li=m?.closest("li[data-thread-id]");
+        const floating=document.querySelectorAll('[data-comment-overlay] [data-mark-id="'+mid+'"]').length;
+        if(!li)return {row:null,floating};
+        const b=m.getBoundingClientRect(), r=li.getBoundingClientRect();
+        return {row:li.dataset.threadId,floating,right:r.right-(b.left+b.width/2),down:(b.top+b.height/2-r.top)/r.height,inside:b.left>=r.left && b.right<=r.right && b.top>=r.top-1 && b.bottom<=r.bottom+1,
+          look:getComputedStyle(m,"::after").backgroundColor+" "+getComputedStyle(m,"::after").width};
+      },mid);
       const settled=async()=>{
         await eventually("the list is still",async()=>directory.evaluate(el=>!el.getAnimations({subtree:true}).length));
         await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(done)))));
       };
-      const said=()=>" (anchor "+JSON.stringify(left.anchor)+")";
-      await eventually("the mark is drawn on its row"+said(),async()=>await inRow()!==null);
-      // The comment's own row opens above; the mark is read once the list is still.
+      await eventually("the mark is drawn in its row"+said(),async()=>(await where()).row===kept.id);
       await row(left.id).waitFor();await settled();
-      const first=await inRow();
-      assert(first && Math.abs(first.x-words.width/3-(words.x-(await row(kept.id).boundingBox()).x))<2,"the mark is where the comment was left"+said()+": "+JSON.stringify(first));
-      // A thread arrives: its row opens its space at the top over a third of a second, and every row below goes
-      // down with it. The mark goes with its row (it was placed once, as the new row began to open, and left there).
+      const first=await where();
+      assert(first.row===kept.id && first.inside && first.floating===0,"the mark is a child of its row, and the layer above the page draws none for it: "+JSON.stringify(first));
+      assert(Math.abs(first.down-.5)<.02 && first.right>4 && first.right<34,"the mark is at the row's right edge, half way down: "+JSON.stringify(first));
+      // The row's words make room for it.
+      assert(await row(kept.id).evaluate(li=>{const m=li.querySelector("[data-row-comment-mark]").getBoundingClientRect();
+        return [...li.querySelectorAll(".meta > *, .text, .source")].every(n=>n.getBoundingClientRect().right<=m.left+6);}),"the row's words stop before the mark");
+      // The floating mark's look, the square of the accent.
+      assert(/^rgb\(47, 79, 208\) 11px$/.test(first.look) || /^rgb\(157, 177, 255\) 11px$/.test(first.look),"the mark is the accent's square, the floating mark's size: "+first.look);
+      // The browser scrolls it: the row and its mark have moved together before any script could place one.
+      const moved=await directory.locator("[data-threads-panel]").evaluate((panel,[mid,rid])=>{
+        const m=document.querySelector('[data-mark-id="'+mid+'"]'), li=document.querySelector('li[data-thread-id="'+rid+'"]');
+        const before=[m.getBoundingClientRect().top,li.getBoundingClientRect().top];
+        panel.scrollTop+=37;
+        const after=[m.getBoundingClientRect().top,li.getBoundingClientRect().top];
+        const by=panel.scrollTop;panel.scrollTop=0;
+        return {by,mark:before[0]-after[0],row:before[1]-after[1]};
+      },[left.id,kept.id]);
+      assert(moved.by>0 && Math.abs(moved.mark-moved.by)<.01 && Math.abs(moved.row-moved.by)<.01,"scrolling the list moves the mark with its row, at once: "+JSON.stringify(moved));
+      // A thread arrives and another is answered above: the mark is in its row wherever that row goes.
       arrives=make("Pinned fixture: a thread that arrives");
       await row(arrives.id).waitFor();await settled();
-      const pushed=await inRow();
-      assert(pushed && Math.abs(pushed.x-first.x)<2 && Math.abs(pushed.y-first.y)<2,"a row arriving above leaves the mark on its row, at the same place inside it"+said()+": "+JSON.stringify([first,pushed]));
-      // Then another reader answers a thread below, which moves above.
       await page.waitForTimeout(20);
       assert(other("threads","reply","--id",rises.id,"--text","Pinned fixture: an answer that reorders the list").some(e=>e.type==="message"),"the other reader's reply");
       await eventually("the answered thread is above the commented one",async()=>{const now=await ids();return now.indexOf(rises.id)>=0 && now.indexOf(rises.id)<now.indexOf(kept.id);});
       await settled();
-      await eventually("after the reorder the mark is on the same row, at the same place inside it"+said(),async()=>{const at=await inRow();return !!at && Math.abs(at.x-first.x)<2 && Math.abs(at.y-first.y)<2;});
+      const after=await where();
+      assert(after.row===kept.id && Math.abs(after.right-first.right)<.5 && Math.abs(after.down-first.down)<.02 && after.floating===0,"after the reorder the mark is in the same row at the same place: "+JSON.stringify([first,after]));
+      // Its click opens the thread, and its menu is the thread's.
+      const dialog=page.locator("[data-page-thread]");
+      await mark.click();await dialog.getByText(text,{exact:true}).waitFor();
+      assert(new URL(page.url()).hash==="#/threads","opening the mark's thread leaves the page where it is: "+page.url());
+      await dialog.getByRole("button",{name:"Close thread"}).click();await dialog.waitFor({state:"detached"});
+      await mark.click({button:"right"});
+      await menu.getByRole("menuitem",{name:"Copy thread link"}).waitFor();
+      assert((await menu.getByRole("menuitem",{name:"Open in Threads"}).getAttribute("href"))==="#/threads?thread="+left.id,"the mark's menu is its own thread's, not the row's");
+      await page.keyboard.press("Escape");await menu.waitFor({state:"detached"});
+      // Two comments on one row: one mark that says two, and a click on it opens each in turn.
+      second=sy("threads","create","--anchor.route","#/threads","--anchor.path",left.anchor.path,"--anchor.fx","0.9","--anchor.fy","0.1","--text","Row mark, the second").find(e=>e.thread).thread;
+      const both=row(kept.id).locator("[data-row-comment-mark]");
+      await eventually("the row's one mark says two",async()=>await both.count()===1 && await both.getAttribute("data-count")==="2");
+      assert((await both.getAttribute("data-mark-ids")).split(" ").sort().join()===[left.id,second.id].sort().join() && await both.evaluate(el=>getComputedStyle(el,"::after").content)==='"2"',"one mark for both, drawn as 2");
+      assert(await page.locator('[data-comment-overlay] [data-page-comment-mark]').evaluateAll((els,ids)=>els.every(e=>!ids.includes(e.dataset.markId)),[left.id,second.id]),"neither is drawn above the page");
+      const opened=[];
+      for(let i=0;i<2;i++){
+        await both.click();
+        await eventually("a thread of the row opens",async()=>await dialog.count()===1 && !opened.includes(await dialog.locator("article").first().innerText()));
+        opened.push(await dialog.locator("article").first().innerText());
+      }
+      assert(opened.some(t=>t.includes(text)) && opened.some(t=>t.includes("Row mark, the second")),"the mark reaches both comments: "+JSON.stringify(opened));
+      await page.keyboard.press("Escape");await dialog.waitFor({state:"detached"});
+      sy("threads","resolve","--id",second.id);second=null;
+      await eventually("one comment again, the mark says no number",async()=>await both.count()===1 && await both.getAttribute("data-count")===null);
+      if(process.env.SHOTS_DIR){
+        await eventually("the thread's window has gone, and its fading copy",async()=>await dialog.count()===0 && await page.locator("[data-still=ghost]").count()===0);
+        await page.evaluate(()=>{document.activeElement?.blur();document.querySelector("[data-threads-panel]").scrollTop=0;});
+        await page.mouse.move(900,500);
+        await page.screenshot({path:process.env.SHOTS_DIR+"/threads-row-mark-1440.png"});
+      }
       await page.reload();await row(kept.id).waitFor();
-      await eventually("on the next visit the mark is on the same row"+said(),async()=>{const at=await inRow();return !!at && Math.abs(at.x-first.x)<2 && Math.abs(at.y-first.y)<2;});
-      // A comment kept on the page's whole section is still drawn, on that section.
+      await eventually("on the next visit the mark is in the same row"+said(),async()=>{const at=await where();return at.row===kept.id && Math.abs(at.right-first.right)<.5 && at.floating===0;});
+      // A comment kept on the page's whole section is no row's: the layer above the page still draws it.
       await oldMark.waitFor();
       assert(await oldMark.evaluate(el=>{const m=el.getBoundingClientRect(), r=document.querySelector("page-threads > section").getBoundingClientRect();
-        const x=m.left+m.width/2, y=m.top+m.height/2;return x>=r.left && x<=r.right && y>=r.top && y<=r.bottom;}),"the earlier comment keeps its place on the page");
-      // Narrowed to a phone's width: the same row, the same share of it.
+        const x=m.left+m.width/2, y=m.top+m.height/2;return !!el.closest("[data-comment-overlay]") && !el.closest("li") && x>=r.left && x<=r.right && y>=r.top && y<=r.bottom;}),"the earlier comment keeps its floating mark on the page");
+      // A phone: the mark is in the row, the row's words are still on it, nothing scrolls sideways, and the
+      // thread opens as the whole window.
       await page.setViewportSize({width:390,height:844});
-      await eventually("at 390 wide the mark is on the same row"+said(),async()=>{const at=await inRow();return !!at && Math.abs(at.fx-first.fx)<0.02 && Math.abs(at.fy-first.fy)<0.1;});
-      if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-pinned-390.png"});
+      await eventually("at 390 wide the mark is in the same row"+said(),async()=>{const at=await where();return at.row===kept.id && at.inside && at.floating===0 && Math.abs(at.right-first.right)<.5;});
+      await settled();
+      const narrow=await row(kept.id).evaluate(li=>{const m=li.querySelector("[data-row-comment-mark]").getBoundingClientRect(), t=li.querySelector(".text").getBoundingClientRect(), panel=li.closest("[data-threads-panel]");
+        return {words:t.width,clear:t.right<=m.left+6,onScreen:m.left>=0 && m.right<=innerWidth,sideways:Math.max(document.documentElement.scrollWidth-innerWidth,panel.scrollWidth-panel.clientWidth)};});
+      assert(narrow.words>150 && narrow.clear && narrow.onScreen && narrow.sideways<=0,"at 390 the row keeps its words beside the mark and nothing scrolls sideways: "+JSON.stringify(narrow));
+      if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-row-mark-390.png"});
+      await mark.click();
+      const chat=page.locator("[data-comment-chat]");
+      await chat.getByText(text,{exact:true}).first().waitFor();
+      await chat.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+      const full=await chat.boundingBox();
+      assert(full.x<=1 && full.y<=1 && full.width>=389 && full.height>=800,"on a phone the mark's thread is the whole window: "+JSON.stringify(full));
+      await chat.getByRole("button",{name:/close/i}).first().click();await chat.waitFor({state:"detached"});
       await page.setViewportSize({width:1440,height:900});
-      await eventually("wide again, the mark is where it was"+said(),async()=>{const at=await inRow();return !!at && Math.abs(at.x-first.x)<2 && Math.abs(at.y-first.y)<2;});
-      if(process.env.SHOTS_DIR)await page.screenshot({path:process.env.SHOTS_DIR+"/threads-pinned-1440.png"});
-      // The row filtered out: no mark at a guessed place, and the comment is still a thread in the list.
+      await eventually("wide again, the mark is where it was"+said(),async()=>{const at=await where();return at.row===kept.id && Math.abs(at.right-first.right)<.5;});
+      // The row filtered out: no mark anywhere, and the comment is still a thread in the list.
       await directory.getByRole("searchbox").fill("Row mark");
       await row(left.id).waitFor();await row(kept.id).waitFor({state:"detached"});
       await settled();
       assert(await mark.count()===0,"no mark is drawn for a row that is not on the page");
       assert((await ids()).includes(left.id),"the comment is still listed in Threads");
       await directory.getByRole("searchbox").fill("");
-      await eventually("the row back, the mark is on it again"+said(),async()=>{const at=await inRow();return !!at && Math.abs(at.x-first.x)<2;});
+      await eventually("the row back, the mark is in it again"+said(),async()=>(await where()).row===kept.id);
+      await settled();
+      // Dragged onto another row, the comment is that row's.
+      const target=fillers.at(-2), from=await mark.boundingBox(), to=await row(target.id).locator(".text").boundingBox();
+      await page.mouse.move(from.x+from.width/2,from.y+from.height/2);await page.mouse.down();
+      await page.mouse.move(to.x+to.width/2,to.y+to.height/2,{steps:8});
+      assert(await page.locator("[data-comment-overlay] [data-row-mark-moving]").count()===1,"the mark is seen under the pointer while it is dragged");
+      await page.mouse.up();
+      await eventually("the comment is the other row's",async()=>sy("threads","get","--id",left.id).find(r=>r.thread).thread.anchor.path.includes(target.id));
+      await eventually("and that row draws its mark",async()=>{const at=await where();return at.row===target.id && at.floating===0 && Math.abs(at.right-first.right)<.5;});
+      assert(await dialog.count()===0 && await page.locator("[data-row-mark-moving]").count()===0,"the drop opens no thread and leaves nothing under the pointer");
       // The whole page picked to comment on: the comment is on the row drawn under its middle, never a share of
       // a list that grows.
       await row(kept.id).locator(".text").click({button:"right"});
@@ -505,7 +669,7 @@ export default async ({ test, assert, eventually, sy, openPage, server, path, fs
       assert(under ? whole.anchor.path.includes(under) : whole.anchor.path==="page-threads > section","a comment on the whole page is on the row under it ("+under+"): "+JSON.stringify(whole.anchor));
       assert(await page.locator("[data-failure]").count()===0,"the page raised no fault");
     } finally {
-      for(const t of [rises,...fillers,kept,old,left,whole,arrives])if(t)sy("threads","resolve","--id",t.id);
+      for(const t of [rises,...fillers,kept,old,left,second,whole,arrives])if(t)sy("threads","resolve","--id",t.id);
       await context.close();
     }
   });

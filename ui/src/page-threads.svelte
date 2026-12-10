@@ -43,6 +43,7 @@
 <script>
   import { bus } from "plexus-ui/host";
   import Conversation from "./thread-conversation.svelte";
+  import Pins from "./comment-pin.svelte"; // the comments left on a row, drawn in the row (APP-153)
   import { listFlow } from "./motion-watch.svelte";
   import { noteDiscussionIndex, rowsOf, discussionHref } from "./note-discussion-index.svelte";
   import { untrack, tick } from "svelte";
@@ -131,6 +132,7 @@
   // Choosing a thread: from the empty thread a step in the history (Back returns to it), from another thread in
   // place of it. On a phone the drawer gives the conversation its room.
   function show(id){
+    justClosed=null;
     if(phone)panelOpen=false;
     if(id===selected)return;
     if(!selected || !id)history.pushState(history.state,"",address(id));
@@ -144,13 +146,22 @@
   }
   // The empty thread's first message made this one: it takes the empty thread's place in the address.
   function opened(id){
+    justClosed=null;
     history.replaceState(history.state,"",address(id));selected=id;
+  }
+  // APP-154: the open thread closed from its header leaves the list (every page hears it on its watch), and this page
+  // shows the empty thread in its place, saying which one was closed and offering it back (Reopen). The drawer is
+  // left as it is.
+  let justClosed=$state(null);
+  function closedThread(key,text){
+    history.replaceState(history.state,"",address(""));
+    selected="";justClosed={key,text};
   }
   $effect(()=>{
     function follow(){
       const next=getSelection();
       if(next===selected)return;
-      selected=next;
+      selected=next;justClosed=null;
       if(phone)panelOpen=!next;
     }
     window.addEventListener("popstate",follow);window.addEventListener("hashchange",follow);
@@ -307,6 +318,7 @@
                 <span class="source"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg>{t.place ?? place(t)}{#if t.kind} · {t.kind}{/if}</span>
               </span>
             </a>
+            <Pins/>
           </li>
         {/each}
       </ul>
@@ -314,7 +326,7 @@
     {/if}
   </div>
   <div class="main" inert={phone && panelOpen}>
-    {#key selected}<Conversation threadKey={selected} label={all.find(t=>t.id===selected)?.place??""} {opened} {toggleRail} railHidden={!panelOpen}/>{/key}
+    {#key selected}<Conversation threadKey={selected} label={all.find(t=>t.id===selected)?.place??""} {opened} {toggleRail} railHidden={!panelOpen} closed={selected ? null : justClosed} onclose={closedThread}/>{/key}
   </div>
   <div data-slot="palette"></div>
 </section>
@@ -360,7 +372,8 @@
   svg { width:17px;height:17px; fill:none; stroke:currentColor; stroke-width:1.6; flex:none; }
   input { box-sizing:border-box; min-width:0; width:100%; height:40px; font:inherit; color:var(--ink); background:transparent; border:0; }
   ul { margin:0; padding:0; list-style:none; }
-  li { margin:0; }
+  li { margin:0; position:relative; }
+  li:has(> :global([data-comment-pins] > a)) .thread { padding-right:34px; }
   .thread { display:flex; padding:9px 10px; text-decoration:none; color:var(--ink); border-radius:var(--radius-sm); transition:background-color var(--motion-fast) var(--ease); }
   .thread[aria-current=page] { background:var(--row-sel); }
   .thread:hover, .thread:global([data-sheet~=hover]) { background:var(--hover); }

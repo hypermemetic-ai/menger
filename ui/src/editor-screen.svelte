@@ -79,6 +79,7 @@
   import { tick, untrack } from "svelte";
   import { bus, live } from "plexus-ui/host";
   import { ticketHref, settle, activeOrg } from "./ticket-links.svelte";
+  import Pins from "./comment-pin.svelte"; // the comments left on a row, drawn in the row (APP-153)
   import Editor from "plexus-ui:editor-body";
   import Questions from "plexus-ui:ticket-questions";
   import NoteSlot from "plexus-ui:note-slot";
@@ -276,7 +277,11 @@
   const sideBySide = $derived(!!(current && isNote) && !narrow);
   // APP-125: on a phone a filled slot is the whole page, and the tabs are gone.
   const whole = $derived(narrow && !!(current && isNote) && !!fill && !canvas && !textOnly);
-  const showing = $derived(textOnly ? "note" : tab);
+  // APP-149: a visitor with nothing to draw in the slot (none filled, or one the public address does not carry,
+  // as a canvas of live pages) is shown no slot at all: the author's empty slot is the author's instructions.
+  // The note takes the page as a text-only note does.
+  const alone = $derived(visiting && !fill);
+  const showing = $derived(textOnly || alone ? "note" : tab);
   const fit = (w) => (pageW < 2 * SPLIT_MIN ? pageW / 2 : Math.min(pageW - SPLIT_MIN, Math.max(SPLIT_MIN, w)));
   const noteW = $derived(dragW ?? fit((split ?? SPLIT_DEFAULT) * pageW));
   const cols = $derived(!sideBySide ? undefined
@@ -473,6 +478,7 @@
           <button type="button" class="note hit" data-note={r.id} data-hit data-current={r.id === current ? "" : undefined} onclick={() => open({ kind: "note", id: r.id })} onkeydown={hitKey}>
             <span class="title">{#each marked(r.title, words) as p}{#if p.hit}<mark>{p.s}</mark>{:else}{p.s}{/if}{/each}</span>
             {#if plain(r.snippet)}<span class="snip" data-field="snippet">{#each marked(plain(r.snippet), words) as p}{#if p.hit}<mark>{p.s}</mark>{:else}{p.s}{/if}{/each}</span>{/if}
+            <Pins/>
           </button>
         {:else}
           <p class="none">{found.status === "pending" ? "finding…" : "nothing found"}</p>
@@ -481,12 +487,12 @@
         {#if visibleRecent.length}
           <p class="head">recent</p>
           {#each visibleRecent as r (r.id)}
-            <button type="button" class="note" data-note={r.id} data-recent data-current={r.id === current && isNote ? "" : undefined} onclick={() => open({ kind: "note", id: r.id })}>{r.title}</button>
+            <button type="button" class="note" data-note={r.id} data-recent data-current={r.id === current && isNote ? "" : undefined} onclick={() => open({ kind: "note", id: r.id })}>{r.title}<Pins/></button>
           {/each}
         {/if}
         <p class="head">notes</p>
         {#each theirs as r (r.id)}
-          <button type="button" class="note" data-note={r.id} data-current={r.id === current ? "" : undefined} onclick={() => open({ kind: "note", id: r.id })}>{r.title}</button>
+          <button type="button" class="note" data-note={r.id} data-current={r.id === current ? "" : undefined} onclick={() => open({ kind: "note", id: r.id })}>{r.title}<Pins/></button>
         {:else}
           <p class="none">{notes.status === "pending" ? "…" : "none yet"}</p>
         {/each}
@@ -494,7 +500,7 @@
     </nav>
     <button type="button" class="scrim" aria-label="close the notes" tabindex="-1" onclick={() => (drawer = false)}></button>
     {/if}
-    <div class="page" data-two={current && isNote ? "" : undefined} data-tab={current && isNote ? showing : undefined} data-whole={whole ? "" : undefined} data-dragging={dragW != null ? "" : undefined} style:grid-template-columns={cols} bind:contentRect={pageBox}>
+    <div class="page" data-two={current && isNote ? "" : undefined} data-tab={current && isNote ? showing : undefined} data-whole={whole ? "" : undefined} data-alone={alone ? "" : undefined} data-dragging={dragW != null ? "" : undefined} style:grid-template-columns={cols} bind:contentRect={pageBox}>
       {#if current && isNote}
         {#if whole}
           {#if showing === "note"}
@@ -505,7 +511,7 @@
               <span class="ts-go" aria-hidden="true">›</span>
             </button>
           {/if}
-        {:else}
+        {:else if !alone}
         <div class="tabs" role="tablist" aria-label="the note and its slot">
           <button type="button" role="tab" class="tab" data-tab="note" aria-selected={showing === "note"} onclick={() => (tab = "note")}>note</button>
           <button type="button" role="tab" class="tab" data-tab="slot" aria-selected={showing === "slot"} onclick={() => (tab = "slot")}>{canvas ? "Live pages" : "slot"}</button>
@@ -516,6 +522,7 @@
             {#if sheet == null && !visiting}<div class="note-share">{#key current}<ShareControl note={current}/>{/key}</div>{/if}
             {#key `${cur.kind}:${current}`}{#if visiting}<Editor id={current} kind="note" given={handedWords}/>{:else}<Editor id={current} kind={cur.kind} {sheet}/>{/if}{/key}</div>
         </div>
+        {#if !alone}
         <div class="col slot-col" data-col="slot" data-canvas={canvas ? "" : undefined}>
           {#key current}
             {#if visiting}<NoteSlot note={current} whole={whole ? "phone" : ""} given={JSON.stringify(slotRow ?? { id: current, fills: [], props: {} })}/>
@@ -524,10 +531,11 @@
             {:else}<NoteSlot note={current} whole={whole ? "phone" : ""}/>{/if}
           {/key}
         </div>
+        {/if}
         {#if canvas && !nested && !visiting}
           {#key current}<div data-slot="note-marker" data-note={current} data-reader={reader} data-props={JSON.stringify(slotProps)}></div>{/key}
         {/if}
-        {#if sideBySide && pageW > 0}
+        {#if sideBySide && pageW > 0 && !alone}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
           <div class="divider" data-field="divider" role="separator" aria-orientation="vertical" aria-label="the note and its slot: drag, or the arrow keys, to share the width; enter or a double-click puts it back"
                tabindex="0" aria-valuemin={pct(fit(0))} aria-valuemax={pct(fit(pageW))} aria-valuenow={pct(noteW)} aria-valuetext={`the note ${pct(noteW)}%, its slot ${100 - pct(noteW)}%`}
@@ -585,6 +593,9 @@
   .find:focus-visible, .find:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: 0; }
   .head { margin: 10px 4px 2px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
   .note { display: block; width: 100%; padding: 4px 6px; overflow: hidden; font: inherit; font-size: 13px; line-height: 1.35; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
+  .note { position: relative; }
+  .note > :global([data-comment-pins]) { right: 1px; }
+  .note:has(> :global([data-comment-pins] > a)) { padding-right: 28px; }
   .note:hover, .note:global([data-sheet~=hover]) { background: var(--hover); }
   .note:focus-visible, .note:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
   .note[data-current], .note:global([data-sheet~=selected]) { background: var(--row-sel); }
@@ -666,7 +677,7 @@
   .divider:focus-visible::before, .divider:global([data-sheet~=focus])::before { left: 3px; width: 3px; background: var(--focus); }
   /* A text-only note spans both tracks, including a reader's saved split.
      Keep the slot mounted so clearing the note's layout prop restores it live. */
-  .page[data-two]:has(> .slot-col :global([data-field=slot][data-text-only])) > .note-col {
+  .page[data-two]:has(> .slot-col :global([data-field=slot][data-text-only])) > .note-col, .page[data-two][data-alone] > .note-col {
     display: block;
     grid-area: 1 / 1 / -1 / -1;
     border-inline-end: 0;

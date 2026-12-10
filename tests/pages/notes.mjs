@@ -99,6 +99,37 @@ export default async (ctx) => {
     await context.close();
   });
 
+  // APP-153: a comment on a row of the list of notes is a mark in that row, as on Threads and the board: the
+  // row's own child, none drawn above the page; its click opens the thread and leaves the note closed.
+  await test("a_comment_on_a_note_in_the_list_is_a_mark_in_its_row", async () => {
+    const id = sy("notes", "create", "--title", "A note with a comment on its row, and a title long enough to be cut short", "--body", "x").find((e) => e.type === "created").note.id;
+    const { page, context } = await openPage("#/");
+    let thread = null;
+    try {
+      const row = page.locator(`[data-field=notes] button[data-note="${id}"]`);
+      await row.waitFor({ timeout: 15_000 });
+      assert((await row.count()) === 1, "the note is listed once");
+      const text = "Note row mark " + Date.now();
+      thread = sy("threads", "create", "--anchor.route", "#/", "--anchor.path", await page.evaluate((n) => "button[data-note=" + CSS.escape(n) + "]", id),
+        "--anchor.fx", "0.4", "--anchor.fy", "0.5", "--text", text).find((e) => e.thread).thread;
+      const mark = row.locator("[data-row-comment-mark]");
+      await mark.waitFor();
+      const at = await mark.evaluate((m) => { const k = m.getBoundingClientRect(), b = m.closest("button"), r = b.getBoundingClientRect(), list = b.closest("[data-field=notes]");
+        return { inside: k.left >= r.left && k.right <= r.right + 1 && k.top >= r.top - 1 && k.bottom <= r.bottom + 1, right: r.right - (k.left + k.width / 2), floating: document.querySelectorAll(`[data-comment-overlay] [data-mark-id="${m.dataset.markId}"]`).length,
+          cut: b.scrollWidth > b.clientWidth, sideways: list.scrollWidth - list.clientWidth, height: r.height }; });
+      assert(at.inside && at.floating === 0 && at.right > 4 && at.right < 30, `the mark is in the note's row at its right edge, none above the page: ${JSON.stringify(at)}`);
+      assert(at.sideways <= 0 && at.height < 32, `the row keeps its one line and the list does not scroll sideways: ${JSON.stringify(at)}`);
+      if (process.env.SHOTS_DIR) await page.screenshot({ path: process.env.SHOTS_DIR + "/notes-row-mark-1440.png" });
+      await mark.click();
+      await page.locator("[data-page-thread]").getByText(text, { exact: true }).waitFor();
+      assert((await page.evaluate(() => location.hash)) === "#/", "the mark opens its thread, not the note");
+      assert((await page.locator("[data-failure]").count()) === 0, "the page raised no fault");
+    } finally {
+      if (thread) sy("threads", "resolve", "--id", thread.id);
+      await context.close();
+    }
+  });
+
   await test("a_note_is_written_from_any_page", async () => {
     // The board (board-frame) and the writing screen (page-editor, `#/` since the interface prod runs; `#/notes` is no
     // route): two pages in app-frame, under its one top bar.
