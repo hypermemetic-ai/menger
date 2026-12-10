@@ -56,7 +56,8 @@
      on to the list) and leaves to the right (back to the note), a back button at its top (`close the notes`).
      Closed it is out of the layout, so nothing stands past the right edge; while it slides out it is held in it
      (`data-leaving`, until its transform's transition ends: every engine alike, Firefox does not transition
-     `display`). It slides only once the page is drawn (`data-settled`), so a page opened on it does not slide in. -->
+     `display`). A page opened on it does not slide it in (`data-settled`: set once it has been closed, or at once
+     if the page opened without it). -->
 <script module>
   export const uses = ["tickets.get", "tickets.watch", "notes.list", "notes.watch", "notes.create", "notes.save", "notes.rename", "notes.search", "notes.slot", "members.mine"];
   export const LAST = "menger.editor.last";
@@ -196,20 +197,20 @@
     else if (e.key === "ArrowUp") { e.preventDefault(); searchBox?.focus(); }
   }
   let drawer = $state(blank && !sheet);
-  let settled = $state(false);
-  $effect(() => { const f = requestAnimationFrame(() => (settled = true)); return () => cancelAnimationFrame(f); });
+  // APP-150: a page opened on the list does not slide it in; once it has been closed (or if the page opened
+  // without it) every opening slides. No timer of its own (FRAME-25): the list leaves on its transition's end.
+  let settled = $state(!drawer);
   let leaving = $state(false), wasOpen = drawer;
-  $effect(() => {
+  // Before the DOM is updated, so the list's box is read as it was while open.
+  $effect.pre(() => {
     const open = drawer;
-    const going = untrack(() => {
-      const phone = typeof matchMedia === "function" && matchMedia("(max-width: 760px)").matches && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const was = wasOpen;
+    untrack(() => {
+      const moves = typeof matchMedia === "function" && matchMedia("(max-width: 760px)").matches && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      // Only a list that is drawn slides out (one never drawn has no transition to end).
+      leaving = !open && wasOpen && moves && !!listBox?.getClientRects().length;
+      if (!open) settled = true;
       wasOpen = open;
-      return (leaving = !open && was && phone && settled);
     });
-    if (!going) return;
-    const done = setTimeout(() => (leaving = false), 1000); // a transition that never ends (a hidden tab) lets go anyway
-    return () => clearTimeout(done);
   });
   const listLeft = (e) => { if (e.target === listBox && e.propertyName === "transform" && !drawer) leaving = false; };
   /** The list's back button (a phone's): the list goes, and the focus to what opens it again. */
@@ -468,7 +469,7 @@
   {/if}
   <div class="main">
     {#if !visiting}
-    <nav class="list" data-field="notes" aria-label="notes" bind:this={listBox} ontransitionend={listLeft}>
+    <nav class="list" data-field="notes" aria-label="notes" bind:this={listBox} ontransitionend={listLeft} ontransitioncancel={listLeft}>
       <div class="list-top"><button type="button" class="back" data-action="close-notes" aria-label="close the notes" onclick={closeList}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><span class="list-name">Notes</span></div>
       <button type="button" class="btn primary new" data-action="new" disabled={making || sheet === "loading"} onclick={create}>+ new note <kbd>n</kbd></button>
       <input class="find" data-field="find" type="search" placeholder="search titles and text…" aria-label="find a note" autocomplete="off" spellcheck="false" bind:value={q} bind:this={searchBox} onkeydown={findKey}/>
