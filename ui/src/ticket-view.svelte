@@ -85,11 +85,32 @@
         code.parentElement.before(at);
         placed.push({ at, app: mount(Diagram, { target: at, props: { source: code.textContent } }) });
       }
+      // A table's cell breaks between words only (the rules below), so a long name in code
+      // (`a_test_named_in_full`, `kept::a_tie`, `src/lib.rs`) may break after its `_`, `::`, `/` or `.`: else
+      // it alone would push the table past the column and squeeze every other column to its longest word.
+      for (const code of node.querySelectorAll("td code, th code")) {
+        const texts = [];
+        for (const w = document.createTreeWalker(code, NodeFilter.SHOW_TEXT); w.nextNode(); ) texts.push(w.currentNode);
+        for (const t of texts) {
+          const parts = t.data.split(/(?<=[_/.]|::)(?=.)/);
+          if (parts.length > 1) t.replaceWith(...parts.flatMap((p, i) => (i ? [document.createElement("wbr"), p] : [p])));
+        }
+      }
       // EDITOR-12: each table's cells labelled by their column's header (`data-label`), so on a phone a row
-      // stacks into a group, each cell under its header's words.
+      // stacks into a group, each cell under its header's words. Its words go in one box (`.td-v`): the
+      // stacked cell is a grid of the label and that box, and a grid would make each piece of the words (the
+      // text either side of a `code`, a link, a pill) a grid item of its own, scattered.
       for (const table of node.querySelectorAll("table")) {
         const heads = [...(table.querySelector("thead tr")?.children ?? [])].map((th) => th.textContent.trim());
-        if (heads.length) for (const tr of table.querySelectorAll("tbody tr")) [...tr.children].forEach((td, k) => { if (heads[k]) td.setAttribute("data-label", heads[k]); });
+        if (heads.length) for (const tr of table.querySelectorAll("tbody tr")) [...tr.children].forEach((td, k) => {
+          if (!heads[k]) return;
+          td.setAttribute("data-label", heads[k]);
+          if (td.childNodes.length === 1 && td.firstChild.classList?.contains("td-v")) return;
+          const words = document.createElement("span");
+          words.className = "td-v";
+          words.append(...td.childNodes);
+          td.append(words);
+        });
       }
       // Every other fence (and an indented block) is a code card: its language from the fence, else
       // the <m-code> around it, which gives its `path` and `why` too.
@@ -214,9 +235,17 @@
   .md :global(pre code) { padding: 0; font-size: inherit; background: none; }
   .md :global(.code-card code) { padding: 0; background: none; }
   .md :global(pre:has(> code.language-mermaid))::before { content: "mermaid"; display: block; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
-  .md :global(table) { border-collapse: collapse; margin: 6px 0; }
-  .md :global(th), .md :global(td) { padding: 4px 14px 4px 0; text-align: left; vertical-align: top; border-bottom: var(--border) solid var(--line); }
-  .md :global(th) { font-weight: var(--weight-strong); }
+  /* A table (every body's: a ticket's, a note's, a spec outline's, a message's — all drawn here). It is its own
+     box, as wide as its words want and never wider than the column: past that it scrolls sideways inside
+     itself, and the page never does. A cell breaks between words only (`.md`'s `overflow-wrap: anywhere`
+     would let a column shrink to a letter, so that every word broke wherever the table was tight). Rules,
+     not boxes (EDITOR-9): the header over an ink line, each row over a hairline; an empty header row (a
+     table written `| | |`) is not drawn. */
+  .md :global(table) { display: block; width: max-content; max-width: 100%; overflow-x: auto; margin: 8px 0; border-collapse: collapse; font-variant-numeric: tabular-nums; overscroll-behavior-x: contain; }
+  .md :global(th), .md :global(td) { padding: 5px 18px 5px 0; text-align: left; vertical-align: top; overflow-wrap: break-word; border-bottom: var(--border) solid var(--line); }
+  .md :global(:is(th, td):last-child) { padding-right: 0; }
+  .md :global(th) { font-weight: var(--weight-strong); line-height: 1.4; border-bottom-color: var(--ink); }
+  .md :global(thead:not(:has(th:not(:empty)))) { display: none; }
   .md :global(blockquote) { margin: 6px 0; padding-left: 14px; color: var(--muted); border-left: 2px solid var(--line); }
   .md :global(img) { max-width: 100%; height: auto; }
   .md :global(img:not(a img, button img, label img, [role=radio] img, [data-no-zoom] img)) { cursor: zoom-in; } /* EDITOR-31: image-zoom opens it large */
@@ -333,11 +362,12 @@
     .md { min-width: 0; max-width: 100%; }
     .md :global(pre:not(.plain, .painted)) { overflow-x: visible; white-space: pre-wrap; overflow-wrap: anywhere; }
     .md :global(table), .md :global(tbody), .md :global(tr), .md :global(td), .md :global(th) { display: block; }
-    .md :global(table) { width: 100%; }
+    .md :global(table) { width: 100%; overflow-x: visible; }
     .md :global(thead) { display: none; }
     .md :global(tr) { padding: 6px 0; border-bottom: var(--border) solid var(--line); }
-    .md :global(td), .md :global(th) { padding: 1px 0; border-bottom: 0; }
+    .md :global(td), .md :global(th) { padding: 1px 0; border-bottom: 0; overflow-wrap: anywhere; }
     .md :global(td[data-label]) { display: grid; grid-template-columns: minmax(0, 38%) minmax(0, 1fr); gap: 10px; }
+    .md :global(td[data-label] > .td-v) { min-width: 0; }
     .md :global(td[data-label])::before { content: attr(data-label); font-family: var(--font-text); font-size: 13px; line-height: 1.9; color: var(--muted); overflow-wrap: anywhere; }
     .md :global(img), .md :global(video), .md :global(iframe), .md :global(svg) { max-width: 100%; }
     .md :global(.mx video), .md :global(.mx iframe), .md :global(.mx audio) { max-width: 100%; }
