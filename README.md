@@ -1136,7 +1136,8 @@ lines, so their offsets are the editor's. An agent writing a body keeps each
 break line whole and alone on its line; to add a page, it writes one (a fresh
 UUID). A reader of the markdown draws a break as nothing (an HTML comment).
 The editor draws one page under a row of the pages' names, where an editor of
-the note adds, renames, moves and removes them; `#/note/<id>?thread=<thread>`
+the note adds, renames and removes them (one menu, "Edit pages"; previous and next before the names go
+from page to page, and nothing in the row reorders them); `#/note/<id>?thread=<thread>`
 and `?find=<words>` open the page that holds the passage.
 
 **Questions on a range** (V2-30; the owner: *"I want to have the ability to
