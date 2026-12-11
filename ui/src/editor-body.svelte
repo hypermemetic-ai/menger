@@ -888,19 +888,53 @@
     selectedId = p?.id ?? "first";
     if (pageSpan?.from !== p?.from || pageSpan?.to !== p?.to || pageSpan?.title !== p?.title) pageSpan = p ? { from: p.from, to: p.to, title: p.title } : null;
   }
-  // The page drawn kept in sight in the row: the row alone scrolls sideways, never the page.
+  // The page drawn kept in sight in the row: the row alone scrolls sideways, never the page. The owner,
+  // 2026-12-10 ("make sure the pages buttons don't move so I can easily click between pages"; "the navigator is
+  // so terrible. please refine it"): a tab in sight with a neighbour either side is left where it is; else the
+  // row moves the least that shows the page and the one before and after it, so the next click is in reach.
+  // Previous and next stand before the tabs and never move at all.
   let pagesEl = $state(null);
+  let pagesRowEl = $state(null);
+  let moreLeft = $state(false), moreRight = $state(false);
+  function pagesEdges() {
+    const nav = pagesEl;
+    if (!nav) return;
+    moreLeft = nav.scrollLeft > 1;
+    moreRight = nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 1;
+  }
   $effect(() => {
     void selectedId; void pageList;
     const nav = pagesEl;
     if (!nav) return;
     tick().then(() => {
       const el = nav.querySelector("[aria-current=page]");
-      if (!el) return;
-      if (el.offsetLeft < nav.scrollLeft) nav.scrollLeft = Math.max(0, el.offsetLeft - 8);
-      else if (el.offsetLeft + el.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = el.offsetLeft + el.offsetWidth - nav.clientWidth + 8;
+      if (!el) { pagesEdges(); return; }
+      const before = el.previousElementSibling ?? el, after = el.nextElementSibling ?? el;
+      let lo = before.offsetLeft, hi = after.offsetLeft + after.offsetWidth;
+      if (hi - lo > nav.clientWidth) { lo = el.offsetLeft; hi = lo + el.offsetWidth; } // no room for three: the page alone
+      let left = nav.scrollLeft;
+      if (lo < left) left = lo;
+      else if (hi > left + nav.clientWidth) left = hi - nav.clientWidth;
+      left = Math.max(0, Math.min(nav.scrollWidth - nav.clientWidth, left));
+      if (Math.abs(left - nav.scrollLeft) > 1) nav.scrollTo({ left, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      pagesEdges();
     });
   });
+  $effect(() => {
+    const nav = pagesEl;
+    if (!nav) return;
+    const ro = new ResizeObserver(pagesEdges);
+    ro.observe(nav);
+    return () => ro.disconnect();
+  });
+  /** The page before (`-1`) or after (`1`) the one drawn. */
+  function stepPage(by) {
+    const p = pageList[pageIndex + by];
+    if (p) selectPage(p.id);
+  }
+  // The row stays at the top of the note's column while its text scrolls under it: a place scrolled to (a page
+  // chosen, a thread's passage, a search hit) stops below the row, not behind it.
+  const underPages = EditorView.scrollMargins.of(() => (pagesRowEl ? { top: pagesRowEl.offsetHeight + 8 } : null));
   const selectedPage = $derived(pageList.find((p) => p.id === selectedId) ?? null);
   const pageIndex = $derived(pageList.findIndex((p) => p.id === selectedId));
   /** The page `id` drawn, the caret at its start (or at `from..to` on it), scrolled to. */
@@ -930,7 +964,19 @@
     pageForm = "";
     pageDraft = "";
   }
+  // The menu of what changes the pages: closed by a choice, a press outside it, or Escape.
+  let pageMenu = $state(false);
+  let pageMenuEl = $state(null);
+  $effect(() => {
+    if (!pageMenu) return;
+    const out = (ev) => { if (!pageMenuEl?.contains(ev.target)) pageMenu = false; };
+    const esc = (ev) => { if (ev.key === "Escape") { pageMenu = false; pageMenuEl?.querySelector("[data-action=page-menu]")?.focus(); } };
+    document.addEventListener("pointerdown", out, true);
+    document.addEventListener("keydown", esc, true);
+    return () => { document.removeEventListener("pointerdown", out, true); document.removeEventListener("keydown", esc, true); };
+  });
   function openPageForm(kind) {
+    pageMenu = false;
     pageForm = kind;
     pageDraft = kind === "Rename page" ? (selectedPage?.title ?? "Page 1") : "";
     tick().then(() => { pageBox?.focus(); pageBox?.select?.(); });
@@ -966,28 +1012,6 @@
     if (k < 1) return;
     const page = pages[k];
     pageWrite({ from: page.marker, to: page.markerEnd }, pages[k - 1].id, page.marker);
-  }
-  /** The page drawn moved one place (`by` -1 earlier, 1 later): it and its neighbour swapped in one change, the
-   *  shorter of the two moved (a thread anchored in moved words is the CRDT's: it stays with the words not moved). */
-  function movePage(by) {
-    if (!view || !mayWrite) return;
-    const doc = view.state.doc, pages = pagesOf(doc);
-    const k = pages.findIndex((p) => p.id === selectedId), i = by < 0 ? k - 1 : k;
-    if (k < 0 || i < 0 || i + 1 >= pages.length) return;
-    const A = pages[i], B = pages[i + 1];
-    if (B.marker !== A.to + 1 || doc.sliceString(A.to, B.marker) !== "\n") return; // a shape this never writes
-    const startA = A.marker ?? 0;
-    // The first page, unnamed, takes a break of its own as it moves: "Page 1" until it is renamed.
-    const fresh = A.marker == null ? crypto.randomUUID() : null;
-    const head = fresh ? pageLine(fresh, "Page 1") + "\n" : "";
-    const chunkB = doc.sliceString(B.marker, B.to), chunkA = head + doc.sliceString(startA, A.to);
-    const changes = B.to - B.marker <= A.to - startA
-      ? [{ from: startA, insert: chunkB + "\n" + head }, { from: A.to, to: B.to }]
-      : [{ from: startA, to: B.marker }, { from: B.to, insert: "\n" + chunkA }];
-    // After it the text is chunkB, "\n", chunkA from `startA`: the moved page's words start after its break.
-    const aId = fresh ?? A.id, aBreak = fresh ? head.length : A.markerEnd - A.marker + 1;
-    if (k === i) pageWrite(changes, aId, startA + chunkB.length + 1 + aBreak);
-    else pageWrite(changes, B.id, startA + (B.markerEnd - B.marker) + 1);
   }
   // NOTES-28: a link to a passage — `?find=<words>` (a search hit) — opens its page and scrolls to it.
   function findFromAddress() {
@@ -1649,7 +1673,7 @@
         extensions: [
           isNote ? yCollab(ytext, aware, { undoManager: (yUndoMgr = new Y.UndoManager(ytext)) }) : history(),
           isNote ? keymap.of(yUndoManagerKeymap) : [],
-          isNote ? [pageId, withinPage, threadMarks] : [],
+          isNote ? [pageId, withinPage, underPages, threadMarks] : [],
           isNote ? noteMarks : [],
           keymap.of([
             // EDITOR-13: no modified key here — save, bold, italic, a link and ask are the engine's (`commands`).
@@ -1799,19 +1823,32 @@
     {#if isNote && synced && pageList.length}
       <!-- NOTES-28: the pages' names, the one drawn current; an editor's controls for it after them. One row,
            scrolled sideways when it is wider than the column, never wrapped. -->
-      <div class="pages-row" data-field="pages">
-        <nav class="pages" aria-label="Note pages" bind:this={pagesEl}>
+      <div class="pages-row" data-field="pages" bind:this={pagesRowEl}>
+        {#if pageList.length > 1}
+          <span class="page-step">
+            <button type="button" class="step" data-action="page-prev" aria-label="Previous page" title="Previous page" disabled={pageIndex < 1} onclick={() => stepPage(-1)}>‹</button>
+            <span class="page-count" data-field="page-count" aria-label={`Page ${pageIndex + 1} of ${pageList.length}`}>{pageIndex + 1}<span class="of">/</span>{pageList.length}</span>
+            <button type="button" class="step" data-action="page-next" aria-label="Next page" title="Next page" disabled={pageIndex < 0 || pageIndex >= pageList.length - 1} onclick={() => stepPage(1)}>›</button>
+          </span>
+        {/if}
+        <nav class="pages" aria-label="Note pages" bind:this={pagesEl} onscroll={pagesEdges} data-more-left={moreLeft ? "" : undefined} data-more-right={moreRight ? "" : undefined}>
           {#each pageList as p (p.id)}<button type="button" class="page-tab" data-page={p.id} aria-current={p.id === selectedId ? "page" : undefined} title={p.title} onclick={() => selectPage(p.id)}>{p.title}</button>{/each}
         </nav>
         {#if mayWrite && !visiting}
-          <span class="page-acts">
-            <button type="button" class="pick" data-action="page-add" aria-label="Add page" title="Add page" aria-expanded={pageForm === "Add page"} onclick={() => openPageForm("Add page")}>+</button>
-            <button type="button" class="pick" data-action="page-rename" aria-label="Rename page" title="Rename page" aria-expanded={pageForm === "Rename page"} onclick={() => openPageForm("Rename page")}><span class="wide">Rename</span><span class="narrow" aria-hidden="true">✎</span></button>
-            {#if pageList.length > 1}
-              <button type="button" class="pick" data-action="page-earlier" aria-label="Move page earlier" title="Move page earlier" disabled={pageIndex < 1} onclick={() => movePage(-1)}>←</button>
-              <button type="button" class="pick" data-action="page-later" aria-label="Move page later" title="Move page later" disabled={pageIndex < 0 || pageIndex >= pageList.length - 1} onclick={() => movePage(1)}>→</button>
+          <!-- The owner, 2026-12-10 ("the main problem is that the arrows move. and remove shows up out of nowhere
+               which has no clear purpose"): the row's arrows are previous and next and nothing else. What changes
+               the pages themselves — add, rename, remove — is one button's menu, each line saying what it does,
+               the same lines on every page. Nothing here reorders pages ("the left right buttons should move me
+               to the next page … if we want to reorder then we will ask for a new ui"). -->
+          <span class="page-acts" bind:this={pageMenuEl}>
+            <button type="button" class="pick" data-action="page-menu" aria-label="Edit pages" title="Add, rename or remove a page" aria-expanded={pageMenu} onclick={() => (pageMenu = !pageMenu)}><span class="wide">Edit pages</span><span class="narrow" aria-hidden="true">⋯</span></button>
+            {#if pageMenu}
+              <div class="page-menu" role="group" aria-label="Edit pages" data-menu="page">
+                <button type="button" data-action="page-add" onclick={() => openPageForm("Add page")}>Add page</button>
+                <button type="button" data-action="page-rename" onclick={() => openPageForm("Rename page")}>Rename page</button>
+                <button type="button" data-action="page-remove" disabled={pageIndex < 1} title={pageIndex < 1 ? "The first page stays: remove the pages after it" : undefined} onclick={() => openPageForm("Remove page")}>Remove page</button>
+              </div>
             {/if}
-            {#if pageIndex > 0}<button type="button" class="pick" data-action="page-remove" aria-label="Remove page" title="Remove page" aria-expanded={pageForm === "Remove page"} onclick={() => openPageForm("Remove page")}><span class="wide">Remove</span><span class="narrow" aria-hidden="true">✕</span></button>{/if}
           </span>
         {/if}
       </div>
@@ -1873,15 +1910,33 @@
   .state[data-state=merged], .state[data-state=outside] { color: var(--ink); }
   .state[data-state=merged]::before, .state[data-state=outside]::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
   /* NOTES-28: the row of pages — one line, scrolled sideways past the column's width, never wrapped. */
-  .pages-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; margin: 0 0 12px; border-bottom: var(--border) solid var(--line); font-size: 13px; }
-  .pages { position: relative; display: flex; flex-wrap: nowrap; gap: 2px; flex: 1 1 auto; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+  .pages-row { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; margin: 0 0 12px; padding-top: 4px; background: var(--bg); border-bottom: var(--border) solid var(--line); font-size: 13px; }
+  /* Previous and next, and where you are: always the same place and the same width, whatever page is drawn. */
+  .page-step { display: flex; flex-wrap: nowrap; align-items: center; flex: none; gap: 2px; padding-bottom: 2px; }
+  .step { width: 28px; height: 28px; padding: 0 0 2px; font: inherit; font-size: 18px; line-height: 1; color: var(--ink); background: none; border: 0; border-radius: var(--radius); cursor: pointer; }
+  .step:hover:not(:disabled), .step:global([data-sheet~=hover]) { background: var(--hover); }
+  .step:focus-visible, .step:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .step:disabled { color: var(--muted); opacity: 0.45; cursor: default; }
+  .page-count { min-width: 5ch; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .page-count .of { margin: 0 3px; opacity: 0.6; }
+  /* The tabs: no scrollbar of their own; an edge fades where more of them lie past it. */
+  .pages { position: relative; display: flex; flex-wrap: nowrap; gap: 2px; flex: 1 1 auto; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; --fade-left: 0px; --fade-right: 0px;
+           mask-image: linear-gradient(to right, transparent 0, var(--ink) var(--fade-left), var(--ink) calc(100% - var(--fade-right)), transparent 100%); }
+  .pages::-webkit-scrollbar { display: none; }
+  .pages[data-more-left] { --fade-left: 28px; }
+  .pages[data-more-right] { --fade-right: 28px; }
   .narrow { display: none; }
-  .page-tab { flex: none; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 10px 5px; font: inherit; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer; }
+  .page-tab { flex: none; max-width: min(24ch, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 10px 5px; font: inherit; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer; }
   .page-tab:hover, .page-tab:global([data-sheet~=hover]) { color: var(--ink); background: var(--hover); }
   .page-tab:focus-visible, .page-tab:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
-  .page-tab[aria-current="page"] { color: var(--ink); font-weight: var(--weight-strong); border-bottom-color: var(--accent); }
-  .page-acts { display: flex; flex-wrap: nowrap; gap: 4px; flex: none; margin-left: auto; padding-bottom: 2px; }
+  .page-tab[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); } /* never a heavier word: that is a wider tab, and every tab after it moves */
+  .page-acts { position: relative; display: flex; flex-wrap: nowrap; gap: 4px; flex: none; margin-left: auto; padding-bottom: 2px; }
   .page-acts .pick { white-space: nowrap; min-width: 26px; }
+  .page-menu { position: absolute; top: 100%; right: 0; z-index: 4; display: flex; flex-direction: column; min-width: 190px; margin-top: 4px; padding: 4px; background: var(--card); border: var(--border) solid var(--line); border-radius: var(--radius-lg); }
+  .page-menu button { padding: 6px 10px; font: inherit; text-align: left; white-space: nowrap; color: var(--ink); background: none; border: 0; border-radius: var(--radius); cursor: pointer; }
+  .page-menu button:hover:not(:disabled), .page-menu button:global([data-sheet~=hover]) { background: var(--hover); }
+  .page-menu button:focus-visible, .page-menu button:global([data-sheet~=focus]) { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .page-menu button:disabled { color: var(--muted); cursor: default; }
   .page-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 12px; font-size: 13px; color: var(--muted); }
   .page-form label { display: inline-flex; align-items: center; gap: 6px; }
   .page-name { width: 22ch; max-width: 100%; padding: 2px 6px; font: inherit; color: var(--ink); background: var(--bg); border: var(--border) solid var(--line); border-radius: var(--radius-sm); }

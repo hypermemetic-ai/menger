@@ -60,7 +60,7 @@ export default async (ctx) => {
   // NOTES-28: a note holds named pages. A break is one reserved line of the note's text,
   // `<!-- menger-page <uuid> <title> -->`; the editor draws one page at a time under a row of the pages' names
   // (`navigation` "Note pages", the one drawn `aria-current="page"`), an editor's controls after them ("Add page",
-  // "Rename page", "Move page earlier" / "later", "Remove page"); with no break, no row and "Add page" in the
+  // "Rename page", "Remove page", lines of the menu "Edit pages"; "Previous page" and "Next page" before the tabs); with no break, no row and "Add page" in the
   // tool line under the text. Marks: `[data-field=pages]` (the row), `[data-form=page]` (its form),
   // `[data-field=elsewhere]` (the margin's threads on other pages, `[data-thread-away]` each). NOTES28_SHOTS=DIR
   // keeps a picture of each state the review shows.
@@ -76,8 +76,14 @@ export default async (ctx) => {
   const tabs = (ed) => pagesNav(ed).getByRole("button").allInnerTexts();
   const current = (ed) => pagesNav(ed).locator("[aria-current=page]").innerText();
   const drawn = (ed) => ed.locator(".cm-content").innerText();
+  // What changes the pages is one button's menu ("Edit pages"): `act` opens it and answers the line named.
+  const act = async (ed, name) => {
+    const line = ed.locator("[data-menu=page]").getByRole("button", { name, exact: true });
+    if (!(await line.count())) await ed.getByRole("button", { name: "Edit pages", exact: true }).click();
+    return line;
+  };
   const namePage = async (ed, action, title) => {
-    await ed.getByRole("button", { name: action, exact: true }).click();
+    await (await act(ed, action)).click();
     const form = ed.locator("[data-form=page]");
     await form.getByLabel("Page name").fill(title);
     await form.getByRole("button", { name: action, exact: true }).click();
@@ -200,24 +206,15 @@ export default async (ctx) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await shot(page, "row-390");
       await page.setViewportSize({ width: 1440, height: 900 });
-      // a page is moved: the third before the second, in the row and the body; one undo puts them back
-      await pagesNav(ed).getByRole("button", { name: "Third visit" }).click();
-      await ed.getByRole("button", { name: "Move page earlier" }).click();
-      await eventually("the row's new order", async () => JSON.stringify(await tabs(ed)) === JSON.stringify(["Page 1", "Third visit", "Second visit"]), 5_000);
-      assert((await current(ed)) === "Third visit", "the moved page is still drawn");
-      const moved = `First observation\n${br(3, "Third visit")}\nThird observation\n${br(2, "Second visit")}\nSecond observation`;
-      await eventually("the body's new order", () => doc(id)?.body === moved, 5_000);
-      await page.keyboard.press("Control+z");
-      await eventually("one undo puts them back", () => doc(id)?.body === THREE, 5_000);
-      await eventually("the row put back", async () => JSON.stringify(await tabs(ed)) === JSON.stringify(["Page 1", "Second visit", "Third visit"]), 5_000);
-      // the first page moved later takes a break of its own, "Page 1"
-      await pagesNav(ed).getByRole("button", { name: "Page 1" }).click();
-      assert(await ed.getByRole("button", { name: "Move page earlier" }).isDisabled(), "the first page goes no earlier");
-      await ed.getByRole("button", { name: "Move page later" }).click();
-      await eventually("the first page moved", async () => JSON.stringify(await tabs(ed)) === JSON.stringify(["Second visit", "Page 1", "Third visit"]), 5_000);
-      await eventually("its words with it", () => /^<!-- menger-page \S+ Second visit -->\nSecond observation\n<!-- menger-page \S+ Page 1 -->\nFirst observation\n<!-- menger-page \S+ Third visit -->\nThird observation$/.test(doc(id)?.body ?? ""), 5_000);
-      await page.keyboard.press("Control+z");
-      await eventually("undone", () => doc(id)?.body === THREE, 5_000);
+      // the row's arrows go to the page before and after and reorder nothing (the owner, 2026-12-10)
+      await pagesNav(ed).getByRole("button", { name: "Second visit" }).click();
+      await ed.getByRole("button", { name: "Next page", exact: true }).click();
+      await eventually("next draws the third", async () => (await current(ed)) === "Third visit", 5_000);
+      await ed.getByRole("button", { name: "Previous page", exact: true }).click();
+      await eventually("previous draws the second", async () => (await current(ed)) === "Second visit", 5_000);
+      assert(doc(id)?.body === THREE && JSON.stringify(await tabs(ed)) === JSON.stringify(["Page 1", "Second visit", "Third visit"]), "the pages in the order they were written");
+      for (const name of ["Move page earlier", "Move page later"]) { await act(ed, name); assert((await ed.getByRole("button", { name, exact: true }).count()) === 0, `no "${name}"`); }
+      await page.keyboard.press("Escape");
       // a name that would end the comment: one whole line, shown without `-->`
       await pagesNav(ed).getByRole("button", { name: "Second visit" }).click();
       await namePage(ed, "Rename page", "a --> b");
@@ -225,14 +222,14 @@ export default async (ctx) => {
       await eventually("the row shows the name", async () => (await tabs(ed)).includes("a b"), 5_000);
       assert(!(await tabs(ed)).some((t) => t.includes("-->")), "no `-->` in the row");
       // and a name is one line of at most 100 characters
-      assert((await ed.getByRole("button", { name: "Rename page", exact: true }).count()) === 1, "rename is offered");
-      await ed.getByRole("button", { name: "Rename page", exact: true }).click();
+      assert((await (await act(ed, "Rename page")).count()) === 1, "rename is offered");
+      await (await act(ed, "Rename page")).click();
       assert((await ed.locator("[data-form=page]").getByLabel("Page name").getAttribute("maxlength")) === "100", "a name's limit");
       await ed.locator("[data-form=page]").getByRole("button", { name: "Cancel" }).click();
       await namePage(ed, "Rename page", "Second visit");
       // a page is removed after a confirm: its words at the end of the page before it
       assert((await pagesNav(ed).getByRole("button", { name: "Page 1" }).count()) === 1, "page 1 is there");
-      await ed.getByRole("button", { name: "Remove page", exact: true }).click();
+      await (await act(ed, "Remove page")).click();
       const form = ed.locator("[data-form=page]");
       assert((await form.innerText()).includes("Second visit"), "the confirm names the page");
       await shot(page, "remove-page-1440");
@@ -242,7 +239,8 @@ export default async (ctx) => {
       assert((await current(ed)) === "Page 1", "the page before is drawn");
       await eventually("the joined words drawn", async () => { const t = await drawn(ed); return t.includes("First observation") && t.includes("Second observation"); }, 5_000);
       // the first page has no break to remove
-      assert((await ed.getByRole("button", { name: "Remove page", exact: true }).count()) === 0, "no remove on the first page");
+      assert(await (await act(ed, "Remove page")).isDisabled(), "no remove on the first page");
+      await page.keyboard.press("Escape");
       // the read side draws no break: the note's history shows the body as ticket-view draws it
       await ed.locator("[data-action=history]").click();
       await eventually("a replay drawn", async () => (await ed.locator("[data-field=replayed]").count()) === 1 && (await ed.locator("[data-field=replayed]").innerText()).includes("Third observation"), 10_000);
@@ -333,8 +331,71 @@ export default async (ctx) => {
       await pagesNav(ed).getByRole("button", { name: "A visit with a long name, number 7" }).click();
       await eventually("the last page drawn", async () => (await drawn(ed)).includes("Words of visit 7."), 5_000);
       await eventually("its tab in sight", async () => (await measure()).current, 5_000);
-      for (const name of ["Add page", "Rename page", "Move page earlier", "Remove page"]) assert((await ed.getByRole("button", { name, exact: true }).count()) === 1, `"${name}" on a phone`);
+      for (const name of ["Add page", "Rename page", "Remove page"]) assert((await (await act(ed, name)).count()) === 1, `"${name}" on a phone`);
       await shot(page, "many-pages-390");
+    } finally { await context.close(); }
+  });
+
+  // The owner, 2026-12-10: "make sure the pages buttons don't move so I can easily click between pages". A tab
+  // keeps its place in the row whichever page is drawn (the current one is no wider), the controls beside the
+  // tabs take the same room on every page, and the row stays at the top of the note's column while its text
+  // scrolls under it.
+  await test("the_page_tabs_keep_their_places", async () => {
+    const long = (n) => Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of page ${n}.`).join("\n\n");
+    const id = made("Steady pages", [long(1), ...[2, 3, 4].map((n) => `${br(n, `Visit ${n}`)}\n${long(n)}`)].join("\n"));
+    const { page, context } = await openPage(`#/note/${id}`);
+    try {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      const ed = editorOf(page);
+      await ready(ed);
+      await pagesNav(ed).getByRole("button", { name: "Visit 4" }).waitFor({ timeout: 20_000 });
+      await sleep(800); // `notes.may` answered: the controls drawn
+      const measure = () => page.evaluate(() => {
+        const row = document.querySelector("[data-surface=editor-body] [data-field=pages]");
+        const nav = row.querySelector("nav"), r = row.getBoundingClientRect();
+        return { tabs: [...nav.querySelectorAll(".page-tab")].map((b) => { const x = b.getBoundingClientRect(); return [Math.round(x.left + nav.scrollLeft), Math.round(x.width)]; }),
+                 nav: Math.round(nav.getBoundingClientRect().width), top: Math.round(r.top), bottom: Math.round(r.bottom), inner: innerHeight,
+                 next: Math.round(row.querySelector("[data-action=page-next]").getBoundingClientRect().left), count: row.querySelector("[data-field=page-count]").textContent.replace(/\s+/g, "") };
+      });
+      const first = await measure();
+      for (const name of ["Visit 2", "Visit 3", "Visit 4", "Page 1", "Visit 3"]) {
+        await pagesNav(ed).getByRole("button", { name }).click();
+        await eventually(`${name} drawn`, async () => (await current(ed)) === name, 5_000);
+        const m = await measure();
+        assert(JSON.stringify(m.tabs) === JSON.stringify(first.tabs), `on ${name} every tab is where it was: ${JSON.stringify(m.tabs)} was ${JSON.stringify(first.tabs)}`);
+        assert(m.nav === first.nav, `on ${name} the tabs have the room they had: ${m.nav} was ${first.nav}`);
+        assert(m.top === first.top, `on ${name} the row is where it was: ${m.top} was ${first.top}`);
+      }
+      // previous and next: one place to click through every page
+      assert(await ed.getByRole("button", { name: "Previous page", exact: true }).isDisabled() === false, "previous on the third page");
+      await pagesNav(ed).getByRole("button", { name: "Page 1" }).click();
+      await eventually("Page 1 drawn", async () => (await current(ed)) === "Page 1", 5_000);
+      assert(await ed.getByRole("button", { name: "Previous page", exact: true }).isDisabled(), "no previous on the first page");
+      for (const [k, name] of [[2, "Visit 2"], [3, "Visit 3"], [4, "Visit 4"]]) {
+        await ed.getByRole("button", { name: "Next page", exact: true }).click();
+        await eventually(`next draws ${name}`, async () => (await current(ed)) === name, 5_000);
+        const m = await measure();
+        assert(m.next === first.next, `next is where it was on ${name}: ${m.next} was ${first.next}`);
+        assert(m.count === `${k}/4`, `the count on ${name}: ${m.count}`);
+      }
+      assert(await ed.getByRole("button", { name: "Next page", exact: true }).isDisabled(), "no next on the last page");
+      // the text scrolled: the row stays in sight, where a click finds it, and a page chosen from there starts at its top
+      await ed.locator(".cm-content").hover();
+      await page.mouse.wheel(0, 2400);
+      await sleep(400);
+      const down = await measure();
+      assert(down.top >= 0 && down.bottom <= down.inner, `the row in sight with the text scrolled: ${JSON.stringify(down)}`);
+      await pagesNav(ed).getByRole("button", { name: "Visit 2" }).click();
+      await eventually("Visit 2 drawn from below", async () => (await current(ed)) === "Visit 2" && (await drawn(ed)).includes("Line 1 of page 2."), 5_000);
+      await sleep(400);
+      const after = await page.evaluate(() => {
+        const row = document.querySelector("[data-surface=editor-body] [data-field=pages]").getBoundingClientRect();
+        const line = [...document.querySelectorAll("[data-surface=editor-body] .cm-content *")].find((e) => e.textContent.trim() === "Line 1 of page 2.")?.getBoundingClientRect();
+        return { row: [Math.round(row.top), Math.round(row.bottom)], line: line ? [Math.round(line.top), Math.round(line.bottom)] : null, inner: innerHeight };
+      });
+      assert(after.row[0] >= 0 && after.row[1] <= after.inner, `the row in sight after choosing a page: ${JSON.stringify(after)}`);
+      assert(after.line && after.line[0] >= after.row[1] - 1 && after.line[1] <= after.inner, `the page's first line under the row, not behind it: ${JSON.stringify(after)}`);
+      await shot(page, "steady-pages");
     } finally { await context.close(); }
   });
 
