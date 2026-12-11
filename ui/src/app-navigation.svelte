@@ -10,7 +10,16 @@
   import { tick } from "svelte";
   let { route=$bindable("#/"), here="board", filter=null, pages=[], embedded=false,
     onnavigate, keys, thin=false, onfold, typing=false, tree=false, ontickets, onnotes, onthreads, threadsExpanded,
-    organization, tools, accessories, children, only=null, signin=null }=$props();
+    organization, tools, accessories, children, only=null, signin=null, waiting=0 }=$props();
+  // The owner, 2026-12-11: "make the queue icon change smoothly into yellow then red as there are more and more
+  // messages there. make it glow a little bit too". `waiting` is how many things wait in the queue (app-top counts
+  // them). The icon keeps its own colour at none, is the pending yellow at 5 and the warning red at 10 and past it,
+  // mixed between; its glow, in that colour, grows with it.
+  const heat=$derived(Math.max(0,Math.min(1,(Number(waiting)||0)/10)));
+  const heatColour=$derived(heat<=.5
+    ? `color-mix(in oklab, var(--st-pending-fg) ${Math.round(heat*200)}%, currentColor)`
+    : `color-mix(in oklab, var(--warn) ${Math.round((heat-.5)*200)}%, var(--st-pending-fg))`);
+  const heatStyle=$derived(heat>0 ? `--heat: ${heatColour}; --glow: ${(1.5+heat*4.5).toFixed(1)}px` : undefined);
   const uid=$props.id();
   const listId=$derived(embedded ? uid+"-pages" : "top-pages-list");
   const hash=$derived(route || "#/");
@@ -171,7 +180,7 @@
     <i class="side-mark" aria-hidden="true" style:transform={mark} style:opacity={markOn ? 1 : 0}></i>
     {#if available("#/board")}<a class="side-link" href="#/board" aria-expanded={onTickets && ontickets ? tree : undefined} onclick={(e) => { if (onTickets && ontickets && plain(e)) { e.preventDefault(); ontickets(); } }} aria-current={/^#\/(board|f|ticket|t)\b/.test(hash) ? "page" : undefined} title={folded ? "Tickets" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Tickets</span></a>{/if}
     {#if available("#/")}<a class="side-link" href="#/" onclick={(e) => { if (/^#\/(note\b|$)/.test(hash) && onnotes && plain(e)) { e.preventDefault(); onnotes(); } }} aria-current={hash === "#/" || /^#\/(note|edit|doc)\b/.test(hash) ? "page" : undefined} title={folded ? "Notes" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg><span>Notes</span></a>{/if}
-    {#if available("#/queue")}<a class="side-link" href="#/queue" aria-current={hash === "#/queue" || hash.startsWith("#/queue") ? "page" : undefined} title={folded ? "Queue" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Queue</span></a>{/if}
+    {#if available("#/queue")}<a class="side-link" href="#/queue" aria-current={hash === "#/queue" || hash.startsWith("#/queue") ? "page" : undefined} title={heat>0 ? `Queue: ${waiting} waiting` : folded ? "Queue" : undefined} data-waiting={heat>0 ? waiting : undefined}><svg class="queue-icon" viewBox="0 0 24 24" aria-hidden="true" style={heatStyle}><path d="M4 5h16v11H9l-5 4z"/></svg><span>Queue</span></a>{/if}
     {#if available("#/threads")}<a class="side-link" href="#/threads" aria-expanded={/^#\/threads\b/.test(hash) ? threadsExpanded : undefined} onclick={(e) => { if (/^#\/threads\b/.test(hash) && onthreads && threadsExpanded != null && plain(e)) { e.preventDefault(); onthreads(); } }} aria-current={/^#\/threads\b/.test(hash) ? "page" : undefined} title={folded ? "Threads" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v10H9l-5 4zM10 18h7l3 3v-5M8 9h8"/></svg><span>Threads</span></a>{/if}
     {#if available("#/search")}<a class="side-link" href="#/search" aria-current={hash === "#/search" || hash.startsWith("#/search") ? "page" : undefined} title={folded ? "Search" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5"/></svg><span>Search</span></a>{/if}
     {#if available("#/studio")}<a class="side-link" href="#/studio" aria-current={hash === "#/studio" || hash.startsWith("#/studio") ? "page" : undefined} title={folded ? "Studio" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z"/></svg><span>Studio</span></a>{/if}
@@ -223,6 +232,10 @@
   .side-head { display: flex; align-items: center; flex: none; height: 62px; }
   .side-fold { flex: none; width: 72px; height: 46px; display: grid; place-items: center; background: none; border: 0; }
   .app-top svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
+  /* The queue's icon warms with what waits in it; the change is slow enough to be seen as one. */
+  .app-top svg.queue-icon { transition: stroke 900ms ease, filter 900ms ease; }
+  .app-top [data-waiting] svg.queue-icon { stroke: var(--heat); filter: drop-shadow(0 0 var(--glow) var(--heat)); }
+  @media (prefers-reduced-motion: reduce) { .app-top svg.queue-icon { transition: none; } }
   .fold-bar { transition: transform var(--m-panel) cubic-bezier(.2,.7,.1,1); transform-origin: 9px 12px; }
   .app-top[data-thin] .fold-bar { transform: translateX(-2px); }
   .brand { font-size: 23px; line-height: 1; font-family: var(--font-display); font-stretch: var(--title-stretch); font-weight: var(--title-weight); letter-spacing: var(--title-track); color: var(--ink); margin-left: -10px; }

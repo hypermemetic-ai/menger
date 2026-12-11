@@ -33,7 +33,7 @@
      foot of an empty stage. Take A: on a phone the bar floats, inset from the edges with the page's ground around it, and its four places (Tickets, Notes, Queue, More) are icons alone; Search and Studio are under More (owner, 2026-12-04: "search can also be in the ..."). -->
 <script module>
   export const suite = "core";
-  export const uses = ["tickets.health", "tickets.watch", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history", "orgs.list", "tickets.nav.groups", "tickets.nav.counts", "tickets.nav.member", "tickets.filters.list", "tickets.list"];
+  export const uses = ["tickets.health", "tickets.watch", "auth.whoami", "ui.routes.list", "ui.watch", "ui.history", "orgs.list", "tickets.nav.groups", "tickets.nav.counts", "tickets.nav.member", "tickets.filters.list", "tickets.list", "tickets.queued", "threads.list", "threads.watch"];
   /** The page change in progress: one for the page. */
   const move = { now: null };
 </script>
@@ -61,6 +61,31 @@
 
   let { here = "board", filter = null } = $props();
   const b = bus();
+  // What waits in the queue, for its icon's colour (app-navigation's `waiting`): the tickets queued and awake, and
+  // the open page discussions — what the queue's page lists first. Counted at the start, each half minute, and when
+  // a discussion changes; a count that cannot be read leaves the icon as it was.
+  let waiting = $state(0);
+  $effect(() => {
+    let on = true, n = 0;
+    const count = async () => {
+      const k = ++n;
+      try {
+        const q = await b.call("tickets.queued", { limit: 1 });
+        const end = (q.events ?? []).find((e) => e.type === "queue_end");
+        let threads = 0, after;
+        do {
+          const rows = ((await b.call("threads.list", { after })).events ?? []).flatMap((e) => e.items ?? [e]);
+          threads += rows.filter((e) => e.type === "thread").length;
+          after = rows.find((e) => e.type === "page")?.next;
+        } while (on && k === n && after);
+        if (on && k === n && end) waiting = Math.max(0, (end.count ?? 0) - (end.snoozed ?? 0)) + threads;
+      } catch { /* as it was */ }
+    };
+    const sub = b.stream("threads.watch", {}, ({ content: e }) => { if (e?.type === "changed") count(); });
+    const timer = setInterval(count, 30_000);
+    count();
+    return () => { on = false; clearInterval(timer); sub?.stop?.(); };
+  });
   // APP-126: alone in a frame the bar has no page above it: an empty stage gives it one to stand under.
   const framed = /^\/frame(\/|$)/.test(location.pathname);
   // APP-126: the bar's height on a phone, safe area apart; every page reads it as `--foot`.
@@ -195,7 +220,7 @@
 
 </script>
 {#if framed}<div class="frame-stage" aria-hidden="true"></div>{/if}
-<Navigation route={hash} {here} {filter} {pages} {typing} {thin} {tree}
+<Navigation route={hash} {here} {filter} {pages} {typing} {thin} {tree} {waiting}
   onfold={fold} ontickets={()=>tree=!tree} onnotes={()=>b.emit("notes.list", {})}
   {threadsExpanded} onthreads={()=>b.emit("threads.sidebar.toggle", {})}
   onnavigate={href=>b.navigate(href)} keys={bindings=>b.keys(bindings)}>
