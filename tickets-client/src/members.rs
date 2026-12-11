@@ -629,7 +629,7 @@ pub enum DirectoryEvent {
         /// ACCESS-69: how this member signs in; absent when the service has kept nothing of it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         identity: Option<MemberIdentity>,
-        /// ACCESS-77: this is the member's own organization (their editor in it, made at
+        /// ACCESS-77: this is the member's own organization (their admin in it, ACCESS-79, made at
         /// registration, sign-in or first grant), not access an admin gave; absent otherwise.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         personal: bool,

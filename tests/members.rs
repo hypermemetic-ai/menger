@@ -565,7 +565,7 @@ async fn org_4_a_reader_of_one_org_sees_nothing_of_the_other() {
     let bob = as_(&w, BOB, "bob").await;
     let orgs: Vec<String> = call(&bob, "orgs.list", json!({})).await.iter().filter_map(|e| e["org"]["name"].as_str().map(str::to_string)).collect();
     let home = menger_tickets_api::store::personal_name(&format!("idp:{BOB}"), 10).to_string();
-    assert_eq!(orgs, ["acme".to_string(), home], "Bob holds a role in acme, and his own (V2-41)");
+    assert_eq!(orgs, ["acme".to_string(), home.clone()], "Bob holds a role in acme, and his own (V2-41)");
     // No --org: Bob's only shared organization — and acme has a root MENGER of its own.
     let root = call(&bob, "tickets.create", json!({ "epic": "MENGER", "title": "acme's menger", "kind": "scope" })).await;
     assert_eq!(root[0]["ticket"]["address"], "acme:MENGER-1", "{root:?}");
@@ -595,7 +595,9 @@ async fn org_4_a_reader_of_one_org_sees_nothing_of_the_other() {
     assert_eq!(call(&bob, "members.grant", grant(ALICE, "hypermemetic:", "viewer")).await[0]["type"], "error");
     assert_eq!(call(&bob, "members.grant", grant(ALICE, "IDENTITY", "viewer")).await[0]["type"], "error");
     let listed: Vec<String> = call(&bob, "members.list", json!({})).await.iter().filter_map(|e| e["grant"]["scope"].as_str().map(str::to_string)).collect();
-    assert!(listed.iter().all(|s| s.starts_with("acme:")), "Bob lists acme's grants alone: {listed:?}");
+    // ACCESS-79: and his own organization's, where he is admin too — never hypermemetic's.
+    assert!(listed.iter().all(|s| s.starts_with("acme:") || *s == format!("{home}:")), "Bob lists acme's grants and his own organization's: {listed:?}");
+    assert!(listed.iter().any(|s| s.starts_with("acme:")), "{listed:?}");
     assert_eq!(call(&bob, "orgs.rename", json!({ "name": "hypermemetic", "to": "mine" })).await[0]["type"], "not_found");
     assert_eq!(call(&bob, "orgs.create", json!({ "name": "beta" })).await[0]["type"], "error", "a new org takes admin on *");
     assert!(call(&bob, "orgs.delete", json!({ "name": "acme" })).await[0]["message"].as_str().unwrap().contains("holds 1 shortcode"));
@@ -728,7 +730,9 @@ async fn the_waiting_list_is_for_admins_of_star_only() {
     assert_eq!(call(&alice, "members.grant", grant(BOB, "IDENTITY", "viewer")).await[0]["type"], "grant");
     assert_eq!(call(&alice, "members.grant", grant(BOB, "OUGHT", "viewer")).await[0]["type"], "error");
     let listed: Vec<Value> = call(&alice, "members.list", json!({})).await;
-    assert!(listed.iter().all(|e| e["grant"]["scope"] == "hypermemetic:IDENTITY"), "the grants on what she administers: {listed:?}");
+    // ACCESS-79: and her own organization, which she administers as its owner.
+    assert!(listed.iter().all(|e| e["grant"]["scope"] == "hypermemetic:IDENTITY" || e["grant"]["granted_by"] == "personal-org"), "the grants on what she administers: {listed:?}");
+    assert!(listed.iter().any(|e| e["grant"]["scope"] == "hypermemetic:IDENTITY"), "{listed:?}");
 }
 
 /// ACCESS-21's acceptance, over the real socket: IDENTITY-2 (under
@@ -857,7 +861,7 @@ async fn access_22_a_team_s_members_hold_what_it_holds() {
     assert_eq!(ids(&call(&alice, "tickets.list", json!({})).await), set(&["OUGHT-1", "OUGHT-2"]));
     let mine = call(&alice, "members.mine", json!({})).await;
     let kinds: Vec<&str> = mine.iter().filter_map(|e| e["type"].as_str()).collect();
-    // V2-41: and her editor in her own organization, made as the team took her.
+    // V2-41: and her own organization's grant (ACCESS-79: admin), made as the team took her.
     assert_eq!(kinds, ["me", "team", "grant", "grant"], "{mine:?}");
     assert_eq!((mine[1]["team"]["name"].as_str(), mine[3]["grant"]["principal"].as_str()), (Some("crew"), Some("team:crew")));
     assert_eq!(mine[2]["grant"]["granted_by"], "personal-org", "{mine:?}");
@@ -875,8 +879,12 @@ async fn access_22_a_team_s_members_hold_what_it_holds() {
     call(&ada, "members.grant", grant(ALICE, "IDENTITY", "viewer")).await;
     call(&ada, "members.grant", to_team("crew", "IDENTITY", "editor")).await;
     assert_eq!(call(&alice, "tickets.set_status", json!({ "id": "IDENTITY-2", "status": "Ready" })).await[0]["type"], "status_changed");
-    // Not an admin: the teams are no business of Alice's.
-    assert_eq!(call(&alice, "members.teams.list", json!({})).await[0]["error_kind"], "forbidden");
+    // Not an admin here: the teams are no business of Alice's. ACCESS-79:
+    // she is admin of her own organization, so the gate admits the read —
+    // which answers of none where she administers nothing, and of no team.
+    assert_eq!(call(&alice, "members.teams.list", json!({})).await, Vec::<Value>::new(), "no team of hypermemetic's");
+    let shown = call(&alice, "members.teams.show", json!({ "team": "crew" })).await;
+    assert!(shown.len() == 1 && shown[0]["type"] == "error" && shown[0]["message"] == "no team crew", "as one there is not: {shown:?}");
     // Renamed, its grants go with it; deleted, they go.
     let renamed = call(&ada, "members.teams.rename", json!({ "team": "crew", "to": "release-crew" })).await;
     assert_eq!(renamed[0]["team"]["name"], "release-crew", "{renamed:?}");
@@ -1023,7 +1031,7 @@ async fn access_22_removing_someone_from_a_team_stops_their_watch_for_its_scopes
 /// read IDENTITY and nothing else, `members.mine` says why, and he is still
 /// on the waiting list. An anonymous socket reads nothing of it.
 /// ACCESS-77 (owner, 2026-12-08: "Org on sign-up"): his sign-in made his own
-/// organization, editor in it, which `mine` and `auth.whoami` name too — not
+/// organization, admin in it (ACCESS-79), which `mine` and `auth.whoami` name too — not
 /// a grant given, so he still waits; it holds no ticket, so he reads none.
 #[tokio::test]
 async fn access_57_everyone_s_grant_reaches_a_principal_holding_nothing_of_their_own() {
@@ -1053,11 +1061,11 @@ async fn access_57_everyone_s_grant_reaches_a_principal_holding_nothing_of_their
     // members.mine says why; auth.whoami too.
     let mine = call(&bob, "members.mine", json!({})).await;
     assert_eq!(mine.len(), 3, "{mine:?}");
-    assert_eq!((mine[1]["grant"]["granted_by"].clone(), mine[1]["grant"]["role"].clone()), (json!("personal-org"), json!("editor")), "his own: {mine:?}");
+    assert_eq!((mine[1]["grant"]["granted_by"].clone(), mine[1]["grant"]["role"].clone()), (json!("personal-org"), json!("admin")), "his own: {mine:?}");
     let own = mine[1]["grant"]["scope"].clone();
     assert_eq!((mine[2]["grant"]["principal"].clone(), mine[2]["grant"]["scope"].clone()), (json!("everyone"), json!("hypermemetic:IDENTITY")), "{mine:?}");
     let who = call(&bob, "auth.whoami", json!({})).await;
-    assert_eq!(who[0]["memberships"], json!([{ "role": "editor", "scope": own }, { "role": "viewer", "scope": "hypermemetic:IDENTITY" }]), "{who:?}");
+    assert_eq!(who[0]["memberships"], json!([{ "role": "admin", "scope": own }, { "role": "viewer", "scope": "hypermemetic:IDENTITY" }]), "{who:?}");
     // He holds nothing of his own: he still waits for an admin.
     let waiting = call(&ada, "members.requests", json!({})).await;
     assert!(waiting.iter().any(|e| e["type"] == "waiting" && e["principal"] == format!("idp:{BOB}")), "{waiting:?}");
@@ -1077,8 +1085,9 @@ async fn access_57_everyone_s_grant_reaches_a_principal_holding_nothing_of_their
 }
 
 /// V2-41: a person accepted has an organization of their own — made with
-/// their first grant, named by their principal, theirs to file in as editor,
-/// and theirs for good: their editor there is not revoked, nor it deleted.
+/// their first grant, named by their principal, theirs to file in as admin,
+/// and theirs for good: their admin there (ACCESS-79) is not revoked, nor it
+/// deleted.
 #[tokio::test]
 async fn an_accepted_person_has_an_organization_of_their_own() {
     let w = start().await;
@@ -1094,10 +1103,10 @@ async fn an_accepted_person_has_an_organization_of_their_own() {
     let mine = named(&call(&bob, "orgs.list", json!({})).await).expect("his own, in his list");
     assert_eq!(mine["org"]["owner"], me.as_str());
     let made = call(&bob, "tickets.create", json!({ "epic": format!("{home}:NOTES"), "kind": "scope", "title": "notes" })).await;
-    assert_eq!(made[0]["type"], "created", "editor in it roots a shortcode: {made:?}");
+    assert_eq!(made[0]["type"], "created", "admin in it roots a shortcode: {made:?}");
 
     let no = call(&ada, "members.revoke", json!({ "principal": me, "scope": format!("{home}:") })).await;
-    assert!(no[0]["message"].as_str().is_some_and(|m| m.contains("always editor")), "{no:?}");
+    assert!(no[0]["message"].as_str().is_some_and(|m| m.contains("always admin")), "{no:?}");
     let no = call(&ada, "orgs.delete", json!({ "name": home })).await;
     assert!(no[0]["message"].as_str().is_some_and(|m| m.contains("never deleted")), "{no:?}");
     // A second grant makes no second one.

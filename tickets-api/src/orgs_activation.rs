@@ -81,10 +81,15 @@ fn administered(store: &Store, caller: &VerifiedUser, name: &str, owner: bool) -
     if caller.orgs().is_some_and(|held| !held.contains(&org.name)) {
         return Err(not_found());
     }
+    // ACCESS-79: an owner is admin of their own organization, and is still
+    // answered as its owner — a taken name told without saying whose
+    // (ACCESS-72) — unless they administer everything.
+    if let Some(Ok(o)) = owner.then(|| caller.owner_of(&org.name, store)).filter(|_| caller.admin_of(&crate::members::Scope::Everywhere, store).is_err()) {
+        return Ok((org, o.into()));
+    }
     // ACCESS-11: admin on it, the proof the store's write takes.
-    match (caller.admin_of(&crate::members::Scope::Org(org.name.clone()), store), owner.then(|| caller.owner_of(&org.name, store))) {
-        (Ok(a), _) => Ok((org, a.into())),
-        (_, Some(Ok(o))) => Ok((org, o.into())),
+    match caller.admin_of(&crate::members::Scope::Org(org.name.clone()), store) {
+        Ok(a) => Ok((org, a.into())),
         _ => Err(OrgsEvent::Error { message: format!("{} needs admin on {}: (or on *)", caller.principal().as_str(), org.name) }),
     }
 }

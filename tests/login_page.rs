@@ -497,7 +497,7 @@ async fn a_password_signs_in_and_the_session_opens_the_app_and_the_socket() {
     assert_eq!(call(&ws, "session.whoami").await[0]["principal"], format!("idp:{ALICE}"));
     // AUTH-7: Alice holds nothing an admin gave her, and she waits for one.
     // ACCESS-77 (owner, 2026-12-08: "Org on sign-up"): her sign-in made her
-    // own organization, editor in it — so health answers her, its count
+    // own organization, admin in it (ACCESS-79) — so health answers her, its count
     // hers (none), where it was a typed refusal before.
     let health = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -778,10 +778,10 @@ async fn a_seeded_user_signs_in_with_its_roles() {
         vec![("hypermemetic:OUGHT".into(), "editor".into(), "dev-login".into()), ("hypermemetic:PLEXUS".into(), "viewer".into(), "dev-login".into())],
         "the roster's roles, not the form's"
     );
-    // V2-41: and their own organization, made as they were accepted — kept
+    // V2-41: and their own organization (ACCESS-79: admin in it), made as they were accepted — kept
     // when they sign in again (the roster's grants are reset, not it).
     let own: Vec<_> = mine.iter().filter(|e| e["grant"]["granted_by"] == "personal-org").collect();
-    assert_eq!((own.len(), own[0]["grant"]["role"].as_str()), (1, Some("editor")), "{mine:?}");
+    assert_eq!((own.len(), own[0]["grant"]["role"].as_str()), (1, Some("admin")), "{mine:?}");
     let again = dev_post(&m, &[("user", "mixed"), ("next", "/app/")]).await;
     assert_eq!(again.status(), 303, "signed in again: {}", again.text().await.unwrap());
 }

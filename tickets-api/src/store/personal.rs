@@ -7,8 +7,8 @@
 //! (`members grant`, `auth grant`, `orgs create --admin`), one to a team they
 //! are in, or being added to a team that holds one. The write that keeps it
 //! also makes the organization, in its own transaction: the row in `orgs`,
-//! its owner in `personal_orgs`, its first epic, and the owner's `editor` on
-//! it (signed [`GrantedBy::Personal`]). A person is a principal of `idp`,
+//! its owner in `personal_orgs`, its first epic, and the owner's `admin` on
+//! it (signed [`GrantedBy::Personal`]; ACCESS-79 — `editor` before it). A person is a principal of `idp`,
 //! `oidc` or `nostr`; an agent's key (`key`, `apikey`) gets none.
 //!
 //! **Its name** is the owner's email (ACCESS-72; owner, 2026-12-01: *"we
@@ -27,13 +27,19 @@
 //! owner's. The owner may rename it (`orgs.rename`, ACCESS-72), as an
 //! admin may.
 //!
-//! **Always editor**: a grant to the owner on it below editor is refused; a
-//! revoke of their editor is refused, and of their admin puts editor back;
-//! the organization is never deleted. Everything else is any organization's.
+//! **Always admin** (ACCESS-79; owner, 2026-12-11: *"make sure users have
+//! direct access to their personal organizations as admin. backfill that
+//! behavior"* — V2-41 said editor): the owner holds `admin` on it by a grant
+//! to them by name; a grant to them there below admin is refused, a revoke
+//! of theirs there is refused; the organization is never deleted. Everything
+//! else is any organization's — the owner gives roles in it as any
+//! organization's admin does, and holds nothing outside it by it.
 //!
 //! **Backfilled** ([`Store::ensure_personal_orgs`]): at every start, each
 //! person holding a grant and no organization of their own is given one —
 //! the first start of this build makes everyone's; a later one finds none.
+//! ACCESS-79 ([`Store::ensure_owners_admin`]): and each owner who holds less
+//! than admin on theirs (V2-41's editor, or nothing) is given admin, once.
 //!
 //! **At registration and at sign-in** (ACCESS-77; owner, 2026-12-08, asked
 //! whether to label people with none or make it at sign-up: "Org on
@@ -186,7 +192,7 @@ pub(super) fn plan_named(cache: &Cache, principals: impl IntoIterator<Item = (St
         let grant = Grant {
             principal: Grantee::Principal(principal),
             scope: Scope::Org(org.clone()),
-            role: Role::Editor,
+            role: Role::Admin,
             granted_by: GrantedBy::Personal,
             at: chrono::Utc::now().timestamp(),
         };
@@ -201,7 +207,7 @@ pub(super) fn next_row(cache: &Cache) -> i64 {
 }
 
 /// Keeps `making` in the caller's transaction: each organization, its
-/// owner, its first epic and the owner's editor grant.
+/// owner, its first epic and the owner's admin grant.
 pub(super) fn keep(tx: &rusqlite::Transaction<'_>, making: &[Making]) -> rusqlite::Result<Made> {
     if making.is_empty() {
         return Ok(Vec::new());
@@ -252,29 +258,41 @@ pub(super) fn reached(cache: &Cache, to: &Grantee) -> Vec<String> {
     }
 }
 
-/// Why `g` may not be kept, when it would leave an owner below editor in
-/// their own organization.
+/// Why `g` may not be kept, when it would leave an owner below admin in
+/// their own organization (ACCESS-79).
 pub(super) fn grant_refused(cache: &Cache, g: &Grant) -> Option<String> {
     let (Grantee::Principal(p), Scope::Org(org)) = (&g.principal, &g.scope) else { return None };
     let owner = cache.shortcodes.owner_of(org)?;
-    (owner == p.as_str() && !matches!(g.role, Role::Editor | Role::Admin)).then(|| {
-        format!("{org} is {p}'s own organization: they are always editor in it — grant editor or admin, or nothing (nothing written)")
-    })
+    (owner == p.as_str() && g.role != Role::Admin).then(|| format!("{org} is {p}'s own organization: they are always admin in it — nothing less is granted there (nothing written)"))
 }
 
-/// What a revoke on `scope` of `principal` does to an owner in their own
-/// organization: `None` when it is no such revoke; else editor put back
-/// (`Ok`, the grant) for an admin, or the refusal for editor.
-pub(super) fn revoke_held(cache: &Cache, principal: &Grantee, scope: &Scope) -> Option<Result<Grant, String>> {
+/// Why a revoke on `scope` of `principal` is refused: `None` when it is no
+/// owner's grant in their own organization, which is never revoked
+/// (ACCESS-79: admin; V2-41 put editor back in its place).
+pub(super) fn revoke_refused(cache: &Cache, principal: &Grantee, scope: &Scope) -> Option<String> {
     let (Grantee::Principal(p), Scope::Org(org)) = (principal, scope) else { return None };
     if cache.shortcodes.owner_of(org)? != p.as_str() {
         return None;
     }
-    let held = cache.members.get(p.as_str(), scope)?;
-    Some(match held.role {
-        Role::Admin => Ok(Grant { role: Role::Editor, granted_by: GrantedBy::Personal, at: chrono::Utc::now().timestamp(), ..held.clone() }),
-        _ => Err(format!("{org} is {p}'s own organization: they are always editor in it, and that is not revoked (nothing written)")),
-    })
+    cache.members.get(p.as_str(), scope)?;
+    Some(format!("{org} is {p}'s own organization: they are always admin in it, and that is not revoked (nothing written)"))
+}
+
+/// ACCESS-79: the admin each owner lacks on their own organization — one
+/// grant to them by name for each who holds less there, or nothing.
+fn raising(cache: &Cache) -> Vec<Grant> {
+    let r = &cache.shortcodes;
+    let at = chrono::Utc::now().timestamp();
+    r.owners
+        .iter()
+        .filter_map(|(row, owner)| {
+            let scope = Scope::Org(r.orgs.get(row)?.clone());
+            if cache.members.get(owner, &scope).is_some_and(|g| g.role == Role::Admin) {
+                return None;
+            }
+            Some(Grant { principal: Grantee::Principal(owner.parse().ok()?), scope, role: Role::Admin, granted_by: GrantedBy::Personal, at })
+        })
+        .collect()
 }
 
 impl Store {
@@ -342,6 +360,29 @@ impl Store {
             plan_named(&cache, who, next_row(&cache), &[])
         };
         self.make_personal(serial, making).await
+    }
+
+    /// ACCESS-79: each owner who holds less than admin on their own
+    /// organization — the editor V2-41 gave, or nothing — given admin there
+    /// by name, signed [`GrantedBy::Personal`], in one transaction. Their
+    /// organizations; none when every owner is admin already, as at every
+    /// start after the first of this build. As the store's [`System`]: the
+    /// server's own upkeep, at its open, after [`Store::ensure_personal_orgs`].
+    pub async fn ensure_owners_admin(&self, _sys: &System) -> Result<Vec<OrgId>, StoreError> {
+        let serial = self.serial().await;
+        let raising = raising(&self.tickets.read().expect("store lock poisoned"));
+        if raising.is_empty() {
+            return Ok(Vec::new());
+        }
+        let names: Vec<OrgId> = raising.iter().filter_map(|g| g.scope.org().cloned()).collect();
+        let (stored, kept) = (raising.clone(), raising);
+        self.write(
+            serial,
+            move |tx| Ok(stored.iter().try_for_each(|g| members::store(tx, g))?),
+            move |cache, ()| kept.into_iter().for_each(|g| cache.members.put(g)),
+            move |(), (), _| names,
+        )
+        .await
     }
 
     /// ACCESS-77: whether `principal` has an organization of their own. From the cache.

@@ -325,7 +325,7 @@ impl Book {
     }
 
     /// ACCESS-77: whether `principal` has been accepted — holds a grant of
-    /// its own ([`Book::own_grants_of`]) other than the editor on its own
+    /// its own ([`Book::own_grants_of`]) other than the admin (ACCESS-79) on its own
     /// organization ([`GrantedBy::Personal`]), which a person is given at
     /// registration or sign-in and which leaves them waiting for an admin.
     fn accepted(&self, principal: &str) -> bool {

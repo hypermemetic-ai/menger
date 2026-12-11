@@ -289,7 +289,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(mine, [("ada@example.org:".to_string(), Role::Editor, true)]);
+        assert_eq!(mine, [("ada@example.org:".to_string(), Role::Admin, true)], "ACCESS-79: admin in it");
         assert!(rows.iter().any(|row| matches!(row, DirectoryEvent::Registered { member, .. } if *member == id(&subject))), "still registered, no grant given");
         let json = serde_json::to_value(&rows).unwrap();
         assert!(json.as_array().unwrap().iter().all(|r| r["type"] != "entry" || r.get("principal").is_none()), "no principal on the page");

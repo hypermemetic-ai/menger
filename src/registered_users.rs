@@ -1,6 +1,6 @@
 //! Project the configured WorkOS environment's registered users into the admin directory.
 //! Replace the snapshot only after every page has arrived. Registration grants no role
-//! but one: ACCESS-77, each registered person's own organization, editor in it, made when
+//! but one: ACCESS-77, each registered person's own organization, admin in it (ACCESS-79), made when
 //! they are first listed ([`Store::keep_registered_accounts`]) — which is not access given.
 use menger_tickets_api::{
     members::MemberIdentity,

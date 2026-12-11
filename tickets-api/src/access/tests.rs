@@ -1039,13 +1039,16 @@ async fn everyone_s_grant_moves_the_generation_is_revoked_and_is_never_admin() {
 /// whether its grant is held on `*` or on an organization itself: a role on
 /// a shortcode, a ticket or a subtree does not answer, and a session capped
 /// below its organization does not either. The refusal is the gate's, typed,
-/// and names the organization the role is in — never the caller's personal
-/// one, where everyone is an editor (V2-41) and an admin's grant is not held.
+/// and names the organization the role is in. ACCESS-79: a person is admin
+/// of their own organization, which answers for them as any organization
+/// does its admin — so the one asked here is a key, which has none, and a
+/// person holding nothing else is admitted by their own.
 #[tokio::test]
 async fn a_grant_on_a_shortcode_or_a_ticket_is_not_one_on_its_organization() {
     use crate::members::Scope;
     use plexus_rpc::core::plexus::{AuthzDenyReason, PlexusError};
-    const BOB: &str = "idp:0b0b0b0b-60aa-4534-b2e3-83634591fee1";
+    const BOB: &str = "key:0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b";
+    const CAROL: &str = "idp:0c0c0c0c-60aa-4534-b2e3-83634591fee1";
     let a = login(vec![]);
     let s = store().await;
     a.attach(s.clone());
@@ -1076,6 +1079,15 @@ async fn a_grant_on_a_shortcode_or_a_ticket_is_not_one_on_its_organization() {
     // A session capped below its organization holds it on none.
     assert!(asked(BOB, json!({ CEILING_KEY: ceiling(&[&["admin@IDENTITY"]]) })).is_err(), "capped at a shortcode");
     assert!(asked(BOB, json!({ CEILING_KEY: ceiling(&[&["admin@hypermemetic:"]]) })).is_ok(), "capped at the organization");
+    // ACCESS-79: a person's own organization is one they are admin of — and
+    // of nothing else: capped below it, or asked on `*`, they hold it nowhere.
+    s.grant(SYS, grant(CAROL, "IDENTITY", Role::Viewer)).await.unwrap();
+    assert!(asked(CAROL, json!({})).is_ok(), "held on her own organization");
+    let capped = ctx_of(CAROL, json!({ CEILING_KEY: ceiling(&[&["viewer@*"]]) }));
+    assert!(a.gate().check(Some(&capped), &GateGrant::new(only_admin), None).is_err(), "capped below it: held nowhere");
+    let carol = ctx_of(CAROL, json!({}));
+    assert!(a.gate().check(Some(&carol), &GateGrant::new(only_admin), Some("*")).is_err(), "never on `*`");
+    assert!(a.gate().check(Some(&carol), &GateGrant::new(only_admin), Some("hypermemetic:")).is_err(), "nor on another organization");
     // On `*`, beside a role on the organization that does not list the grant.
     s.grant(SYS, grant(ALICE, "hypermemetic:", Role::Viewer)).await.unwrap();
     s.grant(SYS, grant(ALICE, "*", Role::Admin)).await.unwrap();
@@ -1138,7 +1150,7 @@ async fn a_first_sign_in_makes_their_own_organization_and_they_still_wait() {
     assert_eq!(a.own_org_at_sign_in(&me).await, None, "once");
     let own = a.own_grants_of(ALICE);
     assert_eq!(own.len(), 1);
-    assert_eq!((own[0].role, own[0].granted_by.clone()), (Role::Editor, crate::vocab::GrantedBy::Personal));
+    assert_eq!((own[0].role, own[0].granted_by.clone()), (Role::Admin, crate::vocab::GrantedBy::Personal));
     // Not acceptance: on the waiting list, and the gate's own word agrees.
     let c = a.verify_call(Some(&me), &GateReach::everywhere()).unwrap();
     assert_eq!(a.waiting().iter().map(|w| w.principal.as_str()).collect::<Vec<_>>(), [ALICE]);
