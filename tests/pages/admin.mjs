@@ -15,7 +15,7 @@
 // section set — so the groups after this one see the board as the runner
 // made it.
 import path from "node:path";
-import { browserSession, devPrincipal } from "../../scripts/throwaway-login.mjs";
+import { browserSession, devPrincipal, keyCall, makeKey } from "../../scripts/throwaway-login.mjs";
 import { TOOL, bundle, push, run, sentCalls, synapse } from "../../scripts/ui-throwaway.mjs";
 
 export default async (ctx) => {
@@ -492,6 +492,45 @@ export default async (ctx) => {
       sy("members", "revoke", "--everyone", "true", "--scope", "STARTDOC");
       await hers.context.close();
       await context.close();
+    }
+  });
+
+  // ACCESS-80: an agent with a key of its own asks to be connected (`members.pair`: its pairing
+  // code, its ask kept); a person who holds nothing but their own organization types the code on
+  // the permissions page, sees who shows it, and grants it there — the key never drawn.
+  await test("an_agent_asks_to_be_connected_and_its_person_grants_it_by_the_code", async () => {
+    const keyFile = path.join(work, "pair-agent.key");
+    const agent = makeKey(keyFile);
+    const ws = `ws://127.0.0.1:${server.ws}`;
+    const asked = (await keyCall(ws, keyFile, "kiln-bot", "members.pair", { note: "kiln-bot on the laptop" })).find((e) => e.type === "pair");
+    assert(asked?.code && asked.waiting === true && asked.principal === agent, `asked: ${JSON.stringify(asked)}`);
+    const ona = await another("ona-owns");
+    const hers = await openAs(ona, "#/permissions");
+    try {
+      const box = hers.page.locator("[data-surface=agent-connect]");
+      await box.waitFor();
+      await box.locator("[data-field=code]").fill("AAAA-AAA" + (asked.code.endsWith("A") ? "B" : "A"));
+      await box.locator("[data-action='members.pairing']").click();
+      await box.locator("[data-none]").waitFor();
+      await box.locator("[data-field=code]").fill(asked.code.toLowerCase().replace("-", " "));
+      await box.locator("[data-action='members.pairing']").click();
+      const found = box.locator("[data-waiting]");
+      await found.waitFor();
+      assert((await text(found.locator("[data-field=name]"))) === "kiln-bot", "the name it signed in as");
+      assert((await text(found.locator("[data-field=note]"))) === "kiln-bot on the laptop", "what it said it is");
+      assert(!(await text(box)).includes(agent.slice(4, 20)), "its key is not drawn");
+      const mine = sy("orgs", "list").map((e) => e.org).find((o) => o?.owner === ona.principal)?.name;
+      assert(mine, "her own organization");
+      const form = found.getByRole("form", { name: "Grant access to kiln-bot" });
+      await users.choose(hers.page, form, "Organization", mine);
+      await users.choose(hers.page, form, "Role", "editor");
+      await form.locator("[data-action=save-grant]").click();
+      await eventually("the agent holds editor on her organization", async () =>
+        sy("members", "list").some((e) => e.grant?.principal === agent && e.grant.role === "editor" && e.grant.scope.startsWith(mine + ":")));
+      const again = (await keyCall(ws, keyFile, "kiln-bot", "members.pair", {})).find((e) => e.type === "pair");
+      assert(again?.waiting === false, `connected: ${JSON.stringify(again)}`);
+    } finally {
+      await hers.context.close();
     }
   });
 

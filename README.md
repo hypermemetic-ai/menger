@@ -921,7 +921,8 @@ whole. synapse `-j` prints the `rows` event as one line (SYNAPSE-36).
 | `members set_access` | `--subject --scope [--role]` | set a grant by member ID or explicit new grantee, or revoke an existing member’s grant by omitting the role |
 | `members requests` | | who signed in holding nothing (admin of `*`); ACCESS-73: each with the note they left (`note`, `noted_at`), and after a restart those whose note outlived the in-memory list |
 | `members note` | `--note` | ACCESS-73: someone signed in who holds nothing leaves the admins a note (at most 1 KiB; the next replaces it; at most `WAITING_MAX`, 1,000, notes kept — a new writer at the bound puts the oldest written out, a replacement none) — any signed-in caller's, refused in words to one who holds a role of their own; `mine` answers it back as `note { note, at }` |
-| `members pairing` | `--code` | the machines waiting on a pairing code (TETHER-12; admin of `*`, KEEL-48) |
+| `members pair` | `[--note]` | ACCESS-80: an agent asks to be connected — a key's own pairing code, `pair { code, principal, waiting }`, its ask kept as its note while it holds nothing (`--note`: what it is, at most 1 KiB); `waiting: false` once it holds a role; any signed-in caller's, refused in words to one that is not a key. Its person types the code on `#/permissions`, Connect an agent |
+| `members pairing` | `--code` | the keys waiting on a pairing code, each with its note (TETHER-12; ACCESS-80: an admin's of anything, not of `*` alone — the code names one key) |
 | `members access request` · `mine` · `withdraw` | `--org --role [--note]` · `[--state] [--after] [--limit]` · `--id` | ask an organization you hold a role in for a role (ACCESS-66; never admin, one open request a role, 16 at most), follow your requests, take one back — any signed-in caller's |
 | `members access list` · `approve` · `decline` | `[--org] [--state] [--after] [--limit]` · `--id [--scope] [--replace true]` · `--id [--note]` | the requests to the organizations you administer (open unless `--state`), named by the directory's member id, never a principal (ACCESS-65); grant one on its organization or a scope inside it — `held { request, role, scope }` when that would replace another role held there, unless `--replace true`; decline one |
 | `members teams list` · `show` · `create` · `rename` · `delete` · `add` · `remove` | `[--org]` · `--team` · `--name [--org]` · `--team --to` · `--team` · `--team --principal` · `--team --principal` | teams (ACCESS-22): made, renamed and deleted by an admin of the team's organization; who is in one, by such an admin or, when it holds a grant, by an admin of every scope it holds (KEEL-48) |
@@ -2282,7 +2283,7 @@ OUGHT"}`. `tests/auth_protocol.rs` runs it over the built binary.
 `#[method(everywhere)]`: the gate admits it only where its grant is held on
 `*`, so an admin of a shortcode or a ticket is refused before it runs —
 `forbidden`, `scope: "*"`, `held_on` where they hold it. menger's are
-`members.requests`, `members.pairing`, `orgs.create`,
+`members.requests`, `orgs.create`,
 `tickets.revisions.usage`, `notes.usage` and `quota.reserve | commit | release | credit | table | set | recount`;
 plexus-core's own (`auth.role_set`, `auth.waiting`) and the ui service's
 whole-UI writes are marked too. A `….schema` below a path is answered only

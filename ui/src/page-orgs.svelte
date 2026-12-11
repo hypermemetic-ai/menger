@@ -1,5 +1,5 @@
 <script module>
-  export const uses = ["members.directory", "members.set_access", "members.public_key", "orgs.list", "tickets.nav.groups", "tickets.find"];
+  export const uses = ["members.directory", "members.set_access", "members.public_key", "members.pairing", "orgs.list", "tickets.nav.groups", "tickets.find"];
 </script>
 
 <script>
@@ -10,6 +10,7 @@
   import GrantEditor, { ROLES, checked, setAccess as setAccessOf } from "./grant-editor.svelte";
   import AccessRequests from "./access-requests.svelte";
   import AccessAsk from "./access-ask.svelte";
+  import AgentConnect from "./agent-connect.svelte";
   import { bus } from "plexus-ui/host";
   const b = bus();
 
@@ -245,6 +246,7 @@
     {:else}<p>No grants to display.</p>{/each}
     {#if formMember === "new"}{@render grantForm(null)}
     {:else}<button disabled={busy} onclick={() => startAdding("new")}>Grant access to someone new</button>{/if}
+    <AgentConnect run={change} disabled={busy}/>
     {#key reloads}<AccessAsk/>{/key}
   {:else if busy}<p role="status">Loading grants…</p>{/if}
 

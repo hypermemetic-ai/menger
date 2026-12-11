@@ -452,6 +452,10 @@ pub enum MembersEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         noted_at: Option<i64>,
     },
+    /// ACCESS-80: `pair`'s answer — the caller's pairing code, for their
+    /// person to type in the app, and whether the key still waits (`false`:
+    /// it holds a role already).
+    Pair { code: String, principal: String, waiting: bool },
     /// ACCESS-73: the note the caller left for the admins — `note`'s answer,
     /// and `mine`'s after `me` while they have one.
     Note { note: String, at: i64 },

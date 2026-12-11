@@ -221,18 +221,36 @@ impl MembersActivation {
         futures::stream::once(note_stream(self.access.clone(), user, note.given()))
     }
 
-    /// The machines waiting whose pairing code is this one (TETHER-12: a code typed on #/pair).
+    /// Ask to be connected: your pairing code, for your person to type in the app (Permissions, Connect an agent).
     ///
-    /// One `waiting { principal, name, provider, since }` per key on the
-    /// waiting list whose code ([`crate::pairing`]) is `code` — none, one,
-    /// or (at 40 bits, rarely) several; nothing else of the list. KEEL-48:
-    /// `everywhere`, as `requests` is — it reads the whole waiting list, by
-    /// code — so the gate admits only an admin of `*` (`forbidden` on `*`).
-    #[plexus_macros::method(group = "admin", everywhere)]
+    /// ACCESS-80 (owner, 2026-12-11: "make it so agents can request keys"):
+    /// a key that signed in and holds nothing asks here. It answers `pair {
+    /// code, principal, waiting }` — the key's code ([`crate::pairing`]), and
+    /// whether it still waits — and keeps `note` (else "asks to be
+    /// connected") as its note, so the ask outlives a restart. A key that
+    /// holds a role already is answered its code with `waiting: false` and
+    /// nothing kept. Any signed-in caller's (`SIGNED_IN_GRANTS`); one that is
+    /// not a key is refused in words.
+    #[plexus_macros::method(group = "write")]
+    pub async fn pair(&self, #[from_auth(self.access.verify)] user: VerifiedUser,
+        /// What this agent is, for the person who connects it, e.g. kiln-bot on the laptop (optional, at most 1 KiB).
+        note: Option<RequestNote>) -> impl Stream<Item = MembersEvent> + Send + 'static {
+        futures::stream::once(pair_stream(self.access.clone(), user, note.and_then(|n| n.given())))
+    }
+
+    /// The agents waiting whose pairing code is this one (TETHER-12; ACCESS-80: the code `members pair` answers).
+    ///
+    /// One `waiting { principal, name, provider, since, note }` per key that
+    /// waits whose code ([`crate::pairing`]) is `code` — none, one, or (at
+    /// 40 bits, rarely) several; nothing else of the list. ACCESS-80: an
+    /// admin's of any organization, not of `*` alone: the code is what its
+    /// holder was given by the agent beside them, and it names that key
+    /// only; the grant that follows is decided where it is made.
+    #[plexus_macros::method(group = "admin")]
     pub async fn pairing(
         &self,
         #[from_auth(self.access.verify)] _user: VerifiedUser,
-        /// The code tether pair prints, as MMG4-2KLG (dash, case and spaces optional).
+        /// The code members pair answers (and tether pair prints), as MMG4-2KLG (dash, case and spaces optional).
         code: PairingCode,
     ) -> impl Stream<Item = MembersEvent> + Send + 'static {
         pairing_stream(self.access.clone(), code)

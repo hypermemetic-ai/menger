@@ -142,7 +142,6 @@ fn everywhere() -> Vec<(&'static str, Value)> {
     let someone = principal_of(&[0x42; 32]);
     vec![
         ("members.requests", json!({})),
-        ("members.pairing", json!({ "code": "AAAA-AAAA" })),
         ("orgs.create", json!({ "name": "acme" })),
         ("tickets.revisions.usage", json!({})),
         ("notes.usage", json!({ "everyone": true })),

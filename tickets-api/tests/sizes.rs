@@ -28,7 +28,8 @@ const BUDGETS: &[(&str, usize)] = &[
     // ACCESS-66: and `access`, its second child — one declaration.
     // ACCESS-73: members.note — one method's docs; its logic in streams.rs and access/notes.rs.
     // ACCESS-77: members.principal_of — one declaration; its logic in directory.rs.
-    ("tickets-api/src/members_activation.rs", 256),
+    // ACCESS-80: members.pair — one method's docs; its logic in streams.rs.
+    ("tickets-api/src/members_activation.rs", 272),
     // ACCESS-66: members.access — six methods' docs; their logic in access_streams.rs.
     ("tickets-api/src/members_activation/access.rs", 170),
     ("tickets-client/src/declarations/orgs.rs", 240),

@@ -156,14 +156,29 @@ pub(super) async fn note_stream(access: Access, user: VerifiedUser, note: Option
     }
 }
 
-/// TETHER-12: `members.pairing` — the gate admitted it held admin on `*`
-/// (KEEL-48: `everywhere`); the waiting keys whose pairing code is `code`,
-/// and none of the rest of the list. A code is 40 bits of the key's hash: naming one
-/// tells only who shows it, as the terminal beside the person does.
+/// TETHER-12, ACCESS-80: `members.pairing` — the gate admitted an admin of
+/// some organization; the keys that wait whose pairing code is `code`, each
+/// with the note it left, and none of the rest of the list (read with the
+/// notes, so an ask outlives a restart). A code is 40 bits of the key's
+/// hash: naming one tells only who shows it, as the terminal beside the
+/// person does.
 pub(super) fn pairing_stream(access: Access, code: crate::vocab::PairingCode) -> impl Stream<Item = MembersEvent> + Send + 'static {
     stream! {
-        for w in access.waiting().into_iter().filter(|w| crate::pairing::code(&w.principal).as_deref() == Some(code.as_str())) {
-            yield MembersEvent::Waiting { principal: w.principal, name: w.name, provider: w.provider, since: w.since, note: None, noted_at: None };
+        for (w, n) in access.waiting_noted().into_iter().filter(|(w, _)| crate::pairing::code(&w.principal).as_deref() == Some(code.as_str())) {
+            let (note, noted_at) = n.map_or((None, None), |n| (Some(n.note), Some(n.at)));
+            yield MembersEvent::Waiting { principal: w.principal, name: w.name, provider: w.provider, since: w.since, note, noted_at };
         }
     }
+}
+
+/// ACCESS-80: `members.pair` — the caller's pairing code, and its ask kept
+/// as its note while it holds nothing (so `pairing` finds it after a
+/// restart). A caller that is no key has no code: refused in words.
+pub(super) async fn pair_stream(access: Access, user: VerifiedUser, note: Option<String>) -> MembersEvent {
+    let principal = user.principal().as_str().to_string();
+    let Some(code) = crate::pairing::code(&principal) else {
+        return MembersEvent::Error { message: "only a key is paired: you are signed in as a person, and hold what you hold already".into() };
+    };
+    let waiting = access.leave_note(&user, Some(note.unwrap_or_else(|| "asks to be connected".into()))).await.is_ok();
+    MembersEvent::Pair { code, principal, waiting }
 }

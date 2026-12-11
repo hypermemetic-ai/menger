@@ -40,7 +40,7 @@ use crate::auth_backend::MengerAuth;
 /// ACCESS-73: and the note someone who holds nothing leaves for the admins.
 /// V2-77: anyone signed in can list their uploads. Cancel checks the writer
 /// or admin grant inside the method so a refusal discloses no upload.
-pub const SIGNED_IN_GRANTS: [&str; 18] = [
+pub const SIGNED_IN_GRANTS: [&str; 19] = [
     "session.whoami",
     "session.login",
     "session.logout",
@@ -50,6 +50,8 @@ pub const SIGNED_IN_GRANTS: [&str; 18] = [
     "members.access.mine",
     "members.access.withdraw",
     "members.note",
+    // ACCESS-80: a key asks to be connected, and reads its pairing code.
+    "members.pair",
     "media.open_uploads",
     "media.cancel",
     "quota.usage",
