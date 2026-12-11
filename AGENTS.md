@@ -289,7 +289,7 @@ one is raised to the owner before it is built.
 had drawn itself: "the threads input should be the exact one used on mobile.
 anytime I ask for a chat interface I want the mobile one"). A thread, a chat
 or a field to write to an agent is `ui/src/comment-composer.svelte` (with
-`comment-files.svelte`), imported whole, never a field of one's own; a
+`comment-files.svelte`; real Svelte, `svelte/1`), imported whole, never a field of one's own; a
 component authored into a named bundle takes both files beside it as
 siblings, so the watcher sends them with it.
 
