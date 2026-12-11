@@ -318,6 +318,8 @@ const TODAY: &[(&str, Today, Option<&str>)] = &[
     ("members.pairing", Today::Admin, None),
     // ACCESS-73: the note someone who holds nothing leaves for the admins.
     ("members.note", Today::SignedIn, None),
+    // ACCESS-80: a key asks to be connected, and reads its pairing code.
+    ("members.pair", Today::SignedIn, None),
     ("session.whoami", Today::Anyone, None),
     ("session.login", Today::SignedIn, None),
     ("session.logout", Today::SignedIn, None),
@@ -584,7 +586,7 @@ async fn a_caller_s_view_lists_only_what_it_holds_and_refusals_are_typed() {
             ("auth".to_string(), names(&["providers", "login", "signup", "whoami", "logout", "requires"])),
             // Anyone signed in can list their uploads. Cancel conceals other owners’ IDs.
             ("media".to_string(), names(&["cancel", "open_uploads"])),
-            ("members".to_string(), names(&["mine", "access", "note"])),
+            ("members".to_string(), names(&["mine", "access", "note", "pair"])),
             ("quota".to_string(), names(&["usage", "history"])),
             ("session".to_string(), names(&["whoami", "login", "logout", "providers"])),
             // ACCESS-77: your own calls, and the views of you.
@@ -614,7 +616,7 @@ async fn a_caller_s_view_lists_only_what_it_holds_and_refusals_are_typed() {
     one(&boss, "members.grant", json!({ "principal": principal(&AGENT), "scope": "A", "role": "viewer" })).await;
     let v = view(&agent).await;
     assert!(v["tickets"].contains("list") && v["tickets"].contains("watch") && !v["tickets"].contains("set_status"), "{v:?}");
-    assert_eq!(v["members"], names(&["mine", "access", "note"]), "no admin method");
+    assert_eq!(v["members"], names(&["mine", "access", "note", "pair"]), "no admin method");
     let schema = one(&agent, "tickets.schema", json!({})).await;
     let get = schema["methods"].as_array().unwrap().iter().find(|m| m["name"] == "list").unwrap();
     assert_eq!((get["grant"].as_str(), get["held_on"].clone()), (Some("tickets.list"), json!(["hypermemetic:A"])), "{get}");
@@ -877,9 +879,10 @@ async fn an_agent_asks_for_access_with_auth_signup() {
 
 /// TETHER-12: a machine waiting is found by the code its terminal shows —
 /// the code typed in any spelling, an unknown one answered with nothing.
-/// KEEL-48 (the review's F2): it reads the whole waiting list by code, so it
-/// is `everywhere`, as `members.requests` is: an admin of a shortcode is
-/// refused by the gate, `forbidden` on `*`, and so is a viewer.
+/// ACCESS-80: the agent asks with `members.pair`, which answers that code and
+/// keeps its ask as its note; whoever administers something finds it by the
+/// code — the whole list stays `*`'s (`members.requests`), and a viewer
+/// pairs nothing. Granted, the key waits no longer and `pair` says so.
 #[tokio::test]
 async fn a_machine_waiting_is_found_by_its_pairing_code() {
     let dir = tmp();
@@ -890,9 +893,11 @@ async fn a_machine_waiting_is_found_by_its_pairing_code() {
     let agent = as_key(s.port, &AGENT, "worker-1").await;
     one(&agent, "auth.signup", json!({})).await;
     let code = menger_tickets_api::pairing::code(&principal(&AGENT)).unwrap();
+    let asked = one(&agent, "members.pair", json!({ "note": "worker-1 on the laptop" })).await;
+    assert_eq!((asked["type"].as_str(), asked["code"].as_str(), asked["waiting"].as_bool()), (Some("pair"), Some(code.as_str()), Some(true)), "{asked}");
     assert_eq!(one(&admin_of_a, "members.requests", json!({})).await["type"], "error", "the whole list is *'s");
     let scoped = one(&admin_of_a, "members.pairing", json!({ "code": code })).await;
-    assert_eq!((scoped["error_kind"].as_str(), scoped["scope"].as_str()), (Some("forbidden"), Some("*")), "the list by code is *'s too: {scoped}");
+    assert_eq!((scoped["type"].as_str(), scoped["principal"].as_str(), scoped["note"].as_str()), (Some("waiting"), Some(principal(&AGENT).as_str()), Some("worker-1 on the laptop")), "an admin of one scope finds it by its code: {scoped}");
     let typed = code.to_lowercase().replace('-', " ");
     let found = one(&boss, "members.pairing", json!({ "code": typed })).await;
     assert_eq!((found["type"].as_str(), found["principal"].as_str(), found["name"].as_str()), (Some("waiting"), Some(principal(&AGENT).as_str()), Some("worker-1")), "{found}");
@@ -903,6 +908,8 @@ async fn a_machine_waiting_is_found_by_its_pairing_code() {
     one(&boss, "members.grant", json!({ "principal": principal(&AGENT), "scope": "A", "role": "viewer" })).await;
     assert!(call(&boss, "members.pairing", json!({ "code": code })).await.is_empty(), "granted: it waits no longer");
     assert_eq!(one(&agent, "members.pairing", json!({ "code": code })).await["error_kind"], "forbidden", "a viewer pairs nothing");
+    let held = one(&agent, "members.pair", json!({})).await;
+    assert_eq!((held["code"].as_str(), held["waiting"].as_bool()), (Some(code.as_str()), Some(false)), "connected: {held}");
 }
 
 /// ACCESS-58: `everyone`'s grant (ACCESS-57) is not the principal's own —

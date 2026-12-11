@@ -73,6 +73,7 @@
   import MemberViews from "plexus-ui:member-views";
   // ACCESS-74: the grant editor both member pages open.
   import GrantEditor from "plexus-ui:grant-editor";
+  import AgentConnect from "plexus-ui:agent-connect";
   // ACCESS-67: asking an organization for a role, and an admin deciding on it.
   import AccessRequests from "plexus-ui:access-requests";
   import AccessAsk from "plexus-ui:access-ask";
@@ -486,6 +487,8 @@
       ["member-views", MemberViews, () => ({ member: "m-sample", sample: JSON.stringify({ views: [{ id: "v1", viewer: "Olive Admin", member: "m-sample", member_name: "Ada Reader", began: 1796748000, expires_at: 1796749800, ended_at: 1796748420, ended: "exited", acknowledged_at: null, calls: [] }] }) }), ["hover", "focus"], {}, false, { hover: ["a"], focus: ["a"] }],
       // ACCESS-73: someone who holds nothing, with the note they left; empty: none left yet.
       ["waiting-note", WaitingNote, () => ({ sample: JSON.stringify({ note: "I'm on the kiln team, I need the KILN tickets", at: AT }) }), ["hover", "focus", "disabled"], { empty: { sample: "{}" } }, false, { hover: ["button"], focus: ["textarea"], disabled: ["button"] }],
+      // ACCESS-80: connect an agent by its pairing code — one found; none: no agent shows that code.
+      ["agent-connect", AgentConnect, () => ({ sample: JSON.stringify({ code: "MMG4-2KLG", found: [{ name: "kiln-bot", note: "kiln-bot on the laptop", since: AT }] }) }), ["hover", "focus", "disabled"], { none: { sample: JSON.stringify({ code: "MMG4-2KLG", found: [] }) } }, false, { hover: ["button"], focus: ["input"], disabled: ["button"] }],
       // DOCS-14: the start page a new person reads first, under the notice above.
       ["start-here", StartHere, () => ({ sample: JSON.stringify({ title: "Start here", body: "# Start here\n\nThe programs you need, and the shape of a command:\n\n```sh\nsynapse --url wss://app.menger.sh/ws --as kiln-bot menger tickets health\n```" }) }), [], {}],
       // APP-119: the app's pages, the top bar's menu and the palette's `>` read from it.

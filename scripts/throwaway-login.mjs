@@ -80,6 +80,24 @@ export async function mintSession(url, keyFile, agent = "owner", ttlSecs) {
   return session;
 }
 
+/** ACCESS-80: one call as the key in `keyFile` (a fresh proof, as `agent`) on the service at `url`:
+ *  the data items' contents, the error item last when there is one. */
+export async function keyCall(url, keyFile, agent, method, params = {}) {
+  const aud = url.replace(/\/+$/, "");
+  const seed = seedOf(fs.readFileSync(keyFile, "utf8"));
+  const ws = await connect(url, { Authorization: `Bearer ${keyProof(seed, aud, agent)}` });
+  const out = [];
+  try {
+    await call(ws, 1, method, params, (item) => {
+      if (item?.type === "data") out.push(item.content);
+      else if (item?.type === "error") out.push(item);
+    });
+  } finally {
+    ws.close();
+  }
+  return out;
+}
+
 /** mintSession, its token written to `out` (0600). */
 export async function writeSession(url, keyFile, out, agent = "owner") {
   const s = await mintSession(url, keyFile, agent);

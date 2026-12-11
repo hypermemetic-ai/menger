@@ -806,7 +806,10 @@ caller's; `list`, `approve --id [--scope] [--replace true]` and `decline
 --id [--note]` an admin's of that organization or of `*` — an approval that
 would replace another role held there answers `held` instead, and an
 admin's rows name people by the directory's member id, never a principal.
-README "Addresses", "Organizations", "Members and roles":
+An agent with a key of its own asks to be connected
+(ACCESS-80): `members pair` answers its pairing code, and its person types
+the code on `#/permissions` (Connect an agent: `members pairing`, an admin's
+of anything) and grants it a role there. README "Addresses", "Organizations", "Members and roles":
 
 ```sh
 synapse -P 4460 menger tickets create --epic PLEXUS/THEME --title "a build in PLEXUS's THEME"
@@ -822,6 +825,7 @@ synapse -P 4460 menger members revoke --principal key:54a9677a62e4289ee5a2d0a475
 synapse -P 4460 menger members grant --everyone true --scope DOCS --role viewer
 synapse -P 4460 menger members revoke --everyone true --scope DOCS
 synapse -P 4460 menger members requests
+synapse -P 4460 menger members pair --note 'kiln-bot on the laptop'
 synapse -P 4460 menger members pairing --code ABCD-EFGH
 synapse -P 4460 menger members teams create --name release-crew
 synapse -P 4460 menger members teams list
