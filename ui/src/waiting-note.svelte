@@ -9,6 +9,8 @@
      page, beside the way to grant access (users-list's Waiting). Placed by its bound mark in
      app-top, so it is under the bar of every page the person lands on; it says `access.waiting
      { waiting }` (sticky), and page-editor — `#/`, where they land — draws no notes surface under it.
+     DOCS-14: its words say what the wait is for — a role in an organization someone else runs — and
+     that the person's own is theirs already (ACCESS-79: they are its admin).
      `sample` (JSON text: `{ note, at }`, or `{}` for none) draws it waiting, for the sheet. -->
 <script module>
   export const uses = ["members.mine", "members.note"];
@@ -94,7 +96,7 @@
 {#if waiting}
   <section class="waiting-note" data-surface="waiting-note" aria-labelledby="waiting-note-title" aria-busy={busy}>
     <h2 id="waiting-note-title">You are waiting for access</h2>
-    <p class="wn-say">You are signed in{name ? " as " + name : ""}, but you hold no role in menger yet, so there is nothing here for you to read. An admin has to grant you access. Tell them what you need, and they will see it beside your name where they grant it.</p>
+    <p class="wn-say">You are signed in{name ? " as " + name : ""}. Your own organization is ready: you are its admin, and you and your agents can work in it now. What you wait for is a role in an organization someone else runs. An admin has to grant it. Tell them what you need, and they will see it beside your name where they grant it.</p>
     {#if kept}
       <figure class="wn-kept" data-field="kept-note">
         <figcaption>Your note to the admins, written <span data-field="noted-at">{ago(kept.at)}</span>:</figcaption>

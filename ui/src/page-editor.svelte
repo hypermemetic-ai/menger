@@ -9,7 +9,8 @@
      SV-4: real Svelte (svelte/1), page-editor.rhx's port (ui/retired-rhx/).
      UI-20: the `tile` section (menger-tile by ui/slots.json) covers the
      surface until editor-screen says what it opened is drawn. ACCESS-73: for someone who holds
-     nothing (waiting-note's sticky `access.waiting`), neither is drawn: the top's notice is the page. -->
+     nothing (waiting-note's sticky `access.waiting`), neither is drawn: the top's notice is the page,
+     and under it (DOCS-14) start-here draws the start page, the first thing a new person reads. -->
 <script module>
   export const uses = [];
 </script>
@@ -34,6 +35,8 @@
   {#if !waiting}
     <div data-slot="editor-screen" data-component="editor-screen" data-id={id} data-note={note ?? doc} data-uid={uid}></div>
     <div class="pe-tile" data-slot="tile" data-ready={ready ? "true" : "false"}></div>
+  {:else}
+    <div data-slot="start-here" data-component="start-here"></div>
   {/if}
   <div data-slot="palette"></div>
 </section>
@@ -43,6 +46,7 @@
 <style>
   .page-editor { position: relative; display: flex; flex-direction: column; height: 100vh; height: var(--page-height, calc(100dvh - var(--foot, 0px))); color: var(--ink); background: var(--bg); font-family: var(--font-text); font-size: var(--text-size); }
   .page-editor > :global([data-slot=editor-screen]) { flex: 1; min-height: 0; min-width: 0; display: flex; }
+  .page-editor > :global([data-slot=start-here]) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .page-editor > :global([data-slot=editor-screen]) > :global(*) { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   /* UI-20: the loading tile over the surface (below the top) until what it opens is drawn. */
   .pe-tile { position: absolute; inset: 0; z-index: 3; pointer-events: none; }

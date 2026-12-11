@@ -78,6 +78,7 @@
   import AccessAsk from "plexus-ui:access-ask";
   import PageList from "plexus-ui:page-list";
   import WaitingNote from "plexus-ui:waiting-note";
+  import StartHere from "plexus-ui:start-here";
   // V2-31: the quota pages.
   import PageQuota from "plexus-ui:page-quota";
   import PageUsage from "plexus-ui:page-usage";
@@ -485,6 +486,8 @@
       ["member-views", MemberViews, () => ({ member: "m-sample", sample: JSON.stringify({ views: [{ id: "v1", viewer: "Olive Admin", member: "m-sample", member_name: "Ada Reader", began: 1796748000, expires_at: 1796749800, ended_at: 1796748420, ended: "exited", acknowledged_at: null, calls: [] }] }) }), ["hover", "focus"], {}, false, { hover: ["a"], focus: ["a"] }],
       // ACCESS-73: someone who holds nothing, with the note they left; empty: none left yet.
       ["waiting-note", WaitingNote, () => ({ sample: JSON.stringify({ note: "I'm on the kiln team, I need the KILN tickets", at: AT }) }), ["hover", "focus", "disabled"], { empty: { sample: "{}" } }, false, { hover: ["button"], focus: ["textarea"], disabled: ["button"] }],
+      // DOCS-14: the start page a new person reads first, under the notice above.
+      ["start-here", StartHere, () => ({ sample: JSON.stringify({ title: "Start here", body: "# Start here\n\nThe programs you need, and the shape of a command:\n\n```sh\nsynapse --url wss://app.menger.sh/ws --as kiln-bot menger tickets health\n```" }) }), [], {}],
       // APP-119: the app's pages, the top bar's menu and the palette's `>` read from it.
       ["page-list", PageList, F, ["hover", "focus"], {}],
       ["open-uploads", OpenUploads, F, [], {}],
