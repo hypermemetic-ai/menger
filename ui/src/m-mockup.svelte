@@ -51,6 +51,11 @@
      several; COMPS-17: a named width is a device — its screen's height by
      default (844, 1024, 900), its body drawn around the frame
      (`[data-device=phone|tablet|screen]`), a longer page scrolling inside;
+     APP-157: `component="name" version="hash"` (with `props`, JSON
+     text) draws a kept component of that version in the frame in place of
+     HTML (`bus.frame { component }`: that version's own engine and code, its
+     calls the viewer's, held to its `uses`), at the same widths, devices and
+     heights as a page — so a draft of the app is seen at a standard viewport;
      COMPS-19: a window — `[data-field=window]`'s w and h and the corner
      `[data-action=resize]` set the viewport by hand (to 4,000 high), drawn
      only under the pointer or the focus; COMPS-20: `[data-action=side]`
@@ -542,6 +547,16 @@
   const edgeX = $derived(edges[0]), edgeY = $derived(edges[1]);
   const scale = $derived(full || inline ? 1 : sized && col > 0 ? Math.min(1, col / ((drag?.w ?? W) + 2 * edgeX)) : 1);
   const framed = $derived(spec?.kind === "page" || spec?.kind === "body");
+  // APP-157 (the owner, 2026-12-11: "if the mockup component can't support this make sure it does. we need to use it
+  // so that we can ensure the size of the viewports are standardized"): `component="name" version="hash"` (and
+  // `props`, JSON text) — the page is that kept component, not HTML of the body's.
+  const stored = $derived.by(() => {
+    const a = spec?.kind === "page" ? spec.attrs : null;
+    if (!a?.component || !a.version) return null;
+    let props = {};
+    try { const given = a.props ? JSON.parse(a.props) : {}; if (given && typeof given === "object" && !Array.isArray(given)) props = given; } catch {}
+    return { name: a.component, version: a.version, props };
+  });
   // A height the page names (`WxH`, or `height=`) is kept; else the device's screen at a named width; else the content's.
   const fixed = $derived(full?.h ?? own?.h ?? size?.h ?? (Number(spec?.attrs?.height) > 0 ? Math.round(Number(spec.attrs.height)) : size ? startHeight(size.w, true) : null));
   const H = $derived(Math.max(40, Math.min(own || full ? LIMIT : MAX, fixed ?? said ?? startHeight(W, !!size))));
@@ -586,9 +601,17 @@
     if (!framed || !stage) return;
     void turn;
     const html = html0, body = spec.kind === "body", width = sized ? W : undefined, height = fixed ?? undefined, start = startHeight(W, !!size), title = label || (body ? "the body" : "a page");
+    const comp = stored;
     untrack(() => {
       linkedPage = null;
       const n = ++asked;
+      // APP-157: a kept component, drawn as itself at the mockup's sizes — its own version's engine and code.
+      if (comp) {
+        if (!f) f = bus.frame(stage, { component: { version: comp.version, name: comp.name }, props: comp.props, width, height, max: LIMIT, start, title, theme: true,
+          onsize: (h) => (said = h), onstate: (st) => { if (st !== "loading") phase = st; } });
+        else f.update({ component: { version: comp.version, name: comp.name }, props: comp.props, width, height });
+        return;
+      }
       const hand = (given) => {
         if (n !== asked) return;
         const page = withMenuRelay(given) + KEY_HOOK;
