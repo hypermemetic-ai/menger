@@ -2376,13 +2376,15 @@ fn style_of(src: &str) -> String {
 /// could stand for them; every reader but note-marker's own gives a fallback
 /// for where none is set. Each: the token, the components that set it
 /// (`style:--name=` or `setProperty("--name"`), and why.
-const RUNTIME_TOKENS: [(&str, &[&str], &str); 6] = [
+const RUNTIME_TOKENS: [(&str, &[&str], &str); 8] = [
     ("--flow-content", &["motion-watch.svelte"], "Animated row content height"),
     ("--flow-space", &["motion-watch.svelte"], "Animated cell padding fraction"),
     ("--flow-overflow", &["motion-watch.svelte"], "Clip row content during its transition"),
     ("--page-height", &["app-frame.svelte"], "APP-120: the height under the frame's top, measured; a page drawn alone falls back to 100dvh less --foot"),
     ("--artifact-limit", &["comment-thread.svelte", "body-renderer.svelte"], "APP-137: a message's artifacts' height, from the chat's measured size or the body's bounds"),
     ("--swatch", &["note-marker.svelte"], "a marker swatch's colour: the theme token it names, on its own button"),
+    ("--heat", &["app-navigation.svelte"], "APP-queue-heat: the queue icon's colour, mixed from theme tokens by how much waits"),
+    ("--glow", &["app-navigation.svelte"], "APP-queue-heat: the queue icon's glow, wider with what waits"),
 ];
 
 /// What keeps [`RUNTIME_TOKENS`] true: a listed setter missing, or one that no
@@ -2490,6 +2492,8 @@ fn the_tokens_are_whole() {
             "ui/src/motion-watch.svelte is missing: it set --flow-overflow",
             "ui/src/comment-thread.svelte no longer sets --artifact-limit (style:--artifact-limit= or setProperty): RUNTIME_TOKENS names it",
             "ui/src/body-renderer.svelte is missing: it set --artifact-limit",
+            "ui/src/app-navigation.svelte is missing: it set --heat",
+            "ui/src/app-navigation.svelte is missing: it set --glow",
         ]
     );
     assert_eq!(
