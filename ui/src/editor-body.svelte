@@ -912,9 +912,11 @@
       const before = el.previousElementSibling ?? el, after = el.nextElementSibling ?? el;
       let lo = before.offsetLeft, hi = after.offsetLeft + after.offsetWidth;
       if (hi - lo > nav.clientWidth) { lo = el.offsetLeft; hi = lo + el.offsetWidth; } // no room for three: the page alone
+      // Past either end of what must show, room for the edge's fade (28px), so it never lies over the page drawn.
+      const fade = hi - lo + 56 <= nav.clientWidth ? 28 : 0;
       let left = nav.scrollLeft;
-      if (lo < left) left = lo;
-      else if (hi > left + nav.clientWidth) left = hi - nav.clientWidth;
+      if (lo - fade < left) left = lo - fade;
+      else if (hi + fade > left + nav.clientWidth) left = hi + fade - nav.clientWidth;
       left = Math.max(0, Math.min(nav.scrollWidth - nav.clientWidth, left));
       if (Math.abs(left - nav.scrollLeft) > 1) nav.scrollTo({ left, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       pagesEdges();
