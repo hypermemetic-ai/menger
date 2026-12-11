@@ -1,7 +1,8 @@
 <!-- DOCS-14: the start page, drawn where a new person lands. The owner, 2026-12-11: "we need a docs
      page starting with how to use menger that a person can read … publically accessible and the first
-     thing that loads in for a new user". The page is a doc ticket labelled `start-here` (on the
-     tracker, DOCS-15, in DOCS, which everyone signed in reads); this finds the first such doc the
+     thing that loads in for a new user". The page is the doc labelled `start-here` (on the
+     tracker DOCS-1 itself, which opens with it — the owner: "we don't want further doc numbers. we
+     want to update the original docs" — in DOCS, which everyone signed in reads); this finds the first such doc the
      caller reads (`tickets.list`, as them) and draws its body read-only, without the tracker's own
      first line (`**Fulfils:** …`). None read: nothing drawn. Placed by page-editor at `#/` for a
      person who waits for access (ACCESS-73), under waiting-note. `sample` (JSON text: `{ title, body }`)
