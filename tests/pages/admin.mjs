@@ -425,6 +425,15 @@ export default async (ctx) => {
   // admin, with a field for a note; one over 1 KiB is refused in the service's words and the note
   // before stands; an admin of `*` reads it under Waiting on #/users; their first grant takes it away.
   await test("a_person_who_holds_nothing_leaves_a_note_the_admin_reads", async () => {
+    // DOCS-14: the start page — a doc labelled `start-here` that everyone signed in reads — is drawn
+    // under her notice, without the line that ties it to its spec.
+    const made = (events) => events.find((e) => e.type === "created")?.ticket.id;
+    const root = made(sy("tickets", "create", "--epic", "STARTDOC", "--kind", "scope", "--title", "docs for everyone"));
+    const start = made(sy("tickets", "create", "--epic", "STARTDOC", "--kind", "doc", "--parent", root, "--title", "Start here",
+      "--body", "**Fulfils:** STARTDOC-1 › start › *a first page*\n\n# Start here\n\nThe programs you need, and the shape of a command."));
+    assert(root && start, `the start page made: ${root} ${start}`);
+    assert(ok(sy("tickets", "label", "--id", start, "--add", "start-here"), "labels_changed"), "labelled");
+    assert(ok(sy("members", "grant", "--everyone", "true", "--scope", "STARTDOC", "--role", "viewer"), "grant"), "everyone reads it");
     const nia = await another("nia-waits");
     const hers = await openAs(nia, "");
     const { page, context } = await openPage("#/users");
@@ -435,6 +444,11 @@ export default async (ctx) => {
       await notice.waitFor();
       assert((await text(notice.locator("h2"))).includes("waiting for access"), "she is told she waits");
       assert((await hers.page.locator("[data-slot=editor-screen]").count()) === 0, "no notes surface under it");
+      assert((await text(notice.locator(".wn-say"))).includes("Your own organization is ready"), "she is told her own is hers");
+      const first = hers.page.locator("[data-surface=start-here] [data-field=page]");
+      await first.waitFor();
+      assert((await text(first)).includes("the shape of a command"), `the start page under it: ${await text(first)}`);
+      assert(!(await text(first)).includes("Fulfils"), "without the tracker's own line");
       const field = notice.locator("[data-field=note-text]");
       const send = notice.locator("[data-action='members.note']");
       // Over the limit: the service refuses it, naming the limit; nothing kept.
@@ -475,6 +489,7 @@ export default async (ctx) => {
       // the file with it is tests/auth_protocol.rs's (a_newcomer_leaves_a_note_the_admins_read_through_a_restart).
     } finally {
       revoke(nia.principal, "*");
+      sy("members", "revoke", "--everyone", "true", "--scope", "STARTDOC");
       await hers.context.close();
       await context.close();
     }

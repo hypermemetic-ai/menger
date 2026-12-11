@@ -2536,7 +2536,7 @@ fn the_tokens_are_whole() {
 /// `page-me` (`#/me`) went with the `epics` activation and the owner's call
 /// on `session`'s page.
 const PAGES: [(&str, &[&str], &[&str]); 18] = [
-    ("page-editor", &["#/", "#/edit/:id", "#/note/:note", "#/doc/:doc"], &["editor-screen"]),
+    ("page-editor", &["#/", "#/edit/:id", "#/note/:note", "#/doc/:doc"], &["editor-screen", "start-here"]),
     ("page-ticket", &["#/ticket/:id", "#/sv/ticket/:id"], &["ticket-head", "ticket-body", "ticket-edit", "ticket-relations", "ticket-actions", "ticket-commits", "ticket-history", "ticket-revisions"]),
     ("page-new", &["#/new", "#/new/:parent"], &["ticket-create"]),
     // APP-130: the search page is the app's one search, drawn in its `palette` section; it places nothing else.
