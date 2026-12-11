@@ -1,6 +1,7 @@
 //! V2-41: a person's own organization — made with their first grant (by
 //! name, through a team, as a new organization's admin), never for a key;
-//! always editor in it; never deleted; backfilled at a start.
+//! always admin in it (ACCESS-79; editor before); never deleted; backfilled
+//! at a start.
 
 use super::*;
 use crate::address::OrgId;
@@ -57,18 +58,18 @@ fn the_name_is_the_principal_hashed() {
 }
 
 #[tokio::test]
-async fn a_persons_first_grant_makes_their_own_organization_once_and_they_are_editor_in_it() {
+async fn a_persons_first_grant_makes_their_own_organization_once_and_they_are_admin_in_it() {
     let (_dir, s) = store().await;
     let before = s.orgs().len();
     s.grant(SYS, grant(ADA, sc("MENGER"), Role::Viewer)).await.unwrap();
     assert_eq!(owned(&s, ADA), vec![personal_name(ADA, 10).to_string()]);
-    assert_eq!(role_on(&s, ADA, &mine(ADA)), Some(Role::Editor));
+    assert_eq!(role_on(&s, ADA, &mine(ADA)), Some(Role::Admin));
     let g = s.grants(SYS).into_iter().find(|g| g.scope == mine(ADA)).unwrap();
     assert_eq!(g.granted_by, GrantedBy::Personal);
     // A second grant makes nothing more.
     s.grant(SYS, grant(ADA, Scope::Org(hyper()), Role::Editor)).await.unwrap();
     assert_eq!(s.orgs().len(), before + 1);
-    // And it is a real organization: editor on it roots a shortcode there.
+    // And it is a real organization: its owner roots a shortcode there.
     let home = personal_name(ADA, 10);
     let new = NewTicket { epic: format!("{home}:NOTES"), title: "notes".into(), kind: Kind::Scope, severity: None, blocked_by: Vec::new(), parent: None, path: None, body: String::new() };
     s.create(SYS, new).await.unwrap();
@@ -106,27 +107,27 @@ async fn a_new_organizations_admin_is_accepted_beside_it() {
     s.create_org(SYS, "acme", Some((ada, GrantedBy::AuthGrant))).await.unwrap();
     assert_eq!(owned(&s, ADA).len(), 1);
     assert!(s.org("acme").unwrap().owner.is_none());
-    assert_eq!(role_on(&s, ADA, &mine(ADA)), Some(Role::Editor));
+    assert_eq!(role_on(&s, ADA, &mine(ADA)), Some(Role::Admin));
 }
 
 #[tokio::test]
-async fn the_owner_is_always_editor_and_the_organization_is_never_deleted() {
+async fn the_owner_is_always_admin_and_the_organization_is_never_deleted() {
     let (_dir, s) = store().await;
     s.grant(SYS, grant(ADA, sc("MENGER"), Role::Viewer)).await.unwrap();
     let home = mine(ADA);
-    // Below editor: refused.
-    for role in [Role::Viewer, Role::Deployer] {
+    assert_eq!(role_on(&s, ADA, &home), Some(Role::Admin));
+    // ACCESS-79: below admin is refused.
+    for role in [Role::Viewer, Role::Deployer, Role::Editor] {
         let e = s.grant(SYS, grant(ADA, home.clone(), role)).await.unwrap_err().to_string();
-        assert!(e.contains("always editor"), "{e}");
+        assert!(e.contains("always admin"), "{e}");
     }
-    // Editor's revoke: refused.
+    // Its revoke: refused.
     let e = s.revoke(SYS, ADA.parse().unwrap(), home.clone()).await.unwrap_err().to_string();
-    assert!(e.contains("always editor"), "{e}");
-    assert_eq!(role_on(&s, ADA, &home), Some(Role::Editor));
-    // Admin may be given; its revoke puts editor back.
+    assert!(e.contains("always admin"), "{e}");
+    assert_eq!(role_on(&s, ADA, &home), Some(Role::Admin));
+    // Admin given again is admin still.
     s.grant(SYS, grant(ADA, home.clone(), Role::Admin)).await.unwrap();
-    assert!(s.revoke(SYS, ADA.parse().unwrap(), home.clone()).await.unwrap());
-    assert_eq!(role_on(&s, ADA, &home), Some(Role::Editor));
+    assert_eq!(role_on(&s, ADA, &home), Some(Role::Admin));
     // Someone else on it is anyone's grant.
     s.grant(SYS, grant(GRACE, home.clone(), Role::Viewer)).await.unwrap();
     assert!(s.revoke(SYS, GRACE.parse().unwrap(), home.clone()).await.unwrap());
@@ -137,7 +138,51 @@ async fn the_owner_is_always_editor_and_the_organization_is_never_deleted() {
     s.rename_org(SYS, name.as_str(), "ada").await.unwrap();
     assert_eq!(owned(&s, ADA), vec!["ada".to_string()]);
     let e = s.revoke(SYS, ADA.parse().unwrap(), Scope::Org(OrgId::new("ada").unwrap())).await.unwrap_err().to_string();
-    assert!(e.contains("always editor"), "{e}");
+    assert!(e.contains("always admin"), "{e}");
+}
+
+/// ACCESS-79 (owner, 2026-12-11: "backfill that behavior"): a file from
+/// before it holds each owner as editor of their own organization — or,
+/// by a hand's edit, nothing. A start gives each admin there, by name,
+/// signed `personal-org`; the next start finds nothing to do, and nobody
+/// else's grant is touched.
+#[tokio::test]
+async fn a_start_makes_each_owner_admin_of_their_own_organization_once() {
+    let (dir, s) = store().await;
+    s.grant(SYS, grant(ADA, sc("MENGER"), Role::Viewer)).await.unwrap();
+    s.grant(SYS, grant(GRACE, sc("MENGER"), Role::Editor)).await.unwrap();
+    s.grant(SYS, grant(BUILDER, Scope::Everywhere, Role::Editor)).await.unwrap();
+    let (ada, grace) = (mine(ADA), mine(GRACE));
+    s.grant(SYS, grant(BUILDER, ada.clone(), Role::Viewer)).await.unwrap();
+    assert_eq!(s.ensure_owners_admin(SYS).await.unwrap(), Vec::<OrgId>::new(), "made as admin: nothing to raise");
+    drop(s);
+    // The file as a release before ACCESS-79 left it: Ada editor, Grace nothing.
+    {
+        let conn = rusqlite::Connection::open(dir.path().join("t.db")).unwrap();
+        let n = conn.execute("UPDATE members SET role = 'editor' WHERE principal = ?1 AND granted_by = 'personal-org'", [ADA]).unwrap();
+        assert_eq!(n, 1, "Ada's own grant, as V2-41 kept it");
+        let n = conn.execute("DELETE FROM members WHERE principal = ?1 AND granted_by = 'personal-org'", [GRACE]).unwrap();
+        assert_eq!(n, 1);
+    }
+    let s = Store::open(&dir.path().join("t.db")).unwrap();
+    assert_eq!((role_on(&s, ADA, &ada), role_on(&s, GRACE, &grace)), (Some(Role::Editor), None), "as the file said");
+    let mut raised = s.ensure_owners_admin(SYS).await.unwrap();
+    raised.sort();
+    let mut want: Vec<OrgId> = [&ada, &grace].iter().filter_map(|sc| sc.org().cloned()).collect();
+    want.sort();
+    assert_eq!(raised, want);
+    for (who, home) in [(ADA, &ada), (GRACE, &grace)] {
+        let g = personal_grant(&s, who).expect("their own grant");
+        assert_eq!((g.role, &g.scope), (Role::Admin, home), "{who}: admin, by name, signed personal-org");
+    }
+    assert_eq!(role_on(&s, BUILDER, &ada), Some(Role::Viewer), "another's grant in it is as it was");
+    assert_eq!(role_on(&s, ADA, &sc("MENGER")), Some(Role::Viewer), "and theirs elsewhere");
+    assert_eq!(s.ensure_owners_admin(SYS).await.unwrap(), Vec::<OrgId>::new(), "once");
+    // And it is in the file: the next open reads admin.
+    drop(s);
+    let s = Store::open(&dir.path().join("t.db")).unwrap();
+    assert_eq!((role_on(&s, ADA, &ada), role_on(&s, GRACE, &grace)), (Some(Role::Admin), Some(Role::Admin)));
+    assert_eq!(s.ensure_owners_admin(SYS).await.unwrap(), Vec::<OrgId>::new());
 }
 
 #[tokio::test]
@@ -174,7 +219,7 @@ async fn the_backfill_gives_everyone_accepted_theirs_once_and_survives_a_reopen(
     drop(s);
     let s = Store::open(&path).unwrap();
     assert_eq!(owned(&s, ADA).len(), 1);
-    assert_eq!(role_on(&s, ADA, &mine(ADA)), Some(Role::Editor));
+    assert_eq!(role_on(&s, ADA, &mine(ADA)), Some(Role::Admin));
     assert!(s.ensure_personal_orgs(SYS, &[]).await.unwrap().is_empty());
 }
 
@@ -216,7 +261,7 @@ async fn a_file_with_an_organization_named_by_an_email_opens_and_reads() {
     for old in [made.as_str(), "ada@old.example.com"] {
         assert_eq!(s.org(old).unwrap().name, email, "{old} still names it");
     }
-    assert_eq!(role_on(&s, ADA, &Scope::Org(email.clone())), Some(Role::Editor), "the grant reads");
+    assert_eq!(role_on(&s, ADA, &Scope::Org(email.clone())), Some(Role::Admin), "the grant reads");
     assert_eq!(s.owner_of(&email).as_deref(), Some(ADA));
     // Its tickets by an address with the email, the old name, and an `under`.
     assert_eq!(s.get(SYS, "ada@example.com:NOTES-1").await.unwrap().id.to_string(), s.get(SYS, &format!("{made}:NOTES-1")).await.unwrap().id.to_string());
@@ -277,8 +322,8 @@ async fn a_sign_in_with_an_email_names_the_organization_and_the_old_name_still_r
     let new = NewTicket { epic: format!("{made}:NOTES"), title: "notes".into(), kind: Kind::Scope, severity: None, blocked_by: Vec::new(), parent: None, path: None, body: String::new() };
     s.create(SYS, new).await.unwrap();
     assert_eq!(s.org("ada@example.com").unwrap().roots, vec!["ada@example.com:NOTES".to_string()]);
-    // The grant on it moved with it; the owner is still editor there.
-    assert_eq!(role_on(&s, ADA, &Scope::Org(OrgId::new("ada@example.com").unwrap())), Some(Role::Editor));
+    // The grant on it moved with it; the owner is still admin there.
+    assert_eq!(role_on(&s, ADA, &Scope::Org(OrgId::new("ada@example.com").unwrap())), Some(Role::Admin));
     // Once: a later sign-in, even with another email, names nothing.
     s.keep_member_identity(ADA.into(), emailed("ada@other.example.com"), 20).await;
     assert!(s.name_own_org(ADA).await.is_none());
@@ -422,8 +467,8 @@ async fn a_registration_makes_a_persons_own_organization_by_their_email_once() {
     let made = s.keep_registered_accounts(accounts).await.unwrap();
     assert_eq!(made.iter().map(|o| o.to_string()).collect::<Vec<_>>(), vec!["ada@example.org".to_string()]);
     assert_eq!(owned(&s, ADA), vec!["ada@example.org".to_string()]);
-    let g = personal_grant(&s, ADA).expect("editor in it, as their own");
-    assert_eq!((g.role, g.scope), (Role::Editor, Scope::Org(OrgId::new("ada@example.org").unwrap())));
+    let g = personal_grant(&s, ADA).expect("admin in it, as their own");
+    assert_eq!((g.role, g.scope), (Role::Admin, Scope::Org(OrgId::new("ada@example.org").unwrap())));
     assert_eq!(s.grants(SYS).iter().filter(|g| g.principal.to_string() == ADA).count(), 1, "nothing else is granted");
     // The next poll of the same list makes none.
     let again = [(ADA.parse::<Principal>().unwrap(), registration("ada@example.org"))].into_iter().collect();
@@ -437,7 +482,7 @@ async fn a_first_sign_in_makes_a_persons_own_organization_and_a_key_none() {
     let made = s.ensure_own_org(GRACE, Some("grace@example.org".into())).await.unwrap();
     assert_eq!(made.map(|o| o.to_string()).as_deref(), Some("grace@example.org"));
     assert!(s.has_own_org(GRACE));
-    assert_eq!(role_on(&s, GRACE, &Scope::Org(OrgId::new("grace@example.org").unwrap())), Some(Role::Editor));
+    assert_eq!(role_on(&s, GRACE, &Scope::Org(OrgId::new("grace@example.org").unwrap())), Some(Role::Admin));
     assert!(s.ensure_own_org(GRACE, Some("grace@example.org".into())).await.unwrap().is_none(), "once");
     // A sign-in that says no email: the name the service makes.
     assert_eq!(s.ensure_own_org(LIN, None).await.unwrap(), Some(personal_name(LIN, 10)));

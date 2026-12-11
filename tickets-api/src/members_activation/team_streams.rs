@@ -53,6 +53,14 @@ fn in_reach(user: &VerifiedUser, org: &OrgId) -> bool {
     user.orgs().is_none_or(|held| held.contains(org))
 }
 
+/// ACCESS-79: whether `user` reads the teams of `org` — an organization in
+/// their reach where they hold the call's grant (an admin's) on something,
+/// or `*`. Every person is admin of their own organization, so "an admin
+/// somewhere" no longer says they are one here.
+fn reads_teams_of(user: &VerifiedUser, org: &OrgId) -> bool {
+    in_reach(user, org) && user.holds_call_in(org)
+}
+
 fn said<T>(r: Result<T, crate::store::StoreError>, ok: impl FnOnce(T) -> MembersEvent) -> MembersEvent {
     r.map_or_else(|e| error(e.to_string()), ok)
 }
@@ -61,7 +69,7 @@ fn said<T>(r: Result<T, crate::store::StoreError>, ok: impl FnOnce(T) -> Members
 pub(super) fn list_stream(access: Access, user: VerifiedUser, org: Option<OrgId>) -> impl Stream<Item = MembersEvent> + Send + 'static {
     stream! {
         for team in access.teams(user.orgs().as_deref()) {
-            if org.as_ref().is_none_or(|o| *o == team.org) {
+            if org.as_ref().is_none_or(|o| *o == team.org) && reads_teams_of(&user, &team.org) {
                 yield MembersEvent::Team { team };
             }
         }
@@ -72,7 +80,7 @@ pub(super) fn list_stream(access: Access, user: VerifiedUser, org: Option<OrgId>
 /// administers.
 pub(super) fn show_stream(access: Access, user: VerifiedUser, name: TeamName) -> impl Stream<Item = MembersEvent> + Send + 'static {
     stream! {
-        let Some((team, members, grants)) = access.team(&name).filter(|(t, _, _)| in_reach(&user, &t.org)) else {
+        let Some((team, members, grants)) = access.team(&name).filter(|(t, _, _)| reads_teams_of(&user, &t.org)) else {
             yield error(format!("no team {name}"));
             return;
         };

@@ -188,8 +188,10 @@ impl CodeActivation {
     /// Drop a kept commit, its files' bytes credited to whoever fetched them; yields forgotten { repo, commit, freed }, or not_kept.
     ///
     /// A file goes only when no other kept commit names it; `freed` is the
-    /// bytes that went. Admin.
-    #[plexus_rpc::macros::method(group = "write", example(note = "a commit no longer wanted", params = r#"{"repo": "hypermemetic-ai/menger", "commit": "b0c85cd"}"#))]
+    /// bytes that went. Admin of `*` (ACCESS-79: what is kept is everyone's,
+    /// so the gate decides it on the whole service — an admin of one
+    /// organization, as every person is of their own, drops nothing).
+    #[plexus_rpc::macros::method(group = "write", everywhere, example(note = "a commit no longer wanted", params = r#"{"repo": "hypermemetic-ai/menger", "commit": "b0c85cd"}"#))]
     pub async fn forget(
         &self,
         #[from_auth(self.callers.verify)] user: Caller,

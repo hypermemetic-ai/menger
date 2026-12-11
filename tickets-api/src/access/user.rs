@@ -257,7 +257,7 @@ impl AdminOf {
 }
 
 /// ACCESS-72: holding one proves its user is the owner of a person's own
-/// organization (V2-41) and holds editor on it, ceiling included — what
+/// organization (V2-41) and holds editor's reach on it (ACCESS-79: they are its admin), ceiling included — what
 /// renaming it takes besides admin ([`crate::store::Store::rename_org`]).
 #[derive(Debug)]
 pub struct OwnerOf {
@@ -528,8 +528,8 @@ impl VerifiedUser {
 
     /// ACCESS-72: an [`OwnerOf`] `org` — when it is this user's own
     /// organization (V2-41, [`Store::owner_of`]) and they hold editor on it
-    /// in every ceiling layer: an owner is always its editor, and a session
-    /// minted narrower than that renames nothing.
+    /// in every ceiling layer: an owner is always its admin (ACCESS-79), and
+    /// a session minted narrower than editor there renames nothing.
     pub fn owner_of(&self, org: &crate::address::OrgId, store: &Store) -> Result<OwnerOf, Refusal> {
         let scope = Scope::Org(org.clone());
         let chain = store.gate_chain(&scope.text()).unwrap_or_default();
@@ -743,6 +743,21 @@ impl VerifiedUser {
         // `*`'s is first; an organization's, when there is one, says more.
         let at = usize::from(refused.len() > 1);
         Err(refused.swap_remove(at).into())
+    }
+
+    /// ACCESS-79: whether the call's grant is held on `*`, or by a role
+    /// somewhere in `org` — on the organization, or on a shortcode or a
+    /// ticket in it. What a read the gate admitted as "held somewhere"
+    /// asks before it answers of one organization: every person holds an
+    /// admin's grants in their own organization, which says nothing of
+    /// another they only read. Login off: always; verified for no call's
+    /// grant: never.
+    pub fn holds_call_in(&self, org: &crate::address::OrgId) -> bool {
+        if self.reach.gate().is_none() {
+            return true;
+        }
+        let Some(grant) = self.grant() else { return false };
+        self.check(grant, EVERYWHERE).is_ok() || self.reach.orgs_holding(grant).contains(org)
     }
 
     /// Whether this user is admin on `target` (`*`: everywhere), within

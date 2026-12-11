@@ -4406,8 +4406,8 @@ impl Store {
     /// IDENTITY-21: keeps a grant (replacing the principal's role on that
     /// scope): one row committed, then the cache moved. The grant as kept.
     /// V2-41: a person it reaches who has no organization of their own is
-    /// given one in the same transaction; one below editor to an owner in
-    /// their own is refused ([`personal`]).
+    /// given one in the same transaction; one below admin to an owner in
+    /// their own is refused ([`personal`], ACCESS-79).
     ///
     /// ACCESS-11: by `by` — the system, or admin on exactly the grant's
     /// scope, minted while login is on ([`Authority::grants_on`]).
@@ -4424,7 +4424,7 @@ impl Store {
             _ => {}
         }
         // V2-41: a person's first grant makes their own organization; in it
-        // they stay editor or above.
+        // they stay admin (ACCESS-79).
         let making = {
             let cache = self.tickets.read().expect("store lock poisoned");
             if let Some(why) = personal::grant_refused(&cache, &g) {
@@ -4449,21 +4449,15 @@ impl Store {
     }
 
     /// IDENTITY-21: removes a grant; whether there was one.
-    /// ACCESS-11: by `by`, as [`Store::grant`]. V2-41: an owner's editor in
-    /// their own organization is refused; their admin there goes back to
-    /// editor ([`personal`]).
+    /// ACCESS-11: by `by`, as [`Store::grant`]. ACCESS-79: an owner's grant
+    /// in their own organization is refused ([`personal`]).
     pub async fn revoke(&self, by: impl Into<Authority>, principal: crate::vocab::Grantee, scope: crate::members::Scope) -> Result<bool, StoreError> {
         by.into().grants_on(&scope)?;
         let serial = self.serial().await;
-        // V2-41: an owner keeps editor in their own organization.
-        let held = personal::revoke_held(&self.tickets.read().expect("store lock poisoned"), &principal, &scope);
-        match held {
-            Some(Err(why)) => return Err(StoreError::Invalid(why)),
-            Some(Ok(editor)) => {
-                let (stored, kept) = (editor.clone(), editor);
-                return self.write(serial, move |tx| Ok(members::store(tx, &stored)?), move |cache, _| cache.members.put(kept), |(), (), _| true).await;
-            }
-            None => {}
+        // ACCESS-79: an owner keeps admin in their own organization.
+        let refused = personal::revoke_refused(&self.tickets.read().expect("store lock poisoned"), &principal, &scope);
+        if let Some(why) = refused {
+            return Err(StoreError::Invalid(why));
         }
         let (p, sc) = (principal.clone(), scope.clone());
         self.write(

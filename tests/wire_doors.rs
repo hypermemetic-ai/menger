@@ -35,6 +35,9 @@ use support::{call, connect, connect_as, principal_of, spawn_menger, Spawned};
 const TICKET_ADMIN: [u8; 32] = [0xd1; 32];
 /// An admin of one shortcode.
 const SHORTCODE_ADMIN: [u8; 32] = [0xd2; 32];
+/// ACCESS-79: an admin of one organization and nothing else — what every
+/// person is in their own.
+const ORG_ADMIN: [u8; 32] = [0xd3; 32];
 
 /// The binary on a throwaway database and a free port.
 async fn throwaway() -> (Spawned, tempfile::TempDir, u16) {
@@ -155,6 +158,8 @@ fn everywhere() -> Vec<(&'static str, Value)> {
         ("session.view_as", json!({ "member": "0000000000000000000000000000000000000000000000000000000000000000" })),
         ("views.of", json!({ "member": "0000000000000000000000000000000000000000000000000000000000000000" })),
         ("audit.list", json!({})),
+        // ACCESS-79: the kept code is everyone's — an organization's admin drops none of it.
+        ("code.forget", json!({ "repo": "hypermemetic-ai/menger", "commit": "b0c85cd" })),
     ]
 }
 
@@ -201,7 +206,13 @@ async fn an_admin_of_one_ticket_or_shortcode_is_refused_each_whole_service_metho
         assert_eq!(g[0]["type"], "grant", "{scope}: {g:?}");
     }
 
-    for (seed, held) in [(&TICKET_ADMIN, "DOOR-1"), (&SHORTCODE_ADMIN, "DOOR")] {
+    // ACCESS-79: and an admin of one organization alone, as a person is of their own.
+    let yours = call(&admin, "orgs.create", json!({ "name": "yours" })).await;
+    assert_eq!(yours[0]["type"], "created", "{yours:?}");
+    let g = call(&admin, "members.grant", json!({ "principal": principal_of(&ORG_ADMIN), "scope": "yours:", "role": "admin" })).await;
+    assert_eq!(g[0]["type"], "grant", "{g:?}");
+
+    for (seed, held) in [(&TICKET_ADMIN, "DOOR-1"), (&SHORTCODE_ADMIN, "DOOR"), (&ORG_ADMIN, "yours:")] {
         let scoped = connect_as(seed, port).await;
         // It is an admin where it is: the gate admits its scoped admin's calls.
         let list = call(&scoped, "members.list", json!({})).await;
@@ -223,4 +234,63 @@ async fn an_admin_of_one_ticket_or_shortcode_is_refused_each_whole_service_metho
     }
     let orgs = call(&admin, "orgs.list", json!({})).await;
     assert!(orgs.iter().any(|o| o["org"]["name"] == "acme"), "the operator made acme: {orgs:?}");
+}
+
+/// ACCESS-79 (owner, 2026-12-11: "make sure users have direct access to
+/// their personal organizations as admin"): what admin of one organization
+/// and nothing else — a person's reach by their own — admits and does not.
+/// In it they do what its admin does: give a role, make a team. Outside it
+/// they hold nothing: no grant on another organization, a shortcode in one
+/// or `*`; another organization's tickets are not found, nor deleted or
+/// frozen; another organization is not found to rename or delete; and
+/// nobody else's upload or usage is theirs to read or cancel.
+#[tokio::test]
+async fn an_admin_of_one_organization_alone_is_admin_there_and_nowhere_else() {
+    let (_server, _dir, port) = throwaway().await;
+    let admin = connect(port).await;
+    let made = call(&admin, "tickets.create", json!({ "epic": "DOOR", "kind": "scope", "title": "a door" })).await;
+    assert_eq!(made[0]["type"], "created", "{made:?}");
+    assert_eq!(call(&admin, "orgs.create", json!({ "name": "yours" })).await[0]["type"], "created");
+    let me = principal_of(&ORG_ADMIN);
+    assert_eq!(call(&admin, "members.grant", json!({ "principal": me, "scope": "yours:", "role": "admin" })).await[0]["type"], "grant");
+    let owner = connect_as(&ORG_ADMIN, port).await;
+    let someone = principal_of(&[0x42; 32]);
+
+    // In it: an admin.
+    let given = call(&owner, "members.grant", json!({ "principal": someone, "scope": "yours:", "role": "viewer" })).await;
+    assert_eq!((given[0]["type"].as_str(), given[0]["grant"]["scope"].as_str()), (Some("grant"), Some("yours:")), "{given:?}");
+    let team = call(&owner, "members.teams.create", json!({ "name": "crew" })).await;
+    assert_eq!((team[0]["type"].as_str(), team[0]["team"]["org"].as_str()), (Some("team"), Some("yours")), "{team:?}");
+    let listed = call(&owner, "members.list", json!({})).await;
+    assert!(listed.iter().all(|e| e["type"] == "grant" && e["grant"]["scope"] == "yours:"), "its own organization's grants alone: {listed:?}");
+
+    // Outside it: the gate's refusal, naming where the grant is held.
+    let forbidden = |r: &[Value], grant: &str| {
+        assert_eq!(r.len(), 1, "{grant}: {r:?}");
+        assert_eq!((r[0]["error_kind"].as_str(), r[0]["grant"].as_str()), (Some("forbidden"), Some(grant)), "{grant}: {r:?}");
+        assert_eq!(r[0]["held_on"], json!(["yours:"]), "{grant}: {r:?}");
+    };
+    for scope in ["*", "DOOR", "hypermemetic:", "under DOOR-1"] {
+        forbidden(&call(&owner, "members.grant", json!({ "principal": someone, "scope": scope, "role": "viewer" })).await, "members.grant");
+        forbidden(&call(&owner, "auth.grant", json!({ "principal": someone, "scope": scope, "role": "admin" })).await, "auth.grant");
+    }
+    forbidden(&call(&owner, "tickets.delete", json!({ "ids": ["DOOR-1"] })).await, "tickets.delete");
+    forbidden(&call(&owner, "tickets.freeze", json!({ "id": "DOOR-1" })).await, "tickets.freeze");
+    forbidden(&call(&owner, "auth.role_set", json!({ "role": "viewer", "grants": ["tickets.get"] })).await, "auth.role_set");
+    // What it cannot see is not there.
+    assert_eq!(call(&owner, "tickets.get", json!({ "id": "DOOR-1" })).await[0]["type"], "not_found");
+    assert_eq!(call(&owner, "shares.publish", json!({ "ticket": "DOOR-1" })).await[0]["type"], "not_found");
+    assert_eq!(call(&owner, "orgs.delete", json!({ "name": "hypermemetic" })).await[0]["type"], "not_found");
+    assert_eq!(call(&owner, "orgs.rename", json!({ "name": "hypermemetic", "to": "mine" })).await[0]["type"], "not_found");
+    let team = call(&owner, "members.teams.create", json!({ "name": "theirs", "org": "hypermemetic" })).await;
+    assert_eq!(team[0]["type"], "error", "no team in another organization: {team:?}");
+    // Nobody else's uploads or usage.
+    for (method, params) in [("media.open_uploads", json!({ "everyone": true })), ("quota.usage", json!({ "principal": someone }))] {
+        let r = call(&owner, method, params).await;
+        assert!(r.len() == 1 && r[0]["type"] == "error" && r[0]["message"].as_str().is_some_and(|m| m.contains("admin of *")), "{method}: {r:?}");
+    }
+    // Nothing moved outside it.
+    let all = call(&admin, "members.list", json!({})).await;
+    assert!(!all.iter().any(|e| e["grant"]["principal"] == someone.as_str() && e["grant"]["scope"] != "yours:"), "{all:?}");
+    assert_eq!(call(&admin, "tickets.get", json!({ "id": "DOOR-1" })).await[0]["type"], "ticket");
 }

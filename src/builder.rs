@@ -1064,6 +1064,13 @@ async fn personal_orgs(store: &Store, system: &System, admins: &[String]) -> any
         Ok(made) => tracing::info!("V2-41: {} personal organization(s) made for people accepted before: {}", made.len(), made.iter().map(|o| o.as_str()).collect::<Vec<_>>().join(", ")),
         Err(e) => anyhow::bail!("V2-41: the personal organizations could not be made ({e})"),
     }
+    // ACCESS-79: and each owner who holds less than admin on theirs is
+    // given admin — the first start of this build moves everyone.
+    match store.ensure_owners_admin(system).await {
+        Ok(raised) if raised.is_empty() => {}
+        Ok(raised) => tracing::info!("ACCESS-79: {} owner(s) made admin of their own organization: {}", raised.len(), raised.iter().map(|o| o.as_str()).collect::<Vec<_>>().join(", ")),
+        Err(e) => anyhow::bail!("ACCESS-79: the owners could not be made admin of their own organizations ({e})"),
+    }
     Ok(())
 }
 

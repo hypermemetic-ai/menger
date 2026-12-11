@@ -1413,7 +1413,7 @@ service (CODE-1); its view is CODE-3's.
 | `tree` | `--repo --commit [--under]` | viewer | every entry under the directory `--under` (the whole tree when none), by path: `tree { repo, commit, path, entries: [{ path, kind, bytes, target? }], truncated }` — `kind` `file`, `dir`, `link` (its target as text, never followed) or `module` (a submodule `.gitmodules` names); at most 20,000 |
 | `read` | `--repo --commit --file` | viewer | the file `--file` (a path from the tree's root): `file { path, bytes, lines, text }` for text up to 2 MiB; in band `binary { path, bytes }` (a NUL in its first 8 KiB, or not UTF-8), `too_large { path, bytes, max }`, `link { path, target }`, `not_found { path }`, `not_kept { repo, commit }` |
 | `kept` | | viewer | `kept { repo, commit, files, bytes, committed_unix, fetched_by, fetched_unix, read_unix }` per commit, the one read longest ago first, then `store { commits, bytes, max_bytes }` |
-| `forget` | `--repo --commit` | admin | a kept commit dropped, its files' bytes credited to whom they were reserved for: `forgotten { repo, commit, freed }` |
+| `forget` | `--repo --commit` | admin of `*` (ACCESS-79) | a kept commit dropped, its files' bytes credited to whom they were reserved for: `forgotten { repo, commit, freed }` |
 
 A path in the tree is `--under` and `--file`, never `--path`, which
 synapse makes absolute on the caller's machine. **A repository** is GitHub's `owner/name` and nothing else (lower-cased):
@@ -1998,8 +1998,10 @@ or being added to a team that holds one — also makes theirs, in the same
 transaction: their email (ACCESS-72; owner, 2026-12-01: "we want a users
 organization to be their email, users should be allowed to rename their
 org"), when a sign-in has said it, else `u-` and the first 10 hex of the
-SHA-256 of their principal (`u-3f9a02c1d4`; longer if taken), their `editor`
-on it signed `personal-org`, and `orgs list` naming them its `owner`. A name
+SHA-256 of their principal (`u-3f9a02c1d4`; longer if taken), their `admin`
+on it signed `personal-org` (ACCESS-79; owner, 2026-12-11: "make sure users
+have direct access to their personal organizations as admin" — `editor`
+before it), and `orgs list` naming them its `owner`. A name
 `u-…` is marked as the one the service made (`personal_orgs.made`; a row
 from before the mark is read by its name): their next verified call whose
 sign-in carries an email (ACCESS-69) renames it to the email, lower case,
@@ -2008,9 +2010,18 @@ name — the old name an alias that still resolves. Any rename clears the
 mark, so a name the owner or an admin gave is never replaced; a sign-in with
 no email leaves it as it is. A person is an
 `idp`, `oidc` or `nostr` principal; an agent's `key` gets none. In it they
-stay editor: a grant to them there below editor is refused, a revoke of
-their editor refused, of their admin puts editor back; it is renamed like
-any, never deleted. **The owner renames their own** (ACCESS-72): `orgs
+stay admin (ACCESS-79), by a grant to them by name: a grant to them there
+below admin is refused, and a revoke of theirs refused; they give roles in
+it as any organization's admin does, and hold nothing outside it by it — a
+method that acts on the whole service is still refused them. Every start
+gives admin to each owner who holds less on theirs
+(`Store::ensure_owners_admin`; the first start of that build moved everyone
+V2-41 had made editor). Since everyone is now an admin somewhere, what
+an admin reads of an organization is asked of that organization: `members
+teams list` and `show` answer of the teams of an organization the caller is
+an admin in (of it, a shortcode or a ticket in it; or `*`), and
+`code forget` is the whole service's (`everywhere`). It is renamed like any,
+never deleted. **The owner renames their own** (ACCESS-72): `orgs
 rename` is an editor's grant the method narrows to admin on the organization
 or `*`, or the owner of a person's own organization (`OwnerOf`, editor on it
 in every ceiling layer) — never another's (`not_found` where they hold no

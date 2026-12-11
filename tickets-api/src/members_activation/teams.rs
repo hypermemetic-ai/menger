@@ -48,8 +48,9 @@ pub struct TeamsActivation {
 impl TeamsActivation {
     /// The teams in your organizations, by name; one team { name, org, created_by, at, members } each.
     ///
-    /// Every team in an organization the caller holds a role in (every
-    /// team, for a role on `*`), by name — `org` narrows to one. Admin's.
+    /// Every team in an organization the caller is an admin in — of it, or
+    /// of a shortcode or a ticket in it (ACCESS-79; every team, for admin on
+    /// `*`) — by name; `org` narrows to one. Admin's.
     #[plexus_macros::method(group = "read")]
     pub async fn list(
         &self,

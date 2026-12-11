@@ -379,9 +379,9 @@ impl Reach {
     /// LCLIENT-10: the organizations `grant` is held in — on the
     /// organization itself, or on a shortcode or a ticket inside it — by a
     /// role that lists it, each once, as held. Unlike [`Reach::orgs`] a role
-    /// on `*` hides none, and a role that does not list the grant (everyone's
-    /// own `editor` on a personal organization, for an admin's method) names
-    /// none: these are what a method bound to an organization asks the gate
+    /// on `*` hides none, and a role that does not list the grant names
+    /// none (ACCESS-79: a person's own organization is one they are admin
+    /// of, so it answers for them as any organization does its admin): these are what a method bound to an organization asks the gate
     /// about, one at a time ([`super::VerifiedUser::on_an_org`]).
     pub fn orgs_holding(&self, grant: &GateGrant) -> Vec<OrgId> {
         let mut out: Vec<OrgId> = Vec::new();
